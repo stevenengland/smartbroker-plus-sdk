@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "my-project"
+dynamic = ["version"]
+description = ""
+requires-python = ">=3.11"
+dependencies = [
+    # Add runtime dependencies here, e.g.:
+    # "httpx",
+    # "pydantic",
+    # "typer[all]",
+]
+
+# ── Uncomment if building a CLI ──
+# [project.scripts]
+# my-project = "my_project.cli:app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.dynamic]
+version = {file = "version.txt"}
+
+# solely for Pyright (Pylance is built on top)
+# extraPath and pythonPath settings are necessary to avoid building a complete package
+# - like with setup.py -> package_dir
+# - like with pyproject.toml -> setuptools
+# -> Otherwise the imports are not resolved at least from the tests dir
+[tool.pyright]
+include = ["src", "tests"]
+reportRedeclaration = "none"
+reportUnusedVariable = "warning"
+reportUnusedImport = "warning"
+reportUnusedFunction = "warning"
+reportUnusedClass = "warning"
+reportUnusedExpression = "warning"
+extraPaths = ["."]
+pythonPath = "."
+executionEnvironments = [
+  { root = "tests", pythonPath = ".", reportUnknownMemberType = "none", reportArgumentType = "none" },
+  { root = ".", pythonPath = "." }
+]
