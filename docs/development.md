@@ -14,7 +14,7 @@ need host file paths (e.g., volume mounts), use the `LOCAL_WORKSPACE_FOLDER`
 environment variable:
 
 ```bash
-docker run -v "$LOCAL_WORKSPACE_FOLDER/data:/app/data" my-project
+docker run -v "$LOCAL_WORKSPACE_FOLDER/data:/app/data" smartbroker-plus-api
 ```
 
 ## Quality Checks

@@ -1,17 +1,17 @@
-# my-project — Docker Compose (local build)
+# smartbroker-plus-api — Docker Compose (local build)
 #
 # Build & run:
 #   docker compose -f docker/compose.yaml up --build
 #
 # Run a different subcommand:
-#   docker compose -f docker/compose.yaml run --rm my_project <command>
+#   docker compose -f docker/compose.yaml run --rm smartbroker_plus_api <command>
 #
 # Prerequisites:
 #   - Create .env and fill in secrets (if applicable)
 
 services:
-  my_project:
-    image: my-project:latest
+  smartbroker_plus_api:
+    image: smartbroker-plus-api:latest
     build:
       context: ..
       dockerfile: docker/Dockerfile

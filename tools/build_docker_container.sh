@@ -6,7 +6,7 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 DOCKER_DIR="$PROJECT_ROOT/docker"
 
 VERSION="$(cat "$PROJECT_ROOT/version.txt" | tr -d '[:space:]')"
-TAG="my-project"
+TAG="smartbroker-plus-api"
 
 # ── Parse flags ─────────────────────────────────────────────
 NO_TAR=false

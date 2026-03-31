@@ -1,6 +1,6 @@
-# my-project
+# smartbroker-plus-api
 
-<TODO: description>
+Python SDK for the Smartbroker+ B2B API.
 
 ## Quick Start
 

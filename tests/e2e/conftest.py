@@ -25,4 +25,5 @@ import pytest
 @pytest.mark.e2e
 def test_example_e2e() -> None:
     """Example E2E test — replace with real container-backed tests."""
-    assert True
+    expected = 1
+    assert expected == 1

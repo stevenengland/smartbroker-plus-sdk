@@ -1,9 +1,9 @@
 ## Project Intention
 
-**my-project** — <TODO: one-line description>
+**smartbroker-plus-api** — Python SDK for the Smartbroker+ B2B API
 
-- **Audience:** <TODO: who uses this>
-- **Scope boundary:** <TODO: what this tool does NOT do>
+- **Audience:** Python developers integrating with the Smartbroker+ platform
+- **Scope boundary:** Pure API wrapper — no trading strategies, analytics, or persistent token storage
 
 
 ## Commands

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# my-project — bare-metal setup script
+# smartbroker-plus-api — bare-metal setup script
 # Creates a virtual environment, installs the package, and templates secrets.
 #
 # Usage:
@@ -13,7 +13,7 @@ VENV_DIR="$PROJECT_DIR/.venv"
 SECRETS_DIR="$PROJECT_DIR/data/secrets"
 ENV_FILE="$PROJECT_DIR/.env"
 
-echo "=== my-project setup ==="
+echo "=== smartbroker-plus-api setup ==="
 echo "  Project  : $PROJECT_DIR"
 echo "  Venv     : $VENV_DIR"
 echo "  Secrets  : $ENV_FILE"
@@ -30,7 +30,7 @@ else
 fi
 
 # --- Install package ----------------------------------------------------------
-echo "[..] Installing my-project into venv ..."
+echo "[..] Installing smartbroker-plus-api into venv ..."
 "$VENV_DIR/bin/pip" install --upgrade pip --quiet
 "$VENV_DIR/bin/pip" install "$PROJECT_DIR" \
     -c "$PROJECT_DIR/requirements/constraints.txt" --quiet
@@ -50,7 +50,7 @@ mkdir -p "$SECRETS_DIR"
 # fi
 
 # --- Summary ------------------------------------------------------------------
-BIN="$VENV_DIR/bin/my-project"
+BIN="$VENV_DIR/bin/smartbroker-plus-api"
 echo ""
 echo "=== Setup complete ==="
 echo ""
@@ -61,4 +61,4 @@ echo "Verify with:"
 echo "  $BIN --help"
 echo ""
 echo "Cron example (every 5 minutes):"
-echo "  */5 * * * * $BIN run >> /var/log/my-project.log 2>&1"
+echo "  */5 * * * * $BIN run >> /var/log/smartbroker-plus-api.log 2>&1"
