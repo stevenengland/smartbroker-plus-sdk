@@ -32,6 +32,16 @@
         "git remote": true,
         "mypy": true,
         "pyright": true,
-        "glab": true
+        "glab": true,
+        "mkdir": true,
+        "touch": true,
+        "/^cd /workspaces/smartbroker-b2b && python tools/checks\\.py/": {
+            "approve": true,
+            "matchCommandLine": true
+        },
+        "/^cd /workspaces/smartbroker-b2b && python tools/tests\\.py/": {
+            "approve": true,
+            "matchCommandLine": true
+        }
     }
 }
