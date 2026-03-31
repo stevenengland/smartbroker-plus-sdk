@@ -34,6 +34,55 @@ glab                                  # GitLab CLI (or: gh for GitHub)
 
 See [docs/development.md](docs/development.md) for the full development guide.
 
+## OAuth2 Authentication
+
+> **Note:** This API is under active development and subject to change.
+
+The SDK implements OAuth2 Authorization Code + PKCE (RFC 7636).
+The consumer handles the browser redirect; the SDK picks up from the
+authorization code onwards.
+
+```python
+import httpx
+from smartbroker_plus_api.auth.oauth import (
+    OAuthClient,
+    generate_code_verifier,
+    generate_code_challenge,
+)
+
+# 1. Generate PKCE pair before starting the authorization flow
+verifier = generate_code_verifier()
+challenge = generate_code_challenge(verifier)
+# → Send `challenge` as `code_challenge` in the authorization URL
+
+# 2. After the user authorizes, exchange the code for tokens
+client = OAuthClient(
+    client=httpx.Client(),
+    token_url="https://auth.example.com/.../token",
+    client_id="your_client_id",
+    client_secret="your_client_secret",
+    # logout_url is derived from token_url by default;
+    # pass explicitly if your IdP uses a different path
+)
+tokens = client.exchange_authorization_code(
+    code="authorization_code_from_callback",
+    redirect_uri="https://your-app.com/callback",
+    code_verifier=verifier,
+)
+
+# 3. Get a valid access token (auto-refreshes if expired)
+token = client.get_valid_access_token()
+
+# 4. Manual refresh is also available
+client.refresh_access_token()
+
+# 5. Logout (revokes tokens and clears state)
+client.logout()
+```
+
+An `AsyncOAuthClient` with the same interface is available for async code,
+using `httpx.AsyncClient`.
+
 ## Post-Clone Checklist
 
 Review and customize these files for your project:
