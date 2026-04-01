@@ -1,6 +1,9 @@
-"""Pydantic models for OAuth2 token responses."""
+"""Pydantic models for authentication: OAuth2 tokens and 2FA tokens."""
 
-from pydantic import BaseModel
+from enum import Enum
+from typing import Optional
+
+from pydantic import BaseModel, Field
 
 
 class TokenResponse(BaseModel):
@@ -15,3 +18,48 @@ class TokenResponse(BaseModel):
     refresh_token: str
     expires_in: int
     token_type: str
+
+
+class TokenStatus(str, Enum):
+    """Status of a 2FA token from the token-service."""
+
+    APPROVED = "APPROVED"
+    PENDING = "PENDING"
+    INVALIDATED = "INVALIDATED"
+    GRACE_PERIOD = "GRACE_PERIOD"
+
+
+class Token(BaseModel):
+    """2FA token from the token-service API.
+
+    Args:
+        id: Token identifier (UUID).
+        profile_id: Profile the token belongs to.
+        device_id: Device the token is bound to.
+        status: Current token status.
+        iat: Issued-at timestamp in epoch seconds.
+        exp: Expires-at timestamp in epoch seconds.
+    """
+
+    id: Optional[str] = None
+    profile_id: Optional[str] = Field(default=None, alias="profileId")
+    device_id: Optional[str] = Field(default=None, alias="deviceId")
+    status: Optional[TokenStatus] = None
+    iat: int
+    exp: int
+
+    model_config = {"populate_by_name": True}
+
+
+class ApprovalRequiredError(BaseModel):
+    """Response body for HTTP 418 when device-bound token creation requires approval.
+
+    Args:
+        token: The created token (status PENDING).
+        transaction_id: Transaction to approve before token becomes usable.
+    """
+
+    token: Token
+    transaction_id: Optional[str] = Field(default=None, alias="transactionId")
+
+    model_config = {"populate_by_name": True}
