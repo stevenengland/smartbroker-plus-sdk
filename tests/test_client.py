@@ -9,6 +9,10 @@ from mockito import mock, when
 from smartbroker_plus_api.client import AsyncSmartbrokerClient, SmartbrokerClient
 from smartbroker_plus_api.models.portfolios import Portfolio
 from smartbroker_plus_api.resources.portfolios import AsyncPortfolios, Portfolios
+from smartbroker_plus_api.resources.orders import (
+    AsyncOrders,
+    Orders,
+)
 from smartbroker_plus_api.resources.tradeability import (
     AsyncTradeability,
     Tradeability,
@@ -96,6 +100,15 @@ class TestSmartbrokerClientConstruction:
         )
         assert isinstance(client.tradeability, Tradeability)
 
+    def test_exposes_orders_resource(self) -> None:
+        client = SmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=API_KEY,
+            client_id=CLIENT_ID,
+        )
+        assert isinstance(client.orders, Orders)
+
 
 class TestAsyncSmartbrokerClientConstruction:
     """AsyncSmartbrokerClient mirrors sync client construction."""
@@ -136,6 +149,15 @@ class TestAsyncSmartbrokerClientConstruction:
             client_id=CLIENT_ID,
         )
         assert isinstance(client.tradeability, AsyncTradeability)
+
+    def test_exposes_orders_resource(self) -> None:
+        client = AsyncSmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=API_KEY,
+            client_id=CLIENT_ID,
+        )
+        assert isinstance(client.orders, AsyncOrders)
 
 
 class TestSmartbrokerClientAuth:

@@ -135,6 +135,12 @@ class TrailingStopType(str, Enum):
     ABSOLUTE = "ABSOLUTE"
 
 
+class StatusDetail(str, Enum):
+    """Detail status for an order, e.g. pending cancellation."""
+
+    CANCELLATION_REQUESTED = "CANCELLATION_REQUESTED"
+
+
 class SortDirection(str, Enum):
     """Sort direction for paginated queries."""
 

@@ -22,7 +22,9 @@ python ./tools/tests.py --short --e2e # + E2E (requires Docker)
 ## Code Standards
 
 - **setup.cfg**: NEVER modify without consulting the user
-- No `noqa` or `type: ignore` suppressions
+- No `noqa` or `type: ignore` suppressions — exception: `noqa` is acceptable
+  on Pydantic field definitions whose names/aliases must match the vendor API 1:1
+  (e.g. WPS110/WPS226 on API-dictated identifiers)
 - Single class or main component per file
 - Google style docstrings
 - TDD: write tests before or alongside implementation
