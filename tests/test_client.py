@@ -9,6 +9,10 @@ from mockito import mock, when
 from smartbroker_plus_api.client import AsyncSmartbrokerClient, SmartbrokerClient
 from smartbroker_plus_api.models.portfolios import Portfolio
 from smartbroker_plus_api.resources.portfolios import AsyncPortfolios, Portfolios
+from smartbroker_plus_api.resources.tradeability import (
+    AsyncTradeability,
+    Tradeability,
+)
 from tests.transport.conftest import async_future
 
 BASE_URL = "https://api.example.com"
@@ -83,6 +87,15 @@ class TestSmartbrokerClientConstruction:
         )
         assert isinstance(client.portfolios, Portfolios)
 
+    def test_exposes_tradeability_resource(self) -> None:
+        client = SmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=API_KEY,
+            client_id=CLIENT_ID,
+        )
+        assert isinstance(client.tradeability, Tradeability)
+
 
 class TestAsyncSmartbrokerClientConstruction:
     """AsyncSmartbrokerClient mirrors sync client construction."""
@@ -114,6 +127,15 @@ class TestAsyncSmartbrokerClientConstruction:
             client_id=CLIENT_ID,
         )
         assert isinstance(client.portfolios, AsyncPortfolios)
+
+    def test_exposes_tradeability_resource(self) -> None:
+        client = AsyncSmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=API_KEY,
+            client_id=CLIENT_ID,
+        )
+        assert isinstance(client.tradeability, AsyncTradeability)
 
 
 class TestSmartbrokerClientAuth:

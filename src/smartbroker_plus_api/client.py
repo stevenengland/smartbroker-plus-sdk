@@ -10,6 +10,10 @@ from smartbroker_plus_api.auth.oauth import (
 )
 from smartbroker_plus_api.models.auth import TokenResponse
 from smartbroker_plus_api.resources.portfolios import AsyncPortfolios, Portfolios
+from smartbroker_plus_api.resources.tradeability import (
+    AsyncTradeability,
+    Tradeability,
+)
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 
 
@@ -54,11 +58,17 @@ class SmartbrokerClient:
             bearer_token=self._oauth.get_valid_access_token,
         )
         self._portfolios = Portfolios(self._http)
+        self._tradeability = Tradeability(self._http)
 
     @property
     def portfolios(self) -> Portfolios:
         """Access the Portfolios resource."""
         return self._portfolios
+
+    @property
+    def tradeability(self) -> Tradeability:
+        """Access the Tradeability resource."""
+        return self._tradeability
 
     def exchange_authorization_code(
         self,
@@ -131,11 +141,17 @@ class AsyncSmartbrokerClient:
             bearer_token=self._oauth.get_valid_access_token,
         )
         self._portfolios = AsyncPortfolios(self._http)
+        self._tradeability = AsyncTradeability(self._http)
 
     @property
     def portfolios(self) -> AsyncPortfolios:
         """Access the Portfolios resource."""
         return self._portfolios
+
+    @property
+    def tradeability(self) -> AsyncTradeability:
+        """Access the Tradeability resource."""
+        return self._tradeability
 
     async def exchange_authorization_code(
         self,
