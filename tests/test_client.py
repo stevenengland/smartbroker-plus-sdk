@@ -11,7 +11,6 @@ from smartbroker_plus_api.models.portfolios import Portfolio
 from smartbroker_plus_api.resources.portfolios import AsyncPortfolios, Portfolios
 from tests.transport.conftest import async_future
 
-
 BASE_URL = "https://api.example.com"
 TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
 API_KEY = "test-api-key"
