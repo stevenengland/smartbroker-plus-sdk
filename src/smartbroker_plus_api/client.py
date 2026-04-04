@@ -8,6 +8,7 @@ from smartbroker_plus_api.auth.oauth import (
     AsyncOAuthClient,
     OAuthClient,
 )
+from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
 from smartbroker_plus_api.models.auth import TokenResponse
 from smartbroker_plus_api.resources.orders import AsyncOrders, Orders
 from smartbroker_plus_api.resources.portfolios import AsyncPortfolios, Portfolios
@@ -16,6 +17,8 @@ from smartbroker_plus_api.resources.tradeability import (
     Tradeability,
 )
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+
+_DEFAULT_TOKEN_SERVICE_BASE = "/token-service/api/v1"
 
 
 class SmartbrokerClient:
@@ -32,6 +35,7 @@ class SmartbrokerClient:
         client_secret: OAuth2 client secret (optional for public clients).
         httpx_client: Pre-configured httpx.Client (created internally
             when not provided).
+        token_service_base: Base path for the 2FA token service.
     """
 
     def __init__(  # noqa: WPS211
@@ -42,6 +46,7 @@ class SmartbrokerClient:
         client_id: str,
         client_secret: str = "",
         httpx_client: Optional[httpx.Client] = None,
+        token_service_base: str = _DEFAULT_TOKEN_SERVICE_BASE,
     ) -> None:
         if not base_url:
             raise TypeError("base_url must not be empty")
@@ -58,7 +63,15 @@ class SmartbrokerClient:
             api_key=api_key,
             bearer_token=self._oauth.get_valid_access_token,
         )
-        self._orders = Orders(self._http)
+        self._two_factor = TwoFactorClient(
+            client=self._httpx,
+            token_service_base=token_service_base,
+        )
+        self._orders = Orders(
+            self._http,
+            two_factor=self._two_factor,
+            bearer_token_source=self._oauth.get_valid_access_token,
+        )
         self._portfolios = Portfolios(self._http)
         self._tradeability = Tradeability(self._http)
 
@@ -121,6 +134,7 @@ class AsyncSmartbrokerClient:
         client_secret: OAuth2 client secret (optional for public clients).
         httpx_client: Pre-configured httpx.AsyncClient (created internally
             when not provided).
+        token_service_base: Base path for the 2FA token service.
     """
 
     def __init__(  # noqa: WPS211
@@ -131,6 +145,7 @@ class AsyncSmartbrokerClient:
         client_id: str,
         client_secret: str = "",
         httpx_client: Optional[httpx.AsyncClient] = None,
+        token_service_base: str = _DEFAULT_TOKEN_SERVICE_BASE,
     ) -> None:
         if not base_url:
             raise TypeError("base_url must not be empty")
@@ -147,7 +162,15 @@ class AsyncSmartbrokerClient:
             api_key=api_key,
             bearer_token=self._oauth.get_valid_access_token,
         )
-        self._orders = AsyncOrders(self._http)
+        self._two_factor = AsyncTwoFactorClient(
+            client=self._httpx,
+            token_service_base=token_service_base,
+        )
+        self._orders = AsyncOrders(
+            self._http,
+            two_factor=self._two_factor,
+            bearer_token_source=self._oauth.get_valid_access_token,
+        )
         self._portfolios = AsyncPortfolios(self._http)
         self._tradeability = AsyncTradeability(self._http)
 

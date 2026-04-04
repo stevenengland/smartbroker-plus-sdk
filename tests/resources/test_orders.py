@@ -6,10 +6,19 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
+from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_api.exceptions import (
+    BuyingPowerExceededError,
+    InsufficientBalanceError,
+    OrderRejectedError,
+    TwoFactorError,
+)
 from smartbroker_plus_api.models.common import OrderDirection, OrderModel
 from smartbroker_plus_api.models.orders import (
+    CalculatedOrder,
     CalculationRealtimeResponse,
     CalculationResponse,
+    Order,
     OrderRequest,
     RealtimeOrderRequest,
 )
@@ -20,11 +29,31 @@ from smartbroker_plus_api.resources.orders import (
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
 
+_API_KEY = "key"
+_BEARER = "tok"
+_TWO_FA_TOKEN_ID = "2fa-token-id"
+_PORTFOLIO = "P-1"
+_CREATE_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/create/basic"
+
 
 def _make_response(json_body: object) -> httpx.Response:
     return httpx.Response(
         200,
         json=json_body,
+        request=httpx.Request("POST", "http://test/"),
+    )
+
+
+def _make_error_response(message_key: str) -> httpx.Response:
+    return httpx.Response(
+        400,
+        json={
+            "type": "about:blank",
+            "title": "Invalid request",
+            "status": 400,
+            "detail": message_key,
+            "properties": {"messageKey": message_key},
+        },
         request=httpx.Request("POST", "http://test/"),
     )
 
@@ -103,12 +132,74 @@ def _basic_order_request() -> OrderRequest:
     )
 
 
+def _order_response_json() -> dict[str, object]:
+    return {
+        "id": 12345,
+        "number": "ORD-001",
+        "isin": "US67066G1040",
+        "assetName": "NVIDIA Corp",
+        "assetQuotation": "UNIT",
+        "instrumentType": "SHARE",
+        "direction": "BUY",
+        "exchange": "NAD",
+        "units": 10.0,
+        "model": "MARKET",
+        "status": "OPEN",
+        "validityType": "GOOD_FOR_THE_DAY",
+        "isCancellable": True,
+        "isModifiable": True,
+        "creationDateTime": "2026-04-04T10:00:00Z",
+        "tradeCurrency": "EUR",
+    }
+
+
+def _calculated_order() -> CalculatedOrder:
+    return CalculatedOrder.model_validate(_calculation_response_json()["orderData"])
+
+
+def _calculated_order_body() -> dict[str, object]:
+    return {
+        "orderData": _calculation_response_json()["orderData"],
+    }
+
+
 def _realtime_order_request() -> RealtimeOrderRequest:
     return RealtimeOrderRequest(
         direction=OrderDirection.BUY,
         isin="US67066G1040",
         exchange="NAD",
         units=5.0,
+    )
+
+
+def _create_headers(two_fa_token: str = _TWO_FA_TOKEN_ID) -> dict[str, str]:
+    return {
+        "Authorization": f"Bearer {_BEARER}",
+        "X-API-KEY": _API_KEY,
+        "X-2FA-TOKEN": two_fa_token,
+    }
+
+
+def _sync_create_resource(
+    raw: httpx.Client,
+    two_fa: TwoFactorClient,
+) -> OrdersResource:
+    return OrdersResource(
+        HttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
+        two_factor=two_fa,
+        bearer_token_source=lambda: _BEARER,
+    )
+
+
+def _async_create_resource(
+    raw: httpx.AsyncClient,
+    two_fa: AsyncTwoFactorClient,
+    bearer_token_source=None,  # noqa: WPS110
+) -> AsyncOrders:
+    return AsyncOrders(
+        AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
+        two_factor=two_fa,
+        bearer_token_source=bearer_token_source or (lambda: _BEARER),
     )
 
 
@@ -192,7 +283,94 @@ class TestOrdersSync:
 
 
 # ---------------------------------------------------------------------------
-# Async
+# Sync — create_basic_order
+# ---------------------------------------------------------------------------
+
+
+class TestCreateBasicOrderSync:
+    """Sync create_basic_order acquires 2FA token and submits order."""
+
+    def test_creates_order_with_2fa_token_header(self) -> None:
+        raw = mock(httpx.Client)
+        two_fa = mock(TwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
+        when(raw).request(
+            "POST",
+            _CREATE_PATH,
+            headers=_create_headers(),
+            json=_calculated_order_body(),
+            params=None,
+        ).thenReturn(_make_response(_order_response_json()))
+
+        resource = _sync_create_resource(raw, two_fa)
+        result = resource.create_basic_order(_PORTFOLIO, _calculated_order())
+
+        assert isinstance(result, Order)
+        assert result.id == 12345
+        assert result.isin == "US67066G1040"
+
+    def test_2fa_failure_propagates(self) -> None:
+        raw = mock(httpx.Client)
+        two_fa = mock(TwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenRaise(
+            TwoFactorError("2FA approval timed out")
+        )
+
+        resource = _sync_create_resource(raw, two_fa)
+        with pytest.raises(TwoFactorError, match="timed out"):
+            resource.create_basic_order(_PORTFOLIO, _calculated_order())
+
+    @pytest.mark.parametrize(
+        ("message_key", "expected_exception"),
+        [
+            ("ORDER_REJECTED", OrderRejectedError),
+            ("INSUFFICIENT_BALANCE", InsufficientBalanceError),
+            ("BUYINGPOWER_EXCEEDED", BuyingPowerExceededError),
+        ],
+    )
+    def test_vendor_rejection_raises_domain_exception(
+        self,
+        message_key: str,
+        expected_exception: type,
+    ) -> None:
+        raw = mock(httpx.Client)
+        two_fa = mock(TwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
+        when(raw).request(
+            "POST",
+            _CREATE_PATH,
+            headers=_create_headers(),
+            json=_calculated_order_body(),
+            params=None,
+        ).thenReturn(_make_error_response(message_key))
+
+        resource = _sync_create_resource(raw, two_fa)
+        with pytest.raises(expected_exception):
+            resource.create_basic_order(_PORTFOLIO, _calculated_order())
+
+    def test_raises_when_two_factor_not_configured(self) -> None:
+        resource = OrdersResource(
+            HttpClient(
+                client=mock(httpx.Client), api_key=_API_KEY, bearer_token=_BEARER
+            ),
+            bearer_token_source=lambda: _BEARER,
+        )
+        with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
+            resource.create_basic_order(_PORTFOLIO, _calculated_order())
+
+    def test_raises_when_bearer_source_not_configured(self) -> None:
+        resource = OrdersResource(
+            HttpClient(
+                client=mock(httpx.Client), api_key=_API_KEY, bearer_token=_BEARER
+            ),
+            two_factor=mock(TwoFactorClient),
+        )
+        with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
+            resource.create_basic_order(_PORTFOLIO, _calculated_order())
+
+
+# ---------------------------------------------------------------------------
+# Async — calculate
 # ---------------------------------------------------------------------------
 
 
@@ -275,6 +453,120 @@ class TestOrdersAsync:
         )
         assert isinstance(result, CalculationRealtimeResponse)
         assert result.order_data.isin == "US67066G1040"
+
+
+# ---------------------------------------------------------------------------
+# Async — create_basic_order
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+class TestCreateBasicOrderAsync:
+    """Async create_basic_order acquires 2FA token and submits order."""
+
+    async def test_creates_order_with_2fa_token_header(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "POST",
+            _CREATE_PATH,
+            headers=_create_headers(),
+            json=_calculated_order_body(),
+            params=None,
+        ).thenReturn(async_future(_make_response(_order_response_json())))
+
+        resource = _async_create_resource(raw, two_fa)
+        result = await resource.create_basic_order(_PORTFOLIO, _calculated_order())
+
+        assert isinstance(result, Order)
+        assert result.id == 12345
+
+    async def test_creates_order_with_awaitable_bearer_source(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "POST",
+            _CREATE_PATH,
+            headers=_create_headers(),
+            json=_calculated_order_body(),
+            params=None,
+        ).thenReturn(async_future(_make_response(_order_response_json())))
+
+        async def _async_bearer() -> str:
+            return _BEARER
+
+        resource = _async_create_resource(
+            raw, two_fa, bearer_token_source=_async_bearer
+        )
+        result = await resource.create_basic_order(_PORTFOLIO, _calculated_order())
+
+        assert isinstance(result, Order)
+        assert result.id == 12345
+
+    async def test_2fa_failure_propagates(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenRaise(
+            TwoFactorError("2FA approval timed out")
+        )
+
+        resource = _async_create_resource(raw, two_fa)
+        with pytest.raises(TwoFactorError, match="timed out"):
+            await resource.create_basic_order(_PORTFOLIO, _calculated_order())
+
+    @pytest.mark.parametrize(
+        ("message_key", "expected_exception"),
+        [
+            ("ORDER_REJECTED", OrderRejectedError),
+            ("INSUFFICIENT_BALANCE", InsufficientBalanceError),
+            ("BUYINGPOWER_EXCEEDED", BuyingPowerExceededError),
+        ],
+    )
+    async def test_vendor_rejection_raises_domain_exception(
+        self,
+        message_key: str,
+        expected_exception: type,
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "POST",
+            _CREATE_PATH,
+            headers=_create_headers(),
+            json=_calculated_order_body(),
+            params=None,
+        ).thenReturn(async_future(_make_error_response(message_key)))
+
+        resource = _async_create_resource(raw, two_fa)
+        with pytest.raises(expected_exception):
+            await resource.create_basic_order(_PORTFOLIO, _calculated_order())
+
+    async def test_raises_when_two_factor_not_configured(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        resource = AsyncOrders(
+            AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
+            bearer_token_source=lambda: _BEARER,
+        )
+        with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
+            await resource.create_basic_order(_PORTFOLIO, _calculated_order())
+
+    async def test_raises_when_bearer_source_not_configured(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        resource = AsyncOrders(
+            AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
+            two_factor=mock(AsyncTwoFactorClient),
+        )
+        with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
+            await resource.create_basic_order(_PORTFOLIO, _calculated_order())
 
 
 # ---------------------------------------------------------------------------
