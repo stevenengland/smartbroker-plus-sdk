@@ -284,3 +284,129 @@ class TestRequestParameters:
             json=None,
             params=None,
         )
+
+
+class TestRequestList:
+    """HttpClient.request_list deserializes JSON arrays."""
+
+    def test_returns_list_of_models(self) -> None:
+        raw_client = mock(httpx.Client)
+        response = httpx.Response(
+            200,
+            json=[
+                {"name": "first", "value": 1},
+                {"name": "second", "value": 2},
+            ],
+            request=httpx.Request("GET", "http://test/api/items"),
+        )
+        when(raw_client).request(...).thenReturn(response)
+
+        client = HttpClient(client=raw_client, api_key="k", bearer_token="t")
+        items = client.request_list(
+            "GET",
+            "/api/items",
+            response_model=_SampleModel,
+        )
+
+        assert len(items) == 2
+        assert items[0].name == "first"
+        assert items[1].value == 2
+
+    def test_returns_empty_list_for_empty_array(self) -> None:
+        raw_client = mock(httpx.Client)
+        response = httpx.Response(
+            200,
+            json=[],
+            request=httpx.Request("GET", "http://test/api/items"),
+        )
+        when(raw_client).request(...).thenReturn(response)
+
+        client = HttpClient(client=raw_client, api_key="k", bearer_token="t")
+        items = client.request_list(
+            "GET",
+            "/api/items",
+            response_model=_SampleModel,
+        )
+
+        assert items == []
+
+    def test_raises_error_on_http_failure(self) -> None:
+        raw_client = mock(httpx.Client)
+        response = httpx.Response(
+            401,
+            json={"status": 401, "title": "Unauthorized"},
+            request=httpx.Request("GET", "http://test/api/items"),
+        )
+        when(raw_client).request(...).thenReturn(response)
+
+        client = HttpClient(client=raw_client, api_key="k", bearer_token="t")
+        with pytest.raises(AuthenticationError):
+            client.request_list(
+                "GET",
+                "/api/items",
+                response_model=_SampleModel,
+            )
+
+
+class TestBearerTokenCallable:
+    """HttpClient resolves callable bearer tokens dynamically."""
+
+    def test_resolves_callable_bearer_token(self) -> None:
+        raw_client = mock(httpx.Client)
+        response = httpx.Response(
+            200,
+            json={"name": "test", "value": 1},
+            request=httpx.Request("GET", "http://test/api/items"),
+        )
+        when(raw_client).request(
+            "GET",
+            "/api/items",
+            headers=any_arg(),
+            json=None,
+            params=None,
+        ).thenReturn(response)
+
+        client = HttpClient(
+            client=raw_client,
+            api_key="key",
+            bearer_token=lambda: "dynamic-token",
+        )
+        client.request("GET", "/api/items", response_model=_SampleModel)
+
+        verify(raw_client).request(
+            "GET",
+            "/api/items",
+            headers={
+                "Authorization": "Bearer dynamic-token",
+                "X-API-KEY": "key",
+            },
+            json=None,
+            params=None,
+        )
+
+    def test_static_string_still_works(self) -> None:
+        raw_client = mock(httpx.Client)
+        response = httpx.Response(
+            200,
+            json={"name": "test", "value": 1},
+            request=httpx.Request("GET", "http://test/api/items"),
+        )
+        when(raw_client).request(...).thenReturn(response)
+
+        client = HttpClient(
+            client=raw_client,
+            api_key="key",
+            bearer_token="static-token",
+        )
+        client.request("GET", "/api/items", response_model=_SampleModel)
+
+        verify(raw_client).request(
+            "GET",
+            "/api/items",
+            headers={
+                "Authorization": "Bearer static-token",
+                "X-API-KEY": "key",
+            },
+            json=None,
+            params=None,
+        )

@@ -1,7 +1,9 @@
 """Sync and async HTTP transport clients for the Smartbroker+ API."""
 
+import inspect
+from collections.abc import Awaitable
 from types import MappingProxyType
-from typing import Optional, TypeVar
+from typing import Callable, Optional, TypeVar, Union
 
 import httpx
 from pydantic import BaseModel, ValidationError as PydanticValidationError
@@ -18,6 +20,11 @@ from smartbroker_plus_api.exceptions import (
 from smartbroker_plus_api.models.common import ProblemDetail
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
+
+BearerTokenSource = Union[str, Callable[[], str]]
+
+_AsyncTokenResult = Union[str, Awaitable[str]]
+AsyncBearerTokenSource = Union[str, Callable[[], _AsyncTokenResult]]
 
 _SERVER_ERROR_MIN = 500
 _SERVER_ERROR_MAX = 600
@@ -92,6 +99,14 @@ def _deserialize(response: httpx.Response, response_model: type[ModelT]) -> Mode
     return response_model.model_validate(response.json())
 
 
+def _deserialize_list(
+    response: httpx.Response,
+    response_model: type[ModelT],
+) -> list[ModelT]:
+    """Deserialize a JSON array response into a list of Pydantic models."""
+    return [response_model.model_validate(entry) for entry in response.json()]
+
+
 class HttpClient:
     """Sync HTTP client for the Smartbroker+ API.
 
@@ -104,11 +119,22 @@ class HttpClient:
         self,
         client: httpx.Client,
         api_key: str,
-        bearer_token: str,
+        bearer_token: BearerTokenSource,
     ) -> None:
         self._client = client
         self._api_key = api_key
-        self.bearer_token = bearer_token
+        self._bearer_token_source = bearer_token
+
+    @property
+    def bearer_token(self) -> str:
+        """Resolve the current bearer token."""
+        if callable(self._bearer_token_source):
+            return self._bearer_token_source()
+        return self._bearer_token_source
+
+    @bearer_token.setter
+    def bearer_token(self, source: BearerTokenSource) -> None:
+        self._bearer_token_source = source
 
     def request(  # noqa: WPS211
         self,
@@ -152,6 +178,46 @@ class HttpClient:
             _raise_for_error_response(response)
         return _deserialize(response, response_model)
 
+    def request_list(
+        self,
+        method: str,
+        path: str,
+        *,
+        response_model: type[ModelT],
+        query_params: Optional[dict[str, str]] = None,
+        headers: Optional[dict[str, str]] = None,
+    ) -> list[ModelT]:
+        """Send an HTTP request and return a deserialized list of models.
+
+        Args:
+            method: HTTP method (GET, POST, etc.).
+            path: URL path relative to the base URL.
+            response_model: Pydantic model class for each list item.
+            query_params: Query parameters.
+            headers: Extra headers to merge with auth headers.
+
+        Returns:
+            List of deserialized Pydantic models.
+
+        Raises:
+            SmartbrokerApiError: On any HTTP error response.
+        """
+        merged_headers = _build_headers(
+            self.bearer_token,
+            self._api_key,
+            headers,
+        )
+        response = self._client.request(
+            method,
+            path,
+            headers=merged_headers,
+            json=None,
+            params=query_params,
+        )
+        if response.is_error:
+            _raise_for_error_response(response)
+        return _deserialize_list(response, response_model)
+
 
 class AsyncHttpClient:
     """Async HTTP client for the Smartbroker+ API.
@@ -164,11 +230,25 @@ class AsyncHttpClient:
         self,
         client: httpx.AsyncClient,
         api_key: str,
-        bearer_token: str,
+        bearer_token: AsyncBearerTokenSource,
     ) -> None:
         self._client = client
         self._api_key = api_key
-        self.bearer_token = bearer_token
+        self._bearer_token_source = bearer_token
+
+    @property
+    def bearer_token(self) -> str:
+        """Resolve the current bearer token (sync-only fallback)."""
+        if callable(self._bearer_token_source):
+            token = self._bearer_token_source()
+            if isinstance(token, str):
+                return token
+            return ""
+        return self._bearer_token_source
+
+    @bearer_token.setter
+    def bearer_token(self, source: AsyncBearerTokenSource) -> None:
+        self._bearer_token_source = source
 
     async def request(  # noqa: WPS211
         self,
@@ -196,8 +276,9 @@ class AsyncHttpClient:
         Raises:
             SmartbrokerApiError: On any HTTP error response.
         """
+        bearer = await self._resolve_bearer_token()
         merged_headers = _build_headers(
-            self.bearer_token,
+            bearer,
             self._api_key,
             headers,
         )
@@ -211,3 +292,53 @@ class AsyncHttpClient:
         if response.is_error:
             _raise_for_error_response(response)
         return _deserialize(response, response_model)
+
+    async def request_list(
+        self,
+        method: str,
+        path: str,
+        *,
+        response_model: type[ModelT],
+        query_params: Optional[dict[str, str]] = None,
+        headers: Optional[dict[str, str]] = None,
+    ) -> list[ModelT]:
+        """Send an async HTTP request and return a deserialized list of models.
+
+        Args:
+            method: HTTP method (GET, POST, etc.).
+            path: URL path relative to the base URL.
+            response_model: Pydantic model class for each list item.
+            query_params: Query parameters.
+            headers: Extra headers to merge with auth headers.
+
+        Returns:
+            List of deserialized Pydantic models.
+
+        Raises:
+            SmartbrokerApiError: On any HTTP error response.
+        """
+        bearer = await self._resolve_bearer_token()
+        merged_headers = _build_headers(
+            bearer,
+            self._api_key,
+            headers,
+        )
+        response = await self._client.request(
+            method,
+            path,
+            headers=merged_headers,
+            json=None,
+            params=query_params,
+        )
+        if response.is_error:
+            _raise_for_error_response(response)
+        return _deserialize_list(response, response_model)
+
+    async def _resolve_bearer_token(self) -> str:
+        """Resolve bearer token, awaiting if the source is a coroutine."""
+        if callable(self._bearer_token_source):
+            token = self._bearer_token_source()
+            if inspect.isawaitable(token):
+                return await token
+            return token
+        return self._bearer_token_source

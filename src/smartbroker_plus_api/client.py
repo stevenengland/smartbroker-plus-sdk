@@ -1,0 +1,168 @@
+"""Sync and async entry-point clients for the Smartbroker+ API."""
+
+from typing import Optional
+
+import httpx
+
+from smartbroker_plus_api.auth.oauth import (
+    AsyncOAuthClient,
+    OAuthClient,
+)
+from smartbroker_plus_api.models.auth import TokenResponse
+from smartbroker_plus_api.resources.portfolios import AsyncPortfolios, Portfolios
+from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+
+
+class SmartbrokerClient:
+    """Sync entry point for the Smartbroker+ API.
+
+    Wires together transport, OAuth, and resource layers into a single
+    client that can authenticate and call API endpoints.
+
+    Args:
+        base_url: Base URL of the Smartbroker+ API (required, no default).
+        token_url: Full URL of the OAuth2 token endpoint.
+        api_key: API key for X-API-KEY header authentication.
+        client_id: OAuth2 client identifier.
+        client_secret: OAuth2 client secret (optional for public clients).
+        httpx_client: Pre-configured httpx.Client (created internally
+            when not provided).
+    """
+
+    def __init__(  # noqa: WPS211
+        self,
+        base_url: str,
+        token_url: str,
+        api_key: str,
+        client_id: str,
+        client_secret: str = "",
+        httpx_client: Optional[httpx.Client] = None,
+    ) -> None:
+        if not base_url:
+            raise TypeError("base_url must not be empty")
+        self._owns_client = httpx_client is None
+        self._httpx = httpx_client or httpx.Client(base_url=base_url)
+        self._oauth = OAuthClient(
+            client=self._httpx,
+            token_url=token_url,
+            client_id=client_id,
+            client_secret=client_secret,
+        )
+        self._http = HttpClient(
+            client=self._httpx,
+            api_key=api_key,
+            bearer_token=self._oauth.get_valid_access_token,
+        )
+        self._portfolios = Portfolios(self._http)
+
+    @property
+    def portfolios(self) -> Portfolios:
+        """Access the Portfolios resource."""
+        return self._portfolios
+
+    def exchange_authorization_code(
+        self,
+        code: str,
+        redirect_uri: str,
+        code_verifier: str,
+    ) -> TokenResponse:
+        """Exchange an authorization code for access and refresh tokens.
+
+        Args:
+            code: The authorization code from the OAuth2 callback.
+            redirect_uri: Redirect URI used in the authorization request.
+            code_verifier: PKCE code verifier for S256 challenge validation.
+
+        Returns:
+            The token response from the authorization server.
+        """
+        return self._oauth.exchange_authorization_code(
+            code,
+            redirect_uri,
+            code_verifier,
+        )
+
+    def refresh_access_token(self) -> TokenResponse:
+        """Refresh the access token using the stored refresh token.
+
+        Returns:
+            The new token response from the authorization server.
+        """
+        return self._oauth.refresh_access_token()
+
+
+class AsyncSmartbrokerClient:
+    """Async entry point for the Smartbroker+ API.
+
+    Async counterpart to :class:`SmartbrokerClient`.
+
+    Args:
+        base_url: Base URL of the Smartbroker+ API (required, no default).
+        token_url: Full URL of the OAuth2 token endpoint.
+        api_key: API key for X-API-KEY header authentication.
+        client_id: OAuth2 client identifier.
+        client_secret: OAuth2 client secret (optional for public clients).
+        httpx_client: Pre-configured httpx.AsyncClient (created internally
+            when not provided).
+    """
+
+    def __init__(  # noqa: WPS211
+        self,
+        base_url: str,
+        token_url: str,
+        api_key: str,
+        client_id: str,
+        client_secret: str = "",
+        httpx_client: Optional[httpx.AsyncClient] = None,
+    ) -> None:
+        if not base_url:
+            raise TypeError("base_url must not be empty")
+        self._owns_client = httpx_client is None
+        self._httpx = httpx_client or httpx.AsyncClient(base_url=base_url)
+        self._oauth = AsyncOAuthClient(
+            client=self._httpx,
+            token_url=token_url,
+            client_id=client_id,
+            client_secret=client_secret,
+        )
+        self._http = AsyncHttpClient(
+            client=self._httpx,
+            api_key=api_key,
+            bearer_token=self._oauth.get_valid_access_token,
+        )
+        self._portfolios = AsyncPortfolios(self._http)
+
+    @property
+    def portfolios(self) -> AsyncPortfolios:
+        """Access the Portfolios resource."""
+        return self._portfolios
+
+    async def exchange_authorization_code(
+        self,
+        code: str,
+        redirect_uri: str,
+        code_verifier: str,
+    ) -> TokenResponse:
+        """Exchange an authorization code for access and refresh tokens.
+
+        Args:
+            code: The authorization code from the OAuth2 callback.
+            redirect_uri: Redirect URI used in the authorization request.
+            code_verifier: PKCE code verifier for S256 challenge validation.
+
+        Returns:
+            The token response from the authorization server.
+        """
+        return await self._oauth.exchange_authorization_code(
+            code,
+            redirect_uri,
+            code_verifier,
+        )
+
+    async def refresh_access_token(self) -> TokenResponse:
+        """Refresh the access token using the stored refresh token.
+
+        Returns:
+            The new token response from the authorization server.
+        """
+        return await self._oauth.refresh_access_token()

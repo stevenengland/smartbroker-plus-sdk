@@ -161,3 +161,63 @@ class TestAsyncRequestParameters:
             json=None,
             params=None,
         )
+
+
+@pytest.mark.asyncio
+class TestAsyncRequestList:
+    """AsyncHttpClient.request_list deserializes JSON arrays."""
+
+    async def test_returns_list_of_models(self) -> None:
+        response = httpx.Response(
+            200,
+            json=[
+                {"name": "first", "value": 1},
+                {"name": "second", "value": 2},
+            ],
+            request=httpx.Request("GET", "http://test/api/items"),
+        )
+        raw_client = mock_async_client(response)
+
+        client = AsyncHttpClient(client=raw_client, api_key="k", bearer_token="t")
+        items = await client.request_list(
+            "GET",
+            "/api/items",
+            response_model=_SampleModel,
+        )
+
+        assert len(items) == 2
+        assert items[0].name == "first"
+        assert items[1].value == 2
+
+    async def test_returns_empty_list_for_empty_array(self) -> None:
+        response = httpx.Response(
+            200,
+            json=[],
+            request=httpx.Request("GET", "http://test/api/items"),
+        )
+        raw_client = mock_async_client(response)
+
+        client = AsyncHttpClient(client=raw_client, api_key="k", bearer_token="t")
+        items = await client.request_list(
+            "GET",
+            "/api/items",
+            response_model=_SampleModel,
+        )
+
+        assert items == []
+
+    async def test_raises_error_on_http_failure(self) -> None:
+        response = httpx.Response(
+            401,
+            json={"status": 401, "title": "Unauthorized"},
+            request=httpx.Request("GET", "http://test/api/items"),
+        )
+        raw_client = mock_async_client(response)
+
+        client = AsyncHttpClient(client=raw_client, api_key="k", bearer_token="t")
+        with pytest.raises(AuthenticationError):
+            await client.request_list(
+                "GET",
+                "/api/items",
+                response_model=_SampleModel,
+            )
