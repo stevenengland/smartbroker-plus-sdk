@@ -30,6 +30,8 @@ python ./tools/tests.py --short --e2e # + E2E (requires Docker)
 - When applicable, use available skills to improve output quality:
   - **tdd** skill — use for all new features and bug fixes
   - **clean-code** skill — use when writing or refactoring production code
+- If you commit, write commit messages as a human developer would.
+- Default to NO comments - only add comments when the WHY is not obvious.
 
 
 ## Testing
