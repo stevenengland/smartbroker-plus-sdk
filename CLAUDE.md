@@ -9,9 +9,9 @@
 ## Commands
 
 ```bash
-glab                                  # GitLab CLI (or: gh for GitHub)
-python ./tools/checks.py              # Black + Flake8 + MyPy + Pyright
-python ./tools/tests.py --short       # unit tests
+gh # GitHub CLI
+python ./tools/checks.py # Black + Flake8 + MyPy + Pyright
+python ./tools/tests.py --short # unit tests
 python ./tools/tests.py --short --e2e # + E2E (requires Docker)
 ```
 
