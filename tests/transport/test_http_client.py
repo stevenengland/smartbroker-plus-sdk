@@ -252,6 +252,32 @@ class TestRequestParameters:
             params={"page": "1"},
         )
 
+    def test_passes_list_valued_query_params(self) -> None:
+        raw_client = mock(httpx.Client)
+        response = httpx.Response(
+            200,
+            json={"name": "test", "value": 1},
+            request=httpx.Request("GET", "http://test/api/items"),
+        )
+        when(raw_client).request(...).thenReturn(response)
+
+        list_params = {"status": ["OPEN", "EXECUTED"], "tag": ["a", "b"]}
+        client = HttpClient(client=raw_client, api_key="k", bearer_token="t")
+        client.request(
+            "GET",
+            "/api/items",
+            response_model=_SampleModel,
+            query_params=list_params,
+        )
+
+        verify(raw_client).request(
+            "GET",
+            "/api/items",
+            headers=any_arg(),
+            json=None,
+            params=list_params,
+        )
+
     def test_merges_extra_headers(self) -> None:
         raw_client = mock(httpx.Client)
         response = httpx.Response(

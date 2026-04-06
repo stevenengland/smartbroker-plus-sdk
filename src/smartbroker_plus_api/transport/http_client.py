@@ -1,7 +1,7 @@
 """Sync and async HTTP transport clients for the Smartbroker+ API."""
 
 import inspect
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Mapping
 from types import MappingProxyType
 from typing import Callable, Optional, TypeVar, Union
 
@@ -28,6 +28,9 @@ AsyncBearerTokenSource = Union[str, Callable[[], _AsyncTokenResult]]
 
 _SERVER_ERROR_MIN = 500
 _SERVER_ERROR_MAX = 600
+
+_QueryParamValue = Union[str, list[str]]
+QueryParams = Optional[Mapping[str, _QueryParamValue]]
 
 _STATUS_CODE_EXCEPTION_MAP = MappingProxyType(
     {
@@ -143,7 +146,7 @@ class HttpClient:
         *,
         response_model: type[ModelT],
         json_body: Optional[object] = None,
-        query_params: Optional[dict[str, str]] = None,
+        query_params: QueryParams = None,
         headers: Optional[dict[str, str]] = None,
     ) -> ModelT:
         """Send an HTTP request and return the deserialized response.
@@ -184,7 +187,7 @@ class HttpClient:
         path: str,
         *,
         response_model: type[ModelT],
-        query_params: Optional[dict[str, str]] = None,
+        query_params: QueryParams = None,
         headers: Optional[dict[str, str]] = None,
     ) -> list[ModelT]:
         """Send an HTTP request and return a deserialized list of models.
@@ -257,7 +260,7 @@ class AsyncHttpClient:
         *,
         response_model: type[ModelT],
         json_body: Optional[object] = None,
-        query_params: Optional[dict[str, str]] = None,
+        query_params: QueryParams = None,
         headers: Optional[dict[str, str]] = None,
     ) -> ModelT:
         """Send an async HTTP request and return the deserialized response.
@@ -299,7 +302,7 @@ class AsyncHttpClient:
         path: str,
         *,
         response_model: type[ModelT],
-        query_params: Optional[dict[str, str]] = None,
+        query_params: QueryParams = None,
         headers: Optional[dict[str, str]] = None,
     ) -> list[ModelT]:
         """Send an async HTTP request and return a deserialized list of models.

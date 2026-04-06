@@ -1,23 +1,34 @@
-"""Orders resource — order calculation and placement."""
+"""Orders resource — order calculation, placement, and listing."""
 
 import re
 from collections.abc import Awaitable
+from dataclasses import dataclass
+from datetime import date
 from typing import Callable, Optional, Union
 
 from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_api.models.common import (
+    ApiVersion,
+    OrderDirectionFilter,
+    OrderState,
+    SortDirection,
+)
 from smartbroker_plus_api.models.orders import (
     CalculatedOrder,
     CalculationRealtimeResponse,
     CalculationResponse,
     Order,
     OrderRequest,
+    Orders as OrdersModel,
     RealtimeOrderRequest,
 )
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 
+_GET = "GET"
 _POST = "POST"
 _PATH_SEGMENT_PATTERN = re.compile(r"^[\w\-]+$")
 _TWO_FA_HEADER = "X-2FA-TOKEN"
+_PORTFOLIO_ID_LABEL = "portfolio_id"
 
 
 def _validate_path_segment(segment: str, label: str) -> str:
@@ -29,17 +40,17 @@ def _validate_path_segment(segment: str, label: str) -> str:
 
 
 def _calculate_basic_path(portfolio_id: str) -> str:
-    _validate_path_segment(portfolio_id, "portfolio_id")
+    _validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     return f"/v1/portfolios/{portfolio_id}/orders/calculate/basic"
 
 
 def _calculate_realtime_path(portfolio_id: str) -> str:
-    _validate_path_segment(portfolio_id, "portfolio_id")
+    _validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     return f"/v1/portfolios/{portfolio_id}/orders/calculate/realtime"
 
 
 def _create_basic_path(portfolio_id: str) -> str:
-    _validate_path_segment(portfolio_id, "portfolio_id")
+    _validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     return f"/v1/portfolios/{portfolio_id}/orders/create/basic"
 
 
@@ -51,6 +62,95 @@ def _serialize_calculated(order_data: CalculatedOrder) -> dict[str, object]:
     return {"orderData": order_data.model_dump(by_alias=True, exclude_none=True)}
 
 
+def _get_order_path(
+    portfolio_id: str,
+    order_number: str,
+    account_id: Optional[str] = None,
+) -> str:
+    _validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    _validate_path_segment(order_number, "order_number")
+    if account_id is not None:
+        _validate_path_segment(account_id, "account_id")
+        return (
+            f"/v1/portfolios/{portfolio_id}"
+            f"/account/{account_id}/orders/{order_number}"
+        )
+    return f"/v1/portfolios/{portfolio_id}/orders/{order_number}"
+
+
+def _list_orders_path(
+    portfolio_id: str,
+    segment: str,
+    version: ApiVersion,
+    account_id: Optional[str] = None,
+) -> str:
+    _validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    if account_id is not None:
+        _validate_path_segment(account_id, "account_id")
+        return (
+            f"/v1/portfolios/{portfolio_id}" f"/account/{account_id}/orders/{segment}"
+        )
+    return f"/{version.value}/portfolios/{portfolio_id}/orders/{segment}"
+
+
+def _resolve_version(
+    per_call: Optional[ApiVersion],
+    resource_default: ApiVersion,
+    account_id: Optional[str],
+) -> ApiVersion:
+    if account_id is not None:
+        return ApiVersion.V1
+    if per_call is not None:
+        return per_call
+    return resource_default
+
+
+@dataclass(frozen=True)
+class OrderListFilters:
+    """Query parameters for order list endpoints."""
+
+    order_direction: OrderDirectionFilter
+    order_states: Optional[list[OrderState]] = None
+    number: Optional[str] = None
+    isin: Optional[str] = None
+    exchange: Optional[str] = None
+    from_date: Optional[date] = None
+    to_date: Optional[date] = None
+    page_offset: Optional[int] = None
+    page_size: Optional[int] = None
+    sort_direction: Optional[SortDirection] = None
+    sort_columns: Optional[list[str]] = None
+
+
+def _build_list_params(
+    filters: OrderListFilters,
+) -> dict[str, str | list[str]]:
+    query: dict[str, str | list[str]] = {
+        "orderDirection": filters.order_direction.value,
+    }
+    if filters.order_states is not None:
+        query["orderStates"] = [state.value for state in filters.order_states]
+    if filters.number is not None:
+        query["number"] = filters.number
+    if filters.isin is not None:
+        query["isin"] = filters.isin
+    if filters.exchange is not None:
+        query["exchange"] = filters.exchange
+    if filters.from_date is not None:
+        query["from"] = filters.from_date.isoformat()
+    if filters.to_date is not None:
+        query["to"] = filters.to_date.isoformat()
+    if filters.page_offset is not None:
+        query["pageOffset"] = str(filters.page_offset)
+    if filters.page_size is not None:
+        query["pageSize"] = str(filters.page_size)
+    if filters.sort_direction is not None:
+        query["sortDirection"] = filters.sort_direction.value
+    if filters.sort_columns is not None:
+        query["sortColumns"] = filters.sort_columns
+    return query
+
+
 class Orders:
     """Sync resource for the Orders API endpoints."""
 
@@ -59,10 +159,12 @@ class Orders:
         http: HttpClient,
         two_factor: Optional[TwoFactorClient] = None,
         bearer_token_source: Optional[Callable[[], str]] = None,
+        api_version: ApiVersion = ApiVersion.V2,
     ) -> None:
         self._http = http
         self._two_factor = two_factor
         self._bearer_token_source = bearer_token_source
+        self._api_version = api_version
 
     def calculate_order(
         self,
@@ -104,6 +206,106 @@ class Orders:
             _calculate_realtime_path(portfolio_id),
             response_model=CalculationRealtimeResponse,
             json_body=_serialize(request),
+        )
+
+    def get_order(
+        self,
+        portfolio_id: str,
+        order_number: str,
+        account_id: Optional[str] = None,
+    ) -> OrdersModel:
+        """Retrieve a specific order by number.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_number: The order number to retrieve.
+            account_id: Optional account ID to scope the request.
+
+        Returns:
+            Orders wrapper (may contain multiple entries for partial executions).
+        """
+        return self._http.request(
+            _GET,
+            _get_order_path(portfolio_id, order_number, account_id),
+            response_model=OrdersModel,
+        )
+
+    def get_open_orders(
+        self,
+        portfolio_id: str,
+        filters: OrderListFilters,
+        account_id: Optional[str] = None,
+        api_version: Optional[ApiVersion] = None,
+    ) -> OrdersModel:
+        """List open orders for a portfolio.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            filters: Query filters (direction, states, pagination, etc.).
+            account_id: Optional account ID (forces V1).
+            api_version: Override the resource-level API version.
+
+        Returns:
+            Paginated orders response.
+        """
+        version = _resolve_version(api_version, self._api_version, account_id)
+        return self._http.request(
+            _GET,
+            _list_orders_path(portfolio_id, "open", version, account_id),
+            response_model=OrdersModel,
+            query_params=_build_list_params(filters),
+        )
+
+    def get_executed_orders(
+        self,
+        portfolio_id: str,
+        filters: OrderListFilters,
+        account_id: Optional[str] = None,
+        api_version: Optional[ApiVersion] = None,
+    ) -> OrdersModel:
+        """List executed orders for a portfolio.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            filters: Query filters (direction, states, pagination, etc.).
+            account_id: Optional account ID (forces V1).
+            api_version: Override the resource-level API version.
+
+        Returns:
+            Paginated orders response.
+        """
+        version = _resolve_version(api_version, self._api_version, account_id)
+        return self._http.request(
+            _GET,
+            _list_orders_path(portfolio_id, "executed", version, account_id),
+            response_model=OrdersModel,
+            query_params=_build_list_params(filters),
+        )
+
+    def get_open_and_executed_orders(
+        self,
+        portfolio_id: str,
+        filters: OrderListFilters,
+        account_id: Optional[str] = None,
+        api_version: Optional[ApiVersion] = None,
+    ) -> OrdersModel:
+        """List all orders (open and executed) for a portfolio.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            filters: Query filters (direction, states, pagination, etc.).
+            account_id: Optional account ID (forces V1).
+            api_version: Override the resource-level API version.
+
+        Returns:
+            Paginated orders response.
+        """
+        version = _resolve_version(api_version, self._api_version, account_id)
+        return self._http.request(
+            _GET,
+            _list_orders_path(portfolio_id, "all", version, account_id),
+            response_model=OrdersModel,
+            query_params=_build_list_params(filters),
         )
 
     def create_basic_order(
@@ -149,10 +351,12 @@ class AsyncOrders:
         http: AsyncHttpClient,
         two_factor: Optional[AsyncTwoFactorClient] = None,
         bearer_token_source: Optional[_AsyncTokenSource] = None,
+        api_version: ApiVersion = ApiVersion.V2,
     ) -> None:
         self._http = http
         self._two_factor = two_factor
         self._bearer_token_source = bearer_token_source
+        self._api_version = api_version
 
     async def calculate_order(
         self,
@@ -194,6 +398,106 @@ class AsyncOrders:
             _calculate_realtime_path(portfolio_id),
             response_model=CalculationRealtimeResponse,
             json_body=_serialize(request),
+        )
+
+    async def get_order(
+        self,
+        portfolio_id: str,
+        order_number: str,
+        account_id: Optional[str] = None,
+    ) -> OrdersModel:
+        """Retrieve a specific order by number.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_number: The order number to retrieve.
+            account_id: Optional account ID to scope the request.
+
+        Returns:
+            Orders wrapper (may contain multiple entries for partial executions).
+        """
+        return await self._http.request(
+            _GET,
+            _get_order_path(portfolio_id, order_number, account_id),
+            response_model=OrdersModel,
+        )
+
+    async def get_open_orders(
+        self,
+        portfolio_id: str,
+        filters: OrderListFilters,
+        account_id: Optional[str] = None,
+        api_version: Optional[ApiVersion] = None,
+    ) -> OrdersModel:
+        """List open orders for a portfolio.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            filters: Query filters (direction, states, pagination, etc.).
+            account_id: Optional account ID (forces V1).
+            api_version: Override the resource-level API version.
+
+        Returns:
+            Paginated orders response.
+        """
+        version = _resolve_version(api_version, self._api_version, account_id)
+        return await self._http.request(
+            _GET,
+            _list_orders_path(portfolio_id, "open", version, account_id),
+            response_model=OrdersModel,
+            query_params=_build_list_params(filters),
+        )
+
+    async def get_executed_orders(
+        self,
+        portfolio_id: str,
+        filters: OrderListFilters,
+        account_id: Optional[str] = None,
+        api_version: Optional[ApiVersion] = None,
+    ) -> OrdersModel:
+        """List executed orders for a portfolio.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            filters: Query filters (direction, states, pagination, etc.).
+            account_id: Optional account ID (forces V1).
+            api_version: Override the resource-level API version.
+
+        Returns:
+            Paginated orders response.
+        """
+        version = _resolve_version(api_version, self._api_version, account_id)
+        return await self._http.request(
+            _GET,
+            _list_orders_path(portfolio_id, "executed", version, account_id),
+            response_model=OrdersModel,
+            query_params=_build_list_params(filters),
+        )
+
+    async def get_open_and_executed_orders(
+        self,
+        portfolio_id: str,
+        filters: OrderListFilters,
+        account_id: Optional[str] = None,
+        api_version: Optional[ApiVersion] = None,
+    ) -> OrdersModel:
+        """List all orders (open and executed) for a portfolio.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            filters: Query filters (direction, states, pagination, etc.).
+            account_id: Optional account ID (forces V1).
+            api_version: Override the resource-level API version.
+
+        Returns:
+            Paginated orders response.
+        """
+        version = _resolve_version(api_version, self._api_version, account_id)
+        return await self._http.request(
+            _GET,
+            _list_orders_path(portfolio_id, "all", version, account_id),
+            response_model=OrdersModel,
+            query_params=_build_list_params(filters),
         )
 
     async def create_basic_order(

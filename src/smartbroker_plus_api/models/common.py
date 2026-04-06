@@ -148,6 +148,21 @@ class SortDirection(str, Enum):
     DESC = "DESC"
 
 
+class OrderDirectionFilter(str, Enum):
+    """Filter for order direction on list endpoints."""
+
+    BUY = "BUY"
+    SELL = "SELL"
+    ALL = "ALL"
+
+
+class ApiVersion(str, Enum):
+    """API version for versioned endpoints."""
+
+    V1 = "v1"
+    V2 = "v2"
+
+
 class ProblemDetail(BaseModel):
     """RFC 9457 Problem Detail for HTTP API error responses."""
 

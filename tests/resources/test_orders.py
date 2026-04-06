@@ -1,5 +1,6 @@
 """Tests for the Orders resource."""
 
+from datetime import date
 from typing import cast
 
 import httpx
@@ -13,17 +14,26 @@ from smartbroker_plus_api.exceptions import (
     OrderRejectedError,
     TwoFactorError,
 )
-from smartbroker_plus_api.models.common import OrderDirection, OrderModel
+from smartbroker_plus_api.models.common import (
+    ApiVersion,
+    OrderDirection,
+    OrderDirectionFilter,
+    OrderModel,
+    OrderState,
+    SortDirection,
+)
 from smartbroker_plus_api.models.orders import (
     CalculatedOrder,
     CalculationRealtimeResponse,
     CalculationResponse,
     Order,
     OrderRequest,
+    Orders,
     RealtimeOrderRequest,
 )
 from smartbroker_plus_api.resources.orders import (
     AsyncOrders,
+    OrderListFilters,
     Orders as OrdersResource,
 )
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
@@ -601,3 +611,478 @@ class TestPortfolioIdPathSafety:
         from smartbroker_plus_api.resources.orders import _validate_path_segment
 
         assert _validate_path_segment(good_id, "portfolio_id") == good_id
+
+
+# ---------------------------------------------------------------------------
+# Fixtures for list / get tests
+# ---------------------------------------------------------------------------
+
+
+def _orders_response_json() -> dict[str, object]:
+    return {
+        "items": [_order_response_json()],
+        "size": 1,
+        "total": 1,
+    }
+
+
+def _orders_with_summaries_json() -> dict[str, object]:
+    return {
+        "items": [_order_response_json()],
+        "partialExecutionSummaries": {"ORD-001": _order_response_json()},
+        "size": 1,
+        "total": 1,
+    }
+
+
+def _default_headers() -> dict[str, str]:
+    return {"Authorization": "Bearer tok", "X-API-KEY": "key"}
+
+
+def _sync_resource(
+    raw: httpx.Client,
+    api_version: ApiVersion = ApiVersion.V2,
+) -> OrdersResource:
+    return OrdersResource(
+        HttpClient(client=raw, api_key="key", bearer_token="tok"),
+        api_version=api_version,
+    )
+
+
+def _async_resource(
+    raw: httpx.AsyncClient,
+    api_version: ApiVersion = ApiVersion.V2,
+) -> AsyncOrders:
+    return AsyncOrders(
+        AsyncHttpClient(client=raw, api_key="key", bearer_token="tok"),
+        api_version=api_version,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Sync — get_order
+# ---------------------------------------------------------------------------
+
+
+class TestGetOrderSync:
+    """Sync get_order calls correct path and returns Orders model."""
+
+    def test_calls_correct_path(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        _sync_resource(raw).get_order("P-1", "ORD-001")
+
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        )
+
+    def test_returns_orders_model(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(...).thenReturn(_make_response(_orders_response_json()))
+
+        result = _sync_resource(raw).get_order("P-1", "ORD-001")
+
+        assert isinstance(result, Orders)
+        assert len(result.items) == 1
+        assert result.items[0].number == "ORD-001"
+
+    def test_account_scoped_calls_correct_path(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        _sync_resource(raw).get_order("P-1", "ORD-001", account_id="ACC-99")
+
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        )
+
+    def test_validates_order_number(self) -> None:
+        raw = mock(httpx.Client)
+        with pytest.raises(ValueError, match="invalid characters"):
+            _sync_resource(raw).get_order("P-1", "../evil")
+
+
+# ---------------------------------------------------------------------------
+# Sync — get_open_orders
+# ---------------------------------------------------------------------------
+
+
+# ---------------------------------------------------------------------------
+# Shared table for list endpoint parametrization
+# ---------------------------------------------------------------------------
+
+_LIST_SEGMENTS = (
+    pytest.param("open", "get_open_orders", id="open"),
+    pytest.param("executed", "get_executed_orders", id="executed"),
+    pytest.param("all", "get_open_and_executed_orders", id="all"),
+)
+
+
+# ---------------------------------------------------------------------------
+# Sync — list endpoints (parametrized by segment)
+# ---------------------------------------------------------------------------
+
+
+class TestListOrdersSyncRouting:
+    """Sync list endpoints: path and version routing across all segments."""
+
+    @pytest.mark.parametrize(("segment", "method_name"), _LIST_SEGMENTS)
+    def test_v2_path(self, segment: str, method_name: str) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            f"/v2/portfolios/P-1/orders/{segment}",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        method = getattr(_sync_resource(raw), method_name)
+        result = method(
+            "P-1",
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+
+        assert isinstance(result, Orders)
+
+    @pytest.mark.parametrize(("segment", "method_name"), _LIST_SEGMENTS)
+    def test_account_scoped_forces_v1(self, segment: str, method_name: str) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            f"/v1/portfolios/P-1/account/ACC-99/orders/{segment}",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        method = getattr(_sync_resource(raw), method_name)
+        method(
+            "P-1",
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+            account_id="ACC-99",
+        )
+
+        verify(raw).request(
+            "GET",
+            f"/v1/portfolios/P-1/account/ACC-99/orders/{segment}",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        )
+
+
+class TestGetOpenOrdersSync:
+    """Sync get_open_orders: detailed query params, versioning, model tests."""
+
+    def test_returns_partial_execution_summaries(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/v2/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(_make_response(_orders_with_summaries_json()))
+
+        result = _sync_resource(raw).get_open_orders(
+            "P-1",
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+
+        assert isinstance(result, Orders)
+        assert result.partial_execution_summaries is not None
+
+    def test_v1_path_override(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "BUY"},
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        _sync_resource(raw).get_open_orders(
+            "P-1",
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.BUY),
+            api_version=ApiVersion.V1,
+        )
+
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "BUY"},
+        )
+
+    def test_resource_level_v1_default(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        _sync_resource(raw, api_version=ApiVersion.V1).get_open_orders(
+            "P-1",
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        )
+
+    def test_all_query_params_passed(self) -> None:
+        raw = mock(httpx.Client)
+        expected_params = {
+            "orderDirection": "SELL",
+            "orderStates": ["OPEN", "EXECUTED"],
+            "number": "ORD-001",
+            "isin": "US67066G1040",
+            "exchange": "NAD",
+            "from": "2026-01-01",
+            "to": "2026-03-31",
+            "pageOffset": "0",
+            "pageSize": "20",
+            "sortDirection": "DESC",
+            "sortColumns": ["creationDateTime", "number"],
+        }
+        when(raw).request(
+            "GET",
+            "/v2/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params=expected_params,
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        _sync_resource(raw).get_open_orders(
+            "P-1",
+            filters=OrderListFilters(
+                order_direction=OrderDirectionFilter.SELL,
+                order_states=[OrderState.OPEN, OrderState.EXECUTED],
+                number="ORD-001",
+                isin="US67066G1040",
+                exchange="NAD",
+                from_date=date(2026, 1, 1),
+                to_date=date(2026, 3, 31),
+                page_offset=0,
+                page_size=20,
+                sort_direction=SortDirection.DESC,
+                sort_columns=["creationDateTime", "number"],
+            ),
+        )
+
+        verify(raw).request(
+            "GET",
+            "/v2/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params=expected_params,
+        )
+
+    def test_none_optional_params_omitted(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/v2/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        _sync_resource(raw).get_open_orders(
+            "P-1",
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+
+        verify(raw).request(
+            "GET",
+            "/v2/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        )
+
+
+# ---------------------------------------------------------------------------
+# Async — get_order
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+class TestGetOrderAsync:
+    """Async get_order mirrors sync behavior."""
+
+    async def test_calls_correct_path(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
+
+        result = await _async_resource(raw).get_order("P-1", "ORD-001")
+
+        assert isinstance(result, Orders)
+        assert result.items[0].number == "ORD-001"
+
+    async def test_account_scoped(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
+
+        await _async_resource(raw).get_order("P-1", "ORD-001", account_id="ACC-99")
+
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Async — list endpoints (parametrized by segment)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+class TestListOrdersAsyncRouting:
+    """Async list endpoints: path and version routing across all segments."""
+
+    @pytest.mark.parametrize(("segment", "method_name"), _LIST_SEGMENTS)
+    async def test_v2_path(self, segment: str, method_name: str) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            f"/v2/portfolios/P-1/orders/{segment}",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
+
+        method = getattr(_async_resource(raw), method_name)
+        result = await method(
+            "P-1",
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+
+        assert isinstance(result, Orders)
+
+    @pytest.mark.parametrize(("segment", "method_name"), _LIST_SEGMENTS)
+    async def test_account_scoped_forces_v1(
+        self, segment: str, method_name: str
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            f"/v1/portfolios/P-1/account/ACC-99/orders/{segment}",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
+
+        method = getattr(_async_resource(raw), method_name)
+        await method(
+            "P-1",
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+            account_id="ACC-99",
+        )
+
+        verify(raw).request(
+            "GET",
+            f"/v1/portfolios/P-1/account/ACC-99/orders/{segment}",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        )
+
+
+@pytest.mark.asyncio
+class TestGetOpenOrdersAsync:
+    """Async get_open_orders: detailed query params tests."""
+
+    async def test_all_query_params(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        expected_params = {
+            "orderDirection": "SELL",
+            "orderStates": ["OPEN"],
+            "number": "ORD-001",
+            "isin": "US67066G1040",
+            "exchange": "NAD",
+            "from": "2026-01-01",
+            "to": "2026-03-31",
+            "pageOffset": "0",
+            "pageSize": "10",
+            "sortDirection": "ASC",
+            "sortColumns": ["number"],
+        }
+        when(raw).request(
+            "GET",
+            "/v2/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params=expected_params,
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
+
+        await _async_resource(raw).get_open_orders(
+            "P-1",
+            filters=OrderListFilters(
+                order_direction=OrderDirectionFilter.SELL,
+                order_states=[OrderState.OPEN],
+                number="ORD-001",
+                isin="US67066G1040",
+                exchange="NAD",
+                from_date=date(2026, 1, 1),
+                to_date=date(2026, 3, 31),
+                page_offset=0,
+                page_size=10,
+                sort_direction=SortDirection.ASC,
+                sort_columns=["number"],
+            ),
+        )
+
+        verify(raw).request(
+            "GET",
+            "/v2/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params=expected_params,
+        )

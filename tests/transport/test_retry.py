@@ -30,6 +30,37 @@ class TestPassThrough:
 
         assert result is expected
 
+    def test_list_valued_query_params_pass_through(self) -> None:
+        inner = mock(HttpClient)
+        expected = _SampleModel(name="ok", value=1)
+        list_params = {"states": ["OPEN", "EXECUTED"]}
+        when(inner).request(
+            "GET",
+            "/api/items",
+            response_model=_SampleModel,
+            json_body=None,
+            query_params=list_params,
+            headers=None,
+        ).thenReturn(expected)
+
+        client = make_retry_client(inner)
+        result = client.request(
+            "GET",
+            "/api/items",
+            response_model=_SampleModel,
+            query_params=list_params,
+        )
+
+        assert result is expected
+        verify(inner).request(
+            "GET",
+            "/api/items",
+            response_model=_SampleModel,
+            json_body=None,
+            query_params=list_params,
+            headers=None,
+        )
+
 
 class TestRetryOnServerError:
     def test_retries_on_server_error_then_succeeds(self) -> None:

@@ -12,6 +12,7 @@ from smartbroker_plus_api.transport.http_client import (
     AsyncHttpClient,
     HttpClient,
     ModelT,
+    QueryParams,
 )
 
 _RETRYABLE_EXCEPTIONS = (ServerError, httpx.ConnectError, httpx.TimeoutException)
@@ -56,7 +57,7 @@ class RetryHttpClient:
         *,
         response_model: type[ModelT],
         json_body: Optional[object] = None,
-        query_params: Optional[dict[str, str]] = None,
+        query_params: QueryParams = None,
         headers: Optional[dict[str, str]] = None,
     ) -> ModelT:
         """Send a request with automatic retries on transient failures.
@@ -120,7 +121,7 @@ class AsyncRetryHttpClient:
         *,
         response_model: type[ModelT],
         json_body: Optional[object] = None,
-        query_params: Optional[dict[str, str]] = None,
+        query_params: QueryParams = None,
         headers: Optional[dict[str, str]] = None,
     ) -> ModelT:
         """Send an async request with automatic retries on transient failures.

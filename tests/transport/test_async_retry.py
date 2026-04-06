@@ -32,6 +32,37 @@ class TestAsyncPassThrough:
 
         assert result is expected
 
+    async def test_list_valued_query_params_pass_through(self) -> None:
+        inner = mock(AsyncHttpClient)
+        expected = _SampleModel(name="ok", value=1)
+        list_params = {"states": ["OPEN", "EXECUTED"]}
+        when(inner).request(
+            "GET",
+            "/api/items",
+            response_model=_SampleModel,
+            json_body=None,
+            query_params=list_params,
+            headers=None,
+        ).thenReturn(async_future(expected))
+
+        client = make_async_retry_client(inner)
+        result = await client.request(
+            "GET",
+            "/api/items",
+            response_model=_SampleModel,
+            query_params=list_params,
+        )
+
+        assert result is expected
+        verify(inner).request(
+            "GET",
+            "/api/items",
+            response_model=_SampleModel,
+            json_body=None,
+            query_params=list_params,
+            headers=None,
+        )
+
 
 @pytest.mark.asyncio
 class TestAsyncRetryOnServerError:

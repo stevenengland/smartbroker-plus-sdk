@@ -162,6 +162,32 @@ class TestAsyncRequestParameters:
             params=None,
         )
 
+    async def test_passes_list_valued_query_params(self) -> None:
+        response = httpx.Response(
+            200,
+            json={"name": "test", "value": 1},
+            request=httpx.Request("GET", "http://test/api/items"),
+        )
+        raw_client = mock(httpx.AsyncClient)
+        when(raw_client).request(...).thenReturn(async_future(response))
+
+        list_params = {"status": ["OPEN", "EXECUTED"], "tag": ["a", "b"]}
+        client = AsyncHttpClient(client=raw_client, api_key="k", bearer_token="t")
+        await client.request(
+            "GET",
+            "/api/items",
+            response_model=_SampleModel,
+            query_params=list_params,
+        )
+
+        verify(raw_client).request(
+            "GET",
+            "/api/items",
+            headers=any_arg(),
+            json=None,
+            params=list_params,
+        )
+
 
 @pytest.mark.asyncio
 class TestAsyncRequestList:
