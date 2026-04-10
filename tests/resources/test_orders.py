@@ -11,6 +11,7 @@ from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactor
 from smartbroker_plus_api.exceptions import (
     BuyingPowerExceededError,
     InsufficientBalanceError,
+    NotFoundError,
     OrderRejectedError,
     TwoFactorError,
 )
@@ -43,7 +44,9 @@ _API_KEY = "key"
 _BEARER = "tok"
 _TWO_FA_TOKEN_ID = "2fa-token-id"
 _PORTFOLIO = "P-1"
+_ORDER_NUMBER = "ORD-001"
 _CREATE_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/create/basic"
+_CANCEL_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}"
 
 
 def _make_response(json_body: object) -> httpx.Response:
@@ -51,6 +54,21 @@ def _make_response(json_body: object) -> httpx.Response:
         200,
         json=json_body,
         request=httpx.Request("POST", "http://test/"),
+    )
+
+
+def _make_void_response(status_code: int = 200) -> httpx.Response:
+    return httpx.Response(
+        status_code,
+        request=httpx.Request("DELETE", "http://test/"),
+    )
+
+
+def _make_not_found_response() -> httpx.Response:
+    return httpx.Response(
+        404,
+        json={"status": 404, "title": "Not found"},
+        request=httpx.Request("DELETE", "http://test/"),
     )
 
 
@@ -358,25 +376,116 @@ class TestCreateBasicOrderSync:
         with pytest.raises(expected_exception):
             resource.create_basic_order(_PORTFOLIO, _calculated_order())
 
-    def test_raises_when_two_factor_not_configured(self) -> None:
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            pytest.param(
+                {"bearer_token_source": lambda: _BEARER}, id="missing-two-factor"
+            ),
+            pytest.param(
+                {"two_factor": mock(TwoFactorClient)}, id="missing-bearer-source"
+            ),
+        ],
+    )
+    def test_raises_when_2fa_config_incomplete(self, kwargs: dict[str, object]) -> None:
         resource = OrdersResource(
             HttpClient(
                 client=mock(httpx.Client), api_key=_API_KEY, bearer_token=_BEARER
             ),
-            bearer_token_source=lambda: _BEARER,
+            **kwargs,
         )
         with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
             resource.create_basic_order(_PORTFOLIO, _calculated_order())
 
-    def test_raises_when_bearer_source_not_configured(self) -> None:
+
+# ---------------------------------------------------------------------------
+# Sync — cancel_order
+# ---------------------------------------------------------------------------
+
+
+class TestCancelOrderSync:
+    """Sync cancel_order acquires 2FA token and sends DELETE."""
+
+    def test_cancels_order_with_2fa_token_header(self) -> None:
+        raw = mock(httpx.Client)
+        two_fa = mock(TwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
+        when(raw).request(
+            "DELETE",
+            _CANCEL_PATH,
+            headers=_create_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(_make_void_response())
+
+        resource = _sync_create_resource(raw, two_fa)
+        result = resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
+
+        assert result is None
+        verify(raw).request(
+            "DELETE",
+            _CANCEL_PATH,
+            headers=_create_headers(),
+            json=None,
+            params=None,
+        )
+
+    def test_2fa_failure_propagates(self) -> None:
+        raw = mock(httpx.Client)
+        two_fa = mock(TwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenRaise(
+            TwoFactorError("2FA approval timed out")
+        )
+
+        resource = _sync_create_resource(raw, two_fa)
+        with pytest.raises(TwoFactorError, match="timed out"):
+            resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
+
+    def test_not_found_raises(self) -> None:
+        raw = mock(httpx.Client)
+        two_fa = mock(TwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
+        when(raw).request(
+            "DELETE",
+            _CANCEL_PATH,
+            headers=_create_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(_make_not_found_response())
+
+        resource = _sync_create_resource(raw, two_fa)
+        with pytest.raises(NotFoundError):
+            resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            pytest.param(
+                {"bearer_token_source": lambda: _BEARER}, id="missing-two-factor"
+            ),
+            pytest.param(
+                {"two_factor": mock(TwoFactorClient)}, id="missing-bearer-source"
+            ),
+        ],
+    )
+    def test_raises_when_2fa_config_incomplete(self, kwargs: dict[str, object]) -> None:
         resource = OrdersResource(
             HttpClient(
                 client=mock(httpx.Client), api_key=_API_KEY, bearer_token=_BEARER
             ),
-            two_factor=mock(TwoFactorClient),
+            **kwargs,
         )
         with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
-            resource.create_basic_order(_PORTFOLIO, _calculated_order())
+            resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
+
+    def test_validates_order_number(self) -> None:
+        raw = mock(httpx.Client)
+        two_fa = mock(TwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
+
+        resource = _sync_create_resource(raw, two_fa)
+        with pytest.raises(ValueError, match="invalid characters"):
+            resource.cancel_order(_PORTFOLIO, "../evil")
 
 
 # ---------------------------------------------------------------------------
@@ -560,23 +669,149 @@ class TestCreateBasicOrderAsync:
         with pytest.raises(expected_exception):
             await resource.create_basic_order(_PORTFOLIO, _calculated_order())
 
-    async def test_raises_when_two_factor_not_configured(self) -> None:
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            pytest.param(
+                {"bearer_token_source": lambda: _BEARER}, id="missing-two-factor"
+            ),
+            pytest.param(
+                {"two_factor": mock(AsyncTwoFactorClient)}, id="missing-bearer-source"
+            ),
+        ],
+    )
+    async def test_raises_when_2fa_config_incomplete(
+        self, kwargs: dict[str, object]
+    ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         resource = AsyncOrders(
             AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
-            bearer_token_source=lambda: _BEARER,
+            **kwargs,
         )
         with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
             await resource.create_basic_order(_PORTFOLIO, _calculated_order())
 
-    async def test_raises_when_bearer_source_not_configured(self) -> None:
+
+# ---------------------------------------------------------------------------
+# Async — cancel_order
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+class TestCancelOrderAsync:
+    """Async cancel_order acquires 2FA token and sends DELETE."""
+
+    async def test_cancels_order_with_2fa_token_header(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "DELETE",
+            _CANCEL_PATH,
+            headers=_create_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(async_future(_make_void_response()))
+
+        resource = _async_create_resource(raw, two_fa)
+        result = await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
+
+        assert result is None
+        verify(raw).request(
+            "DELETE",
+            _CANCEL_PATH,
+            headers=_create_headers(),
+            json=None,
+            params=None,
+        )
+
+    async def test_cancels_order_with_awaitable_bearer_source(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "DELETE",
+            _CANCEL_PATH,
+            headers=_create_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(async_future(_make_void_response()))
+
+        async def _async_bearer() -> str:
+            return _BEARER
+
+        resource = _async_create_resource(
+            raw, two_fa, bearer_token_source=_async_bearer
+        )
+        result = await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
+
+        assert result is None
+
+    async def test_2fa_failure_propagates(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenRaise(
+            TwoFactorError("2FA approval timed out")
+        )
+
+        resource = _async_create_resource(raw, two_fa)
+        with pytest.raises(TwoFactorError, match="timed out"):
+            await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
+
+    async def test_not_found_raises(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "DELETE",
+            _CANCEL_PATH,
+            headers=_create_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(async_future(_make_not_found_response()))
+
+        resource = _async_create_resource(raw, two_fa)
+        with pytest.raises(NotFoundError):
+            await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            pytest.param(
+                {"bearer_token_source": lambda: _BEARER}, id="missing-two-factor"
+            ),
+            pytest.param(
+                {"two_factor": mock(AsyncTwoFactorClient)}, id="missing-bearer-source"
+            ),
+        ],
+    )
+    async def test_raises_when_2fa_config_incomplete(
+        self, kwargs: dict[str, object]
+    ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         resource = AsyncOrders(
             AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
-            two_factor=mock(AsyncTwoFactorClient),
+            **kwargs,
         )
         with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
-            await resource.create_basic_order(_PORTFOLIO, _calculated_order())
+            await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
+
+    async def test_validates_order_number(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+
+        resource = _async_create_resource(raw, two_fa)
+        with pytest.raises(ValueError, match="invalid characters"):
+            await resource.cancel_order(_PORTFOLIO, "../evil")
 
 
 # ---------------------------------------------------------------------------

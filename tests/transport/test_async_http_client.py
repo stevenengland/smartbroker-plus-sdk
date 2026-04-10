@@ -8,6 +8,7 @@ from mockito import mock, verify, when
 from smartbroker_plus_api.exceptions import (
     AuthenticationError,
     BuyingPowerExceededError,
+    NotFoundError,
     ServerError,
 )
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient
@@ -186,6 +187,111 @@ class TestAsyncRequestParameters:
             headers=any_arg(),
             json=None,
             params=list_params,
+        )
+
+
+@pytest.mark.asyncio
+class TestAsyncRequestVoid:
+    """AsyncHttpClient.request_void sends request without deserializing."""
+
+    @pytest.mark.parametrize(
+        "status_code",
+        [pytest.param(200, id="200-ok"), pytest.param(204, id="204-no-content")],
+    )
+    async def test_succeeds_on_2xx(self, status_code: int) -> None:
+        response = httpx.Response(
+            status_code,
+            request=httpx.Request("DELETE", "http://test/api/items/1"),
+        )
+        raw_client = mock(httpx.AsyncClient)
+        when(raw_client).request(...).thenReturn(async_future(response))
+
+        client = AsyncHttpClient(
+            client=raw_client,
+            api_key="my-key",
+            bearer_token="my-token",
+        )
+        result = await client.request_void("DELETE", "/api/items/1")
+
+        assert result is None
+
+    async def test_sends_request_with_headers(self) -> None:
+        response = httpx.Response(
+            200,
+            request=httpx.Request("DELETE", "http://test/api/items/1"),
+        )
+        raw_client = mock(httpx.AsyncClient)
+        when(raw_client).request(
+            "DELETE",
+            "/api/items/1",
+            headers={
+                "Authorization": "Bearer my-token",
+                "X-API-KEY": "my-key",
+            },
+            json=None,
+            params=None,
+        ).thenReturn(async_future(response))
+
+        client = AsyncHttpClient(
+            client=raw_client,
+            api_key="my-key",
+            bearer_token="my-token",
+        )
+        result = await client.request_void("DELETE", "/api/items/1")
+
+        assert result is None
+        verify(raw_client).request(
+            "DELETE",
+            "/api/items/1",
+            headers={
+                "Authorization": "Bearer my-token",
+                "X-API-KEY": "my-key",
+            },
+            json=None,
+            params=None,
+        )
+
+    async def test_raises_error_on_failure(self) -> None:
+        response = httpx.Response(
+            404,
+            json={"status": 404, "title": "Not Found"},
+            request=httpx.Request("DELETE", "http://test/api/items/1"),
+        )
+        raw_client = mock_async_client(response)
+
+        client = AsyncHttpClient(client=raw_client, api_key="k", bearer_token="t")
+        with pytest.raises(NotFoundError):
+            await client.request_void("DELETE", "/api/items/1")
+
+    async def test_merges_extra_headers(self) -> None:
+        response = httpx.Response(
+            200,
+            request=httpx.Request("DELETE", "http://test/api/items/1"),
+        )
+        raw_client = mock(httpx.AsyncClient)
+        when(raw_client).request(...).thenReturn(async_future(response))
+
+        client = AsyncHttpClient(
+            client=raw_client,
+            api_key="my-key",
+            bearer_token="my-token",
+        )
+        await client.request_void(
+            "DELETE",
+            "/api/items/1",
+            headers={"X-2FA-TOKEN": "2fa-id"},
+        )
+
+        verify(raw_client).request(
+            "DELETE",
+            "/api/items/1",
+            headers={
+                "Authorization": "Bearer my-token",
+                "X-API-KEY": "my-key",
+                "X-2FA-TOKEN": "2fa-id",
+            },
+            json=None,
+            params=None,
         )
 
 

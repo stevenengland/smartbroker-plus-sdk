@@ -374,6 +374,111 @@ class TestRequestList:
             )
 
 
+class TestRequestVoid:
+    """HttpClient.request_void sends request without deserializing."""
+
+    @pytest.mark.parametrize(
+        "status_code",
+        [pytest.param(200, id="200-ok"), pytest.param(204, id="204-no-content")],
+    )
+    def test_succeeds_on_2xx(self, status_code: int) -> None:
+        raw_client = mock(httpx.Client)
+        response = httpx.Response(
+            status_code,
+            request=httpx.Request("DELETE", "http://test/api/items/1"),
+        )
+        when(raw_client).request(...).thenReturn(response)
+
+        client = HttpClient(
+            client=raw_client,
+            api_key="my-key",
+            bearer_token="my-token",
+        )
+        result = client.request_void("DELETE", "/api/items/1")
+
+        assert result is None
+
+    def test_sends_request_with_headers(self) -> None:
+        raw_client = mock(httpx.Client)
+        response = httpx.Response(
+            200,
+            request=httpx.Request("DELETE", "http://test/api/items/1"),
+        )
+        when(raw_client).request(
+            "DELETE",
+            "/api/items/1",
+            headers={
+                "Authorization": "Bearer my-token",
+                "X-API-KEY": "my-key",
+            },
+            json=None,
+            params=None,
+        ).thenReturn(response)
+
+        client = HttpClient(
+            client=raw_client,
+            api_key="my-key",
+            bearer_token="my-token",
+        )
+        result = client.request_void("DELETE", "/api/items/1")
+
+        assert result is None
+        verify(raw_client).request(
+            "DELETE",
+            "/api/items/1",
+            headers={
+                "Authorization": "Bearer my-token",
+                "X-API-KEY": "my-key",
+            },
+            json=None,
+            params=None,
+        )
+
+    def test_raises_error_on_failure(self) -> None:
+        raw_client = mock(httpx.Client)
+        response = httpx.Response(
+            404,
+            json={"status": 404, "title": "Not Found"},
+            request=httpx.Request("DELETE", "http://test/api/items/1"),
+        )
+        when(raw_client).request(...).thenReturn(response)
+
+        client = HttpClient(client=raw_client, api_key="k", bearer_token="t")
+        with pytest.raises(NotFoundError):
+            client.request_void("DELETE", "/api/items/1")
+
+    def test_merges_extra_headers(self) -> None:
+        raw_client = mock(httpx.Client)
+        response = httpx.Response(
+            200,
+            request=httpx.Request("DELETE", "http://test/api/items/1"),
+        )
+        when(raw_client).request(...).thenReturn(response)
+
+        client = HttpClient(
+            client=raw_client,
+            api_key="my-key",
+            bearer_token="my-token",
+        )
+        client.request_void(
+            "DELETE",
+            "/api/items/1",
+            headers={"X-2FA-TOKEN": "2fa-id"},
+        )
+
+        verify(raw_client).request(
+            "DELETE",
+            "/api/items/1",
+            headers={
+                "Authorization": "Bearer my-token",
+                "X-API-KEY": "my-key",
+                "X-2FA-TOKEN": "2fa-id",
+            },
+            json=None,
+            params=None,
+        )
+
+
 class TestBearerTokenCallable:
     """HttpClient resolves callable bearer tokens dynamically."""
 

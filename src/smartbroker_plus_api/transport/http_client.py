@@ -181,6 +181,38 @@ class HttpClient:
             _raise_for_error_response(response)
         return _deserialize(response, response_model)
 
+    def request_void(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: Optional[dict[str, str]] = None,
+    ) -> None:
+        """Send an HTTP request that expects no response body.
+
+        Args:
+            method: HTTP method (DELETE, etc.).
+            path: URL path relative to the base URL.
+            headers: Extra headers to merge with auth headers.
+
+        Raises:
+            SmartbrokerApiError: On any HTTP error response.
+        """
+        merged_headers = _build_headers(
+            self.bearer_token,
+            self._api_key,
+            headers,
+        )
+        response = self._client.request(
+            method,
+            path,
+            headers=merged_headers,
+            json=None,
+            params=None,
+        )
+        if response.is_error:
+            _raise_for_error_response(response)
+
     def request_list(
         self,
         method: str,
@@ -295,6 +327,39 @@ class AsyncHttpClient:
         if response.is_error:
             _raise_for_error_response(response)
         return _deserialize(response, response_model)
+
+    async def request_void(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: Optional[dict[str, str]] = None,
+    ) -> None:
+        """Send an async HTTP request that expects no response body.
+
+        Args:
+            method: HTTP method (DELETE, etc.).
+            path: URL path relative to the base URL.
+            headers: Extra headers to merge with auth headers.
+
+        Raises:
+            SmartbrokerApiError: On any HTTP error response.
+        """
+        bearer = await self._resolve_bearer_token()
+        merged_headers = _build_headers(
+            bearer,
+            self._api_key,
+            headers,
+        )
+        response = await self._client.request(
+            method,
+            path,
+            headers=merged_headers,
+            json=None,
+            params=None,
+        )
+        if response.is_error:
+            _raise_for_error_response(response)
 
     async def request_list(
         self,

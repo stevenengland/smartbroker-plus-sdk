@@ -26,9 +26,11 @@ from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClie
 
 _GET = "GET"
 _POST = "POST"
+_DELETE = "DELETE"
 _PATH_SEGMENT_PATTERN = re.compile(r"^[\w\-]+$")
 _TWO_FA_HEADER = "X-2FA-TOKEN"
 _PORTFOLIO_ID_LABEL = "portfolio_id"
+_TWO_FA_REQUIRED_MSG = "2FA client and bearer token source are required"
 
 
 def _validate_path_segment(segment: str, label: str) -> str:
@@ -326,17 +328,43 @@ class Orders:
             TwoFactorError: When 2FA approval fails or times out.
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
-        if self._two_factor is None or self._bearer_token_source is None:
-            raise RuntimeError("2FA client and bearer token source are required")
-        token_id = self._two_factor.acquire_approved_token(
-            self._bearer_token_source(),
-        )
+        token_id = self._require_two_fa_token()
         return self._http.request(
             _POST,
             _create_basic_path(portfolio_id),
             response_model=Order,
             json_body=_serialize_calculated(order_data),
             headers={_TWO_FA_HEADER: token_id},
+        )
+
+    def cancel_order(
+        self,
+        portfolio_id: str,
+        order_number: str,
+    ) -> None:
+        """Cancel an order with transparent 2FA token acquisition.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_number: The order number to cancel.
+
+        Raises:
+            TwoFactorError: When 2FA approval fails or times out.
+            NotFoundError: When the order does not exist.
+            RuntimeError: When 2FA client or bearer token source is not configured.
+        """
+        token_id = self._require_two_fa_token()
+        self._http.request_void(
+            _DELETE,
+            _get_order_path(portfolio_id, order_number),
+            headers={_TWO_FA_HEADER: token_id},
+        )
+
+    def _require_two_fa_token(self) -> str:
+        if self._two_factor is None or self._bearer_token_source is None:
+            raise RuntimeError(_TWO_FA_REQUIRED_MSG)
+        return self._two_factor.acquire_approved_token(
+            self._bearer_token_source(),
         )
 
 
@@ -518,12 +546,7 @@ class AsyncOrders:
             TwoFactorError: When 2FA approval fails or times out.
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
-        if self._two_factor is None or self._bearer_token_source is None:
-            raise RuntimeError("2FA client and bearer token source are required")
-        bearer = self._bearer_token_source()
-        if not isinstance(bearer, str):
-            bearer = await bearer
-        token_id = await self._two_factor.acquire_approved_token(bearer)
+        token_id = await self._require_two_fa_token()
         return await self._http.request(
             _POST,
             _create_basic_path(portfolio_id),
@@ -531,3 +554,34 @@ class AsyncOrders:
             json_body=_serialize_calculated(order_data),
             headers={_TWO_FA_HEADER: token_id},
         )
+
+    async def cancel_order(
+        self,
+        portfolio_id: str,
+        order_number: str,
+    ) -> None:
+        """Cancel an order with transparent 2FA token acquisition.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_number: The order number to cancel.
+
+        Raises:
+            TwoFactorError: When 2FA approval fails or times out.
+            NotFoundError: When the order does not exist.
+            RuntimeError: When 2FA client or bearer token source is not configured.
+        """
+        token_id = await self._require_two_fa_token()
+        await self._http.request_void(
+            _DELETE,
+            _get_order_path(portfolio_id, order_number),
+            headers={_TWO_FA_HEADER: token_id},
+        )
+
+    async def _require_two_fa_token(self) -> str:
+        if self._two_factor is None or self._bearer_token_source is None:
+            raise RuntimeError(_TWO_FA_REQUIRED_MSG)
+        bearer = self._bearer_token_source()
+        if not isinstance(bearer, str):
+            bearer = await bearer
+        return await self._two_factor.acquire_approved_token(bearer)
