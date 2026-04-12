@@ -1,22 +1,13 @@
 """Tradeability resource — check instrument tradeability for a portfolio."""
 
-import re
 from typing import Optional
 
 from smartbroker_plus_api.models.common import ApiVersion
 from smartbroker_plus_api.models.tradeability import Tradeability as _Tradeability
+from smartbroker_plus_api.resources._validation import validate_path_segment
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 
 _GET = "GET"
-_PATH_SEGMENT_PATTERN = re.compile(r"^[\w\-]+$")
-
-
-def _validate_path_segment(segment: str, label: str) -> str:
-    if not _PATH_SEGMENT_PATTERN.match(segment):
-        raise ValueError(
-            f"{label} contains invalid characters: {segment!r}",
-        )
-    return segment
 
 
 def _tradeability_path(
@@ -25,12 +16,12 @@ def _tradeability_path(
     version: ApiVersion,
     account_id: Optional[str] = None,
 ) -> str:
-    _validate_path_segment(portfolio_id, "portfolio_id")
-    _validate_path_segment(isin, "isin")
+    validate_path_segment(portfolio_id, "portfolio_id")
+    validate_path_segment(isin, "isin")
     if version == ApiVersion.V1:
         return f"/v1/portfolios/{portfolio_id}/orders/tradeability"
     if account_id is not None:
-        _validate_path_segment(account_id, "account_id")
+        validate_path_segment(account_id, "account_id")
         return (
             f"/v2/portfolios/{portfolio_id}"
             f"/account/{account_id}/tradeability/{isin}"

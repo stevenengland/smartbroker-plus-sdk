@@ -833,19 +833,19 @@ class TestPortfolioIdPathSafety:
         ],
     )
     def test_rejects_malicious_portfolio_id(self, bad_id: str) -> None:
-        from smartbroker_plus_api.resources.orders import _validate_path_segment
+        from smartbroker_plus_api.resources._validation import validate_path_segment
 
         with pytest.raises(ValueError, match="invalid characters"):
-            _validate_path_segment(bad_id, "portfolio_id")
+            validate_path_segment(bad_id, "portfolio_id")
 
     @pytest.mark.parametrize(
         "good_id",
         ["P-1", "portfolio_123", "ABC", "123"],
     )
     def test_accepts_valid_portfolio_id(self, good_id: str) -> None:
-        from smartbroker_plus_api.resources.orders import _validate_path_segment
+        from smartbroker_plus_api.resources._validation import validate_path_segment
 
-        assert _validate_path_segment(good_id, "portfolio_id") == good_id
+        assert validate_path_segment(good_id, "portfolio_id") == good_id
 
 
 # ---------------------------------------------------------------------------

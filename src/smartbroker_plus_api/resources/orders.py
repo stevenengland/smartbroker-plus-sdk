@@ -1,6 +1,5 @@
 """Orders resource — order calculation, placement, and listing."""
 
-import re
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from datetime import date
@@ -22,37 +21,29 @@ from smartbroker_plus_api.models.orders import (
     Orders as OrdersModel,
     RealtimeOrderRequest,
 )
+from smartbroker_plus_api.resources._validation import validate_path_segment
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 
 _GET = "GET"
 _POST = "POST"
 _DELETE = "DELETE"
-_PATH_SEGMENT_PATTERN = re.compile(r"^[\w\-]+$")
 _TWO_FA_HEADER = "X-2FA-TOKEN"
 _PORTFOLIO_ID_LABEL = "portfolio_id"
 _TWO_FA_REQUIRED_MSG = "2FA client and bearer token source are required"
 
 
-def _validate_path_segment(segment: str, label: str) -> str:
-    if not _PATH_SEGMENT_PATTERN.match(segment):
-        raise ValueError(
-            f"{label} contains invalid characters: {segment!r}",
-        )
-    return segment
-
-
 def _calculate_basic_path(portfolio_id: str) -> str:
-    _validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     return f"/v1/portfolios/{portfolio_id}/orders/calculate/basic"
 
 
 def _calculate_realtime_path(portfolio_id: str) -> str:
-    _validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     return f"/v1/portfolios/{portfolio_id}/orders/calculate/realtime"
 
 
 def _create_basic_path(portfolio_id: str) -> str:
-    _validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     return f"/v1/portfolios/{portfolio_id}/orders/create/basic"
 
 
@@ -69,10 +60,10 @@ def _get_order_path(
     order_number: str,
     account_id: Optional[str] = None,
 ) -> str:
-    _validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    _validate_path_segment(order_number, "order_number")
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    validate_path_segment(order_number, "order_number")
     if account_id is not None:
-        _validate_path_segment(account_id, "account_id")
+        validate_path_segment(account_id, "account_id")
         return (
             f"/v1/portfolios/{portfolio_id}"
             f"/account/{account_id}/orders/{order_number}"
@@ -86,9 +77,9 @@ def _list_orders_path(
     version: ApiVersion,
     account_id: Optional[str] = None,
 ) -> str:
-    _validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     if account_id is not None:
-        _validate_path_segment(account_id, "account_id")
+        validate_path_segment(account_id, "account_id")
         return (
             f"/v1/portfolios/{portfolio_id}" f"/account/{account_id}/orders/{segment}"
         )

@@ -13,6 +13,10 @@ from smartbroker_plus_api.resources.orders import (
     AsyncOrders,
     Orders,
 )
+from smartbroker_plus_api.resources.positions import (
+    AsyncPositions,
+    Positions,
+)
 from smartbroker_plus_api.resources.tradeability import (
     AsyncTradeability,
     Tradeability,
@@ -109,6 +113,15 @@ class TestSmartbrokerClientConstruction:
         )
         assert isinstance(client.orders, Orders)
 
+    def test_exposes_positions_resource(self) -> None:
+        client = SmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=API_KEY,
+            client_id=CLIENT_ID,
+        )
+        assert isinstance(client.positions, Positions)
+
 
 class TestAsyncSmartbrokerClientConstruction:
     """AsyncSmartbrokerClient mirrors sync client construction."""
@@ -158,6 +171,15 @@ class TestAsyncSmartbrokerClientConstruction:
             client_id=CLIENT_ID,
         )
         assert isinstance(client.orders, AsyncOrders)
+
+    def test_exposes_positions_resource(self) -> None:
+        client = AsyncSmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=API_KEY,
+            client_id=CLIENT_ID,
+        )
+        assert isinstance(client.positions, AsyncPositions)
 
 
 class TestSmartbrokerClientAuth:
