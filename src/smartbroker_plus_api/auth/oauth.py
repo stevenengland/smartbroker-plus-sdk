@@ -7,6 +7,7 @@ and challenge generation follows RFC 7636 (S256).
 
 import base64
 import hashlib
+import logging
 import secrets
 import time
 from typing import Optional
@@ -15,6 +16,8 @@ import httpx
 
 from smartbroker_plus_api.exceptions import AuthenticationError
 from smartbroker_plus_api.models.auth import TokenResponse
+
+logger = logging.getLogger(__name__)
 
 _VERIFIER_BYTE_LENGTH = 32
 
@@ -193,6 +196,7 @@ class OAuthClient:
         Raises:
             AuthenticationError: If the token exchange fails.
         """
+        logger.debug("Exchanging authorization code")
         response = self._client.post(
             self._token_url,
             data=_build_exchange_form(
@@ -214,7 +218,9 @@ class OAuthClient:
         Raises:
             AuthenticationError: If no refresh token is stored or refresh fails.
         """
+        logger.debug("Refreshing access token")
         if not self._refresh_token:
+            logger.warning("Refresh attempted without refresh token")
             raise AuthenticationError("No refresh token available")
         response = self._client.post(
             self._token_url,
@@ -232,7 +238,9 @@ class OAuthClient:
         Raises:
             AuthenticationError: If no tokens are stored or logout fails.
         """
+        logger.debug("Logging out")
         if not self._access_token or not self._refresh_token:
+            logger.warning("Logout attempted without tokens")
             raise AuthenticationError("No tokens available for logout")
         response = self._client.post(
             self._logout_url,
@@ -339,6 +347,7 @@ class AsyncOAuthClient:
         Raises:
             AuthenticationError: If the token exchange fails.
         """
+        logger.debug("Exchanging authorization code")
         response = await self._client.post(
             self._token_url,
             data=_build_exchange_form(
@@ -360,7 +369,9 @@ class AsyncOAuthClient:
         Raises:
             AuthenticationError: If no refresh token is stored or refresh fails.
         """
+        logger.debug("Refreshing access token")
         if not self._refresh_token:
+            logger.warning("Refresh attempted without refresh token")
             raise AuthenticationError("No refresh token available")
         response = await self._client.post(
             self._token_url,
@@ -378,7 +389,9 @@ class AsyncOAuthClient:
         Raises:
             AuthenticationError: If no tokens are stored or logout fails.
         """
+        logger.debug("Logging out")
         if not self._access_token or not self._refresh_token:
+            logger.warning("Logout attempted without tokens")
             raise AuthenticationError("No tokens available for logout")
         response = await self._client.post(
             self._logout_url,

@@ -1,11 +1,14 @@
 """Tradeability resource — check instrument tradeability for a portfolio."""
 
+import logging
 from typing import Optional
 
 from smartbroker_plus_api.models.common import ApiVersion
 from smartbroker_plus_api.models.tradeability import Tradeability as _Tradeability
 from smartbroker_plus_api.resources._validation import validate_path_segment
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+
+logger = logging.getLogger(__name__)
 
 _GET = "GET"
 
@@ -96,6 +99,9 @@ class Tradeability:
         Raises:
             ValueError: When account_id is provided with V1.
         """
+        logger.debug(
+            "Checking tradeability for ISIN %s in portfolio %s", isin, portfolio_id
+        )
         version = _resolve_version(api_version, self._api_version)
         _validate_account_version(account_id, version)
         return self._http.request(
@@ -141,6 +147,9 @@ class AsyncTradeability:
         Raises:
             ValueError: When account_id is provided with V1.
         """
+        logger.debug(
+            "Checking tradeability for ISIN %s in portfolio %s", isin, portfolio_id
+        )
         version = _resolve_version(api_version, self._api_version)
         _validate_account_version(account_id, version)
         return await self._http.request(

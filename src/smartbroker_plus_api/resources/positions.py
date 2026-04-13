@@ -1,5 +1,6 @@
 """Positions resource — list portfolio positions."""
 
+import logging
 from dataclasses import dataclass
 from typing import Optional
 
@@ -7,6 +8,8 @@ from smartbroker_plus_api.models.common import SortDirection
 from smartbroker_plus_api.models.positions import Positions as PositionsModel
 from smartbroker_plus_api.resources._validation import validate_path_segment
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+
+logger = logging.getLogger(__name__)
 
 _GET = "GET"
 _PORTFOLIO_ID_LABEL = "portfolio_id"
@@ -71,6 +74,7 @@ class Positions:
         Returns:
             Paginated positions response.
         """
+        logger.debug("Listing positions for portfolio %s", portfolio_id)
         return self._http.request(
             _GET,
             _positions_path(portfolio_id),
@@ -95,6 +99,11 @@ class Positions:
         Returns:
             Paginated positions response.
         """
+        logger.debug(
+            "Listing positions for portfolio %s, account %s",
+            portfolio_id,
+            account_id,
+        )
         return self._http.request(
             _GET,
             _positions_path(portfolio_id, account_id),
@@ -124,6 +133,7 @@ class AsyncPositions:
         Returns:
             Paginated positions response.
         """
+        logger.debug("Listing positions for portfolio %s", portfolio_id)
         return await self._http.request(
             _GET,
             _positions_path(portfolio_id),
@@ -148,6 +158,11 @@ class AsyncPositions:
         Returns:
             Paginated positions response.
         """
+        logger.debug(
+            "Listing positions for portfolio %s, account %s",
+            portfolio_id,
+            account_id,
+        )
         return await self._http.request(
             _GET,
             _positions_path(portfolio_id, account_id),

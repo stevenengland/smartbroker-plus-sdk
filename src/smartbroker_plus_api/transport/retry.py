@@ -1,6 +1,7 @@
 """Retry transport clients with exponential backoff."""
 
 import asyncio
+import logging
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -14,6 +15,8 @@ from smartbroker_plus_api.transport.http_client import (
     ModelT,
     QueryParams,
 )
+
+logger = logging.getLogger(__name__)
 
 _RETRYABLE_EXCEPTIONS = (ServerError, httpx.ConnectError, httpx.TimeoutException)
 
@@ -94,6 +97,15 @@ class RetryHttpClient:
                 last_exception = exc
                 if attempt < self._policy.max_retries:
                     delay = _backoff_delay(self._policy, attempt)
+                    logger.warning(
+                        "Retry %d/%d after %.1fs for %s %s (%s)",
+                        attempt + 1,
+                        self._policy.max_retries,
+                        delay,
+                        method,
+                        path,
+                        type(exc).__name__,
+                    )
                     time.sleep(delay)
             attempt += 1
 
@@ -158,6 +170,15 @@ class AsyncRetryHttpClient:
                 last_exception = exc
                 if attempt < self._policy.max_retries:
                     delay = _backoff_delay(self._policy, attempt)
+                    logger.warning(
+                        "Retry %d/%d after %.1fs for %s %s (%s)",
+                        attempt + 1,
+                        self._policy.max_retries,
+                        delay,
+                        method,
+                        path,
+                        type(exc).__name__,
+                    )
                     await asyncio.sleep(delay)
             attempt += 1
 

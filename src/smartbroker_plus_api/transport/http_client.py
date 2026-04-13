@@ -1,6 +1,7 @@
 """Sync and async HTTP transport clients for the Smartbroker+ API."""
 
 import inspect
+import logging
 from collections.abc import Awaitable, Mapping
 from types import MappingProxyType
 from typing import Callable, Optional, TypeVar, Union
@@ -18,6 +19,11 @@ from smartbroker_plus_api.exceptions import (
     map_message_key_to_exception,
 )
 from smartbroker_plus_api.models.common import ProblemDetail
+
+logger = logging.getLogger(__name__)
+
+_LOG_REQUEST = "HTTP %s %s"
+_LOG_RESPONSE = "HTTP %s %s -> %d"
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
@@ -165,6 +171,7 @@ class HttpClient:
         Raises:
             SmartbrokerApiError: On any HTTP error response.
         """
+        logger.debug(_LOG_REQUEST, method, path)
         merged_headers = _build_headers(
             self.bearer_token,
             self._api_key,
@@ -177,6 +184,7 @@ class HttpClient:
             json=json_body,
             params=query_params,
         )
+        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
         if response.is_error:
             _raise_for_error_response(response)
         return _deserialize(response, response_model)
@@ -198,6 +206,7 @@ class HttpClient:
         Raises:
             SmartbrokerApiError: On any HTTP error response.
         """
+        logger.debug(_LOG_REQUEST, method, path)
         merged_headers = _build_headers(
             self.bearer_token,
             self._api_key,
@@ -210,6 +219,7 @@ class HttpClient:
             json=None,
             params=None,
         )
+        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
         if response.is_error:
             _raise_for_error_response(response)
 
@@ -237,6 +247,7 @@ class HttpClient:
         Raises:
             SmartbrokerApiError: On any HTTP error response.
         """
+        logger.debug(_LOG_REQUEST, method, path)
         merged_headers = _build_headers(
             self.bearer_token,
             self._api_key,
@@ -249,6 +260,7 @@ class HttpClient:
             json=None,
             params=query_params,
         )
+        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
         if response.is_error:
             _raise_for_error_response(response)
         return _deserialize_list(response, response_model)
@@ -311,6 +323,7 @@ class AsyncHttpClient:
         Raises:
             SmartbrokerApiError: On any HTTP error response.
         """
+        logger.debug(_LOG_REQUEST, method, path)
         bearer = await self._resolve_bearer_token()
         merged_headers = _build_headers(
             bearer,
@@ -324,6 +337,7 @@ class AsyncHttpClient:
             json=json_body,
             params=query_params,
         )
+        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
         if response.is_error:
             _raise_for_error_response(response)
         return _deserialize(response, response_model)
@@ -345,6 +359,7 @@ class AsyncHttpClient:
         Raises:
             SmartbrokerApiError: On any HTTP error response.
         """
+        logger.debug(_LOG_REQUEST, method, path)
         bearer = await self._resolve_bearer_token()
         merged_headers = _build_headers(
             bearer,
@@ -358,6 +373,7 @@ class AsyncHttpClient:
             json=None,
             params=None,
         )
+        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
         if response.is_error:
             _raise_for_error_response(response)
 
@@ -385,6 +401,7 @@ class AsyncHttpClient:
         Raises:
             SmartbrokerApiError: On any HTTP error response.
         """
+        logger.debug(_LOG_REQUEST, method, path)
         bearer = await self._resolve_bearer_token()
         merged_headers = _build_headers(
             bearer,
@@ -398,6 +415,7 @@ class AsyncHttpClient:
             json=None,
             params=query_params,
         )
+        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
         if response.is_error:
             _raise_for_error_response(response)
         return _deserialize_list(response, response_model)

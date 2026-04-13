@@ -1,5 +1,6 @@
 """Orders resource — order calculation, placement, and listing."""
 
+import logging
 from collections.abc import Awaitable
 from dataclasses import dataclass
 from datetime import date
@@ -23,6 +24,8 @@ from smartbroker_plus_api.models.orders import (
 )
 from smartbroker_plus_api.resources._validation import validate_path_segment
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+
+logger = logging.getLogger(__name__)
 
 _GET = "GET"
 _POST = "POST"
@@ -173,6 +176,7 @@ class Orders:
         Returns:
             Calculation response with order data and fee breakdown.
         """
+        logger.debug("Calculating order for portfolio %s", portfolio_id)
         return self._http.request(
             _POST,
             _calculate_basic_path(portfolio_id),
@@ -194,6 +198,7 @@ class Orders:
         Returns:
             Realtime calculation response with order data and fee breakdown.
         """
+        logger.debug("Calculating realtime order for portfolio %s", portfolio_id)
         return self._http.request(
             _POST,
             _calculate_realtime_path(portfolio_id),
@@ -217,6 +222,7 @@ class Orders:
         Returns:
             Orders wrapper (may contain multiple entries for partial executions).
         """
+        logger.debug("Getting order %s for portfolio %s", order_number, portfolio_id)
         return self._http.request(
             _GET,
             _get_order_path(portfolio_id, order_number, account_id),
@@ -241,6 +247,7 @@ class Orders:
         Returns:
             Paginated orders response.
         """
+        logger.debug("Listing open orders for portfolio %s", portfolio_id)
         version = _resolve_version(api_version, self._api_version, account_id)
         return self._http.request(
             _GET,
@@ -267,6 +274,7 @@ class Orders:
         Returns:
             Paginated orders response.
         """
+        logger.debug("Listing executed orders for portfolio %s", portfolio_id)
         version = _resolve_version(api_version, self._api_version, account_id)
         return self._http.request(
             _GET,
@@ -293,6 +301,7 @@ class Orders:
         Returns:
             Paginated orders response.
         """
+        logger.debug("Listing all orders for portfolio %s", portfolio_id)
         version = _resolve_version(api_version, self._api_version, account_id)
         return self._http.request(
             _GET,
@@ -319,6 +328,7 @@ class Orders:
             TwoFactorError: When 2FA approval fails or times out.
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
+        logger.debug("Creating basic order for portfolio %s", portfolio_id)
         token_id = self._require_two_fa_token()
         return self._http.request(
             _POST,
@@ -344,6 +354,7 @@ class Orders:
             NotFoundError: When the order does not exist.
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
+        logger.debug("Cancelling order %s for portfolio %s", order_number, portfolio_id)
         token_id = self._require_two_fa_token()
         self._http.request_void(
             _DELETE,
@@ -391,6 +402,7 @@ class AsyncOrders:
         Returns:
             Calculation response with order data and fee breakdown.
         """
+        logger.debug("Calculating order for portfolio %s", portfolio_id)
         return await self._http.request(
             _POST,
             _calculate_basic_path(portfolio_id),
@@ -412,6 +424,7 @@ class AsyncOrders:
         Returns:
             Realtime calculation response with order data and fee breakdown.
         """
+        logger.debug("Calculating realtime order for portfolio %s", portfolio_id)
         return await self._http.request(
             _POST,
             _calculate_realtime_path(portfolio_id),
@@ -435,6 +448,7 @@ class AsyncOrders:
         Returns:
             Orders wrapper (may contain multiple entries for partial executions).
         """
+        logger.debug("Getting order %s for portfolio %s", order_number, portfolio_id)
         return await self._http.request(
             _GET,
             _get_order_path(portfolio_id, order_number, account_id),
@@ -459,6 +473,7 @@ class AsyncOrders:
         Returns:
             Paginated orders response.
         """
+        logger.debug("Listing open orders for portfolio %s", portfolio_id)
         version = _resolve_version(api_version, self._api_version, account_id)
         return await self._http.request(
             _GET,
@@ -485,6 +500,7 @@ class AsyncOrders:
         Returns:
             Paginated orders response.
         """
+        logger.debug("Listing executed orders for portfolio %s", portfolio_id)
         version = _resolve_version(api_version, self._api_version, account_id)
         return await self._http.request(
             _GET,
@@ -511,6 +527,7 @@ class AsyncOrders:
         Returns:
             Paginated orders response.
         """
+        logger.debug("Listing all orders for portfolio %s", portfolio_id)
         version = _resolve_version(api_version, self._api_version, account_id)
         return await self._http.request(
             _GET,
@@ -537,6 +554,7 @@ class AsyncOrders:
             TwoFactorError: When 2FA approval fails or times out.
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
+        logger.debug("Creating basic order for portfolio %s", portfolio_id)
         token_id = await self._require_two_fa_token()
         return await self._http.request(
             _POST,
@@ -562,6 +580,7 @@ class AsyncOrders:
             NotFoundError: When the order does not exist.
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
+        logger.debug("Cancelling order %s for portfolio %s", order_number, portfolio_id)
         token_id = await self._require_two_fa_token()
         await self._http.request_void(
             _DELETE,
