@@ -15,6 +15,7 @@ from smartbroker_plus_api.models.common import (
 )
 from smartbroker_plus_api.models.orders import (
     CalculatedOrder,
+    CalculatedRealtimeOrder,
     CalculationRealtimeResponse,
     CalculationResponse,
     Order,
@@ -50,12 +51,53 @@ def _create_basic_path(portfolio_id: str) -> str:
     return f"/v1/portfolios/{portfolio_id}/orders/create/basic"
 
 
+def _create_realtime_path(portfolio_id: str) -> str:
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    return f"/v1/portfolios/{portfolio_id}/orders/create/realtime"
+
+
+_AsyncTokenSource = Callable[[], Union[str, Awaitable[str]]]
+
+
+def _require_two_fa_token(
+    two_factor: Optional[TwoFactorClient],
+    bearer_token_source: Optional[Callable[[], str]],
+) -> str:
+    if two_factor is None or bearer_token_source is None:
+        raise RuntimeError(_TWO_FA_REQUIRED_MSG)
+    return two_factor.acquire_approved_token(bearer_token_source())
+
+
+async def _require_two_fa_token_async(
+    two_factor: Optional[AsyncTwoFactorClient],
+    bearer_token_source: Optional[_AsyncTokenSource],
+) -> str:
+    if two_factor is None or bearer_token_source is None:
+        raise RuntimeError(_TWO_FA_REQUIRED_MSG)
+    bearer = bearer_token_source()
+    if not isinstance(bearer, str):
+        bearer = await bearer
+    return await two_factor.acquire_approved_token(bearer)
+
+
 def _serialize(request: OrderRequest | RealtimeOrderRequest) -> dict[str, object]:
     return request.model_dump(by_alias=True, exclude_none=True)
 
 
 def _serialize_calculated(order_data: CalculatedOrder) -> dict[str, object]:
     return {"orderData": order_data.model_dump(by_alias=True, exclude_none=True)}
+
+
+def _serialize_calculated_realtime(
+    order_data: CalculatedRealtimeOrder,
+    customer_id: Optional[str] = None,
+) -> dict[str, object]:
+    body: dict[str, object] = {
+        "orderData": order_data.model_dump(by_alias=True, exclude_none=True),
+    }
+    if customer_id is not None:
+        body["customerId"] = customer_id
+    return body
 
 
 def _get_order_path(
@@ -329,12 +371,42 @@ class Orders:
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Creating basic order for portfolio %s", portfolio_id)
-        token_id = self._require_two_fa_token()
+        token_id = _require_two_fa_token(self._two_factor, self._bearer_token_source)
         return self._http.request(
             _POST,
             _create_basic_path(portfolio_id),
             response_model=Order,
             json_body=_serialize_calculated(order_data),
+            headers={_TWO_FA_HEADER: token_id},
+        )
+
+    def create_realtime_order(
+        self,
+        portfolio_id: str,
+        order_data: CalculatedRealtimeOrder,
+        customer_id: Optional[str] = None,
+    ) -> Order:
+        """Create a realtime order with transparent 2FA token acquisition.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_data: Calculated realtime order data from a prior calculate call.
+            customer_id: Optional customer identifier.
+
+        Returns:
+            The created order.
+
+        Raises:
+            TwoFactorError: When 2FA approval fails or times out.
+            RuntimeError: When 2FA client or bearer token source is not configured.
+        """
+        logger.debug("Creating realtime order for portfolio %s", portfolio_id)
+        token_id = _require_two_fa_token(self._two_factor, self._bearer_token_source)
+        return self._http.request(
+            _POST,
+            _create_realtime_path(portfolio_id),
+            response_model=Order,
+            json_body=_serialize_calculated_realtime(order_data, customer_id),
             headers={_TWO_FA_HEADER: token_id},
         )
 
@@ -355,22 +427,12 @@ class Orders:
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Cancelling order %s for portfolio %s", order_number, portfolio_id)
-        token_id = self._require_two_fa_token()
+        token_id = _require_two_fa_token(self._two_factor, self._bearer_token_source)
         self._http.request_void(
             _DELETE,
             _get_order_path(portfolio_id, order_number),
             headers={_TWO_FA_HEADER: token_id},
         )
-
-    def _require_two_fa_token(self) -> str:
-        if self._two_factor is None or self._bearer_token_source is None:
-            raise RuntimeError(_TWO_FA_REQUIRED_MSG)
-        return self._two_factor.acquire_approved_token(
-            self._bearer_token_source(),
-        )
-
-
-_AsyncTokenSource = Callable[[], Union[str, Awaitable[str]]]
 
 
 class AsyncOrders:
@@ -555,12 +617,48 @@ class AsyncOrders:
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Creating basic order for portfolio %s", portfolio_id)
-        token_id = await self._require_two_fa_token()
+        token_id = await _require_two_fa_token_async(
+            self._two_factor,
+            self._bearer_token_source,
+        )
         return await self._http.request(
             _POST,
             _create_basic_path(portfolio_id),
             response_model=Order,
             json_body=_serialize_calculated(order_data),
+            headers={_TWO_FA_HEADER: token_id},
+        )
+
+    async def create_realtime_order(
+        self,
+        portfolio_id: str,
+        order_data: CalculatedRealtimeOrder,
+        customer_id: Optional[str] = None,
+    ) -> Order:
+        """Create a realtime order with transparent 2FA token acquisition.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_data: Calculated realtime order data from a prior calculate call.
+            customer_id: Optional customer identifier.
+
+        Returns:
+            The created order.
+
+        Raises:
+            TwoFactorError: When 2FA approval fails or times out.
+            RuntimeError: When 2FA client or bearer token source is not configured.
+        """
+        logger.debug("Creating realtime order for portfolio %s", portfolio_id)
+        token_id = await _require_two_fa_token_async(
+            self._two_factor,
+            self._bearer_token_source,
+        )
+        return await self._http.request(
+            _POST,
+            _create_realtime_path(portfolio_id),
+            response_model=Order,
+            json_body=_serialize_calculated_realtime(order_data, customer_id),
             headers={_TWO_FA_HEADER: token_id},
         )
 
@@ -581,17 +679,12 @@ class AsyncOrders:
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Cancelling order %s for portfolio %s", order_number, portfolio_id)
-        token_id = await self._require_two_fa_token()
+        token_id = await _require_two_fa_token_async(
+            self._two_factor,
+            self._bearer_token_source,
+        )
         await self._http.request_void(
             _DELETE,
             _get_order_path(portfolio_id, order_number),
             headers={_TWO_FA_HEADER: token_id},
         )
-
-    async def _require_two_fa_token(self) -> str:
-        if self._two_factor is None or self._bearer_token_source is None:
-            raise RuntimeError(_TWO_FA_REQUIRED_MSG)
-        bearer = self._bearer_token_source()
-        if not isinstance(bearer, str):
-            bearer = await bearer
-        return await self._two_factor.acquire_approved_token(bearer)

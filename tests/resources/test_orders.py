@@ -1,7 +1,8 @@
 """Tests for the Orders resource."""
 
 from datetime import date
-from typing import cast
+from collections.abc import Awaitable, Callable
+from typing import Optional, cast
 
 import httpx
 import pytest
@@ -25,6 +26,7 @@ from smartbroker_plus_api.models.common import (
 )
 from smartbroker_plus_api.models.orders import (
     CalculatedOrder,
+    CalculatedRealtimeOrder,
     CalculationRealtimeResponse,
     CalculationResponse,
     Order,
@@ -46,6 +48,7 @@ _TWO_FA_TOKEN_ID = "2fa-token-id"
 _PORTFOLIO = "P-1"
 _ORDER_NUMBER = "ORD-001"
 _CREATE_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/create/basic"
+_CREATE_REALTIME_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/create/realtime"
 _CANCEL_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}"
 
 
@@ -126,6 +129,10 @@ def _calculation_realtime_response_json() -> dict[str, object]:
             "tradeCurrency": "EUR",
             "exanteRequestid": "req-rt",
             "buyingPower": "10000.00",
+            "transactionNumber": "TXN-1",
+            "numbers": 5.0,
+            "realtimePrice": 135.5,
+            "quotation": "UNIT",
         },
         "fees": [],
     }
@@ -189,6 +196,23 @@ def _calculated_order_body() -> dict[str, object]:
     return {
         "orderData": _calculation_response_json()["orderData"],
     }
+
+
+def _calculated_realtime_order() -> CalculatedRealtimeOrder:
+    return CalculatedRealtimeOrder.model_validate(
+        _calculation_realtime_response_json()["orderData"]
+    )
+
+
+def _calculated_realtime_order_body(
+    customer_id: Optional[str] = None,
+) -> dict[str, object]:
+    body: dict[str, object] = {
+        "orderData": _calculation_realtime_response_json()["orderData"],
+    }
+    if customer_id is not None:
+        body["customerId"] = customer_id
+    return body
 
 
 def _realtime_order_request() -> RealtimeOrderRequest:
@@ -337,7 +361,85 @@ class TestCreateBasicOrderSync:
         assert result.id == 12345
         assert result.isin == "US67066G1040"
 
-    def test_2fa_failure_propagates(self) -> None:
+
+class TestCreateRealtimeOrderSync:
+    """Sync create_realtime_order acquires 2FA token and submits order."""
+
+    def test_creates_order_with_2fa_token_header(self) -> None:
+        raw = mock(httpx.Client)
+        two_fa = mock(TwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
+        when(raw).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            headers=_create_headers(),
+            json=_calculated_realtime_order_body(),
+            params=None,
+        ).thenReturn(_make_response(_order_response_json()))
+
+        resource = _sync_create_resource(raw, two_fa)
+        result = resource.create_realtime_order(
+            _PORTFOLIO, _calculated_realtime_order()
+        )
+
+        assert isinstance(result, Order)
+        assert result.id == 12345
+        assert result.isin == "US67066G1040"
+
+    def test_includes_customer_id_when_provided(self) -> None:
+        raw = mock(httpx.Client)
+        two_fa = mock(TwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
+        when(raw).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            headers=_create_headers(),
+            json=_calculated_realtime_order_body(customer_id="CUST-1"),
+            params=None,
+        ).thenReturn(_make_response(_order_response_json()))
+
+        resource = _sync_create_resource(raw, two_fa)
+        result = resource.create_realtime_order(
+            _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
+        )
+
+        assert isinstance(result, Order)
+        verify(raw).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            headers=_create_headers(),
+            json=_calculated_realtime_order_body(customer_id="CUST-1"),
+            params=None,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Sync — shared create-order error scenarios (basic + realtime)
+# ---------------------------------------------------------------------------
+
+_SYNC_CREATE_VARIANTS = (
+    pytest.param(
+        _CREATE_PATH,
+        _calculated_order_body,
+        lambda r: r.create_basic_order(_PORTFOLIO, _calculated_order()),
+        id="basic",
+    ),
+    pytest.param(
+        _CREATE_REALTIME_PATH,
+        _calculated_realtime_order_body,
+        lambda r: r.create_realtime_order(_PORTFOLIO, _calculated_realtime_order()),
+        id="realtime",
+    ),
+)
+
+
+class TestCreateOrderSyncErrors:
+    """Shared error scenarios for sync create_basic_order and create_realtime_order."""
+
+    @pytest.mark.parametrize(("path", "body_fn", "call"), _SYNC_CREATE_VARIANTS)
+    def test_2fa_failure_propagates(
+        self, path: str, body_fn: Callable[[], object], call: Callable[..., object]
+    ) -> None:
         raw = mock(httpx.Client)
         two_fa = mock(TwoFactorClient)
         when(two_fa).acquire_approved_token(_BEARER).thenRaise(
@@ -346,8 +448,9 @@ class TestCreateBasicOrderSync:
 
         resource = _sync_create_resource(raw, two_fa)
         with pytest.raises(TwoFactorError, match="timed out"):
-            resource.create_basic_order(_PORTFOLIO, _calculated_order())
+            call(resource)
 
+    @pytest.mark.parametrize(("path", "body_fn", "call"), _SYNC_CREATE_VARIANTS)
     @pytest.mark.parametrize(
         ("message_key", "expected_exception"),
         [
@@ -358,6 +461,9 @@ class TestCreateBasicOrderSync:
     )
     def test_vendor_rejection_raises_domain_exception(
         self,
+        path: str,
+        body_fn: Callable[[], object],
+        call: Callable[..., object],
         message_key: str,
         expected_exception: type,
     ) -> None:
@@ -366,16 +472,17 @@ class TestCreateBasicOrderSync:
         when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
         when(raw).request(
             "POST",
-            _CREATE_PATH,
+            path,
             headers=_create_headers(),
-            json=_calculated_order_body(),
+            json=body_fn(),
             params=None,
         ).thenReturn(_make_error_response(message_key))
 
         resource = _sync_create_resource(raw, two_fa)
         with pytest.raises(expected_exception):
-            resource.create_basic_order(_PORTFOLIO, _calculated_order())
+            call(resource)
 
+    @pytest.mark.parametrize(("path", "body_fn", "call"), _SYNC_CREATE_VARIANTS)
     @pytest.mark.parametrize(
         "kwargs",
         [
@@ -387,7 +494,13 @@ class TestCreateBasicOrderSync:
             ),
         ],
     )
-    def test_raises_when_2fa_config_incomplete(self, kwargs: dict[str, object]) -> None:
+    def test_raises_when_2fa_config_incomplete(
+        self,
+        path: str,
+        body_fn: Callable[[], object],
+        call: Callable[..., object],
+        kwargs: dict[str, object],
+    ) -> None:
         resource = OrdersResource(
             HttpClient(
                 client=mock(httpx.Client), api_key=_API_KEY, bearer_token=_BEARER
@@ -395,7 +508,7 @@ class TestCreateBasicOrderSync:
             **kwargs,
         )
         with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
-            resource.create_basic_order(_PORTFOLIO, _calculated_order())
+            call(resource)
 
 
 # ---------------------------------------------------------------------------
@@ -628,7 +741,120 @@ class TestCreateBasicOrderAsync:
         assert isinstance(result, Order)
         assert result.id == 12345
 
-    async def test_2fa_failure_propagates(self) -> None:
+
+@pytest.mark.asyncio
+class TestCreateRealtimeOrderAsync:
+    """Async create_realtime_order acquires 2FA token and submits order."""
+
+    async def test_creates_order_with_2fa_token_header(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            headers=_create_headers(),
+            json=_calculated_realtime_order_body(),
+            params=None,
+        ).thenReturn(async_future(_make_response(_order_response_json())))
+
+        resource = _async_create_resource(raw, two_fa)
+        result = await resource.create_realtime_order(
+            _PORTFOLIO, _calculated_realtime_order()
+        )
+
+        assert isinstance(result, Order)
+        assert result.id == 12345
+
+    async def test_includes_customer_id_when_provided(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            headers=_create_headers(),
+            json=_calculated_realtime_order_body(customer_id="CUST-1"),
+            params=None,
+        ).thenReturn(async_future(_make_response(_order_response_json())))
+
+        resource = _async_create_resource(raw, two_fa)
+        result = await resource.create_realtime_order(
+            _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
+        )
+
+        assert isinstance(result, Order)
+        verify(raw).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            headers=_create_headers(),
+            json=_calculated_realtime_order_body(customer_id="CUST-1"),
+            params=None,
+        )
+
+    async def test_creates_order_with_awaitable_bearer_source(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            headers=_create_headers(),
+            json=_calculated_realtime_order_body(),
+            params=None,
+        ).thenReturn(async_future(_make_response(_order_response_json())))
+
+        async def _async_bearer() -> str:
+            return _BEARER
+
+        resource = _async_create_resource(
+            raw, two_fa, bearer_token_source=_async_bearer
+        )
+        result = await resource.create_realtime_order(
+            _PORTFOLIO, _calculated_realtime_order()
+        )
+
+        assert isinstance(result, Order)
+        assert result.id == 12345
+
+
+# ---------------------------------------------------------------------------
+# Async — shared create-order error scenarios (basic + realtime)
+# ---------------------------------------------------------------------------
+
+_ASYNC_CREATE_VARIANTS = (
+    pytest.param(
+        _CREATE_PATH,
+        _calculated_order_body,
+        lambda r: r.create_basic_order(_PORTFOLIO, _calculated_order()),
+        id="basic",
+    ),
+    pytest.param(
+        _CREATE_REALTIME_PATH,
+        _calculated_realtime_order_body,
+        lambda r: r.create_realtime_order(_PORTFOLIO, _calculated_realtime_order()),
+        id="realtime",
+    ),
+)
+
+
+@pytest.mark.asyncio
+class TestCreateOrderAsyncErrors:
+    """Shared error scenarios for async create_basic_order and create_realtime_order."""
+
+    @pytest.mark.parametrize(("path", "body_fn", "call"), _ASYNC_CREATE_VARIANTS)
+    async def test_2fa_failure_propagates(
+        self,
+        path: str,
+        body_fn: Callable[[], object],
+        call: Callable[..., Awaitable[object]],
+    ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         two_fa = mock(AsyncTwoFactorClient)
         when(two_fa).acquire_approved_token(_BEARER).thenRaise(
@@ -637,8 +863,9 @@ class TestCreateBasicOrderAsync:
 
         resource = _async_create_resource(raw, two_fa)
         with pytest.raises(TwoFactorError, match="timed out"):
-            await resource.create_basic_order(_PORTFOLIO, _calculated_order())
+            await call(resource)
 
+    @pytest.mark.parametrize(("path", "body_fn", "call"), _ASYNC_CREATE_VARIANTS)
     @pytest.mark.parametrize(
         ("message_key", "expected_exception"),
         [
@@ -649,6 +876,9 @@ class TestCreateBasicOrderAsync:
     )
     async def test_vendor_rejection_raises_domain_exception(
         self,
+        path: str,
+        body_fn: Callable[[], object],
+        call: Callable[..., Awaitable[object]],
         message_key: str,
         expected_exception: type,
     ) -> None:
@@ -659,16 +889,17 @@ class TestCreateBasicOrderAsync:
         )
         when(raw).request(
             "POST",
-            _CREATE_PATH,
+            path,
             headers=_create_headers(),
-            json=_calculated_order_body(),
+            json=body_fn(),
             params=None,
         ).thenReturn(async_future(_make_error_response(message_key)))
 
         resource = _async_create_resource(raw, two_fa)
         with pytest.raises(expected_exception):
-            await resource.create_basic_order(_PORTFOLIO, _calculated_order())
+            await call(resource)
 
+    @pytest.mark.parametrize(("path", "body_fn", "call"), _ASYNC_CREATE_VARIANTS)
     @pytest.mark.parametrize(
         "kwargs",
         [
@@ -681,7 +912,11 @@ class TestCreateBasicOrderAsync:
         ],
     )
     async def test_raises_when_2fa_config_incomplete(
-        self, kwargs: dict[str, object]
+        self,
+        path: str,
+        body_fn: Callable[[], object],
+        call: Callable[..., Awaitable[object]],
+        kwargs: dict[str, object],
     ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         resource = AsyncOrders(
@@ -689,7 +924,7 @@ class TestCreateBasicOrderAsync:
             **kwargs,
         )
         with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
-            await resource.create_basic_order(_PORTFOLIO, _calculated_order())
+            await call(resource)
 
 
 # ---------------------------------------------------------------------------
