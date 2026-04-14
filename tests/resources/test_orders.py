@@ -1,5 +1,6 @@
 """Tests for the Orders resource."""
 
+import inspect
 from datetime import date
 from collections.abc import Awaitable, Callable
 from typing import Optional, cast
@@ -38,6 +39,7 @@ from smartbroker_plus_api.resources.orders import (
     AsyncOrders,
     OrderListFilters,
     Orders as OrdersResource,
+    _mask_id,
 )
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
@@ -1167,26 +1169,6 @@ class TestGetOrderSync:
         assert len(result.items) == 1
         assert result.items[0].number == "ORD-001"
 
-    def test_account_scoped_calls_correct_path(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
-            headers=_default_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(_make_response(_orders_response_json()))
-
-        _sync_resource(raw).get_order("P-1", "ORD-001", account_id="ACC-99")
-
-        verify(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
-            headers=_default_headers(),
-            json=None,
-            params=None,
-        )
-
     def test_validates_order_number(self) -> None:
         raw = mock(httpx.Client)
         with pytest.raises(ValueError, match="invalid characters"):
@@ -1235,32 +1217,6 @@ class TestListOrdersSyncRouting:
         )
 
         assert isinstance(result, Orders)
-
-    @pytest.mark.parametrize(("segment", "method_name"), _LIST_SEGMENTS)
-    def test_account_scoped_forces_v1(self, segment: str, method_name: str) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
-            "GET",
-            f"/v1/portfolios/P-1/account/ACC-99/orders/{segment}",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "ALL"},
-        ).thenReturn(_make_response(_orders_response_json()))
-
-        method = getattr(_sync_resource(raw), method_name)
-        method(
-            "P-1",
-            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
-            account_id="ACC-99",
-        )
-
-        verify(raw).request(
-            "GET",
-            f"/v1/portfolios/P-1/account/ACC-99/orders/{segment}",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "ALL"},
-        )
 
 
 class TestGetOpenOrdersSync:
@@ -1427,26 +1383,6 @@ class TestGetOrderAsync:
         assert isinstance(result, Orders)
         assert result.items[0].number == "ORD-001"
 
-    async def test_account_scoped(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
-            headers=_default_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(async_future(_make_response(_orders_response_json())))
-
-        await _async_resource(raw).get_order("P-1", "ORD-001", account_id="ACC-99")
-
-        verify(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
-            headers=_default_headers(),
-            json=None,
-            params=None,
-        )
-
 
 # ---------------------------------------------------------------------------
 # Async — list endpoints (parametrized by segment)
@@ -1475,34 +1411,6 @@ class TestListOrdersAsyncRouting:
         )
 
         assert isinstance(result, Orders)
-
-    @pytest.mark.parametrize(("segment", "method_name"), _LIST_SEGMENTS)
-    async def test_account_scoped_forces_v1(
-        self, segment: str, method_name: str
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
-            "GET",
-            f"/v1/portfolios/P-1/account/ACC-99/orders/{segment}",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "ALL"},
-        ).thenReturn(async_future(_make_response(_orders_response_json())))
-
-        method = getattr(_async_resource(raw), method_name)
-        await method(
-            "P-1",
-            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
-            account_id="ACC-99",
-        )
-
-        verify(raw).request(
-            "GET",
-            f"/v1/portfolios/P-1/account/ACC-99/orders/{segment}",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "ALL"},
-        )
 
 
 @pytest.mark.asyncio
@@ -1556,3 +1464,359 @@ class TestGetOpenOrdersAsync:
             json=None,
             params=expected_params,
         )
+
+
+# ---------------------------------------------------------------------------
+# Account-scoped endpoints — shared parametrization
+# ---------------------------------------------------------------------------
+
+_ACCOUNT_LIST_SEGMENTS = (
+    pytest.param("open", "get_open_orders_for_account", id="open"),
+    pytest.param("executed", "get_executed_orders_for_account", id="executed"),
+    pytest.param("all", "get_open_and_executed_orders_for_account", id="all"),
+)
+
+_ACCOUNT = "ACC-99"
+
+
+# ---------------------------------------------------------------------------
+# Sync — account-scoped get_order_for_account
+# ---------------------------------------------------------------------------
+
+
+class TestGetOrderForAccountSync:
+    """Sync get_order_for_account calls account-scoped path."""
+
+    def test_calls_account_scoped_path(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        result = _sync_resource(raw).get_order_for_account("P-1", "ORD-001", _ACCOUNT)
+
+        assert isinstance(result, Orders)
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        )
+
+    def test_validates_account_id(self) -> None:
+        raw = mock(httpx.Client)
+        with pytest.raises(ValueError, match="invalid characters"):
+            _sync_resource(raw).get_order_for_account("P-1", "ORD-001", "../evil")
+
+
+# ---------------------------------------------------------------------------
+# Sync — account-scoped list endpoints
+# ---------------------------------------------------------------------------
+
+
+class TestListOrdersForAccountSync:
+    """Sync account-scoped list endpoints use V1 path with account segment."""
+
+    @pytest.mark.parametrize(("segment", "method_name"), _ACCOUNT_LIST_SEGMENTS)
+    def test_uses_v1_account_path(self, segment: str, method_name: str) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            f"/v1/portfolios/P-1/account/ACC-99/orders/{segment}",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        method = getattr(_sync_resource(raw), method_name)
+        result = method(
+            "P-1",
+            _ACCOUNT,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+
+        assert isinstance(result, Orders)
+        verify(raw).request(
+            "GET",
+            f"/v1/portfolios/P-1/account/ACC-99/orders/{segment}",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        )
+
+    @pytest.mark.parametrize(("segment", "method_name"), _ACCOUNT_LIST_SEGMENTS)
+    def test_validates_account_id(self, segment: str, method_name: str) -> None:
+        raw = mock(httpx.Client)
+        method = getattr(_sync_resource(raw), method_name)
+        with pytest.raises(ValueError, match="invalid characters"):
+            method(
+                "P-1",
+                "../evil",
+                filters=OrderListFilters(
+                    order_direction=OrderDirectionFilter.ALL,
+                ),
+            )
+
+    def test_forwards_all_query_params(self) -> None:
+        raw = mock(httpx.Client)
+        expected_params = {
+            "orderDirection": "SELL",
+            "orderStates": ["OPEN"],
+            "number": "ORD-001",
+            "isin": "US67066G1040",
+            "exchange": "NAD",
+            "from": "2026-01-01",
+            "to": "2026-03-31",
+            "pageOffset": "0",
+            "pageSize": "20",
+            "sortDirection": "DESC",
+            "sortColumns": ["creationDateTime"],
+        }
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params=expected_params,
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        _sync_resource(raw).get_open_orders_for_account(
+            "P-1",
+            _ACCOUNT,
+            filters=OrderListFilters(
+                order_direction=OrderDirectionFilter.SELL,
+                order_states=[OrderState.OPEN],
+                number="ORD-001",
+                isin="US67066G1040",
+                exchange="NAD",
+                from_date=date(2026, 1, 1),
+                to_date=date(2026, 3, 31),
+                page_offset=0,
+                page_size=20,
+                sort_direction=SortDirection.DESC,
+                sort_columns=["creationDateTime"],
+            ),
+        )
+
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params=expected_params,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Async — account-scoped get_order_for_account
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+class TestGetOrderForAccountAsync:
+    """Async get_order_for_account calls account-scoped path."""
+
+    async def test_calls_account_scoped_path(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
+
+        result = await _async_resource(raw).get_order_for_account(
+            "P-1", "ORD-001", _ACCOUNT
+        )
+
+        assert isinstance(result, Orders)
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        )
+
+    async def test_validates_account_id(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        with pytest.raises(ValueError, match="invalid characters"):
+            await _async_resource(raw).get_order_for_account(
+                "P-1", "ORD-001", "../evil"
+            )
+
+
+# ---------------------------------------------------------------------------
+# Async — account-scoped list endpoints
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+class TestListOrdersForAccountAsync:
+    """Async account-scoped list endpoints use V1 path with account segment."""
+
+    @pytest.mark.parametrize(("segment", "method_name"), _ACCOUNT_LIST_SEGMENTS)
+    async def test_uses_v1_account_path(self, segment: str, method_name: str) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            f"/v1/portfolios/P-1/account/ACC-99/orders/{segment}",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
+
+        method = getattr(_async_resource(raw), method_name)
+        result = await method(
+            "P-1",
+            _ACCOUNT,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+
+        assert isinstance(result, Orders)
+        verify(raw).request(
+            "GET",
+            f"/v1/portfolios/P-1/account/ACC-99/orders/{segment}",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        )
+
+    @pytest.mark.parametrize(("segment", "method_name"), _ACCOUNT_LIST_SEGMENTS)
+    async def test_validates_account_id(self, segment: str, method_name: str) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        method = getattr(_async_resource(raw), method_name)
+        with pytest.raises(ValueError, match="invalid characters"):
+            await method(
+                "P-1",
+                "../evil",
+                filters=OrderListFilters(
+                    order_direction=OrderDirectionFilter.ALL,
+                ),
+            )
+
+    async def test_forwards_all_query_params(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        expected_params = {
+            "orderDirection": "SELL",
+            "orderStates": ["OPEN"],
+            "number": "ORD-001",
+            "isin": "US67066G1040",
+            "exchange": "NAD",
+            "from": "2026-01-01",
+            "to": "2026-03-31",
+            "pageOffset": "0",
+            "pageSize": "20",
+            "sortDirection": "DESC",
+            "sortColumns": ["creationDateTime"],
+        }
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params=expected_params,
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
+
+        await _async_resource(raw).get_open_orders_for_account(
+            "P-1",
+            _ACCOUNT,
+            filters=OrderListFilters(
+                order_direction=OrderDirectionFilter.SELL,
+                order_states=[OrderState.OPEN],
+                number="ORD-001",
+                isin="US67066G1040",
+                exchange="NAD",
+                from_date=date(2026, 1, 1),
+                to_date=date(2026, 3, 31),
+                page_offset=0,
+                page_size=20,
+                sort_direction=SortDirection.DESC,
+                sort_columns=["creationDateTime"],
+            ),
+        )
+
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params=expected_params,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Contract tests — method signature boundaries
+# ---------------------------------------------------------------------------
+
+_PORTFOLIO_METHODS = (
+    pytest.param("get_order", id="get_order"),
+    pytest.param("get_open_orders", id="get_open_orders"),
+    pytest.param("get_executed_orders", id="get_executed_orders"),
+    pytest.param("get_open_and_executed_orders", id="get_open_and_executed_orders"),
+)
+
+_ACCOUNT_METHODS = (
+    pytest.param("get_order_for_account", id="get_order_for_account"),
+    pytest.param("get_open_orders_for_account", id="get_open_orders_for_account"),
+    pytest.param(
+        "get_executed_orders_for_account", id="get_executed_orders_for_account"
+    ),
+    pytest.param(
+        "get_open_and_executed_orders_for_account",
+        id="get_open_and_executed_orders_for_account",
+    ),
+)
+
+
+class TestMethodSignatureContracts:
+    """Portfolio methods must not accept account_id; account methods must not accept api_version."""
+
+    @pytest.mark.parametrize("method_name", _PORTFOLIO_METHODS)
+    @pytest.mark.parametrize(
+        "resource_cls", [OrdersResource, AsyncOrders], ids=["sync", "async"]
+    )
+    def test_portfolio_method_rejects_account_id(
+        self, method_name: str, resource_cls: type
+    ) -> None:
+        sig = inspect.signature(getattr(resource_cls, method_name))
+        assert "account_id" not in sig.parameters
+
+    @pytest.mark.parametrize("method_name", _ACCOUNT_METHODS)
+    @pytest.mark.parametrize(
+        "resource_cls", [OrdersResource, AsyncOrders], ids=["sync", "async"]
+    )
+    def test_account_method_rejects_api_version(
+        self, method_name: str, resource_cls: type
+    ) -> None:
+        sig = inspect.signature(getattr(resource_cls, method_name))
+        assert "api_version" not in sig.parameters
+
+
+# ---------------------------------------------------------------------------
+# _mask_id
+# ---------------------------------------------------------------------------
+
+
+class TestMaskId:
+    """Account identifier masking for debug logs."""
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("ACC-99", "***C-99"),
+            ("ABCDE", "***BCDE"),
+            ("AB", "***"),
+            ("", "***"),
+            ("ABCD", "***"),
+            ("ABCDEFGHIJ", "***GHIJ"),
+        ],
+    )
+    def test_masks_account_id(self, raw: str, expected: str) -> None:
+        assert _mask_id(raw) == expected
