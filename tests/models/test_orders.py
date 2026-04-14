@@ -99,6 +99,7 @@ def _calculated_realtime_order_json() -> dict[str, object]:
         "tradeCurrency": "EUR",
         "exanteRequestid": "req-rt",
         "buyingPower": "10000.00",
+        "transactionNumber": "TXN-1",
         "numbers": 5.0,
         "realtimePrice": 135.5,
         "quotation": "UNIT",
@@ -478,6 +479,21 @@ class TestCalculatedRealtimeOrder:
         with pytest.raises(ValidationError):
             CalculatedRealtimeOrder.model_validate({"isin": "X"})
 
+    @pytest.mark.parametrize(
+        "omitted_field",
+        [
+            pytest.param("transactionNumber", id="transactionNumber"),
+            pytest.param("numbers", id="numbers"),
+            pytest.param("realtimePrice", id="realtimePrice"),
+            pytest.param("quotation", id="quotation"),
+        ],
+    )
+    def test_rejects_missing_tightened_field(self, omitted_field: str) -> None:
+        raw = _calculated_realtime_order_json()
+        raw.pop(omitted_field)
+        with pytest.raises(ValidationError, match=omitted_field):
+            CalculatedRealtimeOrder.model_validate(raw)
+
     def test_optional_fields_default_to_none(self) -> None:
         minimal = {
             "depotNumber": "D",
@@ -490,10 +506,14 @@ class TestCalculatedRealtimeOrder:
             "tradeCurrency": "EUR",
             "exanteRequestid": "R",
             "buyingPower": "0",
+            "transactionNumber": "T",
+            "numbers": 1.0,
+            "realtimePrice": 100.0,
+            "quotation": "UNIT",
         }
         cro = CalculatedRealtimeOrder.model_validate(minimal)
-        assert cro.realtime_price is None
         assert cro.total_fee is None
+        assert cro.payment_currency is None
 
     def test_exante_request_id_alias_casing(self) -> None:
         raw = _calculated_realtime_order_json()

@@ -6,6 +6,7 @@ the transparent flow: create token -> poll until APPROVED -> return token ID.
 """
 
 import asyncio
+import logging
 import time
 from types import MappingProxyType
 from typing import Optional, Union
@@ -21,6 +22,8 @@ from smartbroker_plus_api.exceptions import (
     TwoFactorError,
 )
 from smartbroker_plus_api.models.auth import ApprovalRequiredError, Token, TokenStatus
+
+logger = logging.getLogger(__name__)
 
 _DEFAULT_POLL_INTERVAL = 2.0
 _DEFAULT_TIMEOUT = 300.0
@@ -154,6 +157,7 @@ class TwoFactorClient(_TokenServiceBase):
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
+        logger.debug("Creating 2FA token")
         response = self._client.post(
             self._token_url(),
             headers=self._headers(bearer_token, device_id),
@@ -180,6 +184,7 @@ class TwoFactorClient(_TokenServiceBase):
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
+        logger.debug("Getting 2FA token status for %s", token_id)
         response = self._client.get(
             self._status_url(token_id),
             headers=self._headers(bearer_token),
@@ -205,6 +210,7 @@ class TwoFactorClient(_TokenServiceBase):
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
+        logger.debug("Refreshing 2FA token %s", token_id)
         response = self._client.patch(
             self._token_id_url(token_id),
             headers=self._headers(bearer_token, device_id),
@@ -225,6 +231,7 @@ class TwoFactorClient(_TokenServiceBase):
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
+        logger.debug("Invalidating 2FA token %s", token_id)
         response = self._client.delete(
             self._token_id_url(token_id),
             headers=self._headers(bearer_token),
@@ -263,6 +270,7 @@ class TwoFactorClient(_TokenServiceBase):
         while True:
             _check_poll_preconditions(token, deadline)
             status = self.get_token_status(token_id, bearer_token)
+            logger.debug("Polling 2FA token %s, status=%s", token_id, status.value)
             if _check_poll_result(status):
                 return token_id
             time.sleep(poll_interval)
@@ -301,6 +309,7 @@ class AsyncTwoFactorClient(_TokenServiceBase):
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
+        logger.debug("Creating 2FA token")
         response = await self._client.post(
             self._token_url(),
             headers=self._headers(bearer_token, device_id),
@@ -327,6 +336,7 @@ class AsyncTwoFactorClient(_TokenServiceBase):
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
+        logger.debug("Getting 2FA token status for %s", token_id)
         response = await self._client.get(
             self._status_url(token_id),
             headers=self._headers(bearer_token),
@@ -352,6 +362,7 @@ class AsyncTwoFactorClient(_TokenServiceBase):
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
+        logger.debug("Refreshing 2FA token %s", token_id)
         response = await self._client.patch(
             self._token_id_url(token_id),
             headers=self._headers(bearer_token, device_id),
@@ -372,6 +383,7 @@ class AsyncTwoFactorClient(_TokenServiceBase):
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
+        logger.debug("Invalidating 2FA token %s", token_id)
         response = await self._client.delete(
             self._token_id_url(token_id),
             headers=self._headers(bearer_token),
@@ -410,6 +422,7 @@ class AsyncTwoFactorClient(_TokenServiceBase):
         while True:
             _check_poll_preconditions(token, deadline)
             status = await self.get_token_status(token_id, bearer_token)
+            logger.debug("Polling 2FA token %s, status=%s", token_id, status.value)
             if _check_poll_result(status):
                 return token_id
             await asyncio.sleep(poll_interval)

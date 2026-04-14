@@ -202,11 +202,11 @@ class CalculatedRealtimeOrder(BaseModel):
     trade_currency: str = Field(alias="tradeCurrency")
     exante_request_id: str = Field(alias="exanteRequestid")
     buying_power: str = Field(alias="buyingPower")
-    transaction_number: Optional[str] = Field(None, alias="transactionNumber")
-    numbers: Optional[float] = None
-    realtime_price: Optional[float] = Field(None, alias="realtimePrice")
+    transaction_number: str = Field(alias="transactionNumber")
+    numbers: float
+    realtime_price: float = Field(alias="realtimePrice")
+    quotation: AssetQuotation
     payment_currency: Optional[str] = Field(None, alias="paymentCurrency")
-    quotation: Optional[AssetQuotation] = None
     total_interest: Optional[str] = Field(None, alias="totalInterest")
     total_fee: Optional[str] = Field(None, alias="totalFee")
     total_tax: Optional[str] = Field(None, alias="totalTax")

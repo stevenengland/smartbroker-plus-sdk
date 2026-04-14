@@ -1,0 +1,102 @@
+import logging
+
+import pytest
+
+import smartbroker_plus_api
+
+EXPECTED_SYMBOLS = frozenset(
+    (
+        # Clients
+        "SmartbrokerClient",
+        "AsyncSmartbrokerClient",
+        # Exceptions
+        "SmartbrokerApiError",
+        "AuthenticationError",
+        "AuthorizationError",
+        "NotFoundError",
+        "ValidationError",
+        "OrderRejectedError",
+        "InsufficientBalanceError",
+        "BuyingPowerExceededError",
+        "ServerError",
+        "TwoFactorError",
+        "RetryExhaustedError",
+        # Enums — common
+        "OrderDirection",
+        "OrderModel",
+        "ValidityType",
+        "InstrumentType",
+        "AssetQuotation",
+        "OrderState",
+        "TrailingStopType",
+        "SortDirection",
+        "OrderDirectionFilter",
+        # Enums — domain
+        "PortfolioType",
+        "RiskHint",
+        "TokenStatus",
+        # Models — common
+        "ProblemDetail",
+        "PaginationParams",
+        "PaginatedResponse",
+        # Models — auth
+        "TokenResponse",
+        "Token",
+        "ApprovalRequiredError",
+        # Models — orders
+        "OrderRequest",
+        "RealtimeOrderRequest",
+        "Fee",
+        "CalculatedOrder",
+        "CalculationResponse",
+        "CalculatedRealtimeOrder",
+        "CalculationRealtimeResponse",
+        "CalculatedOrderRequest",
+        "CalculatedRealtimeOrderRequest",
+        "Order",
+        "Orders",
+        # Models — portfolios
+        "RestAccount",
+        "SecurityAccount",
+        "CryptoAccount",
+        "Portfolio",
+        # Models — positions
+        "Position",
+        "Positions",
+        # Models — tradeability
+        "AssetDetails",
+        "Exchange",
+        "TradeableExchanges",
+        "Tradeability",
+        # Filters
+        "OrderListFilters",
+        "PositionListFilters",
+    )
+)
+
+
+def test_all_exports_expected_symbols() -> None:
+    assert set(smartbroker_plus_api.__all__) == EXPECTED_SYMBOLS
+
+
+@pytest.mark.parametrize("symbol", sorted(EXPECTED_SYMBOLS))
+def test_exported_symbol_resolves(symbol: str) -> None:
+    assert getattr(smartbroker_plus_api, symbol) is not None
+
+
+def test_no_accidental_exports() -> None:
+    import types
+
+    public_names = {
+        name
+        for name in dir(smartbroker_plus_api)
+        if not name.startswith("_")
+        and not isinstance(getattr(smartbroker_plus_api, name), types.ModuleType)
+    }
+    assert public_names == EXPECTED_SYMBOLS
+
+
+def test_named_logger() -> None:
+    pkg_logger = logging.getLogger("smartbroker_plus_api")
+    assert len(pkg_logger.handlers) == 1
+    assert isinstance(pkg_logger.handlers[0], logging.NullHandler)
