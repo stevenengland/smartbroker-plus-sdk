@@ -18,7 +18,6 @@ from smartbroker_plus_api.exceptions import (
     TwoFactorError,
 )
 from smartbroker_plus_api.models.common import (
-    ApiVersion,
     OrderDirection,
     OrderDirectionFilter,
     OrderModel,
@@ -1098,36 +1097,19 @@ def _orders_response_json() -> dict[str, object]:
     }
 
 
-def _orders_with_summaries_json() -> dict[str, object]:
-    return {
-        "items": [_order_response_json()],
-        "partialExecutionSummaries": {"ORD-001": _order_response_json()},
-        "size": 1,
-        "total": 1,
-    }
-
-
 def _default_headers() -> dict[str, str]:
     return {"Authorization": "Bearer tok", "X-API-KEY": "key"}
 
 
-def _sync_resource(
-    raw: httpx.Client,
-    api_version: ApiVersion = ApiVersion.V2,
-) -> OrdersResource:
+def _sync_resource(raw: httpx.Client) -> OrdersResource:
     return OrdersResource(
         HttpClient(client=raw, api_key="key", bearer_token="tok"),
-        api_version=api_version,
     )
 
 
-def _async_resource(
-    raw: httpx.AsyncClient,
-    api_version: ApiVersion = ApiVersion.V2,
-) -> AsyncOrders:
+def _async_resource(raw: httpx.AsyncClient) -> AsyncOrders:
     return AsyncOrders(
         AsyncHttpClient(client=raw, api_key="key", bearer_token="tok"),
-        api_version=api_version,
     )
 
 
@@ -1197,14 +1179,14 @@ _LIST_SEGMENTS = (
 
 
 class TestListOrdersSyncRouting:
-    """Sync list endpoints: path and version routing across all segments."""
+    """Sync list endpoints: path routing across all segments."""
 
     @pytest.mark.parametrize(("segment", "method_name"), _LIST_SEGMENTS)
-    def test_v2_path(self, segment: str, method_name: str) -> None:
+    def test_v1_path(self, segment: str, method_name: str) -> None:
         raw = mock(httpx.Client)
         when(raw).request(
             "GET",
-            f"/v2/portfolios/P-1/orders/{segment}",
+            f"/v1/portfolios/P-1/orders/{segment}",
             headers=_default_headers(),
             json=None,
             params={"orderDirection": "ALL"},
@@ -1220,72 +1202,7 @@ class TestListOrdersSyncRouting:
 
 
 class TestGetOpenOrdersSync:
-    """Sync get_open_orders: detailed query params, versioning, model tests."""
-
-    def test_returns_partial_execution_summaries(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
-            "GET",
-            "/v2/portfolios/P-1/orders/open",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "ALL"},
-        ).thenReturn(_make_response(_orders_with_summaries_json()))
-
-        result = _sync_resource(raw).get_open_orders(
-            "P-1",
-            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
-        )
-
-        assert isinstance(result, Orders)
-        assert result.partial_execution_summaries is not None
-
-    def test_v1_path_override(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/orders/open",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "BUY"},
-        ).thenReturn(_make_response(_orders_response_json()))
-
-        _sync_resource(raw).get_open_orders(
-            "P-1",
-            filters=OrderListFilters(order_direction=OrderDirectionFilter.BUY),
-            api_version=ApiVersion.V1,
-        )
-
-        verify(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/orders/open",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "BUY"},
-        )
-
-    def test_resource_level_v1_default(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/orders/open",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "ALL"},
-        ).thenReturn(_make_response(_orders_response_json()))
-
-        _sync_resource(raw, api_version=ApiVersion.V1).get_open_orders(
-            "P-1",
-            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
-        )
-
-        verify(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/orders/open",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "ALL"},
-        )
+    """Sync get_open_orders: detailed query params and model tests."""
 
     def test_all_query_params_passed(self) -> None:
         raw = mock(httpx.Client)
@@ -1304,7 +1221,7 @@ class TestGetOpenOrdersSync:
         }
         when(raw).request(
             "GET",
-            "/v2/portfolios/P-1/orders/open",
+            "/v1/portfolios/P-1/orders/open",
             headers=_default_headers(),
             json=None,
             params=expected_params,
@@ -1329,7 +1246,7 @@ class TestGetOpenOrdersSync:
 
         verify(raw).request(
             "GET",
-            "/v2/portfolios/P-1/orders/open",
+            "/v1/portfolios/P-1/orders/open",
             headers=_default_headers(),
             json=None,
             params=expected_params,
@@ -1339,7 +1256,7 @@ class TestGetOpenOrdersSync:
         raw = mock(httpx.Client)
         when(raw).request(
             "GET",
-            "/v2/portfolios/P-1/orders/open",
+            "/v1/portfolios/P-1/orders/open",
             headers=_default_headers(),
             json=None,
             params={"orderDirection": "ALL"},
@@ -1352,7 +1269,7 @@ class TestGetOpenOrdersSync:
 
         verify(raw).request(
             "GET",
-            "/v2/portfolios/P-1/orders/open",
+            "/v1/portfolios/P-1/orders/open",
             headers=_default_headers(),
             json=None,
             params={"orderDirection": "ALL"},
@@ -1391,14 +1308,14 @@ class TestGetOrderAsync:
 
 @pytest.mark.asyncio
 class TestListOrdersAsyncRouting:
-    """Async list endpoints: path and version routing across all segments."""
+    """Async list endpoints: path routing across all segments."""
 
     @pytest.mark.parametrize(("segment", "method_name"), _LIST_SEGMENTS)
-    async def test_v2_path(self, segment: str, method_name: str) -> None:
+    async def test_v1_path(self, segment: str, method_name: str) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
             "GET",
-            f"/v2/portfolios/P-1/orders/{segment}",
+            f"/v1/portfolios/P-1/orders/{segment}",
             headers=_default_headers(),
             json=None,
             params={"orderDirection": "ALL"},
@@ -1434,7 +1351,7 @@ class TestGetOpenOrdersAsync:
         }
         when(raw).request(
             "GET",
-            "/v2/portfolios/P-1/orders/open",
+            "/v1/portfolios/P-1/orders/open",
             headers=_default_headers(),
             json=None,
             params=expected_params,
@@ -1459,7 +1376,7 @@ class TestGetOpenOrdersAsync:
 
         verify(raw).request(
             "GET",
-            "/v2/portfolios/P-1/orders/open",
+            "/v1/portfolios/P-1/orders/open",
             headers=_default_headers(),
             json=None,
             params=expected_params,
@@ -1776,17 +1693,18 @@ _ACCOUNT_METHODS = (
 
 
 class TestMethodSignatureContracts:
-    """Portfolio methods must not accept account_id; account methods must not accept api_version."""
+    """Portfolio methods must not accept account_id or api_version; account methods must not accept api_version."""
 
+    @pytest.mark.parametrize("forbidden", ["account_id", "api_version"])
     @pytest.mark.parametrize("method_name", _PORTFOLIO_METHODS)
     @pytest.mark.parametrize(
         "resource_cls", [OrdersResource, AsyncOrders], ids=["sync", "async"]
     )
-    def test_portfolio_method_rejects_account_id(
-        self, method_name: str, resource_cls: type
+    def test_portfolio_method_rejects_forbidden(
+        self, method_name: str, resource_cls: type, forbidden: str
     ) -> None:
         sig = inspect.signature(getattr(resource_cls, method_name))
-        assert "account_id" not in sig.parameters
+        assert forbidden not in sig.parameters
 
     @pytest.mark.parametrize("method_name", _ACCOUNT_METHODS)
     @pytest.mark.parametrize(
@@ -1796,6 +1714,13 @@ class TestMethodSignatureContracts:
         self, method_name: str, resource_cls: type
     ) -> None:
         sig = inspect.signature(getattr(resource_cls, method_name))
+        assert "api_version" not in sig.parameters
+
+    @pytest.mark.parametrize(
+        "resource_cls", [OrdersResource, AsyncOrders], ids=["sync", "async"]
+    )
+    def test_constructor_rejects_api_version(self, resource_cls: type) -> None:
+        sig = inspect.signature(resource_cls)
         assert "api_version" not in sig.parameters
 
 

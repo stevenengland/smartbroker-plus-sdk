@@ -2,17 +2,9 @@
 
 import logging
 from collections.abc import Awaitable
-from dataclasses import dataclass
-from datetime import date
 from typing import Callable, Optional, Union
 
 from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
-from smartbroker_plus_api.models.common import (
-    ApiVersion,
-    OrderDirectionFilter,
-    OrderState,
-    SortDirection,
-)
 from smartbroker_plus_api.models.orders import (
     CalculatedOrder,
     CalculatedRealtimeOrder,
@@ -24,7 +16,12 @@ from smartbroker_plus_api.models.orders import (
     RealtimeOrderRequest,
 )
 from smartbroker_plus_api.resources._validation import validate_path_segment
+from smartbroker_plus_api.resources.orders_common import (
+    OrderListFilters,
+    build_list_params,
+)
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +130,6 @@ def _get_order_path(
 def _list_orders_path(
     portfolio_id: str,
     segment: str,
-    version: ApiVersion,
     account_id: Optional[str] = None,
 ) -> str:
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
@@ -142,62 +138,7 @@ def _list_orders_path(
         return (
             f"/v1/portfolios/{portfolio_id}" f"/account/{account_id}/orders/{segment}"
         )
-    return f"/{version.value}/portfolios/{portfolio_id}/orders/{segment}"
-
-
-def _resolve_version(
-    per_call: Optional[ApiVersion],
-    resource_default: ApiVersion,
-) -> ApiVersion:
-    if per_call is not None:
-        return per_call
-    return resource_default
-
-
-@dataclass(frozen=True)
-class OrderListFilters:
-    """Query parameters for order list endpoints."""
-
-    order_direction: OrderDirectionFilter
-    order_states: Optional[list[OrderState]] = None
-    number: Optional[str] = None
-    isin: Optional[str] = None
-    exchange: Optional[str] = None
-    from_date: Optional[date] = None
-    to_date: Optional[date] = None
-    page_offset: Optional[int] = None
-    page_size: Optional[int] = None
-    sort_direction: Optional[SortDirection] = None
-    sort_columns: Optional[list[str]] = None
-
-
-def _build_list_params(
-    filters: OrderListFilters,
-) -> dict[str, str | list[str]]:
-    query: dict[str, str | list[str]] = {
-        "orderDirection": filters.order_direction.value,
-    }
-    if filters.order_states is not None:
-        query["orderStates"] = [state.value for state in filters.order_states]
-    if filters.number is not None:
-        query["number"] = filters.number
-    if filters.isin is not None:
-        query["isin"] = filters.isin
-    if filters.exchange is not None:
-        query["exchange"] = filters.exchange
-    if filters.from_date is not None:
-        query["from"] = filters.from_date.isoformat()
-    if filters.to_date is not None:
-        query["to"] = filters.to_date.isoformat()
-    if filters.page_offset is not None:
-        query["pageOffset"] = str(filters.page_offset)
-    if filters.page_size is not None:
-        query["pageSize"] = str(filters.page_size)
-    if filters.sort_direction is not None:
-        query["sortDirection"] = filters.sort_direction.value
-    if filters.sort_columns is not None:
-        query["sortColumns"] = filters.sort_columns
-    return query
+    return f"/v1/portfolios/{portfolio_id}/orders/{segment}"
 
 
 class Orders:
@@ -208,12 +149,10 @@ class Orders:
         http: HttpClient,
         two_factor: Optional[TwoFactorClient] = None,
         bearer_token_source: Optional[Callable[[], str]] = None,
-        api_version: ApiVersion = ApiVersion.V2,
     ) -> None:
         self._http = http
         self._two_factor = two_factor
         self._bearer_token_source = bearer_token_source
-        self._api_version = api_version
 
     def calculate_order(
         self,
@@ -312,61 +251,52 @@ class Orders:
         self,
         portfolio_id: str,
         filters: OrderListFilters,
-        api_version: Optional[ApiVersion] = None,
     ) -> OrdersModel:
         """List open orders for a portfolio.
 
         Args:
             portfolio_id: The portfolio identifier.
             filters: Query filters (direction, states, pagination, etc.).
-            api_version: Override the resource-level API version.
 
         Returns:
             Paginated orders response.
         """
         logger.debug("Listing open orders for portfolio %s", portfolio_id)
-        version = _resolve_version(api_version, self._api_version)
-        return self._list_orders(portfolio_id, _OPEN, filters, version)
+        return self._list_orders(portfolio_id, _OPEN, filters)
 
     def get_executed_orders(
         self,
         portfolio_id: str,
         filters: OrderListFilters,
-        api_version: Optional[ApiVersion] = None,
     ) -> OrdersModel:
         """List executed orders for a portfolio.
 
         Args:
             portfolio_id: The portfolio identifier.
             filters: Query filters (direction, states, pagination, etc.).
-            api_version: Override the resource-level API version.
 
         Returns:
             Paginated orders response.
         """
         logger.debug("Listing executed orders for portfolio %s", portfolio_id)
-        version = _resolve_version(api_version, self._api_version)
-        return self._list_orders(portfolio_id, _EXECUTED, filters, version)
+        return self._list_orders(portfolio_id, _EXECUTED, filters)
 
     def get_open_and_executed_orders(
         self,
         portfolio_id: str,
         filters: OrderListFilters,
-        api_version: Optional[ApiVersion] = None,
     ) -> OrdersModel:
         """List all orders (open and executed) for a portfolio.
 
         Args:
             portfolio_id: The portfolio identifier.
             filters: Query filters (direction, states, pagination, etc.).
-            api_version: Override the resource-level API version.
 
         Returns:
             Paginated orders response.
         """
         logger.debug("Listing all orders for portfolio %s", portfolio_id)
-        version = _resolve_version(api_version, self._api_version)
-        return self._list_orders(portfolio_id, _ALL, filters, version)
+        return self._list_orders(portfolio_id, _ALL, filters)
 
     def get_open_orders_for_account(
         self,
@@ -389,13 +319,7 @@ class Orders:
             portfolio_id,
             account_id=account_id,
         )
-        return self._list_orders(
-            portfolio_id,
-            _OPEN,
-            filters,
-            ApiVersion.V1,
-            account_id,
-        )
+        return self._list_orders(portfolio_id, _OPEN, filters, account_id)
 
     def get_executed_orders_for_account(
         self,
@@ -418,13 +342,7 @@ class Orders:
             portfolio_id,
             account_id=account_id,
         )
-        return self._list_orders(
-            portfolio_id,
-            _EXECUTED,
-            filters,
-            ApiVersion.V1,
-            account_id,
-        )
+        return self._list_orders(portfolio_id, _EXECUTED, filters, account_id)
 
     def get_open_and_executed_orders_for_account(
         self,
@@ -447,13 +365,7 @@ class Orders:
             portfolio_id,
             account_id=account_id,
         )
-        return self._list_orders(
-            portfolio_id,
-            _ALL,
-            filters,
-            ApiVersion.V1,
-            account_id,
-        )
+        return self._list_orders(portfolio_id, _ALL, filters, account_id)
 
     def create_basic_order(
         self,
@@ -542,14 +454,13 @@ class Orders:
         portfolio_id: str,
         segment: str,
         filters: OrderListFilters,
-        version: ApiVersion,
         account_id: Optional[str] = None,
     ) -> OrdersModel:
         return self._http.request(
             _GET,
-            _list_orders_path(portfolio_id, segment, version, account_id),
+            _list_orders_path(portfolio_id, segment, account_id),
             response_model=OrdersModel,
-            query_params=_build_list_params(filters),
+            query_params=build_list_params(filters),
         )
 
 
@@ -561,12 +472,10 @@ class AsyncOrders:
         http: AsyncHttpClient,
         two_factor: Optional[AsyncTwoFactorClient] = None,
         bearer_token_source: Optional[_AsyncTokenSource] = None,
-        api_version: ApiVersion = ApiVersion.V2,
     ) -> None:
         self._http = http
         self._two_factor = two_factor
         self._bearer_token_source = bearer_token_source
-        self._api_version = api_version
 
     async def calculate_order(
         self,
@@ -665,66 +574,52 @@ class AsyncOrders:
         self,
         portfolio_id: str,
         filters: OrderListFilters,
-        api_version: Optional[ApiVersion] = None,
     ) -> OrdersModel:
         """List open orders for a portfolio.
 
         Args:
             portfolio_id: The portfolio identifier.
             filters: Query filters (direction, states, pagination, etc.).
-            api_version: Override the resource-level API version.
 
         Returns:
             Paginated orders response.
         """
         logger.debug("Listing open orders for portfolio %s", portfolio_id)
-        version = _resolve_version(api_version, self._api_version)
-        return await self._list_orders(portfolio_id, _OPEN, filters, version)
+        return await self._list_orders(portfolio_id, _OPEN, filters)
 
     async def get_executed_orders(
         self,
         portfolio_id: str,
         filters: OrderListFilters,
-        api_version: Optional[ApiVersion] = None,
     ) -> OrdersModel:
         """List executed orders for a portfolio.
 
         Args:
             portfolio_id: The portfolio identifier.
             filters: Query filters (direction, states, pagination, etc.).
-            api_version: Override the resource-level API version.
 
         Returns:
             Paginated orders response.
         """
         logger.debug("Listing executed orders for portfolio %s", portfolio_id)
-        version = _resolve_version(api_version, self._api_version)
-        return await self._list_orders(
-            portfolio_id,
-            _EXECUTED,
-            filters,
-            version,
-        )
+        return await self._list_orders(portfolio_id, _EXECUTED, filters)
 
     async def get_open_and_executed_orders(
         self,
         portfolio_id: str,
         filters: OrderListFilters,
-        api_version: Optional[ApiVersion] = None,
     ) -> OrdersModel:
         """List all orders (open and executed) for a portfolio.
 
         Args:
             portfolio_id: The portfolio identifier.
             filters: Query filters (direction, states, pagination, etc.).
-            api_version: Override the resource-level API version.
 
         Returns:
             Paginated orders response.
         """
         logger.debug("Listing all orders for portfolio %s", portfolio_id)
-        version = _resolve_version(api_version, self._api_version)
-        return await self._list_orders(portfolio_id, _ALL, filters, version)
+        return await self._list_orders(portfolio_id, _ALL, filters)
 
     async def get_open_orders_for_account(
         self,
@@ -747,13 +642,7 @@ class AsyncOrders:
             portfolio_id,
             account_id=account_id,
         )
-        return await self._list_orders(
-            portfolio_id,
-            _OPEN,
-            filters,
-            ApiVersion.V1,
-            account_id,
-        )
+        return await self._list_orders(portfolio_id, _OPEN, filters, account_id)
 
     async def get_executed_orders_for_account(
         self,
@@ -776,13 +665,7 @@ class AsyncOrders:
             portfolio_id,
             account_id=account_id,
         )
-        return await self._list_orders(
-            portfolio_id,
-            _EXECUTED,
-            filters,
-            ApiVersion.V1,
-            account_id,
-        )
+        return await self._list_orders(portfolio_id, _EXECUTED, filters, account_id)
 
     async def get_open_and_executed_orders_for_account(
         self,
@@ -805,13 +688,7 @@ class AsyncOrders:
             portfolio_id,
             account_id=account_id,
         )
-        return await self._list_orders(
-            portfolio_id,
-            _ALL,
-            filters,
-            ApiVersion.V1,
-            account_id,
-        )
+        return await self._list_orders(portfolio_id, _ALL, filters, account_id)
 
     async def create_basic_order(
         self,
@@ -909,12 +786,11 @@ class AsyncOrders:
         portfolio_id: str,
         segment: str,
         filters: OrderListFilters,
-        version: ApiVersion,
         account_id: Optional[str] = None,
     ) -> OrdersModel:
         return await self._http.request(
             _GET,
-            _list_orders_path(portfolio_id, segment, version, account_id),
+            _list_orders_path(portfolio_id, segment, account_id),
             response_model=OrdersModel,
-            query_params=_build_list_params(filters),
+            query_params=build_list_params(filters),
         )

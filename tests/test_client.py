@@ -13,6 +13,7 @@ from smartbroker_plus_api.resources.orders import (
     AsyncOrders,
     Orders,
 )
+from smartbroker_plus_api.resources.orders_v2 import AsyncOrdersV2, OrdersV2
 from smartbroker_plus_api.resources.positions import (
     AsyncPositions,
     Positions,
@@ -86,41 +87,25 @@ class TestSmartbrokerClientConstruction:
         )
         assert client is not None
 
-    def test_exposes_portfolios_resource(self) -> None:
+    @pytest.mark.parametrize(
+        ("prop", "expected_type"),
+        [
+            ("portfolios", Portfolios),
+            ("tradeability", Tradeability),
+            ("orders", Orders),
+            ("orders_v2", OrdersV2),
+            ("positions", Positions),
+        ],
+        ids=["portfolios", "tradeability", "orders", "orders_v2", "positions"],
+    )
+    def test_exposes_resource(self, prop: str, expected_type: type) -> None:
         client = SmartbrokerClient(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
             api_key=API_KEY,
             client_id=CLIENT_ID,
         )
-        assert isinstance(client.portfolios, Portfolios)
-
-    def test_exposes_tradeability_resource(self) -> None:
-        client = SmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            api_key=API_KEY,
-            client_id=CLIENT_ID,
-        )
-        assert isinstance(client.tradeability, Tradeability)
-
-    def test_exposes_orders_resource(self) -> None:
-        client = SmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            api_key=API_KEY,
-            client_id=CLIENT_ID,
-        )
-        assert isinstance(client.orders, Orders)
-
-    def test_exposes_positions_resource(self) -> None:
-        client = SmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            api_key=API_KEY,
-            client_id=CLIENT_ID,
-        )
-        assert isinstance(client.positions, Positions)
+        assert isinstance(getattr(client, prop), expected_type)
 
 
 class TestAsyncSmartbrokerClientConstruction:
@@ -145,41 +130,25 @@ class TestAsyncSmartbrokerClientConstruction:
         )
         assert client is not None
 
-    def test_exposes_portfolios_resource(self) -> None:
+    @pytest.mark.parametrize(
+        ("prop", "expected_type"),
+        [
+            ("portfolios", AsyncPortfolios),
+            ("tradeability", AsyncTradeability),
+            ("orders", AsyncOrders),
+            ("orders_v2", AsyncOrdersV2),
+            ("positions", AsyncPositions),
+        ],
+        ids=["portfolios", "tradeability", "orders", "orders_v2", "positions"],
+    )
+    def test_exposes_resource(self, prop: str, expected_type: type) -> None:
         client = AsyncSmartbrokerClient(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
             api_key=API_KEY,
             client_id=CLIENT_ID,
         )
-        assert isinstance(client.portfolios, AsyncPortfolios)
-
-    def test_exposes_tradeability_resource(self) -> None:
-        client = AsyncSmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            api_key=API_KEY,
-            client_id=CLIENT_ID,
-        )
-        assert isinstance(client.tradeability, AsyncTradeability)
-
-    def test_exposes_orders_resource(self) -> None:
-        client = AsyncSmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            api_key=API_KEY,
-            client_id=CLIENT_ID,
-        )
-        assert isinstance(client.orders, AsyncOrders)
-
-    def test_exposes_positions_resource(self) -> None:
-        client = AsyncSmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            api_key=API_KEY,
-            client_id=CLIENT_ID,
-        )
-        assert isinstance(client.positions, AsyncPositions)
+        assert isinstance(getattr(client, prop), expected_type)
 
 
 class TestSmartbrokerClientAuth:

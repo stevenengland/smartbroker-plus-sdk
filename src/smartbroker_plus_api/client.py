@@ -11,6 +11,7 @@ from smartbroker_plus_api.auth.oauth import (
 from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
 from smartbroker_plus_api.models.auth import TokenResponse
 from smartbroker_plus_api.resources.orders import AsyncOrders, Orders
+from smartbroker_plus_api.resources.orders_v2 import AsyncOrdersV2, OrdersV2
 from smartbroker_plus_api.resources.portfolios import AsyncPortfolios, Portfolios
 from smartbroker_plus_api.resources.positions import (
     AsyncPositions,
@@ -76,6 +77,7 @@ class SmartbrokerClient:
             two_factor=self._two_factor,
             bearer_token_source=self._oauth.get_valid_access_token,
         )
+        self._orders_v2 = OrdersV2(self._http)
         self._portfolios = Portfolios(self._http)
         self._positions = Positions(self._http)
         self._tradeability = Tradeability(self._http)
@@ -84,6 +86,11 @@ class SmartbrokerClient:
     def orders(self) -> Orders:
         """Access the Orders resource."""
         return self._orders
+
+    @property
+    def orders_v2(self) -> OrdersV2:
+        """Access the V2 Orders resource."""
+        return self._orders_v2
 
     @property
     def portfolios(self) -> Portfolios:
@@ -181,6 +188,7 @@ class AsyncSmartbrokerClient:
             two_factor=self._two_factor,
             bearer_token_source=self._oauth.get_valid_access_token,
         )
+        self._orders_v2 = AsyncOrdersV2(self._http)
         self._portfolios = AsyncPortfolios(self._http)
         self._positions = AsyncPositions(self._http)
         self._tradeability = AsyncTradeability(self._http)
@@ -189,6 +197,11 @@ class AsyncSmartbrokerClient:
     def orders(self) -> AsyncOrders:
         """Access the Orders resource."""
         return self._orders
+
+    @property
+    def orders_v2(self) -> AsyncOrdersV2:
+        """Access the V2 Orders resource."""
+        return self._orders_v2
 
     @property
     def portfolios(self) -> AsyncPortfolios:
