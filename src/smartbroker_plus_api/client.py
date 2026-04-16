@@ -10,6 +10,7 @@ from smartbroker_plus_api.auth.oauth import (
 )
 from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
 from smartbroker_plus_api.models.auth import TokenResponse
+from smartbroker_plus_api.resources.cost_report import AsyncCostReports, CostReports
 from smartbroker_plus_api.resources.order_modifications import (
     AsyncOrderModifications,
     OrderModifications,
@@ -82,14 +83,15 @@ class SmartbrokerClient:
             bearer_token_source=self._oauth.get_valid_access_token,
         )
         self._orders_v2 = OrdersV2(self._http)
+        self._portfolios = Portfolios(self._http)
+        self._positions = Positions(self._http)
+        self._tradeability = Tradeability(self._http)
+        self._cost_report = CostReports(self._http)
         self._order_modifications = OrderModifications(
             self._http,
             two_factor=self._two_factor,
             bearer_token_source=self._oauth.get_valid_access_token,
         )
-        self._portfolios = Portfolios(self._http)
-        self._positions = Positions(self._http)
-        self._tradeability = Tradeability(self._http)
 
     @property
     def orders(self) -> Orders:
@@ -112,14 +114,19 @@ class SmartbrokerClient:
         return self._positions
 
     @property
-    def order_modifications(self) -> OrderModifications:
-        """Access the Order Modifications resource."""
-        return self._order_modifications
-
-    @property
     def tradeability(self) -> Tradeability:
         """Access the Tradeability resource."""
         return self._tradeability
+
+    @property
+    def cost_report(self) -> CostReports:
+        """Access the Cost Reports resource."""
+        return self._cost_report
+
+    @property
+    def order_modifications(self) -> OrderModifications:
+        """Access the Order Modifications resource."""
+        return self._order_modifications
 
     def exchange_authorization_code(
         self,
@@ -203,14 +210,15 @@ class AsyncSmartbrokerClient:
             bearer_token_source=self._oauth.get_valid_access_token,
         )
         self._orders_v2 = AsyncOrdersV2(self._http)
+        self._portfolios = AsyncPortfolios(self._http)
+        self._positions = AsyncPositions(self._http)
+        self._tradeability = AsyncTradeability(self._http)
+        self._cost_report = AsyncCostReports(self._http)
         self._order_modifications = AsyncOrderModifications(
             self._http,
             two_factor=self._two_factor,
             bearer_token_source=self._oauth.get_valid_access_token,
         )
-        self._portfolios = AsyncPortfolios(self._http)
-        self._positions = AsyncPositions(self._http)
-        self._tradeability = AsyncTradeability(self._http)
 
     @property
     def orders(self) -> AsyncOrders:
@@ -233,14 +241,19 @@ class AsyncSmartbrokerClient:
         return self._positions
 
     @property
-    def order_modifications(self) -> AsyncOrderModifications:
-        """Access the Order Modifications resource."""
-        return self._order_modifications
-
-    @property
     def tradeability(self) -> AsyncTradeability:
         """Access the Tradeability resource."""
         return self._tradeability
+
+    @property
+    def cost_report(self) -> AsyncCostReports:
+        """Access the Cost Reports resource."""
+        return self._cost_report
+
+    @property
+    def order_modifications(self) -> AsyncOrderModifications:
+        """Access the Order Modifications resource."""
+        return self._order_modifications
 
     async def exchange_authorization_code(
         self,

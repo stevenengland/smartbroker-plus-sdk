@@ -36,6 +36,7 @@ EXPECTED_SYMBOLS = frozenset(
         "RiskHint",
         "TokenStatus",
         "ModificationRequestStatus",
+        "CostReportPositionType",
         # Models — common
         "ProblemDetail",
         "PaginationParams",
@@ -82,6 +83,10 @@ EXPECTED_SYMBOLS = frozenset(
         # Filters
         "OrderListFilters",
         "PositionListFilters",
+        # Models — cost report
+        "CostReport",
+        "CostReportOrderData",
+        "CostReportPosition",
     )
 )
 

@@ -22,6 +22,7 @@ from smartbroker_plus_api.resources.positions import (
     AsyncPositions,
     Positions,
 )
+from smartbroker_plus_api.resources.cost_report import AsyncCostReports, CostReports
 from smartbroker_plus_api.resources.tradeability import (
     AsyncTradeability,
     Tradeability,
@@ -100,6 +101,7 @@ class TestSmartbrokerClientConstruction:
             ("orders_v2", OrdersV2),
             ("positions", Positions),
             ("order_modifications", OrderModifications),
+            ("cost_report", CostReports),
         ],
         ids=[
             "portfolios",
@@ -108,6 +110,7 @@ class TestSmartbrokerClientConstruction:
             "orders_v2",
             "positions",
             "order_modifications",
+            "cost_report",
         ],
     )
     def test_exposes_resource(self, prop: str, expected_type: type) -> None:
@@ -151,6 +154,7 @@ class TestAsyncSmartbrokerClientConstruction:
             ("orders_v2", AsyncOrdersV2),
             ("positions", AsyncPositions),
             ("order_modifications", AsyncOrderModifications),
+            ("cost_report", AsyncCostReports),
         ],
         ids=[
             "portfolios",
@@ -159,6 +163,7 @@ class TestAsyncSmartbrokerClientConstruction:
             "orders_v2",
             "positions",
             "order_modifications",
+            "cost_report",
         ],
     )
     def test_exposes_resource(self, prop: str, expected_type: type) -> None:

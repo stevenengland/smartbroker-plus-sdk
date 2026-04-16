@@ -23,6 +23,7 @@ from smartbroker_plus_api.models.auth import (
 )
 from smartbroker_plus_api.models.common import (
     AssetQuotation,
+    CostReportPositionType,
     InstrumentType,
     ModificationRequestStatus,
     OrderDirection,
@@ -35,6 +36,11 @@ from smartbroker_plus_api.models.common import (
     SortDirection,
     TrailingStopType,
     ValidityType,
+)
+from smartbroker_plus_api.models.cost_report import (
+    CostReport,
+    CostReportOrderData,
+    CostReportPosition,
 )
 from smartbroker_plus_api.models.modifications import (
     CalculatedModificationValues,
@@ -104,6 +110,8 @@ __all__ = [
     "TrailingStopType",
     "SortDirection",
     "OrderDirectionFilter",
+    "ModificationRequestStatus",
+    "CostReportPositionType",
     # Enums — domain
     "PortfolioType",
     "RiskHint",
@@ -116,7 +124,6 @@ __all__ = [
     "TokenResponse",
     "Token",
     "ApprovalRequiredError",
-    "ModificationRequestStatus",
     # Models — orders
     "OrderRequest",
     "RealtimeOrderRequest",
@@ -152,6 +159,10 @@ __all__ = [
     "Exchange",
     "TradeableExchanges",
     "Tradeability",
+    # Models — cost report
+    "CostReport",
+    "CostReportOrderData",
+    "CostReportPosition",
     # Filters
     "OrderListFilters",
     "PositionListFilters",
