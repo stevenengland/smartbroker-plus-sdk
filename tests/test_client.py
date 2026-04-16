@@ -9,6 +9,10 @@ from mockito import mock, when
 from smartbroker_plus_api.client import AsyncSmartbrokerClient, SmartbrokerClient
 from smartbroker_plus_api.models.portfolios import Portfolio
 from smartbroker_plus_api.resources.portfolios import AsyncPortfolios, Portfolios
+from smartbroker_plus_api.resources.order_modifications import (
+    AsyncOrderModifications,
+    OrderModifications,
+)
 from smartbroker_plus_api.resources.orders import (
     AsyncOrders,
     Orders,
@@ -95,8 +99,16 @@ class TestSmartbrokerClientConstruction:
             ("orders", Orders),
             ("orders_v2", OrdersV2),
             ("positions", Positions),
+            ("order_modifications", OrderModifications),
         ],
-        ids=["portfolios", "tradeability", "orders", "orders_v2", "positions"],
+        ids=[
+            "portfolios",
+            "tradeability",
+            "orders",
+            "orders_v2",
+            "positions",
+            "order_modifications",
+        ],
     )
     def test_exposes_resource(self, prop: str, expected_type: type) -> None:
         client = SmartbrokerClient(
@@ -138,8 +150,16 @@ class TestAsyncSmartbrokerClientConstruction:
             ("orders", AsyncOrders),
             ("orders_v2", AsyncOrdersV2),
             ("positions", AsyncPositions),
+            ("order_modifications", AsyncOrderModifications),
         ],
-        ids=["portfolios", "tradeability", "orders", "orders_v2", "positions"],
+        ids=[
+            "portfolios",
+            "tradeability",
+            "orders",
+            "orders_v2",
+            "positions",
+            "order_modifications",
+        ],
     )
     def test_exposes_resource(self, prop: str, expected_type: type) -> None:
         client = AsyncSmartbrokerClient(

@@ -24,6 +24,7 @@ from smartbroker_plus_api.models.auth import (
 from smartbroker_plus_api.models.common import (
     AssetQuotation,
     InstrumentType,
+    ModificationRequestStatus,
     OrderDirection,
     OrderDirectionFilter,
     OrderModel,
@@ -34,6 +35,17 @@ from smartbroker_plus_api.models.common import (
     SortDirection,
     TrailingStopType,
     ValidityType,
+)
+from smartbroker_plus_api.models.modifications import (
+    CalculatedModificationValues,
+    CalculatedModificationValuesResponse,
+    ModificationCalculationRequest,
+    ModificationCapabilities,
+    ModificationHistory,
+    ModificationHistoryEntry,
+    ModificationProperties,
+    ModificationRequest,
+    ModificationValues,
 )
 from smartbroker_plus_api.models.orders import (
     CalculatedOrder,
@@ -104,6 +116,7 @@ __all__ = [
     "TokenResponse",
     "Token",
     "ApprovalRequiredError",
+    "ModificationRequestStatus",
     # Models — orders
     "OrderRequest",
     "RealtimeOrderRequest",
@@ -116,6 +129,16 @@ __all__ = [
     "CalculatedRealtimeOrderRequest",
     "Order",
     "Orders",
+    # Models — modifications
+    "ModificationValues",
+    "ModificationCapabilities",
+    "ModificationProperties",
+    "ModificationCalculationRequest",
+    "CalculatedModificationValues",
+    "CalculatedModificationValuesResponse",
+    "ModificationHistoryEntry",
+    "ModificationHistory",
+    "ModificationRequest",
     # Models — portfolios
     "RestAccount",
     "SecurityAccount",

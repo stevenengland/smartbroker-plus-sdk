@@ -10,6 +10,10 @@ from smartbroker_plus_api.auth.oauth import (
 )
 from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
 from smartbroker_plus_api.models.auth import TokenResponse
+from smartbroker_plus_api.resources.order_modifications import (
+    AsyncOrderModifications,
+    OrderModifications,
+)
 from smartbroker_plus_api.resources.orders import AsyncOrders, Orders
 from smartbroker_plus_api.resources.orders_v2 import AsyncOrdersV2, OrdersV2
 from smartbroker_plus_api.resources.portfolios import AsyncPortfolios, Portfolios
@@ -78,6 +82,11 @@ class SmartbrokerClient:
             bearer_token_source=self._oauth.get_valid_access_token,
         )
         self._orders_v2 = OrdersV2(self._http)
+        self._order_modifications = OrderModifications(
+            self._http,
+            two_factor=self._two_factor,
+            bearer_token_source=self._oauth.get_valid_access_token,
+        )
         self._portfolios = Portfolios(self._http)
         self._positions = Positions(self._http)
         self._tradeability = Tradeability(self._http)
@@ -101,6 +110,11 @@ class SmartbrokerClient:
     def positions(self) -> Positions:
         """Access the Positions resource."""
         return self._positions
+
+    @property
+    def order_modifications(self) -> OrderModifications:
+        """Access the Order Modifications resource."""
+        return self._order_modifications
 
     @property
     def tradeability(self) -> Tradeability:
@@ -189,6 +203,11 @@ class AsyncSmartbrokerClient:
             bearer_token_source=self._oauth.get_valid_access_token,
         )
         self._orders_v2 = AsyncOrdersV2(self._http)
+        self._order_modifications = AsyncOrderModifications(
+            self._http,
+            two_factor=self._two_factor,
+            bearer_token_source=self._oauth.get_valid_access_token,
+        )
         self._portfolios = AsyncPortfolios(self._http)
         self._positions = AsyncPositions(self._http)
         self._tradeability = AsyncTradeability(self._http)
@@ -212,6 +231,11 @@ class AsyncSmartbrokerClient:
     def positions(self) -> AsyncPositions:
         """Access the Positions resource."""
         return self._positions
+
+    @property
+    def order_modifications(self) -> AsyncOrderModifications:
+        """Access the Order Modifications resource."""
+        return self._order_modifications
 
     @property
     def tradeability(self) -> AsyncTradeability:

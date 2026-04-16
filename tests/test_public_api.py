@@ -35,6 +35,7 @@ EXPECTED_SYMBOLS = frozenset(
         "PortfolioType",
         "RiskHint",
         "TokenStatus",
+        "ModificationRequestStatus",
         # Models — common
         "ProblemDetail",
         "PaginationParams",
@@ -55,6 +56,16 @@ EXPECTED_SYMBOLS = frozenset(
         "CalculatedRealtimeOrderRequest",
         "Order",
         "Orders",
+        # Models — modifications
+        "ModificationValues",
+        "ModificationCapabilities",
+        "ModificationProperties",
+        "ModificationCalculationRequest",
+        "CalculatedModificationValues",
+        "CalculatedModificationValuesResponse",
+        "ModificationHistoryEntry",
+        "ModificationHistory",
+        "ModificationRequest",
         # Models — portfolios
         "RestAccount",
         "SecurityAccount",

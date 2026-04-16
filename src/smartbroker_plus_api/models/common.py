@@ -163,6 +163,21 @@ class ApiVersion(str, Enum):
     V2 = "v2"
 
 
+class ModificationRequestStatus(str, Enum):
+    """Status of an order modification request."""
+
+    ALL = "ALL"
+    UNDEFINED = "UNDEFINED"
+    ACTIVE = "ACTIVE"
+    OPEN = "OPEN"
+    CANCELLEDUNDERRESERVE = "CANCELLEDUNDERRESERVE"
+    CANCELLED = "CANCELLED"
+    DELETED = "DELETED"
+    PROCESSED = "PROCESSED"
+    REFUSED = "REFUSED"
+    OBSOLETE = "OBSOLETE"
+
+
 class ProblemDetail(BaseModel):
     """RFC 9457 Problem Detail for HTTP API error responses."""
 
