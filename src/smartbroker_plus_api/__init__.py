@@ -21,6 +21,10 @@ from smartbroker_plus_api.models.auth import (
     TokenResponse,
     TokenStatus,
 )
+from smartbroker_plus_api.models.account_transactions import (
+    AccountTransactions,
+    RestAccountTransaction,
+)
 from smartbroker_plus_api.models.common import (
     AssetQuotation,
     CostReportPositionType,
@@ -35,6 +39,7 @@ from smartbroker_plus_api.models.common import (
     ProblemDetail,
     SortDirection,
     TrailingStopType,
+    TransactionType,
     ValidityType,
 )
 from smartbroker_plus_api.models.cost_report import (
@@ -81,6 +86,9 @@ from smartbroker_plus_api.models.tradeability import (
     Tradeability,
     TradeableExchanges,
 )
+from smartbroker_plus_api.resources.account_transactions import (
+    AccountTransactionListFilters,
+)
 from smartbroker_plus_api.resources.orders import OrderListFilters
 from smartbroker_plus_api.resources.positions import PositionListFilters
 
@@ -112,6 +120,7 @@ __all__ = [
     "OrderDirectionFilter",
     "ModificationRequestStatus",
     "CostReportPositionType",
+    "TransactionType",
     # Enums — domain
     "PortfolioType",
     "RiskHint",
@@ -163,9 +172,13 @@ __all__ = [
     "CostReport",
     "CostReportOrderData",
     "CostReportPosition",
+    # Models — account transactions
+    "AccountTransactions",
+    "RestAccountTransaction",
     # Filters
     "OrderListFilters",
     "PositionListFilters",
+    "AccountTransactionListFilters",
 ]
 
 __import__("logging").getLogger(__name__).addHandler(

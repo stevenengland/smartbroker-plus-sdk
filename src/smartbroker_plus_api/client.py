@@ -10,6 +10,10 @@ from smartbroker_plus_api.auth.oauth import (
 )
 from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
 from smartbroker_plus_api.models.auth import TokenResponse
+from smartbroker_plus_api.resources.account_transactions import (
+    AccountTransactionsResource,
+    AsyncAccountTransactionsResource,
+)
 from smartbroker_plus_api.resources.cost_report import AsyncCostReports, CostReports
 from smartbroker_plus_api.resources.order_modifications import (
     AsyncOrderModifications,
@@ -31,7 +35,60 @@ from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClie
 _DEFAULT_TOKEN_SERVICE_BASE = "/token-service/api/v1"
 
 
-class SmartbrokerClient:
+class _SyncClientResourcesMixin:
+    """Groups all sync resource accessor properties for the sync client."""
+
+    _orders: Orders
+    _orders_v2: OrdersV2
+    _portfolios: Portfolios
+    _positions: Positions
+    _tradeability: Tradeability
+    _cost_report: CostReports
+    _account_transactions: AccountTransactionsResource
+    _order_modifications: OrderModifications
+
+    @property
+    def orders(self) -> Orders:
+        """Access the Orders resource."""
+        return self._orders
+
+    @property
+    def orders_v2(self) -> OrdersV2:
+        """Access the V2 Orders resource."""
+        return self._orders_v2
+
+    @property
+    def portfolios(self) -> Portfolios:
+        """Access the Portfolios resource."""
+        return self._portfolios
+
+    @property
+    def positions(self) -> Positions:
+        """Access the Positions resource."""
+        return self._positions
+
+    @property
+    def tradeability(self) -> Tradeability:
+        """Access the Tradeability resource."""
+        return self._tradeability
+
+    @property
+    def cost_report(self) -> CostReports:
+        """Access the Cost Reports resource."""
+        return self._cost_report
+
+    @property
+    def account_transactions(self) -> AccountTransactionsResource:
+        """Access the Account Transactions resource."""
+        return self._account_transactions
+
+    @property
+    def order_modifications(self) -> OrderModifications:
+        """Access the Order Modifications resource."""
+        return self._order_modifications
+
+
+class SmartbrokerClient(_SyncClientResourcesMixin):
     """Sync entry point for the Smartbroker+ API.
 
     Wires together transport, OAuth, and resource layers into a single
@@ -87,46 +144,12 @@ class SmartbrokerClient:
         self._positions = Positions(self._http)
         self._tradeability = Tradeability(self._http)
         self._cost_report = CostReports(self._http)
+        self._account_transactions = AccountTransactionsResource(self._http)
         self._order_modifications = OrderModifications(
             self._http,
             two_factor=self._two_factor,
             bearer_token_source=self._oauth.get_valid_access_token,
         )
-
-    @property
-    def orders(self) -> Orders:
-        """Access the Orders resource."""
-        return self._orders
-
-    @property
-    def orders_v2(self) -> OrdersV2:
-        """Access the V2 Orders resource."""
-        return self._orders_v2
-
-    @property
-    def portfolios(self) -> Portfolios:
-        """Access the Portfolios resource."""
-        return self._portfolios
-
-    @property
-    def positions(self) -> Positions:
-        """Access the Positions resource."""
-        return self._positions
-
-    @property
-    def tradeability(self) -> Tradeability:
-        """Access the Tradeability resource."""
-        return self._tradeability
-
-    @property
-    def cost_report(self) -> CostReports:
-        """Access the Cost Reports resource."""
-        return self._cost_report
-
-    @property
-    def order_modifications(self) -> OrderModifications:
-        """Access the Order Modifications resource."""
-        return self._order_modifications
 
     def exchange_authorization_code(
         self,
@@ -159,7 +182,60 @@ class SmartbrokerClient:
         return self._oauth.refresh_access_token()
 
 
-class AsyncSmartbrokerClient:
+class _AsyncClientResourcesMixin:
+    """Groups all async resource accessor properties for the async client."""
+
+    _orders: AsyncOrders
+    _orders_v2: AsyncOrdersV2
+    _portfolios: AsyncPortfolios
+    _positions: AsyncPositions
+    _tradeability: AsyncTradeability
+    _cost_report: AsyncCostReports
+    _account_transactions: AsyncAccountTransactionsResource
+    _order_modifications: AsyncOrderModifications
+
+    @property
+    def orders(self) -> AsyncOrders:
+        """Access the Orders resource."""
+        return self._orders
+
+    @property
+    def orders_v2(self) -> AsyncOrdersV2:
+        """Access the V2 Orders resource."""
+        return self._orders_v2
+
+    @property
+    def portfolios(self) -> AsyncPortfolios:
+        """Access the Portfolios resource."""
+        return self._portfolios
+
+    @property
+    def positions(self) -> AsyncPositions:
+        """Access the Positions resource."""
+        return self._positions
+
+    @property
+    def tradeability(self) -> AsyncTradeability:
+        """Access the Tradeability resource."""
+        return self._tradeability
+
+    @property
+    def cost_report(self) -> AsyncCostReports:
+        """Access the Cost Reports resource."""
+        return self._cost_report
+
+    @property
+    def account_transactions(self) -> AsyncAccountTransactionsResource:
+        """Access the Account Transactions resource."""
+        return self._account_transactions
+
+    @property
+    def order_modifications(self) -> AsyncOrderModifications:
+        """Access the Order Modifications resource."""
+        return self._order_modifications
+
+
+class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
     """Async entry point for the Smartbroker+ API.
 
     Async counterpart to :class:`SmartbrokerClient`.
@@ -214,46 +290,12 @@ class AsyncSmartbrokerClient:
         self._positions = AsyncPositions(self._http)
         self._tradeability = AsyncTradeability(self._http)
         self._cost_report = AsyncCostReports(self._http)
+        self._account_transactions = AsyncAccountTransactionsResource(self._http)
         self._order_modifications = AsyncOrderModifications(
             self._http,
             two_factor=self._two_factor,
             bearer_token_source=self._oauth.get_valid_access_token,
         )
-
-    @property
-    def orders(self) -> AsyncOrders:
-        """Access the Orders resource."""
-        return self._orders
-
-    @property
-    def orders_v2(self) -> AsyncOrdersV2:
-        """Access the V2 Orders resource."""
-        return self._orders_v2
-
-    @property
-    def portfolios(self) -> AsyncPortfolios:
-        """Access the Portfolios resource."""
-        return self._portfolios
-
-    @property
-    def positions(self) -> AsyncPositions:
-        """Access the Positions resource."""
-        return self._positions
-
-    @property
-    def tradeability(self) -> AsyncTradeability:
-        """Access the Tradeability resource."""
-        return self._tradeability
-
-    @property
-    def cost_report(self) -> AsyncCostReports:
-        """Access the Cost Reports resource."""
-        return self._cost_report
-
-    @property
-    def order_modifications(self) -> AsyncOrderModifications:
-        """Access the Order Modifications resource."""
-        return self._order_modifications
 
     async def exchange_authorization_code(
         self,
