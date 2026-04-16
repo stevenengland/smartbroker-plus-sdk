@@ -92,6 +92,10 @@ EXPECTED_SYMBOLS = frozenset(
         # Models — account transactions
         "AccountTransactions",
         "RestAccountTransaction",
+        # Models — marketstate
+        "Marketstate",
+        "QuoteData",
+        "CloseData",
     )
 )
 

@@ -25,6 +25,11 @@ from smartbroker_plus_api.models.account_transactions import (
     AccountTransactions,
     RestAccountTransaction,
 )
+from smartbroker_plus_api.models.marketstate import (
+    CloseData,
+    Marketstate,
+    QuoteData,
+)
 from smartbroker_plus_api.models.common import (
     AssetQuotation,
     CostReportPositionType,
@@ -175,6 +180,10 @@ __all__ = [
     # Models — account transactions
     "AccountTransactions",
     "RestAccountTransaction",
+    # Models — marketstate
+    "Marketstate",
+    "QuoteData",
+    "CloseData",
     # Filters
     "OrderListFilters",
     "PositionListFilters",

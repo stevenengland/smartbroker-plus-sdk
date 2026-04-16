@@ -31,6 +31,10 @@ from smartbroker_plus_api.resources.tradeability import (
     AsyncTradeability,
     Tradeability,
 )
+from smartbroker_plus_api.resources.marketstate import (
+    AsyncMarketstateResource,
+    MarketstateResource,
+)
 from tests.transport.conftest import async_future
 
 BASE_URL = "https://api.example.com"
@@ -107,6 +111,7 @@ class TestSmartbrokerClientConstruction:
             ("order_modifications", OrderModifications),
             ("cost_report", CostReports),
             ("account_transactions", AccountTransactionsResource),
+            ("marketstate", MarketstateResource),
         ],
         ids=[
             "portfolios",
@@ -117,6 +122,7 @@ class TestSmartbrokerClientConstruction:
             "order_modifications",
             "cost_report",
             "account_transactions",
+            "marketstate",
         ],
     )
     def test_exposes_resource(self, prop: str, expected_type: type) -> None:
@@ -162,6 +168,7 @@ class TestAsyncSmartbrokerClientConstruction:
             ("order_modifications", AsyncOrderModifications),
             ("cost_report", AsyncCostReports),
             ("account_transactions", AsyncAccountTransactionsResource),
+            ("marketstate", AsyncMarketstateResource),
         ],
         ids=[
             "portfolios",
@@ -172,6 +179,7 @@ class TestAsyncSmartbrokerClientConstruction:
             "order_modifications",
             "cost_report",
             "account_transactions",
+            "marketstate",
         ],
     )
     def test_exposes_resource(self, prop: str, expected_type: type) -> None:

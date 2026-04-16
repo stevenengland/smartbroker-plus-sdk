@@ -1,0 +1,70 @@
+"""Marketstate resource — get live market state and crypto pricing."""
+
+import logging
+
+from smartbroker_plus_api.models.marketstate import Marketstate
+from smartbroker_plus_api.resources._validation import validate_path_segment
+from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+
+logger = logging.getLogger(__name__)
+
+_GET = "GET"
+_MARKETSTATE_PATH = "/v1/marketstate"
+
+
+def _validate_isin(isin: str) -> None:
+    validate_path_segment(isin, "isin")
+
+
+class MarketstateResource:
+    """Sync resource for the Marketstate API endpoints."""
+
+    def __init__(self, http: HttpClient) -> None:
+        self._http = http
+
+    def get_crypto_prices(self, isin: str) -> Marketstate:
+        """Get live market state and pricing data for a crypto instrument.
+
+        Args:
+            isin: ISIN identifier for the instrument.
+
+        Returns:
+            Current market state including bid/ask and close data.
+
+        Raises:
+            ValueError: If isin is empty.
+        """
+        _validate_isin(isin)
+        return self._http.request(
+            _GET,
+            _MARKETSTATE_PATH,
+            response_model=Marketstate,
+            query_params={"isin": isin},
+        )
+
+
+class AsyncMarketstateResource:
+    """Async resource for the Marketstate API endpoints."""
+
+    def __init__(self, http: AsyncHttpClient) -> None:
+        self._http = http
+
+    async def get_crypto_prices(self, isin: str) -> Marketstate:
+        """Get live market state and pricing data for a crypto instrument.
+
+        Args:
+            isin: ISIN identifier for the instrument.
+
+        Returns:
+            Current market state including bid/ask and close data.
+
+        Raises:
+            ValueError: If isin is empty.
+        """
+        _validate_isin(isin)
+        return await self._http.request(
+            _GET,
+            _MARKETSTATE_PATH,
+            response_model=Marketstate,
+            query_params={"isin": isin},
+        )

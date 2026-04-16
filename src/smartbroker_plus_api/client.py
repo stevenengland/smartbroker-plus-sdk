@@ -30,6 +30,10 @@ from smartbroker_plus_api.resources.tradeability import (
     AsyncTradeability,
     Tradeability,
 )
+from smartbroker_plus_api.resources.marketstate import (
+    AsyncMarketstateResource,
+    MarketstateResource,
+)
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 
 _DEFAULT_TOKEN_SERVICE_BASE = "/token-service/api/v1"
@@ -46,6 +50,7 @@ class _SyncClientResourcesMixin:
     _cost_report: CostReports
     _account_transactions: AccountTransactionsResource
     _order_modifications: OrderModifications
+    _marketstate: MarketstateResource
 
     @property
     def orders(self) -> Orders:
@@ -86,6 +91,11 @@ class _SyncClientResourcesMixin:
     def order_modifications(self) -> OrderModifications:
         """Access the Order Modifications resource."""
         return self._order_modifications
+
+    @property
+    def marketstate(self) -> MarketstateResource:
+        """Access the Marketstate resource."""
+        return self._marketstate
 
 
 class SmartbrokerClient(_SyncClientResourcesMixin):
@@ -150,6 +160,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
             two_factor=self._two_factor,
             bearer_token_source=self._oauth.get_valid_access_token,
         )
+        self._marketstate = MarketstateResource(self._http)
 
     def exchange_authorization_code(
         self,
@@ -193,6 +204,7 @@ class _AsyncClientResourcesMixin:
     _cost_report: AsyncCostReports
     _account_transactions: AsyncAccountTransactionsResource
     _order_modifications: AsyncOrderModifications
+    _marketstate: AsyncMarketstateResource
 
     @property
     def orders(self) -> AsyncOrders:
@@ -233,6 +245,11 @@ class _AsyncClientResourcesMixin:
     def order_modifications(self) -> AsyncOrderModifications:
         """Access the Order Modifications resource."""
         return self._order_modifications
+
+    @property
+    def marketstate(self) -> AsyncMarketstateResource:
+        """Access the Marketstate resource."""
+        return self._marketstate
 
 
 class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
@@ -296,6 +313,7 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             two_factor=self._two_factor,
             bearer_token_source=self._oauth.get_valid_access_token,
         )
+        self._marketstate = AsyncMarketstateResource(self._http)
 
     async def exchange_authorization_code(
         self,
