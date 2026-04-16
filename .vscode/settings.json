@@ -42,6 +42,10 @@
         "/^cd /workspaces/smartbroker-b2b && python tools/tests\\.py/": {
             "approve": true,
             "matchCommandLine": true
+        },
+        "/^python -m pytest/": {
+            "approve": true,
+            "matchCommandLine": true
         }
     }
 }

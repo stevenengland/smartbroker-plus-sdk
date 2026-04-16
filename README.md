@@ -83,6 +83,30 @@ client.logout()
 An `AsyncOAuthClient` with the same interface is available for async code,
 using `httpx.AsyncClient`.
 
+## Client Usage
+
+```python
+from smartbroker_plus_api import SmartbrokerClient
+
+client = SmartbrokerClient(
+    base_url="https://api.smartbroker.de",
+    token_url="https://auth.smartbroker.de/.../token",
+    api_key="your_api_key",
+    client_id="your_client_id",
+    client_secret="your_client_secret",
+)
+
+# Verify API connectivity
+client.health.check()
+
+# Retrieve account numbers for the authenticated profile
+profile = client.profile.get_account_numbers()
+print(profile.account_number)
+print(profile.custody_account_number)
+```
+
+An `AsyncSmartbrokerClient` is available for async code with the same resource surfaces.
+
 ## Post-Clone Checklist
 
 Review and customize these files for your project:

@@ -1,0 +1,80 @@
+"""Tests for the Health resource."""
+
+from typing import cast
+
+import httpx
+import pytest
+from mockito import mock, verify, when
+
+from smartbroker_plus_api.resources.health import AsyncHealth, Health
+from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from tests.transport.conftest import async_future
+
+
+def _make_response() -> httpx.Response:
+    return httpx.Response(
+        200,
+        request=httpx.Request("GET", "http://test/v1/health"),
+    )
+
+
+def _default_headers() -> dict[str, str]:
+    return {"Authorization": "Bearer tok", "X-API-KEY": "key"}
+
+
+class _SyncAdapter:
+    def __init__(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(...).thenReturn(_make_response())
+        self.resource = Health(
+            HttpClient(client=raw, api_key="key", bearer_token="tok")
+        )
+        self.raw_client = raw
+
+    async def check(self) -> None:
+        self.resource.check()
+
+
+class _AsyncAdapter:
+    def __init__(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(async_future(_make_response()))
+        self.resource = AsyncHealth(
+            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok"),
+        )
+        self.raw_client = raw
+
+    async def check(self) -> None:
+        await self.resource.check()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "make_adapter",
+    [_SyncAdapter, _AsyncAdapter],
+    ids=["sync", "async"],
+)
+class TestHealthResource:
+    """Sync and async Health resource calls transport correctly."""
+
+    async def test_check_calls_correct_path(
+        self,
+        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
+    ) -> None:
+        adapter = make_adapter()
+        await adapter.check()
+
+        verify(adapter.raw_client).request(
+            "GET",
+            "/v1/health",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        )
+
+    async def test_check_returns_none(
+        self,
+        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
+    ) -> None:
+        adapter = make_adapter()
+        await adapter.check()

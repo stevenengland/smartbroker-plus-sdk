@@ -73,6 +73,8 @@ EXPECTED_SYMBOLS = frozenset(
         "SecurityAccount",
         "CryptoAccount",
         "Portfolio",
+        # Models — profile
+        "CustomerProfileAccountNumbers",
         # Models — positions
         "Position",
         "Positions",

@@ -83,6 +83,7 @@ from smartbroker_plus_api.models.portfolios import (
     RestAccount,
     SecurityAccount,
 )
+from smartbroker_plus_api.models.profile import CustomerProfileAccountNumbers
 from smartbroker_plus_api.models.positions import Position, Positions
 from smartbroker_plus_api.models.tradeability import (
     AssetDetails,
@@ -165,6 +166,8 @@ __all__ = [
     "SecurityAccount",
     "CryptoAccount",
     "Portfolio",
+    # Models — profile
+    "CustomerProfileAccountNumbers",
     # Models — positions
     "Position",
     "Positions",

@@ -34,12 +34,14 @@ from smartbroker_plus_api.resources.marketstate import (
     AsyncMarketstateResource,
     MarketstateResource,
 )
+from smartbroker_plus_api.resources.health import AsyncHealth, Health
+from smartbroker_plus_api.resources.profile import AsyncProfile, Profile
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 
 _DEFAULT_TOKEN_SERVICE_BASE = "/token-service/api/v1"
 
 
-class _SyncClientResourcesMixin:
+class _SyncClientResourcesMixin:  # noqa: WPS214
     """Groups all sync resource accessor properties for the sync client."""
 
     _orders: Orders
@@ -51,6 +53,8 @@ class _SyncClientResourcesMixin:
     _account_transactions: AccountTransactionsResource
     _order_modifications: OrderModifications
     _marketstate: MarketstateResource
+    _profile: Profile
+    _health: Health
 
     @property
     def orders(self) -> Orders:
@@ -96,6 +100,16 @@ class _SyncClientResourcesMixin:
     def marketstate(self) -> MarketstateResource:
         """Access the Marketstate resource."""
         return self._marketstate
+
+    @property
+    def profile(self) -> Profile:
+        """Access the Profile resource."""
+        return self._profile
+
+    @property
+    def health(self) -> Health:
+        """Access the Health resource."""
+        return self._health
 
 
 class SmartbrokerClient(_SyncClientResourcesMixin):
@@ -161,6 +175,8 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
             bearer_token_source=self._oauth.get_valid_access_token,
         )
         self._marketstate = MarketstateResource(self._http)
+        self._profile = Profile(self._http)
+        self._health = Health(self._http)
 
     def exchange_authorization_code(
         self,
@@ -193,7 +209,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         return self._oauth.refresh_access_token()
 
 
-class _AsyncClientResourcesMixin:
+class _AsyncClientResourcesMixin:  # noqa: WPS214
     """Groups all async resource accessor properties for the async client."""
 
     _orders: AsyncOrders
@@ -205,6 +221,8 @@ class _AsyncClientResourcesMixin:
     _account_transactions: AsyncAccountTransactionsResource
     _order_modifications: AsyncOrderModifications
     _marketstate: AsyncMarketstateResource
+    _profile: AsyncProfile
+    _health: AsyncHealth
 
     @property
     def orders(self) -> AsyncOrders:
@@ -250,6 +268,16 @@ class _AsyncClientResourcesMixin:
     def marketstate(self) -> AsyncMarketstateResource:
         """Access the Marketstate resource."""
         return self._marketstate
+
+    @property
+    def profile(self) -> AsyncProfile:
+        """Access the Profile resource."""
+        return self._profile
+
+    @property
+    def health(self) -> AsyncHealth:
+        """Access the Health resource."""
+        return self._health
 
 
 class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
@@ -314,6 +342,8 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             bearer_token_source=self._oauth.get_valid_access_token,
         )
         self._marketstate = AsyncMarketstateResource(self._http)
+        self._profile = AsyncProfile(self._http)
+        self._health = AsyncHealth(self._http)
 
     async def exchange_authorization_code(
         self,

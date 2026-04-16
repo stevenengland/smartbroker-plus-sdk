@@ -1,0 +1,41 @@
+"""Health resource — check API availability."""
+
+import logging
+
+from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+
+logger = logging.getLogger(__name__)
+
+_PATH = "/v1/health"
+
+
+class Health:
+    """Sync resource for the Health API endpoint."""
+
+    def __init__(self, http: HttpClient) -> None:
+        self._http = http
+
+    def check(self) -> None:
+        """Check that the API is reachable and healthy.
+
+        Returns:
+            None — the API defines no response body for this endpoint.
+        """
+        logger.debug("Checking API health")
+        self._http.request_void("GET", _PATH)
+
+
+class AsyncHealth:
+    """Async resource for the Health API endpoint."""
+
+    def __init__(self, http: AsyncHttpClient) -> None:
+        self._http = http
+
+    async def check(self) -> None:
+        """Check that the API is reachable and healthy.
+
+        Returns:
+            None — the API defines no response body for this endpoint.
+        """
+        logger.debug("Checking API health")
+        await self._http.request_void("GET", _PATH)
