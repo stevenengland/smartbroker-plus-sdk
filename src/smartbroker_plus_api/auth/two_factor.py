@@ -22,6 +22,12 @@ from smartbroker_plus_api.exceptions import (
     TwoFactorError,
 )
 from smartbroker_plus_api.models.auth import ApprovalRequiredError, Token, TokenStatus
+from smartbroker_plus_api.resources._validation import validate_path_segment
+from smartbroker_plus_api.transport._urls import absolute_url
+from smartbroker_plus_api.transport.bearer_http_client import (
+    AsyncBearerHttpClient,
+    BearerHttpClient,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +38,8 @@ _AUTH_HEADER_KEY = "Authorization"
 _BEARER_PREFIX = "Bearer "
 _DEVICE_ID_HEADER = "X-DEVICE-ID"
 _APPROVAL_REQUIRED_STATUS = 418
+_HTTP_OK = 200
+_HTTP_UNAUTHORIZED = 401
 
 _SERVER_ERROR_MIN = 500
 _SERVER_ERROR_MAX = 600
@@ -124,21 +132,30 @@ class _TokenServiceBase:
         return f"{self._base}/{token_id}"
 
 
+_TWO_FA_TOKEN_HEADER = "X-2FA-TOKEN"
+
+
 class TwoFactorClient(_TokenServiceBase):
     """Sync client for the 2FA token-service.
 
     Args:
         client: httpx.Client for making HTTP requests.
         token_service_base: Base URL path for the token-service API.
+        base_url: Full base URL of the API (used for absolute URL building).
+        bearer_client: Optional BearerHttpClient for new token-service methods.
     """
 
     def __init__(
         self,
         client: httpx.Client,
         token_service_base: str,
+        base_url: str = "",
+        bearer_client: Optional[BearerHttpClient] = None,
     ) -> None:
         super().__init__(token_service_base)
         self._client = client
+        self._base_url = base_url
+        self._bearer_client: Optional[BearerHttpClient] = bearer_client
 
     def create_token(
         self,
@@ -275,6 +292,69 @@ class TwoFactorClient(_TokenServiceBase):
                 return token_id
             time.sleep(poll_interval)
 
+    def get_token(
+        self,
+        token_id: str,
+        bearer_token: str,
+    ) -> Optional[Token]:
+        """Retrieve an existing 2FA token by ID.
+
+        Args:
+            token_id: The token UUID to retrieve.
+            bearer_token: OAuth2 access token for authentication.
+
+        Returns:
+            The Token if found, or None on 404.
+
+        Raises:
+            SmartbrokerApiError: On non-404 HTTP error responses.
+        """
+        validate_path_segment(token_id, "token_id")
+        if self._bearer_client is None:
+            raise ValueError("bearer_client is required for get_token")
+        url = absolute_url(self._base_url, f"{self._base}/{token_id}")
+        try:
+            return self._bearer_client.request(
+                "GET",
+                url,
+                response_model=Token,
+                headers=self._headers(bearer_token),
+            )
+        except NotFoundError:
+            return None
+
+    def is_token_valid(
+        self,
+        two_factor_token: str,
+        bearer_token: str,
+    ) -> bool:
+        """Check whether a 2FA token is currently valid (status APPROVED).
+
+        Sends the 2FA token as an ``X-2FA-TOKEN`` header.
+
+        Args:
+            two_factor_token: The 2FA token UUID to validate.
+            bearer_token: OAuth2 access token for authentication.
+
+        Returns:
+            True if the token is APPROVED (HTTP 200), False if not (HTTP 401).
+
+        Raises:
+            SmartbrokerApiError: On any status other than 200 or 401.
+        """
+        url = absolute_url(self._base_url, f"{self._base}/token-info")
+        headers = {
+            **self._headers(bearer_token),
+            _TWO_FA_TOKEN_HEADER: two_factor_token,
+        }
+        response = self._client.get(url, headers=headers)
+        if response.status_code == _HTTP_OK:
+            return True
+        if response.status_code == _HTTP_UNAUTHORIZED:
+            return False
+        _raise_for_status(response)
+        return False
+
 
 class AsyncTwoFactorClient(_TokenServiceBase):
     """Async client for the 2FA token-service.
@@ -282,15 +362,21 @@ class AsyncTwoFactorClient(_TokenServiceBase):
     Args:
         client: httpx.AsyncClient for making HTTP requests.
         token_service_base: Base URL path for the token-service API.
+        base_url: Full base URL of the API (used for absolute URL building).
+        bearer_client: Optional AsyncBearerHttpClient for new token-service methods.
     """
 
     def __init__(
         self,
         client: httpx.AsyncClient,
         token_service_base: str,
+        base_url: str = "",
+        bearer_client: Optional[AsyncBearerHttpClient] = None,
     ) -> None:
         super().__init__(token_service_base)
         self._client = client
+        self._base_url = base_url
+        self._bearer_client: Optional[AsyncBearerHttpClient] = bearer_client
 
     async def create_token(
         self,
@@ -426,3 +512,66 @@ class AsyncTwoFactorClient(_TokenServiceBase):
             if _check_poll_result(status):
                 return token_id
             await asyncio.sleep(poll_interval)
+
+    async def get_token(
+        self,
+        token_id: str,
+        bearer_token: str,
+    ) -> Optional[Token]:
+        """Retrieve an existing 2FA token by ID.
+
+        Args:
+            token_id: The token UUID to retrieve.
+            bearer_token: OAuth2 access token for authentication.
+
+        Returns:
+            The Token if found, or None on 404.
+
+        Raises:
+            SmartbrokerApiError: On non-404 HTTP error responses.
+        """
+        validate_path_segment(token_id, "token_id")
+        if self._bearer_client is None:
+            raise ValueError("bearer_client is required for get_token")
+        url = absolute_url(self._base_url, f"{self._base}/{token_id}")
+        try:
+            return await self._bearer_client.request(
+                "GET",
+                url,
+                response_model=Token,
+                headers=self._headers(bearer_token),
+            )
+        except NotFoundError:
+            return None
+
+    async def is_token_valid(
+        self,
+        two_factor_token: str,
+        bearer_token: str,
+    ) -> bool:
+        """Check whether a 2FA token is currently valid (status APPROVED).
+
+        Sends the 2FA token as an ``X-2FA-TOKEN`` header.
+
+        Args:
+            two_factor_token: The 2FA token UUID to validate.
+            bearer_token: OAuth2 access token for authentication.
+
+        Returns:
+            True if the token is APPROVED (HTTP 200), False if not (HTTP 401).
+
+        Raises:
+            SmartbrokerApiError: On any status other than 200 or 401.
+        """
+        url = absolute_url(self._base_url, f"{self._base}/token-info")
+        headers = {
+            **self._headers(bearer_token),
+            _TWO_FA_TOKEN_HEADER: two_factor_token,
+        }
+        response = await self._client.get(url, headers=headers)
+        if response.status_code == _HTTP_OK:
+            return True
+        if response.status_code == _HTTP_UNAUTHORIZED:
+            return False
+        _raise_for_status(response)
+        return False

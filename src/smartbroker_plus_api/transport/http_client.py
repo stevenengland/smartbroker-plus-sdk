@@ -2,23 +2,18 @@
 
 import inspect
 import logging
-from collections.abc import Awaitable, Mapping
-from types import MappingProxyType
+from collections.abc import Awaitable
 from typing import Callable, Optional, TypeVar, Union
 
 import httpx
-from pydantic import BaseModel, ValidationError as PydanticValidationError
+from pydantic import BaseModel
 
-from smartbroker_plus_api.exceptions import (
-    AuthenticationError,
-    AuthorizationError,
-    NotFoundError,
-    ServerError,
-    SmartbrokerApiError,
-    ValidationError,
-    map_message_key_to_exception,
+from smartbroker_plus_api.transport._response import (
+    QueryParams,
+    deserialize,
+    deserialize_list,
+    raise_for_error_response,
 )
-from smartbroker_plus_api.models.common import ProblemDetail
 
 logger = logging.getLogger(__name__)
 
@@ -31,22 +26,6 @@ BearerTokenSource = Union[str, Callable[[], str]]
 
 _AsyncTokenResult = Union[str, Awaitable[str]]
 AsyncBearerTokenSource = Union[str, Callable[[], _AsyncTokenResult]]
-
-_SERVER_ERROR_MIN = 500
-_SERVER_ERROR_MAX = 600
-
-_QueryParamValue = Union[str, list[str]]
-QueryParams = Optional[Mapping[str, _QueryParamValue]]
-
-_STATUS_CODE_EXCEPTION_MAP = MappingProxyType(
-    {
-        400: ValidationError,
-        401: AuthenticationError,
-        403: AuthorizationError,
-        404: NotFoundError,
-        412: ValidationError,
-    }
-)
 
 
 def _build_headers(
@@ -64,56 +43,10 @@ def _build_headers(
     return headers
 
 
-def _exception_class_for_status(
-    status_code: int,
-) -> type[SmartbrokerApiError]:
-    """Map an HTTP status code to the appropriate exception class."""
-    mapped = _STATUS_CODE_EXCEPTION_MAP.get(status_code)
-    if mapped:
-        return mapped
-    if _SERVER_ERROR_MIN <= status_code < _SERVER_ERROR_MAX:
-        return ServerError
-    return SmartbrokerApiError
-
-
-def _parse_problem_detail(response: httpx.Response) -> Optional[ProblemDetail]:
-    """Attempt to parse a ProblemDetail from the response body."""
-    try:
-        body = response.json()
-    except ValueError:
-        return None
-    if not isinstance(body, dict) or "status" not in body:
-        return None
-    try:
-        return ProblemDetail.model_validate(body)
-    except PydanticValidationError:
-        return None
-
-
-def _raise_for_error_response(response: httpx.Response) -> None:
-    """Translate an HTTP error response into an SDK exception."""
-    problem = _parse_problem_detail(response)
-    if problem and problem.message_key:
-        exc_class = map_message_key_to_exception(problem.message_key)
-        raise exc_class(problem_detail=problem)
-    if problem:
-        exc_class = _exception_class_for_status(response.status_code)
-        raise exc_class(problem_detail=problem)
-    exc_class = _exception_class_for_status(response.status_code)
-    raise exc_class(f"HTTP {response.status_code}")
-
-
-def _deserialize(response: httpx.Response, response_model: type[ModelT]) -> ModelT:
-    """Deserialize a successful JSON response into a Pydantic model."""
-    return response_model.model_validate(response.json())
-
-
-def _deserialize_list(
-    response: httpx.Response,
-    response_model: type[ModelT],
-) -> list[ModelT]:
-    """Deserialize a JSON array response into a list of Pydantic models."""
-    return [response_model.model_validate(entry) for entry in response.json()]
+# Keep module-level aliases so existing callers are unaffected.
+_raise_for_error_response = raise_for_error_response
+_deserialize = deserialize
+_deserialize_list = deserialize_list
 
 
 class HttpClient:

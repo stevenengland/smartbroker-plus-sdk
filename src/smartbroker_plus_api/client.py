@@ -10,6 +10,10 @@ from smartbroker_plus_api.auth.oauth import (
 )
 from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
 from smartbroker_plus_api.models.auth import TokenResponse
+from smartbroker_plus_api.transport.bearer_http_client import (
+    AsyncBearerHttpClient,
+    BearerHttpClient,
+)
 from smartbroker_plus_api.resources.account_transactions import (
     AccountTransactionsResource,
     AsyncAccountTransactionsResource,
@@ -36,6 +40,10 @@ from smartbroker_plus_api.resources.marketstate import (
 )
 from smartbroker_plus_api.resources.health import AsyncHealth, Health
 from smartbroker_plus_api.resources.profile import AsyncProfile, Profile
+from smartbroker_plus_api.resources.transactions import (
+    AsyncTransactionsResource,
+    TransactionsResource,
+)
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 
 _DEFAULT_TOKEN_SERVICE_BASE = "/token-service/api/v1"
@@ -55,6 +63,7 @@ class _SyncClientResourcesMixin:  # noqa: WPS214
     _marketstate: MarketstateResource
     _profile: Profile
     _health: Health
+    _transactions: TransactionsResource
 
     @property
     def orders(self) -> Orders:
@@ -111,6 +120,11 @@ class _SyncClientResourcesMixin:  # noqa: WPS214
         """Access the Health resource."""
         return self._health
 
+    @property
+    def transactions(self) -> TransactionsResource:
+        """Access the Transactions resource."""
+        return self._transactions
+
 
 class SmartbrokerClient(_SyncClientResourcesMixin):
     """Sync entry point for the Smartbroker+ API.
@@ -154,9 +168,15 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
             api_key=api_key,
             bearer_token=self._oauth.get_valid_access_token,
         )
+        self._bearer = BearerHttpClient(
+            client=self._httpx,
+            bearer_token=self._oauth.get_valid_access_token,
+        )
         self._two_factor = TwoFactorClient(
             client=self._httpx,
             token_service_base=token_service_base,
+            base_url=base_url,
+            bearer_client=self._bearer,
         )
         self._orders = Orders(
             self._http,
@@ -177,6 +197,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         self._marketstate = MarketstateResource(self._http)
         self._profile = Profile(self._http)
         self._health = Health(self._http)
+        self._transactions = TransactionsResource(http=self._bearer, base_url=base_url)
 
     def exchange_authorization_code(
         self,
@@ -223,6 +244,7 @@ class _AsyncClientResourcesMixin:  # noqa: WPS214
     _marketstate: AsyncMarketstateResource
     _profile: AsyncProfile
     _health: AsyncHealth
+    _transactions: AsyncTransactionsResource
 
     @property
     def orders(self) -> AsyncOrders:
@@ -279,6 +301,11 @@ class _AsyncClientResourcesMixin:  # noqa: WPS214
         """Access the Health resource."""
         return self._health
 
+    @property
+    def transactions(self) -> AsyncTransactionsResource:
+        """Access the Transactions resource."""
+        return self._transactions
+
 
 class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
     """Async entry point for the Smartbroker+ API.
@@ -321,9 +348,15 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             api_key=api_key,
             bearer_token=self._oauth.get_valid_access_token,
         )
+        self._bearer = AsyncBearerHttpClient(
+            client=self._httpx,
+            bearer_token=self._oauth.get_valid_access_token,
+        )
         self._two_factor = AsyncTwoFactorClient(
             client=self._httpx,
             token_service_base=token_service_base,
+            base_url=base_url,
+            bearer_client=self._bearer,
         )
         self._orders = AsyncOrders(
             self._http,
@@ -344,6 +377,9 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         self._marketstate = AsyncMarketstateResource(self._http)
         self._profile = AsyncProfile(self._http)
         self._health = AsyncHealth(self._http)
+        self._transactions = AsyncTransactionsResource(
+            http=self._bearer, base_url=base_url
+        )
 
     async def exchange_authorization_code(
         self,

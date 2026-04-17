@@ -97,6 +97,14 @@ from smartbroker_plus_api.resources.account_transactions import (
 )
 from smartbroker_plus_api.resources.orders import OrderListFilters
 from smartbroker_plus_api.resources.positions import PositionListFilters
+from smartbroker_plus_api.models.transactions import (
+    Transaction,
+    TransactionDetail,
+    TransactionDetailType,
+    TransactionMode,
+    TransactionStatus,
+    TransactionStatusValue,
+)
 
 __all__ = [
     # Clients
@@ -187,6 +195,13 @@ __all__ = [
     "Marketstate",
     "QuoteData",
     "CloseData",
+    # Models — transactions
+    "Transaction",
+    "TransactionDetail",
+    "TransactionDetailType",
+    "TransactionMode",
+    "TransactionStatus",
+    "TransactionStatusValue",
     # Filters
     "OrderListFilters",
     "PositionListFilters",
