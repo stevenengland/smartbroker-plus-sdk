@@ -6,7 +6,10 @@ from typing import Optional
 
 from smartbroker_plus_api.models.common import SortDirection
 from smartbroker_plus_api.models.positions import Positions as PositionsModel
-from smartbroker_plus_api.resources._validation import validate_path_segment
+from smartbroker_plus_api.resources._validation import (
+    validate_pagination,
+    validate_path_segment,
+)
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 
 logger = logging.getLogger(__name__)
@@ -51,6 +54,9 @@ class PositionListFilters:
     page_size: Optional[int] = None
     sort_direction: Optional[SortDirection] = None
     sort_columns: Optional[list[str]] = None
+
+    def __post_init__(self) -> None:
+        validate_pagination(self.page_offset, self.page_size)
 
 
 class Positions:

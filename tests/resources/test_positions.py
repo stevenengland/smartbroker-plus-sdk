@@ -255,3 +255,28 @@ class TestPositionsPathSafety:
         resource = Positions(HttpClient(client=raw, api_key="key", bearer_token="tok"))
         with pytest.raises(ValueError, match="account_id.*invalid characters"):
             resource.get_positions_for_account("P-1", bad_id)
+
+
+class TestPositionListFiltersValidation:
+    """PositionListFilters rejects invalid pagination values at construction."""
+
+    @pytest.mark.parametrize(
+        "kwargs,match",
+        [
+            ({"page_offset": -1}, "page_offset"),
+            ({"page_size": 0}, "page_size"),
+        ],
+    )
+    def test_invalid_pagination_raises(
+        self, kwargs: dict[str, int], match: str
+    ) -> None:
+        with pytest.raises(ValueError, match=match):
+            PositionListFilters(**kwargs)
+
+    def test_valid_pagination(self) -> None:
+        f = PositionListFilters(page_offset=0, page_size=1)
+        assert f.page_offset == 0
+        assert f.page_size == 1
+        f2 = PositionListFilters()
+        assert f2.page_offset is None
+        assert f2.page_size is None

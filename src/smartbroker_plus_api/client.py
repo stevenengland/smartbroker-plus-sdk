@@ -15,8 +15,8 @@ from smartbroker_plus_api.transport.bearer_http_client import (
     BearerHttpClient,
 )
 from smartbroker_plus_api.resources.account_transactions import (
-    AccountTransactionsResource,
-    AsyncAccountTransactionsResource,
+    AccountTransactions,
+    AsyncAccountTransactions,
 )
 from smartbroker_plus_api.resources.cost_report import AsyncCostReports, CostReports
 from smartbroker_plus_api.resources.order_modifications import (
@@ -35,8 +35,8 @@ from smartbroker_plus_api.resources.tradeability import (
     Tradeability,
 )
 from smartbroker_plus_api.resources.marketstate import (
-    AsyncMarketstateResource,
-    MarketstateResource,
+    AsyncMarketstate,
+    Marketstate,
 )
 from smartbroker_plus_api.resources.health import AsyncHealth, Health
 from smartbroker_plus_api.resources.profile import AsyncProfile, Profile
@@ -58,9 +58,9 @@ class _SyncClientResourcesMixin:  # noqa: WPS214
     _positions: Positions
     _tradeability: Tradeability
     _cost_report: CostReports
-    _account_transactions: AccountTransactionsResource
+    _account_transactions: AccountTransactions
     _order_modifications: OrderModifications
-    _marketstate: MarketstateResource
+    _marketstate: Marketstate
     _profile: Profile
     _health: Health
     _transactions: TransactionsResource
@@ -96,7 +96,7 @@ class _SyncClientResourcesMixin:  # noqa: WPS214
         return self._cost_report
 
     @property
-    def account_transactions(self) -> AccountTransactionsResource:
+    def account_transactions(self) -> AccountTransactions:
         """Access the Account Transactions resource."""
         return self._account_transactions
 
@@ -106,7 +106,7 @@ class _SyncClientResourcesMixin:  # noqa: WPS214
         return self._order_modifications
 
     @property
-    def marketstate(self) -> MarketstateResource:
+    def marketstate(self) -> Marketstate:
         """Access the Marketstate resource."""
         return self._marketstate
 
@@ -188,13 +188,13 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         self._positions = Positions(self._http)
         self._tradeability = Tradeability(self._http)
         self._cost_report = CostReports(self._http)
-        self._account_transactions = AccountTransactionsResource(self._http)
+        self._account_transactions = AccountTransactions(self._http)
         self._order_modifications = OrderModifications(
             self._http,
             two_factor=self._two_factor,
             bearer_token_source=self._oauth.get_valid_access_token,
         )
-        self._marketstate = MarketstateResource(self._http)
+        self._marketstate = Marketstate(self._http)
         self._profile = Profile(self._http)
         self._health = Health(self._http)
         self._transactions = TransactionsResource(http=self._bearer, base_url=base_url)
@@ -239,9 +239,9 @@ class _AsyncClientResourcesMixin:  # noqa: WPS214
     _positions: AsyncPositions
     _tradeability: AsyncTradeability
     _cost_report: AsyncCostReports
-    _account_transactions: AsyncAccountTransactionsResource
+    _account_transactions: AsyncAccountTransactions
     _order_modifications: AsyncOrderModifications
-    _marketstate: AsyncMarketstateResource
+    _marketstate: AsyncMarketstate
     _profile: AsyncProfile
     _health: AsyncHealth
     _transactions: AsyncTransactionsResource
@@ -277,7 +277,7 @@ class _AsyncClientResourcesMixin:  # noqa: WPS214
         return self._cost_report
 
     @property
-    def account_transactions(self) -> AsyncAccountTransactionsResource:
+    def account_transactions(self) -> AsyncAccountTransactions:
         """Access the Account Transactions resource."""
         return self._account_transactions
 
@@ -287,7 +287,7 @@ class _AsyncClientResourcesMixin:  # noqa: WPS214
         return self._order_modifications
 
     @property
-    def marketstate(self) -> AsyncMarketstateResource:
+    def marketstate(self) -> AsyncMarketstate:
         """Access the Marketstate resource."""
         return self._marketstate
 
@@ -368,13 +368,13 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         self._positions = AsyncPositions(self._http)
         self._tradeability = AsyncTradeability(self._http)
         self._cost_report = AsyncCostReports(self._http)
-        self._account_transactions = AsyncAccountTransactionsResource(self._http)
+        self._account_transactions = AsyncAccountTransactions(self._http)
         self._order_modifications = AsyncOrderModifications(
             self._http,
             two_factor=self._two_factor,
             bearer_token_source=self._oauth.get_valid_access_token,
         )
-        self._marketstate = AsyncMarketstateResource(self._http)
+        self._marketstate = AsyncMarketstate(self._http)
         self._profile = AsyncProfile(self._http)
         self._health = AsyncHealth(self._http)
         self._transactions = AsyncTransactionsResource(

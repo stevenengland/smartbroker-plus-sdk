@@ -4,9 +4,14 @@ import logging
 from dataclasses import dataclass
 from typing import Optional
 
-from smartbroker_plus_api.models.account_transactions import AccountTransactions
+from smartbroker_plus_api.models.account_transactions import (
+    AccountTransactions as AccountTransactionsModel,
+)
 from smartbroker_plus_api.models.common import SortDirection
-from smartbroker_plus_api.resources._validation import validate_path_segment
+from smartbroker_plus_api.resources._validation import (
+    validate_pagination,
+    validate_path_segment,
+)
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 
 logger = logging.getLogger(__name__)
@@ -48,8 +53,11 @@ class AccountTransactionListFilters:
     sort_direction: Optional[SortDirection] = None
     sort_columns: Optional[list[str]] = None
 
+    def __post_init__(self) -> None:
+        validate_pagination(self.page_offset, self.page_size)
 
-class AccountTransactionsResource:
+
+class AccountTransactions:
     """Sync resource for the Account Transactions API endpoints."""
 
     def __init__(self, http: HttpClient) -> None:
@@ -61,7 +69,7 @@ class AccountTransactionsResource:
         account_number: str,
         *,
         filters: Optional[AccountTransactionListFilters] = None,
-    ) -> AccountTransactions:
+    ) -> AccountTransactionsModel:
         """List all transactions for an account.
 
         Args:
@@ -80,12 +88,12 @@ class AccountTransactionsResource:
         return self._http.request(
             _GET,
             _account_transactions_path(portfolio_id, account_number),
-            response_model=AccountTransactions,
+            response_model=AccountTransactionsModel,
             query_params=_build_account_transactions_params(filters),
         )
 
 
-class AsyncAccountTransactionsResource:
+class AsyncAccountTransactions:
     """Async resource for the Account Transactions API endpoints."""
 
     def __init__(self, http: AsyncHttpClient) -> None:
@@ -97,7 +105,7 @@ class AsyncAccountTransactionsResource:
         account_number: str,
         *,
         filters: Optional[AccountTransactionListFilters] = None,
-    ) -> AccountTransactions:
+    ) -> AccountTransactionsModel:
         """List all transactions for an account.
 
         Args:
@@ -116,6 +124,6 @@ class AsyncAccountTransactionsResource:
         return await self._http.request(
             _GET,
             _account_transactions_path(portfolio_id, account_number),
-            response_model=AccountTransactions,
+            response_model=AccountTransactionsModel,
             query_params=_build_account_transactions_params(filters),
         )

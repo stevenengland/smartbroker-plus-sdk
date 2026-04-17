@@ -2,7 +2,7 @@
 
 import logging
 
-from smartbroker_plus_api.models.marketstate import Marketstate
+from smartbroker_plus_api.models.marketstate import Marketstate as MarketstateModel
 from smartbroker_plus_api.resources._validation import validate_path_segment
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 
@@ -16,13 +16,13 @@ def _validate_isin(isin: str) -> None:
     validate_path_segment(isin, "isin")
 
 
-class MarketstateResource:
+class Marketstate:
     """Sync resource for the Marketstate API endpoints."""
 
     def __init__(self, http: HttpClient) -> None:
         self._http = http
 
-    def get_crypto_prices(self, isin: str) -> Marketstate:
+    def get_crypto_prices(self, isin: str) -> MarketstateModel:
         """Get live market state and pricing data for a crypto instrument.
 
         Args:
@@ -38,18 +38,18 @@ class MarketstateResource:
         return self._http.request(
             _GET,
             _MARKETSTATE_PATH,
-            response_model=Marketstate,
+            response_model=MarketstateModel,
             query_params={"isin": isin},
         )
 
 
-class AsyncMarketstateResource:
+class AsyncMarketstate:
     """Async resource for the Marketstate API endpoints."""
 
     def __init__(self, http: AsyncHttpClient) -> None:
         self._http = http
 
-    async def get_crypto_prices(self, isin: str) -> Marketstate:
+    async def get_crypto_prices(self, isin: str) -> MarketstateModel:
         """Get live market state and pricing data for a crypto instrument.
 
         Args:
@@ -65,6 +65,6 @@ class AsyncMarketstateResource:
         return await self._http.request(
             _GET,
             _MARKETSTATE_PATH,
-            response_model=Marketstate,
+            response_model=MarketstateModel,
             query_params={"isin": isin},
         )

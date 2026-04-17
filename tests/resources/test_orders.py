@@ -1745,3 +1745,30 @@ class TestMaskId:
     )
     def test_masks_account_id(self, raw: str, expected: str) -> None:
         assert _mask_id(raw) == expected
+
+
+class TestOrderListFiltersValidation:
+    """OrderListFilters rejects invalid pagination values at construction."""
+
+    @pytest.mark.parametrize(
+        "kwargs,match",
+        [
+            ({"page_offset": -1}, "page_offset"),
+            ({"page_size": 0}, "page_size"),
+        ],
+    )
+    def test_invalid_pagination_raises(
+        self, kwargs: dict[str, int], match: str
+    ) -> None:
+        with pytest.raises(ValueError, match=match):
+            OrderListFilters(order_direction=OrderDirectionFilter.ALL, **kwargs)
+
+    def test_valid_pagination(self) -> None:
+        f = OrderListFilters(
+            order_direction=OrderDirectionFilter.ALL, page_offset=0, page_size=1
+        )
+        assert f.page_offset == 0
+        assert f.page_size == 1
+        f2 = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
+        assert f2.page_offset is None
+        assert f2.page_size is None

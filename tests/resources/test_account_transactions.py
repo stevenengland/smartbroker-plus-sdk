@@ -13,8 +13,8 @@ from smartbroker_plus_api.models.account_transactions import (
 from smartbroker_plus_api.models.common import SortDirection
 from smartbroker_plus_api.resources.account_transactions import (
     AccountTransactionListFilters,
-    AccountTransactionsResource,
-    AsyncAccountTransactionsResource,
+    AccountTransactions as AccountTransactionsResource,
+    AsyncAccountTransactions as AsyncAccountTransactionsResource,
 )
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
@@ -105,7 +105,7 @@ class _AsyncAdapter:
     [_SyncAdapter, _AsyncAdapter],
     ids=["sync", "async"],
 )
-class TestAccountTransactionsResource:
+class TestAccountTransactions:
     """Sync and async AccountTransactions resource calls transport correctly."""
 
     async def test_get_account_transactions_calls_correct_path(
@@ -321,3 +321,28 @@ class TestAccountTransactionsPathSafety:
         account_number = bad_id if identifier == "account_number" else "ACC-42"
         with pytest.raises(ValueError, match=f"{identifier}.*invalid characters"):
             await _call(resource, portfolio_id, account_number)
+
+
+class TestAccountTransactionListFiltersValidation:
+    """AccountTransactionListFilters rejects invalid pagination at construction."""
+
+    @pytest.mark.parametrize(
+        "kwargs,match",
+        [
+            ({"page_offset": -1}, "page_offset"),
+            ({"page_size": 0}, "page_size"),
+        ],
+    )
+    def test_invalid_pagination_raises(
+        self, kwargs: dict[str, int], match: str
+    ) -> None:
+        with pytest.raises(ValueError, match=match):
+            AccountTransactionListFilters(**kwargs)
+
+    def test_valid_pagination(self) -> None:
+        f = AccountTransactionListFilters(page_offset=0, page_size=1)
+        assert f.page_offset == 0
+        assert f.page_size == 1
+        f2 = AccountTransactionListFilters()
+        assert f2.page_offset is None
+        assert f2.page_size is None

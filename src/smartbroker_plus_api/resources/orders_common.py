@@ -9,6 +9,7 @@ from smartbroker_plus_api.models.common import (
     OrderState,
     SortDirection,
 )
+from smartbroker_plus_api.resources._validation import validate_pagination
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,9 @@ class OrderListFilters:
     page_size: Optional[int] = None
     sort_direction: Optional[SortDirection] = None
     sort_columns: Optional[list[str]] = None
+
+    def __post_init__(self) -> None:
+        validate_pagination(self.page_offset, self.page_size)
 
 
 def build_list_params(

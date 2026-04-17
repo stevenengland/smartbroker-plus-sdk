@@ -23,8 +23,8 @@ from smartbroker_plus_api.resources.positions import (
     Positions,
 )
 from smartbroker_plus_api.resources.account_transactions import (
-    AccountTransactionsResource,
-    AsyncAccountTransactionsResource,
+    AccountTransactions,
+    AsyncAccountTransactions,
 )
 from smartbroker_plus_api.resources.cost_report import AsyncCostReports, CostReports
 from smartbroker_plus_api.resources.tradeability import (
@@ -33,8 +33,8 @@ from smartbroker_plus_api.resources.tradeability import (
 )
 from smartbroker_plus_api.resources.health import AsyncHealth, Health
 from smartbroker_plus_api.resources.marketstate import (
-    AsyncMarketstateResource,
-    MarketstateResource,
+    AsyncMarketstate,
+    Marketstate,
 )
 from smartbroker_plus_api.resources.profile import AsyncProfile, Profile
 from smartbroker_plus_api.resources.transactions import (
@@ -116,8 +116,8 @@ class TestSmartbrokerClientConstruction:
             ("positions", Positions),
             ("order_modifications", OrderModifications),
             ("cost_report", CostReports),
-            ("account_transactions", AccountTransactionsResource),
-            ("marketstate", MarketstateResource),
+            ("account_transactions", AccountTransactions),
+            ("marketstate", Marketstate),
             ("profile", Profile),
             ("health", Health),
             ("transactions", TransactionsResource),
@@ -179,8 +179,8 @@ class TestAsyncSmartbrokerClientConstruction:
             ("positions", AsyncPositions),
             ("order_modifications", AsyncOrderModifications),
             ("cost_report", AsyncCostReports),
-            ("account_transactions", AsyncAccountTransactionsResource),
-            ("marketstate", AsyncMarketstateResource),
+            ("account_transactions", AsyncAccountTransactions),
+            ("marketstate", AsyncMarketstate),
             ("profile", AsyncProfile),
             ("health", AsyncHealth),
             ("transactions", AsyncTransactionsResource),

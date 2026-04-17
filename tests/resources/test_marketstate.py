@@ -8,8 +8,8 @@ from mockito import mock, verify, when
 
 from smartbroker_plus_api.models.marketstate import Marketstate, QuoteData
 from smartbroker_plus_api.resources.marketstate import (
-    AsyncMarketstateResource,
-    MarketstateResource,
+    AsyncMarketstate,
+    Marketstate as MarketstateResource,
 )
 from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
@@ -58,7 +58,7 @@ class _AsyncAdapter:
         when(raw).request(...).thenReturn(
             async_future(_make_response(_marketstate_json())),
         )
-        self.resource = AsyncMarketstateResource(
+        self.resource = AsyncMarketstate(
             AsyncHttpClient(client=raw, api_key="key", bearer_token="tok"),
         )
         self.raw_client = raw
@@ -73,7 +73,7 @@ class _AsyncAdapter:
     [_SyncAdapter, _AsyncAdapter],
     ids=["sync", "async"],
 )
-class TestMarketstateResource:
+class TestMarketstate:
     """Sync and async Marketstate resource calls transport correctly."""
 
     async def test_get_crypto_prices_calls_correct_path(
@@ -105,22 +105,6 @@ class TestMarketstateResource:
         assert isinstance(result.ask, QuoteData)
 
 
-def _make_sync_resource() -> MarketstateResource:
-    return MarketstateResource(
-        HttpClient(client=mock(httpx.Client), api_key="key", bearer_token="tok"),
-    )
-
-
-def _make_async_resource() -> AsyncMarketstateResource:
-    return AsyncMarketstateResource(
-        AsyncHttpClient(
-            client=cast(httpx.AsyncClient, mock(httpx.AsyncClient)),
-            api_key="key",
-            bearer_token="tok",
-        ),
-    )
-
-
 _INVALID_ISIN_CASES = (
     pytest.param("", id="empty"),
     pytest.param("   ", id="whitespace-only"),
@@ -131,22 +115,21 @@ _INVALID_ISIN_CASES = (
 )
 
 
-@pytest.mark.parametrize("bad_isin", _INVALID_ISIN_CASES)
-class TestMarketstateResourceValidationSync:
-    """Sync MarketstateResource validates isin before making a request."""
-
-    def test_invalid_isin_raises_value_error(self, bad_isin: str) -> None:
-        resource = _make_sync_resource()
-        with pytest.raises(ValueError, match="isin"):
-            resource.get_crypto_prices(bad_isin)
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("bad_isin", _INVALID_ISIN_CASES)
-class TestMarketstateResourceValidationAsync:
-    """Async MarketstateResource validates isin before making a request."""
+@pytest.mark.parametrize(
+    "make_adapter",
+    [_SyncAdapter, _AsyncAdapter],
+    ids=["sync", "async"],
+)
+class TestMarketstateValidation:
+    """Sync and async Marketstate resource validates isin before making a request."""
 
-    async def test_invalid_isin_raises_value_error(self, bad_isin: str) -> None:
-        resource = _make_async_resource()
+    async def test_invalid_isin_raises_value_error(
+        self,
+        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
+        bad_isin: str,
+    ) -> None:
+        adapter = make_adapter()
         with pytest.raises(ValueError, match="isin"):
-            await resource.get_crypto_prices(bad_isin)
+            await adapter.get_crypto_prices(bad_isin)
