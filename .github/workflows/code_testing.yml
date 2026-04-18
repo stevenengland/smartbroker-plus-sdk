@@ -1,0 +1,83 @@
+---
+name: Code Testing
+
+"on":
+  pull_request:
+    branches:
+      - main
+  schedule:
+    - cron: "0 7 * * 5" # At 07 AM on Friday
+
+env:
+  FORCE_COLOR: "1" # Make tools pretty.
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_NO_PYTHON_VERSION_WARNING: "1"
+
+# Cancel previous PR/branch runs when a new commit is pushed
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check_and_coverage:
+    if: contains(github.event.pull_request.title, '[skip ci]') == false
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          pip install -r requirements/dev.txt -c requirements/constraints.txt && pip install -e . --no-deps
+
+      - name: Perform code checks
+        shell: bash
+        run: "python ./tools/checks.py"
+
+      - name: Perform unit and E2E tests with coverage
+        shell: bash
+        run: "python ./tools/tests.py --short --all"
+
+      - name: Build and check package
+        shell: bash
+        run: "python -m build"
+
+  platform_testing:
+    if: contains(github.event.pull_request.title, '[skip ci]') == false
+    needs: check_and_coverage
+    strategy:
+      matrix:
+        py:
+          - "3.11"
+          - "3.12"
+          - "3.13"
+        os:
+          - "ubuntu-latest"
+          - "windows-latest"
+          - "macos-latest"
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.py }}
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          pip install -r requirements/dev.txt -c requirements/constraints.txt && pip install -e . --no-deps
+
+      - name: Perform unit tests
+        shell: bash
+        run: "python ./tools/tests.py --short --no-cov"
