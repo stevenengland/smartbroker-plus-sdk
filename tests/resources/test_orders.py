@@ -1,5 +1,7 @@
 """Tests for the Orders resource."""
 
+# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+
 import inspect
 from datetime import date
 from collections.abc import Awaitable, Callable
@@ -10,6 +12,24 @@ import pytest
 from mockito import mock, verify, when
 
 from smartbroker_plus_api._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_api import (
+    CalculatedOrder,
+    CalculatedRealtimeOrder,
+    CalculationRealtimeResponse,
+    CalculationResponse,
+    Order,
+    OrderDirection,
+    OrderDirectionFilter,
+    OrderListFilters,
+)
+from smartbroker_plus_api import (
+    OrderModel,
+    OrderRequest,
+    OrderState,
+    Orders,
+    RealtimeOrderRequest,
+    SortDirection,
+)
 from smartbroker_plus_api.exceptions import (
     BuyingPowerExceededError,
     InsufficientBalanceError,
@@ -17,26 +37,8 @@ from smartbroker_plus_api.exceptions import (
     OrderRejectedError,
     TwoFactorError,
 )
-from smartbroker_plus_api._models._common import (
-    OrderDirection,
-    OrderDirectionFilter,
-    OrderModel,
-    OrderState,
-    SortDirection,
-)
-from smartbroker_plus_api._models._orders import (
-    CalculatedOrder,
-    CalculatedRealtimeOrder,
-    CalculationRealtimeResponse,
-    CalculationResponse,
-    Order,
-    OrderRequest,
-    Orders,
-    RealtimeOrderRequest,
-)
 from smartbroker_plus_api._resources._orders import (
     AsyncOrders,
-    OrderListFilters,
     Orders as OrdersResource,
     _mask_id,
 )

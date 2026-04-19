@@ -2,11 +2,12 @@
 
 import pytest
 
-from smartbroker_plus_api._models._common import CostReportPositionType, InstrumentType
-from smartbroker_plus_api._models._cost_report import (
+from smartbroker_plus_api import (
     CostReport,
     CostReportOrderData,
     CostReportPosition,
+    CostReportPositionType,
+    InstrumentType,
 )
 
 

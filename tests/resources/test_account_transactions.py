@@ -1,18 +1,20 @@
 """Tests for the AccountTransactions resource."""
 
+# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+
 from typing import Callable, Optional, Union, cast
 
 import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._models._account_transactions import (
+from smartbroker_plus_api import (
+    AccountTransactionListFilters,
     AccountTransactions,
     RestAccountTransaction,
+    SortDirection,
 )
-from smartbroker_plus_api._models._common import SortDirection
 from smartbroker_plus_api._resources._account_transactions import (
-    AccountTransactionListFilters,
     AccountTransactions as AccountTransactionsResource,
     AsyncAccountTransactions as AsyncAccountTransactionsResource,
 )

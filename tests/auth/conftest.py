@@ -1,5 +1,7 @@
 """Shared test helpers for OAuth2 auth tests."""
 
+# Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
+
 import asyncio
 from typing import TypeVar, cast
 

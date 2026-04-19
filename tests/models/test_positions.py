@@ -3,8 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from smartbroker_plus_api._models._common import AssetQuotation, InstrumentType
-from smartbroker_plus_api._models._positions import Position, Positions
+from smartbroker_plus_api import AssetQuotation, InstrumentType, Position, Positions
 
 
 def _position_json() -> dict[str, object]:

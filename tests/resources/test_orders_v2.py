@@ -1,5 +1,7 @@
 """Tests for the V2 Orders resource."""
 
+# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+
 import inspect
 from datetime import date
 from typing import Any, cast
@@ -8,13 +10,14 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._models._common import (
+from smartbroker_plus_api import (
+    Order,
     OrderDirectionFilter,
+    OrderListFilters,
     OrderState,
+    Orders,
     SortDirection,
 )
-from smartbroker_plus_api._models._orders import Order, Orders
-from smartbroker_plus_api._resources._orders_common import OrderListFilters
 from smartbroker_plus_api._resources._orders_v2 import AsyncOrdersV2, OrdersV2
 from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future

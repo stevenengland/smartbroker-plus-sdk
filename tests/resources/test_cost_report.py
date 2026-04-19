@@ -1,5 +1,7 @@
 """Tests for the CostReports resource."""
 
+# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+
 import inspect
 from typing import cast
 
@@ -7,8 +9,7 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._models._common import CostReportPositionType, InstrumentType
-from smartbroker_plus_api._models._cost_report import CostReport
+from smartbroker_plus_api import CostReport, CostReportPositionType, InstrumentType
 from smartbroker_plus_api._resources._cost_report import AsyncCostReports, CostReports
 from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future

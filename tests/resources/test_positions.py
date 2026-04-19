@@ -1,16 +1,20 @@
 """Tests for the Positions resource."""
 
+# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+
 from typing import Optional, cast
 
 import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._models._common import SortDirection
-from smartbroker_plus_api._models._positions import Positions as PositionsModel
+from smartbroker_plus_api import (
+    Positions as PositionsModel,
+    PositionListFilters,
+    SortDirection,
+)
 from smartbroker_plus_api._resources._positions import (
     AsyncPositions,
-    PositionListFilters,
     Positions,
 )
 from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient

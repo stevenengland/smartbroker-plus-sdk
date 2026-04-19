@@ -2,12 +2,7 @@
 
 import pytest
 
-from smartbroker_plus_api._models._common import (
-    ModificationRequestStatus,
-    OrderModel,
-    ValidityType,
-)
-from smartbroker_plus_api._models._modifications import (
+from smartbroker_plus_api import (
     CalculatedModificationValues,
     CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
@@ -15,9 +10,9 @@ from smartbroker_plus_api._models._modifications import (
     ModificationHistory,
     ModificationHistoryEntry,
     ModificationProperties,
-    ModificationValues,
+    ModificationRequestStatus,
 )
-from smartbroker_plus_api._models._orders import Order
+from smartbroker_plus_api import ModificationValues, Order, OrderModel, ValidityType
 
 
 # ---------------------------------------------------------------------------

@@ -1,5 +1,7 @@
 """Tests for 2FA token lifecycle management."""
 
+# Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
+
 import asyncio
 import time
 from types import MappingProxyType
@@ -13,6 +15,7 @@ from smartbroker_plus_api._auth._two_factor import (
     AsyncTwoFactorClient,
     TwoFactorClient,
 )
+from smartbroker_plus_api import ApprovalRequiredError, Token, TokenStatus
 from smartbroker_plus_api.exceptions import (
     AuthenticationError,
     AuthorizationError,
@@ -20,11 +23,6 @@ from smartbroker_plus_api.exceptions import (
     ServerError,
     SmartbrokerApiError,
     TwoFactorError,
-)
-from smartbroker_plus_api._models._auth import (
-    ApprovalRequiredError,
-    Token,
-    TokenStatus,
 )
 
 ResultT = TypeVar("ResultT")

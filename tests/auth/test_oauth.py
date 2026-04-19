@@ -1,5 +1,7 @@
 """Tests for OAuth2 module: PKCE, OAuthClient, AsyncOAuthClient."""
 
+# Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
+
 import re
 import time
 from typing import cast
@@ -8,12 +10,8 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._auth._oauth import (
-    AsyncOAuthClient,
-    OAuthClient,
-    generate_code_challenge,
-    generate_code_verifier,
-)
+from smartbroker_plus_api._auth._oauth import AsyncOAuthClient, OAuthClient
+from smartbroker_plus_api import generate_code_challenge, generate_code_verifier
 from smartbroker_plus_api.exceptions import AuthenticationError
 from tests.auth.conftest import (
     async_future,

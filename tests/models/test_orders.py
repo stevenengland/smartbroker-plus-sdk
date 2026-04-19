@@ -5,31 +5,29 @@ from typing import TypedDict
 import pytest
 from pydantic import ValidationError
 
-from smartbroker_plus_api._models._common import (
+from smartbroker_plus_api import (
     AssetQuotation,
-    InstrumentType,
-    OrderDirection,
-    OrderModel,
-    OrderState,
-    StatusDetail,
-    TrailingStopType,
-    ValidityType,
-)
-from smartbroker_plus_api._models._orders import (
     CalculatedOrder,
     CalculatedOrderRequest,
     CalculatedRealtimeOrder,
     CalculatedRealtimeOrderRequest,
     CalculationRealtimeResponse,
     CalculationResponse,
+)
+from smartbroker_plus_api import (
     Fee,
+    InstrumentType,
     Order,
-)
-from smartbroker_plus_api._models._orders import (
+    OrderDirection,
+    OrderModel,
     OrderRequest,
+    OrderState,
     Orders,
-    RealtimeOrderRequest,
 )
+from smartbroker_plus_api import RealtimeOrderRequest, TrailingStopType, ValidityType
+
+# StatusDetail has no public counterpart; retained as internal import per public-surface exception rule (see issue #45).
+from smartbroker_plus_api._models._common import StatusDetail
 
 
 # ---------------------------------------------------------------------------

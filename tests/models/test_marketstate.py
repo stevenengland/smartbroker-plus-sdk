@@ -5,7 +5,7 @@ from typing import Type, Union
 
 import pytest
 
-from smartbroker_plus_api._models._marketstate import CloseData, Marketstate, QuoteData
+from smartbroker_plus_api import CloseData, Marketstate, QuoteData
 
 _AnyModel = Union[CloseData, QuoteData, Marketstate]
 

@@ -1,5 +1,7 @@
 """Tests for the TransactionsResource."""
 
+# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+
 from types import MappingProxyType
 from typing import Final, cast
 
@@ -7,15 +9,11 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
+from smartbroker_plus_api import Transaction, TransactionStatus, TransactionStatusValue
 from smartbroker_plus_api.exceptions import (
     AuthenticationError,
     AuthorizationError,
     NotFoundError,
-)
-from smartbroker_plus_api._models._transactions import (
-    Transaction,
-    TransactionStatus,
-    TransactionStatusValue,
 )
 from smartbroker_plus_api._resources._transactions import (
     AsyncTransactionsResource,

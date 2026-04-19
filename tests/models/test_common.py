@@ -4,7 +4,7 @@ from enum import Enum
 
 import pytest
 
-from smartbroker_plus_api._models._common import (
+from smartbroker_plus_api import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,
@@ -12,13 +12,9 @@ from smartbroker_plus_api._models._common import (
     OrderState,
     PaginatedResponse,
     PaginationParams,
-)
-from smartbroker_plus_api._models._common import (
     SortDirection,
-    TrailingStopType,
-    TransactionType,
-    ValidityType,
 )
+from smartbroker_plus_api import TrailingStopType, TransactionType, ValidityType
 
 _ENUM_EXPECTED_VALUES = (
     pytest.param(
