@@ -1,5 +1,7 @@
 """Tests for the async retry transport client."""
 
+# Exercises internal transport layer; retains internal imports per public-surface exception rule (see issue #45).
+
 import asyncio
 
 import httpx

@@ -1,5 +1,7 @@
 """Tests for shared path-segment validation."""
 
+# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+
 from typing import cast
 
 import pytest

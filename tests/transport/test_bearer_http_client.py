@@ -1,5 +1,7 @@
 """Tests for BearerHttpClient and AsyncBearerHttpClient."""
 
+# Exercises internal transport layer; retains internal imports per public-surface exception rule (see issue #45).
+
 from types import MappingProxyType
 from typing import Final, cast
 

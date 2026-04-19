@@ -51,6 +51,7 @@ Use the bruno collection in `docs/api_official/sb_brunocollection` only if Swagg
 
 ## Architecture Rules
 
-- **Public-surface invariant:** No unprefixed submodule may exist under `src/smartbroker_plus_api/` other than `__init__.py`, `exceptions.py`, `py.typed`, and `__main__.py`. All implementation lives in underscore-prefixed packages (`_auth/`, `_models/`, `_resources/`, `_transport/`, `_client.py`, `_exceptions.py`).
-- **Re-export idiom:** Every symbol in `__init__.py` and `exceptions.py` must use the `from ._x._y import Z as Z` form so mypy/pyright treats it as explicitly public.
+- **Public-surface invariant:** No unprefixed submodule may exist under `src/smartbroker_plus_api/` other than `__init__.py`, `exceptions.py`, `py.typed`, `__main__.py`, and the curated sub-namespace directories (`trading/`, `market/`, `account/`). All implementation lives in underscore-prefixed packages (`_auth/`, `_models/`, `_resources/`, `_transport/`, `_client.py`, `_exceptions.py`).
+- **Re-export idiom:** Every symbol in `__init__.py`, `exceptions.py`, and sub-namespace `__init__.py` files must use the `from ._x._y import Z as Z` (or `from .._x._y import Z as Z` from sub-namespaces) form so mypy/pyright treats it as explicitly public.
 - **Internal-import rule:** Internal modules must import from other internal modules using their private paths (e.g. `from smartbroker_plus_api._models._common import ...`), never through the public re-export surface (`smartbroker_plus_api.__init__`).
+- **Curated sub-namespaces:** `trading/`, `market/`, and `account/` are public type-only slices re-exporting models, enums, and filters grouped by domain. Resource classes remain internal, and `SmartbrokerClient` / `AsyncSmartbrokerClient` stay the single entry-point clients.

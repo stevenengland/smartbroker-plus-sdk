@@ -1,12 +1,14 @@
 """Tests for the Marketstate resource."""
 
+# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+
 from typing import cast
 
 import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._models._marketstate import Marketstate, QuoteData
+from smartbroker_plus_api import Marketstate, QuoteData
 from smartbroker_plus_api._resources._marketstate import (
     AsyncMarketstate,
     Marketstate as MarketstateResource,

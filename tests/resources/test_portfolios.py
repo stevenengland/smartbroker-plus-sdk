@@ -1,15 +1,14 @@
 """Tests for the Portfolios resource."""
 
+# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+
 from typing import cast
 
 import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._models._portfolios import (
-    Portfolio,
-    PortfolioType,
-)
+from smartbroker_plus_api import Portfolio, PortfolioType
 from smartbroker_plus_api._resources._portfolios import (
     AsyncPortfolios,
     Portfolios,

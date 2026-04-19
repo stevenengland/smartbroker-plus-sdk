@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from smartbroker_plus_api._models._profile import CustomerProfileAccountNumbers
+from smartbroker_plus_api import CustomerProfileAccountNumbers
 
 
 def _profile_json() -> dict[str, object]:

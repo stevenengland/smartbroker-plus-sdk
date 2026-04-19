@@ -1,12 +1,14 @@
 """Tests for the Profile resource."""
 
+# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+
 from typing import cast
 
 import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._models._profile import CustomerProfileAccountNumbers
+from smartbroker_plus_api import CustomerProfileAccountNumbers
 from smartbroker_plus_api._resources._profile import AsyncProfile, Profile
 from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future

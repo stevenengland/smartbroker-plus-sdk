@@ -3,11 +3,11 @@
 import pytest
 from pydantic import ValidationError
 
-from smartbroker_plus_api._models._account_transactions import (
+from smartbroker_plus_api import (
     AccountTransactions,
     RestAccountTransaction,
+    TransactionType,
 )
-from smartbroker_plus_api._models._common import TransactionType
 
 
 def _full_transaction_json() -> dict[str, object]:

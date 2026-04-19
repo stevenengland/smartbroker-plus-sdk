@@ -1,5 +1,7 @@
 """Tests for the Tradeability resource."""
 
+# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+
 from typing import cast
 
 import httpx
@@ -7,8 +9,10 @@ import pytest
 from mockito import any as any_arg
 from mockito import mock, verify, when
 
+from smartbroker_plus_api import Tradeability
+
+# ApiVersion has no public counterpart; retained as internal import per public-surface exception rule (see issue #45).
 from smartbroker_plus_api._models._common import ApiVersion
-from smartbroker_plus_api._models._tradeability import Tradeability
 from smartbroker_plus_api._resources._tradeability import (
     AsyncTradeability,
     Tradeability as TradeabilityResource,

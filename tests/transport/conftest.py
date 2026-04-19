@@ -1,5 +1,7 @@
 """Shared fixtures and helpers for transport tests."""
 
+# Exercises internal transport layer; retains internal imports per public-surface exception rule (see issue #45).
+
 import asyncio
 from typing import TypeVar, cast
 

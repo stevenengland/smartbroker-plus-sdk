@@ -1,5 +1,7 @@
 """Tests for the async HTTP transport client."""
 
+# Exercises internal transport layer; retains internal imports per public-surface exception rule (see issue #45).
+
 import httpx
 import pytest
 from mockito import any as any_arg

@@ -1,5 +1,7 @@
 """Tests for the OrderModifications resource."""
 
+# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+
 import inspect
 from typing import cast
 
@@ -8,20 +10,17 @@ import pytest
 from mockito import mock, verify, when
 
 from smartbroker_plus_api._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
-from smartbroker_plus_api._models._common import (
-    ModificationRequestStatus,
-    OrderModel,
-)
-from smartbroker_plus_api._models._modifications import (
+from smartbroker_plus_api import (
     CalculatedModificationValues,
     CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
     ModificationHistory,
     ModificationProperties,
     ModificationRequest,
+    ModificationRequestStatus,
     ModificationValues,
 )
-from smartbroker_plus_api._models._orders import Order
+from smartbroker_plus_api import Order, OrderModel
 from smartbroker_plus_api._resources._order_modifications import (
     AsyncOrderModifications,
     OrderModifications,

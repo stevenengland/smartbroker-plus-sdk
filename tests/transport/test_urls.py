@@ -1,5 +1,7 @@
 """Tests for transport URL helpers."""
 
+# Exercises internal transport layer; retains internal imports per public-surface exception rule (see issue #45).
+
 import pytest
 
 from smartbroker_plus_api._transport._urls import absolute_url
