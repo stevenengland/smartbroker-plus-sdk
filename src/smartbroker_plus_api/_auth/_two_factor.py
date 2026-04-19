@@ -13,7 +13,7 @@ from typing import Optional, Union
 
 import httpx
 
-from smartbroker_plus_api.exceptions import (
+from smartbroker_plus_api._exceptions import (
     AuthenticationError,
     AuthorizationError,
     NotFoundError,
@@ -21,10 +21,10 @@ from smartbroker_plus_api.exceptions import (
     SmartbrokerApiError,
     TwoFactorError,
 )
-from smartbroker_plus_api.models.auth import ApprovalRequiredError, Token, TokenStatus
-from smartbroker_plus_api.resources._validation import validate_path_segment
-from smartbroker_plus_api.transport._urls import absolute_url
-from smartbroker_plus_api.transport.bearer_http_client import (
+from smartbroker_plus_api._models._auth import ApprovalRequiredError, Token, TokenStatus
+from smartbroker_plus_api._resources._validation import validate_path_segment
+from smartbroker_plus_api._transport._urls import absolute_url
+from smartbroker_plus_api._transport._bearer_http_client import (
     AsyncBearerHttpClient,
     BearerHttpClient,
 )

@@ -7,7 +7,7 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from smartbroker_plus_api.models.common import (
+from smartbroker_plus_api._models._common import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,

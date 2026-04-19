@@ -1,43 +1,43 @@
 """Tests for SmartbrokerClient and AsyncSmartbrokerClient entry points."""
 
-from typing import cast
+from typing import Any, cast
 
 import httpx
 import pytest
 from mockito import mock, when
 
-from smartbroker_plus_api.client import AsyncSmartbrokerClient, SmartbrokerClient
-from smartbroker_plus_api.models.portfolios import Portfolio
-from smartbroker_plus_api.resources.portfolios import AsyncPortfolios, Portfolios
-from smartbroker_plus_api.resources.order_modifications import (
+from smartbroker_plus_api._client import AsyncSmartbrokerClient, SmartbrokerClient
+from smartbroker_plus_api._models._portfolios import Portfolio
+from smartbroker_plus_api._resources._portfolios import AsyncPortfolios, Portfolios
+from smartbroker_plus_api._resources._order_modifications import (
     AsyncOrderModifications,
     OrderModifications,
 )
-from smartbroker_plus_api.resources.orders import (
+from smartbroker_plus_api._resources._orders import (
     AsyncOrders,
     Orders,
 )
-from smartbroker_plus_api.resources.orders_v2 import AsyncOrdersV2, OrdersV2
-from smartbroker_plus_api.resources.positions import (
+from smartbroker_plus_api._resources._orders_v2 import AsyncOrdersV2, OrdersV2
+from smartbroker_plus_api._resources._positions import (
     AsyncPositions,
     Positions,
 )
-from smartbroker_plus_api.resources.account_transactions import (
+from smartbroker_plus_api._resources._account_transactions import (
     AccountTransactions,
     AsyncAccountTransactions,
 )
-from smartbroker_plus_api.resources.cost_report import AsyncCostReports, CostReports
-from smartbroker_plus_api.resources.tradeability import (
+from smartbroker_plus_api._resources._cost_report import AsyncCostReports, CostReports
+from smartbroker_plus_api._resources._tradeability import (
     AsyncTradeability,
     Tradeability,
 )
-from smartbroker_plus_api.resources.health import AsyncHealth, Health
-from smartbroker_plus_api.resources.marketstate import (
+from smartbroker_plus_api._resources._health import AsyncHealth, Health
+from smartbroker_plus_api._resources._marketstate import (
     AsyncMarketstate,
     Marketstate,
 )
-from smartbroker_plus_api.resources.profile import AsyncProfile, Profile
-from smartbroker_plus_api.resources.transactions import (
+from smartbroker_plus_api._resources._profile import AsyncProfile, Profile
+from smartbroker_plus_api._resources._transactions import (
     AsyncTransactionsResource,
     TransactionsResource,
 )
@@ -75,20 +75,74 @@ def _portfolio_json() -> dict[str, object]:
     }
 
 
-class TestSmartbrokerClientConstruction:
-    """SmartbrokerClient can be instantiated with required parameters."""
+_SYNC_RESOURCES: list[tuple[str, type]] = [
+    ("portfolios", Portfolios),
+    ("tradeability", Tradeability),
+    ("orders", Orders),
+    ("orders_v2", OrdersV2),
+    ("positions", Positions),
+    ("order_modifications", OrderModifications),
+    ("cost_report", CostReports),
+    ("account_transactions", AccountTransactions),
+    ("marketstate", Marketstate),
+    ("profile", Profile),
+    ("health", Health),
+    ("transactions", TransactionsResource),
+]
+_ASYNC_RESOURCES: list[tuple[str, type]] = [
+    ("portfolios", AsyncPortfolios),
+    ("tradeability", AsyncTradeability),
+    ("orders", AsyncOrders),
+    ("orders_v2", AsyncOrdersV2),
+    ("positions", AsyncPositions),
+    ("order_modifications", AsyncOrderModifications),
+    ("cost_report", AsyncCostReports),
+    ("account_transactions", AsyncAccountTransactions),
+    ("marketstate", AsyncMarketstate),
+    ("profile", AsyncProfile),
+    ("health", AsyncHealth),
+    ("transactions", AsyncTransactionsResource),
+]
 
-    def test_requires_base_url(self) -> None:
+
+@pytest.mark.parametrize(
+    ("client_cls", "prop", "expected_type"),
+    [pytest.param(SmartbrokerClient, p, t, id=f"sync-{p}") for p, t in _SYNC_RESOURCES]
+    + [
+        pytest.param(AsyncSmartbrokerClient, p, t, id=f"async-{p}")
+        for p, t in _ASYNC_RESOURCES
+    ],
+)
+def test_client_exposes_resource(
+    client_cls: type[Any], prop: str, expected_type: type
+) -> None:
+    client = client_cls(
+        base_url=BASE_URL, token_url=TOKEN_URL, api_key=API_KEY, client_id=CLIENT_ID
+    )
+    assert isinstance(getattr(client, prop), expected_type)
+
+
+@pytest.mark.parametrize(
+    "client_cls",
+    [
+        pytest.param(SmartbrokerClient, id="sync"),
+        pytest.param(AsyncSmartbrokerClient, id="async"),
+    ],
+)
+class TestClientConstruction:
+    """Both client classes can be instantiated with required parameters."""
+
+    def test_requires_base_url(self, client_cls: type[Any]) -> None:
         with pytest.raises(TypeError):
-            SmartbrokerClient(
+            client_cls(
                 base_url="",
                 token_url=TOKEN_URL,
                 api_key=API_KEY,
                 client_id=CLIENT_ID,
             )
 
-    def test_constructs_with_required_params(self) -> None:
-        client = SmartbrokerClient(
+    def test_constructs_with_required_params(self, client_cls: type[Any]) -> None:
+        client = client_cls(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
             api_key=API_KEY,
@@ -97,117 +151,14 @@ class TestSmartbrokerClientConstruction:
         )
         assert client is not None
 
-    def test_client_secret_is_optional(self) -> None:
-        client = SmartbrokerClient(
+    def test_client_secret_is_optional(self, client_cls: type[Any]) -> None:
+        client = client_cls(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
             api_key=API_KEY,
             client_id=CLIENT_ID,
         )
         assert client is not None
-
-    @pytest.mark.parametrize(
-        ("prop", "expected_type"),
-        [
-            ("portfolios", Portfolios),
-            ("tradeability", Tradeability),
-            ("orders", Orders),
-            ("orders_v2", OrdersV2),
-            ("positions", Positions),
-            ("order_modifications", OrderModifications),
-            ("cost_report", CostReports),
-            ("account_transactions", AccountTransactions),
-            ("marketstate", Marketstate),
-            ("profile", Profile),
-            ("health", Health),
-            ("transactions", TransactionsResource),
-        ],
-        ids=[
-            "portfolios",
-            "tradeability",
-            "orders",
-            "orders_v2",
-            "positions",
-            "order_modifications",
-            "cost_report",
-            "account_transactions",
-            "marketstate",
-            "profile",
-            "health",
-            "transactions",
-        ],
-    )
-    def test_exposes_resource(self, prop: str, expected_type: type) -> None:
-        client = SmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            api_key=API_KEY,
-            client_id=CLIENT_ID,
-        )
-        assert isinstance(getattr(client, prop), expected_type)
-
-
-class TestAsyncSmartbrokerClientConstruction:
-    """AsyncSmartbrokerClient mirrors sync client construction."""
-
-    def test_requires_base_url(self) -> None:
-        with pytest.raises(TypeError):
-            AsyncSmartbrokerClient(
-                base_url="",
-                token_url=TOKEN_URL,
-                api_key=API_KEY,
-                client_id=CLIENT_ID,
-            )
-
-    def test_constructs_with_required_params(self) -> None:
-        client = AsyncSmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            api_key=API_KEY,
-            client_id=CLIENT_ID,
-            client_secret=CLIENT_SECRET,
-        )
-        assert client is not None
-
-    @pytest.mark.parametrize(
-        ("prop", "expected_type"),
-        [
-            ("portfolios", AsyncPortfolios),
-            ("tradeability", AsyncTradeability),
-            ("orders", AsyncOrders),
-            ("orders_v2", AsyncOrdersV2),
-            ("positions", AsyncPositions),
-            ("order_modifications", AsyncOrderModifications),
-            ("cost_report", AsyncCostReports),
-            ("account_transactions", AsyncAccountTransactions),
-            ("marketstate", AsyncMarketstate),
-            ("profile", AsyncProfile),
-            ("health", AsyncHealth),
-            ("transactions", AsyncTransactionsResource),
-        ],
-        ids=[
-            "portfolios",
-            "tradeability",
-            "orders",
-            "orders_v2",
-            "positions",
-            "order_modifications",
-            "cost_report",
-            "account_transactions",
-            "marketstate",
-            "profile",
-            "health",
-            "transactions",
-        ],
-    )
-    def test_exposes_resource(self, prop: str, expected_type: type) -> None:
-        client = AsyncSmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            api_key=API_KEY,
-            client_id=CLIENT_ID,
-        )
-        assert isinstance(getattr(client, prop), expected_type)
 
 
 class TestSmartbrokerClientAuth:
@@ -264,6 +215,47 @@ class TestSmartbrokerClientAuth:
 
         assert token_response.access_token == "access_abc"
 
+    def test_get_valid_access_token_returns_token(self) -> None:
+        raw_httpx = cast(httpx.Client, mock(httpx.Client))
+        when(raw_httpx).post(...).thenReturn(
+            httpx.Response(200, json=_token_json()),
+        )
+
+        client = SmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=API_KEY,
+            client_id=CLIENT_ID,
+            client_secret=CLIENT_SECRET,
+            httpx_client=raw_httpx,
+        )
+        client.exchange_authorization_code("code", "https://r.co", "v")
+        token = client.get_valid_access_token()
+
+        assert token == "access_abc"
+
+    def test_logout_clears_tokens(self) -> None:
+        raw_httpx = cast(httpx.Client, mock(httpx.Client))
+        when(raw_httpx).post(...).thenReturn(
+            httpx.Response(200, json=_token_json()),
+        )
+        when(raw_httpx).post(
+            f"{TOKEN_URL.rsplit('/', 1)[0]}/logout",
+            headers=...,
+            data=...,
+        ).thenReturn(httpx.Response(204))
+
+        client = SmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=API_KEY,
+            client_id=CLIENT_ID,
+            client_secret=CLIENT_SECRET,
+            httpx_client=raw_httpx,
+        )
+        client.exchange_authorization_code("code", "https://r.co", "v")
+        client.logout()
+
 
 @pytest.mark.asyncio
 class TestAsyncSmartbrokerClientAuth:
@@ -301,3 +293,63 @@ class TestAsyncSmartbrokerClientAuth:
 
         assert len(result) == 1
         assert result[0].id == "P-100"
+
+    async def test_refresh_access_token(self) -> None:
+        raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw_httpx).post(...).thenReturn(
+            async_future(httpx.Response(200, json=_token_json())),
+        )
+
+        client = AsyncSmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=API_KEY,
+            client_id=CLIENT_ID,
+            client_secret=CLIENT_SECRET,
+            httpx_client=raw_httpx,
+        )
+        await client.exchange_authorization_code("code", "https://r.co", "v")
+        token_response = await client.refresh_access_token()
+
+        assert token_response.access_token == "access_abc"
+
+    async def test_get_valid_access_token_returns_token(self) -> None:
+        raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw_httpx).post(...).thenReturn(
+            async_future(httpx.Response(200, json=_token_json())),
+        )
+
+        client = AsyncSmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=API_KEY,
+            client_id=CLIENT_ID,
+            client_secret=CLIENT_SECRET,
+            httpx_client=raw_httpx,
+        )
+        await client.exchange_authorization_code("code", "https://r.co", "v")
+        token = await client.get_valid_access_token()
+
+        assert token == "access_abc"
+
+    async def test_logout_clears_tokens(self) -> None:
+        raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw_httpx).post(...).thenReturn(
+            async_future(httpx.Response(200, json=_token_json())),
+        )
+        when(raw_httpx).post(
+            f"{TOKEN_URL.rsplit('/', 1)[0]}/logout",
+            headers=...,
+            data=...,
+        ).thenReturn(async_future(httpx.Response(204)))
+
+        client = AsyncSmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=API_KEY,
+            client_id=CLIENT_ID,
+            client_secret=CLIENT_SECRET,
+            httpx_client=raw_httpx,
+        )
+        await client.exchange_authorization_code("code", "https://r.co", "v")
+        await client.logout()

@@ -4,17 +4,17 @@ import logging
 from collections.abc import Awaitable
 from typing import Callable, Optional, Union
 
-from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
-from smartbroker_plus_api.models.modifications import (
+from smartbroker_plus_api._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_api._models._modifications import (
     CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
     ModificationHistory,
     ModificationProperties,
     ModificationRequest,
 )
-from smartbroker_plus_api.models.orders import Order
-from smartbroker_plus_api.resources._validation import validate_path_segment
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._models._orders import Order
+from smartbroker_plus_api._resources._validation import validate_path_segment
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 
 
 logger = logging.getLogger(__name__)

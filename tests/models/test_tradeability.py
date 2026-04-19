@@ -3,13 +3,13 @@
 import pytest
 from pydantic import ValidationError
 
-from smartbroker_plus_api.models.common import (
+from smartbroker_plus_api._models._common import (
     AssetQuotation,
     InstrumentType,
     OrderModel,
     ValidityType,
 )
-from smartbroker_plus_api.models.tradeability import (
+from smartbroker_plus_api._models._tradeability import (
     AssetDetails,
     Exchange,
     RiskHint,

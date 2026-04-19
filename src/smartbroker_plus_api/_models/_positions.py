@@ -4,7 +4,7 @@ from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from smartbroker_plus_api.models.common import AssetQuotation, InstrumentType
+from smartbroker_plus_api._models._common import AssetQuotation, InstrumentType
 
 _POPULATE_BY_NAME = ConfigDict(populate_by_name=True)
 

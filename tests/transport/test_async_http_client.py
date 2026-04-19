@@ -11,7 +11,7 @@ from smartbroker_plus_api.exceptions import (
     NotFoundError,
     ServerError,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient
 from tests.transport.conftest import (
     SampleModel as _SampleModel,
     async_future,
@@ -211,9 +211,7 @@ class TestAsyncRequestVoid:
             api_key="my-key",
             bearer_token="my-token",
         )
-        result = await client.request_void("DELETE", "/api/items/1")
-
-        assert result is None
+        await client.request_void("DELETE", "/api/items/1")
 
     async def test_sends_request_with_headers(self) -> None:
         response = httpx.Response(
@@ -237,9 +235,8 @@ class TestAsyncRequestVoid:
             api_key="my-key",
             bearer_token="my-token",
         )
-        result = await client.request_void("DELETE", "/api/items/1")
+        await client.request_void("DELETE", "/api/items/1")
 
-        assert result is None
         verify(raw_client).request(
             "DELETE",
             "/api/items/1",

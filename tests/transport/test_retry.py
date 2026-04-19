@@ -12,7 +12,7 @@ from smartbroker_plus_api.exceptions import (
     ServerError,
     ValidationError,
 )
-from smartbroker_plus_api.transport.http_client import HttpClient
+from smartbroker_plus_api._transport._http_client import HttpClient
 from tests.transport.conftest import (
     SampleModel as _SampleModel,
     make_retry_client,

@@ -14,7 +14,7 @@ from smartbroker_plus_api.exceptions import (
     ServerError,
     ValidationError,
 )
-from smartbroker_plus_api.transport.bearer_http_client import (
+from smartbroker_plus_api._transport._bearer_http_client import (
     AsyncBearerHttpClient,
     BearerHttpClient,
 )

@@ -4,13 +4,13 @@ import logging
 from dataclasses import dataclass
 from typing import Optional
 
-from smartbroker_plus_api.models.common import SortDirection
-from smartbroker_plus_api.models.positions import Positions as PositionsModel
-from smartbroker_plus_api.resources._validation import (
+from smartbroker_plus_api._models._common import SortDirection
+from smartbroker_plus_api._models._positions import Positions as PositionsModel
+from smartbroker_plus_api._resources._validation import (
     validate_pagination,
     validate_path_segment,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 
 logger = logging.getLogger(__name__)
 

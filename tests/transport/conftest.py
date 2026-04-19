@@ -7,8 +7,8 @@ import httpx
 from mockito import mock, when
 from pydantic import BaseModel
 
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
-from smartbroker_plus_api.transport.retry import (
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._retry import (
     AsyncRetryHttpClient,
     RetryHttpClient,
     RetryPolicy,

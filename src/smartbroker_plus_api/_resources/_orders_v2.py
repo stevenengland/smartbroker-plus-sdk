@@ -2,13 +2,13 @@
 
 import logging
 
-from smartbroker_plus_api.models.orders import Orders as OrdersModel
-from smartbroker_plus_api.resources._validation import validate_path_segment
-from smartbroker_plus_api.resources.orders_common import (
+from smartbroker_plus_api._models._orders import Orders as OrdersModel
+from smartbroker_plus_api._resources._validation import validate_path_segment
+from smartbroker_plus_api._resources._orders_common import (
     OrderListFilters,
     build_list_params,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 
 logger = logging.getLogger(__name__)
 

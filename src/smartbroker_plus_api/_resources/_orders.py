@@ -4,8 +4,8 @@ import logging
 from collections.abc import Awaitable
 from typing import Callable, Optional, Union
 
-from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
-from smartbroker_plus_api.models.orders import (
+from smartbroker_plus_api._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_api._models._orders import (
     CalculatedOrder,
     CalculatedRealtimeOrder,
     CalculationRealtimeResponse,
@@ -15,12 +15,12 @@ from smartbroker_plus_api.models.orders import (
     Orders as OrdersModel,
     RealtimeOrderRequest,
 )
-from smartbroker_plus_api.resources._validation import validate_path_segment
-from smartbroker_plus_api.resources.orders_common import (
-    OrderListFilters,
+from smartbroker_plus_api._resources._validation import validate_path_segment
+from smartbroker_plus_api._resources._orders_common import (
+    OrderListFilters as OrderListFilters,
     build_list_params,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 
 
 logger = logging.getLogger(__name__)

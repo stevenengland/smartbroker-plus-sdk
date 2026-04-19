@@ -8,7 +8,7 @@ from typing import Callable, Optional, TypeVar, Union
 import httpx
 from pydantic import BaseModel
 
-from smartbroker_plus_api.transport._response import (
+from smartbroker_plus_api._transport._response import (
     QueryParams,
     deserialize,
     deserialize_list,

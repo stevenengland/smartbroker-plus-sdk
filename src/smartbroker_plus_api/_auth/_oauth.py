@@ -14,8 +14,8 @@ from typing import Optional
 
 import httpx
 
-from smartbroker_plus_api.exceptions import AuthenticationError
-from smartbroker_plus_api.models.auth import TokenResponse
+from smartbroker_plus_api._exceptions import AuthenticationError
+from smartbroker_plus_api._models._auth import TokenResponse
 
 logger = logging.getLogger(__name__)
 

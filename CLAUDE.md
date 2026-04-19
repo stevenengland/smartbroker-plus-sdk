@@ -48,3 +48,9 @@ The vendor API is documented in `docs/api_official`.
 Use @docs/api_official/b2b_api_doc.md if any questions about the API arise.
 If more details are needed, use the Swagger documentation in `docs/api_official/swagger`. 
 Use the bruno collection in `docs/api_official/sb_brunocollection` only if Swagger is not enough to understand the API, as it is more verbose and token intensive.
+
+## Architecture Rules
+
+- **Public-surface invariant:** No unprefixed submodule may exist under `src/smartbroker_plus_api/` other than `__init__.py`, `exceptions.py`, `py.typed`, and `__main__.py`. All implementation lives in underscore-prefixed packages (`_auth/`, `_models/`, `_resources/`, `_transport/`, `_client.py`, `_exceptions.py`).
+- **Re-export idiom:** Every symbol in `__init__.py` and `exceptions.py` must use the `from ._x._y import Z as Z` form so mypy/pyright treats it as explicitly public.
+- **Internal-import rule:** Internal modules must import from other internal modules using their private paths (e.g. `from smartbroker_plus_api._models._common import ...`), never through the public re-export surface (`smartbroker_plus_api.__init__`).

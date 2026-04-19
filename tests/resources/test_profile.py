@@ -6,9 +6,9 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api.models.profile import CustomerProfileAccountNumbers
-from smartbroker_plus_api.resources.profile import AsyncProfile, Profile
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._models._profile import CustomerProfileAccountNumbers
+from smartbroker_plus_api._resources._profile import AsyncProfile, Profile
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
 
 

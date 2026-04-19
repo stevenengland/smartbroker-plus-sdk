@@ -6,7 +6,7 @@ from typing import TypeVar, cast
 import httpx
 from mockito import mock, when
 
-from smartbroker_plus_api.auth.oauth import AsyncOAuthClient, OAuthClient
+from smartbroker_plus_api._auth._oauth import AsyncOAuthClient, OAuthClient
 
 TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
 LOGOUT_URL = "https://auth.example.com/realms/test/protocol/openid-connect/logout"

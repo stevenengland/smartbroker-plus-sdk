@@ -1,9 +1,11 @@
 """Tests for order model serialization and deserialization."""
 
+from typing import TypedDict
+
 import pytest
 from pydantic import ValidationError
 
-from smartbroker_plus_api.models.common import (
+from smartbroker_plus_api._models._common import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,
@@ -13,7 +15,7 @@ from smartbroker_plus_api.models.common import (
     TrailingStopType,
     ValidityType,
 )
-from smartbroker_plus_api.models.orders import (
+from smartbroker_plus_api._models._orders import (
     CalculatedOrder,
     CalculatedOrderRequest,
     CalculatedRealtimeOrder,
@@ -23,7 +25,7 @@ from smartbroker_plus_api.models.orders import (
     Fee,
     Order,
 )
-from smartbroker_plus_api.models.orders import (
+from smartbroker_plus_api._models._orders import (
     OrderRequest,
     Orders,
     RealtimeOrderRequest,
@@ -35,7 +37,15 @@ from smartbroker_plus_api.models.orders import (
 # ---------------------------------------------------------------------------
 
 
-def _market_order_kwargs() -> dict[str, object]:
+class _MarketOrderKwargs(TypedDict):
+    direction: OrderDirection
+    isin: str
+    exchange: str
+    model: OrderModel
+    units: float
+
+
+def _market_order_kwargs() -> _MarketOrderKwargs:
     return {
         "direction": OrderDirection.BUY,
         "isin": "US67066G1040",

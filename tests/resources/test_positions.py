@@ -6,14 +6,14 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api.models.common import SortDirection
-from smartbroker_plus_api.models.positions import Positions as PositionsModel
-from smartbroker_plus_api.resources.positions import (
+from smartbroker_plus_api._models._common import SortDirection
+from smartbroker_plus_api._models._positions import Positions as PositionsModel
+from smartbroker_plus_api._resources._positions import (
     AsyncPositions,
     PositionListFilters,
     Positions,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
 
 
@@ -261,17 +261,20 @@ class TestPositionListFiltersValidation:
     """PositionListFilters rejects invalid pagination values at construction."""
 
     @pytest.mark.parametrize(
-        "kwargs,match",
+        "page_offset,page_size,match",
         [
-            ({"page_offset": -1}, "page_offset"),
-            ({"page_size": 0}, "page_size"),
+            (-1, None, "page_offset"),
+            (None, 0, "page_size"),
         ],
     )
     def test_invalid_pagination_raises(
-        self, kwargs: dict[str, int], match: str
+        self,
+        page_offset: int | None,
+        page_size: int | None,
+        match: str,
     ) -> None:
         with pytest.raises(ValueError, match=match):
-            PositionListFilters(**kwargs)
+            PositionListFilters(page_offset=page_offset, page_size=page_size)
 
     def test_valid_pagination(self) -> None:
         f = PositionListFilters(page_offset=0, page_size=1)

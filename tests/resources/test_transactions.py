@@ -12,16 +12,16 @@ from smartbroker_plus_api.exceptions import (
     AuthorizationError,
     NotFoundError,
 )
-from smartbroker_plus_api.models.transactions import (
+from smartbroker_plus_api._models._transactions import (
     Transaction,
     TransactionStatus,
     TransactionStatusValue,
 )
-from smartbroker_plus_api.resources.transactions import (
+from smartbroker_plus_api._resources._transactions import (
     AsyncTransactionsResource,
     TransactionsResource,
 )
-from smartbroker_plus_api.transport.bearer_http_client import (
+from smartbroker_plus_api._transport._bearer_http_client import (
     AsyncBearerHttpClient,
     BearerHttpClient,
 )

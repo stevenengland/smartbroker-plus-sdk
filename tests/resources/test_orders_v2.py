@@ -8,15 +8,15 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api.models.common import (
+from smartbroker_plus_api._models._common import (
     OrderDirectionFilter,
     OrderState,
     SortDirection,
 )
-from smartbroker_plus_api.models.orders import Order, Orders
-from smartbroker_plus_api.resources.orders_common import OrderListFilters
-from smartbroker_plus_api.resources.orders_v2 import AsyncOrdersV2, OrdersV2
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._models._orders import Order, Orders
+from smartbroker_plus_api._resources._orders_common import OrderListFilters
+from smartbroker_plus_api._resources._orders_v2 import AsyncOrdersV2, OrdersV2
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
 
 _API_KEY = "key"

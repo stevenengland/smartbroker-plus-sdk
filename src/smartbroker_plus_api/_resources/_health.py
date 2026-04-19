@@ -2,7 +2,7 @@
 
 import logging
 
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 
 logger = logging.getLogger(__name__)
 
