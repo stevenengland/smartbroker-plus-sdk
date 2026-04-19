@@ -4,7 +4,7 @@ from enum import Enum
 
 import pytest
 
-from smartbroker_plus_api.models.common import (
+from smartbroker_plus_api._models._common import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,
@@ -13,7 +13,7 @@ from smartbroker_plus_api.models.common import (
     PaginatedResponse,
     PaginationParams,
 )
-from smartbroker_plus_api.models.common import (
+from smartbroker_plus_api._models._common import (
     SortDirection,
     TrailingStopType,
     TransactionType,

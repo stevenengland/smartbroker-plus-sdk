@@ -2,10 +2,10 @@
 
 import logging
 
-from smartbroker_plus_api.models.transactions import Transaction, TransactionStatus
-from smartbroker_plus_api.resources._validation import validate_path_segment
-from smartbroker_plus_api.transport._urls import absolute_url
-from smartbroker_plus_api.transport.bearer_http_client import (
+from smartbroker_plus_api._models._transactions import Transaction, TransactionStatus
+from smartbroker_plus_api._resources._validation import validate_path_segment
+from smartbroker_plus_api._transport._urls import absolute_url
+from smartbroker_plus_api._transport._bearer_http_client import (
     AsyncBearerHttpClient,
     BearerHttpClient,
 )

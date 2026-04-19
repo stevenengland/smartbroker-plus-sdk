@@ -7,12 +7,12 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
-from smartbroker_plus_api.models.common import (
+from smartbroker_plus_api._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_api._models._common import (
     ModificationRequestStatus,
     OrderModel,
 )
-from smartbroker_plus_api.models.modifications import (
+from smartbroker_plus_api._models._modifications import (
     CalculatedModificationValues,
     CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
@@ -21,12 +21,12 @@ from smartbroker_plus_api.models.modifications import (
     ModificationRequest,
     ModificationValues,
 )
-from smartbroker_plus_api.models.orders import Order
-from smartbroker_plus_api.resources.order_modifications import (
+from smartbroker_plus_api._models._orders import Order
+from smartbroker_plus_api._resources._order_modifications import (
     AsyncOrderModifications,
     OrderModifications,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
 
 _API_KEY = "key"

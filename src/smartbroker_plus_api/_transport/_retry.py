@@ -8,13 +8,13 @@ from typing import Optional
 
 import httpx
 
-from smartbroker_plus_api.exceptions import RetryExhaustedError, ServerError
-from smartbroker_plus_api.transport.http_client import (
+from smartbroker_plus_api._exceptions import RetryExhaustedError, ServerError
+from smartbroker_plus_api._transport._http_client import (
     AsyncHttpClient,
     HttpClient,
     ModelT,
-    QueryParams,
 )
+from smartbroker_plus_api._transport._response import QueryParams
 
 logger = logging.getLogger(__name__)
 

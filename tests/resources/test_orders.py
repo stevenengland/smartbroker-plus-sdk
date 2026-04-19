@@ -9,7 +9,7 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_api._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
 from smartbroker_plus_api.exceptions import (
     BuyingPowerExceededError,
     InsufficientBalanceError,
@@ -17,14 +17,14 @@ from smartbroker_plus_api.exceptions import (
     OrderRejectedError,
     TwoFactorError,
 )
-from smartbroker_plus_api.models.common import (
+from smartbroker_plus_api._models._common import (
     OrderDirection,
     OrderDirectionFilter,
     OrderModel,
     OrderState,
     SortDirection,
 )
-from smartbroker_plus_api.models.orders import (
+from smartbroker_plus_api._models._orders import (
     CalculatedOrder,
     CalculatedRealtimeOrder,
     CalculationRealtimeResponse,
@@ -34,13 +34,13 @@ from smartbroker_plus_api.models.orders import (
     Orders,
     RealtimeOrderRequest,
 )
-from smartbroker_plus_api.resources.orders import (
+from smartbroker_plus_api._resources._orders import (
     AsyncOrders,
     OrderListFilters,
     Orders as OrdersResource,
     _mask_id,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
 
 _API_KEY = "key"
@@ -1069,7 +1069,7 @@ class TestPortfolioIdPathSafety:
         ],
     )
     def test_rejects_malicious_portfolio_id(self, bad_id: str) -> None:
-        from smartbroker_plus_api.resources._validation import validate_path_segment
+        from smartbroker_plus_api._resources._validation import validate_path_segment
 
         with pytest.raises(ValueError, match="invalid characters"):
             validate_path_segment(bad_id, "portfolio_id")
@@ -1079,7 +1079,7 @@ class TestPortfolioIdPathSafety:
         ["P-1", "portfolio_123", "ABC", "123"],
     )
     def test_accepts_valid_portfolio_id(self, good_id: str) -> None:
-        from smartbroker_plus_api.resources._validation import validate_path_segment
+        from smartbroker_plus_api._resources._validation import validate_path_segment
 
         assert validate_path_segment(good_id, "portfolio_id") == good_id
 

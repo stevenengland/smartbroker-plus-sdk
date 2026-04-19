@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from smartbroker_plus_api.models.auth import (
+from smartbroker_plus_api._models._auth import (
     ApprovalRequiredError,
     Token,
     TokenResponse,

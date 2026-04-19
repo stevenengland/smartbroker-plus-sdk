@@ -9,7 +9,7 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api.auth.two_factor import (
+from smartbroker_plus_api._auth._two_factor import (
     AsyncTwoFactorClient,
     TwoFactorClient,
 )
@@ -21,7 +21,7 @@ from smartbroker_plus_api.exceptions import (
     SmartbrokerApiError,
     TwoFactorError,
 )
-from smartbroker_plus_api.models.auth import (
+from smartbroker_plus_api._models._auth import (
     ApprovalRequiredError,
     Token,
     TokenStatus,
@@ -647,7 +647,7 @@ def _make_sync_client_with_bearer(
     raw_httpx: httpx.Client,
     raw_bearer: httpx.Client,
 ) -> TwoFactorClient:
-    from smartbroker_plus_api.transport.bearer_http_client import BearerHttpClient
+    from smartbroker_plus_api._transport._bearer_http_client import BearerHttpClient
 
     bearer = BearerHttpClient(client=raw_bearer, bearer_token="tok")
     return TwoFactorClient(
@@ -662,7 +662,9 @@ def _make_async_client_with_bearer(
     raw_httpx: httpx.AsyncClient,
     raw_bearer: httpx.AsyncClient,
 ) -> AsyncTwoFactorClient:
-    from smartbroker_plus_api.transport.bearer_http_client import AsyncBearerHttpClient
+    from smartbroker_plus_api._transport._bearer_http_client import (
+        AsyncBearerHttpClient,
+    )
 
     bearer = AsyncBearerHttpClient(client=raw_bearer, bearer_token="tok")
     return AsyncTwoFactorClient(

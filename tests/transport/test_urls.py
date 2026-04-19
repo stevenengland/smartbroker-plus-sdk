@@ -2,7 +2,7 @@
 
 import pytest
 
-from smartbroker_plus_api.transport._urls import absolute_url
+from smartbroker_plus_api._transport._urls import absolute_url
 
 
 @pytest.mark.parametrize(

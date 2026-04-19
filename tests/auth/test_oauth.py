@@ -8,7 +8,7 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api.auth.oauth import (
+from smartbroker_plus_api._auth._oauth import (
     AsyncOAuthClient,
     OAuthClient,
     generate_code_challenge,

@@ -16,9 +16,9 @@ from smartbroker_plus_api.exceptions import (
     SmartbrokerApiError,
     TwoFactorError,
     ValidationError,
-    map_message_key_to_exception,
 )
-from smartbroker_plus_api.models.common import ProblemDetail
+from smartbroker_plus_api._exceptions import map_message_key_to_exception
+from smartbroker_plus_api._models._common import ProblemDetail
 
 _ALL_EXCEPTION_SUBCLASSES = (
     AuthenticationError,

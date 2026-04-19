@@ -7,13 +7,13 @@ import pytest
 from mockito import any as any_arg
 from mockito import mock, verify, when
 
-from smartbroker_plus_api.models.common import ApiVersion
-from smartbroker_plus_api.models.tradeability import Tradeability
-from smartbroker_plus_api.resources.tradeability import (
+from smartbroker_plus_api._models._common import ApiVersion
+from smartbroker_plus_api._models._tradeability import Tradeability
+from smartbroker_plus_api._resources._tradeability import (
     AsyncTradeability,
     Tradeability as TradeabilityResource,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
 
 

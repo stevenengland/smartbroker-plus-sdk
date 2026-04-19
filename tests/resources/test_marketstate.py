@@ -6,12 +6,12 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api.models.marketstate import Marketstate, QuoteData
-from smartbroker_plus_api.resources.marketstate import (
+from smartbroker_plus_api._models._marketstate import Marketstate, QuoteData
+from smartbroker_plus_api._resources._marketstate import (
     AsyncMarketstate,
     Marketstate as MarketstateResource,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
 
 

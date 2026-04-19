@@ -11,7 +11,7 @@ from smartbroker_plus_api.exceptions import (
     NotFoundError,
     ServerError,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient
 from tests.transport.conftest import (
     SampleModel as _SampleModel,
     async_future,

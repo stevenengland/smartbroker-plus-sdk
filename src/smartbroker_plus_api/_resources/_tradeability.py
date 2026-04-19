@@ -3,10 +3,10 @@
 import logging
 from typing import Optional
 
-from smartbroker_plus_api.models.common import ApiVersion
-from smartbroker_plus_api.models.tradeability import Tradeability as _Tradeability
-from smartbroker_plus_api.resources._validation import validate_path_segment
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._models._common import ApiVersion
+from smartbroker_plus_api._models._tradeability import Tradeability as _Tradeability
+from smartbroker_plus_api._resources._validation import validate_path_segment
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 
 logger = logging.getLogger(__name__)
 

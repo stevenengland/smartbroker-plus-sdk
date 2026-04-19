@@ -6,14 +6,14 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api.models.common import SortDirection
-from smartbroker_plus_api.models.positions import Positions as PositionsModel
-from smartbroker_plus_api.resources.positions import (
+from smartbroker_plus_api._models._common import SortDirection
+from smartbroker_plus_api._models._positions import Positions as PositionsModel
+from smartbroker_plus_api._resources._positions import (
     AsyncPositions,
     PositionListFilters,
     Positions,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
 
 

@@ -4,47 +4,47 @@ from typing import Optional
 
 import httpx
 
-from smartbroker_plus_api.auth.oauth import (
+from smartbroker_plus_api._auth._oauth import (
     AsyncOAuthClient,
     OAuthClient,
 )
-from smartbroker_plus_api.auth.two_factor import AsyncTwoFactorClient, TwoFactorClient
-from smartbroker_plus_api.models.auth import TokenResponse
-from smartbroker_plus_api.transport.bearer_http_client import (
+from smartbroker_plus_api._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_api._models._auth import TokenResponse
+from smartbroker_plus_api._transport._bearer_http_client import (
     AsyncBearerHttpClient,
     BearerHttpClient,
 )
-from smartbroker_plus_api.resources.account_transactions import (
+from smartbroker_plus_api._resources._account_transactions import (
     AccountTransactions,
     AsyncAccountTransactions,
 )
-from smartbroker_plus_api.resources.cost_report import AsyncCostReports, CostReports
-from smartbroker_plus_api.resources.order_modifications import (
+from smartbroker_plus_api._resources._cost_report import AsyncCostReports, CostReports
+from smartbroker_plus_api._resources._order_modifications import (
     AsyncOrderModifications,
     OrderModifications,
 )
-from smartbroker_plus_api.resources.orders import AsyncOrders, Orders
-from smartbroker_plus_api.resources.orders_v2 import AsyncOrdersV2, OrdersV2
-from smartbroker_plus_api.resources.portfolios import AsyncPortfolios, Portfolios
-from smartbroker_plus_api.resources.positions import (
+from smartbroker_plus_api._resources._orders import AsyncOrders, Orders
+from smartbroker_plus_api._resources._orders_v2 import AsyncOrdersV2, OrdersV2
+from smartbroker_plus_api._resources._portfolios import AsyncPortfolios, Portfolios
+from smartbroker_plus_api._resources._positions import (
     AsyncPositions,
     Positions,
 )
-from smartbroker_plus_api.resources.tradeability import (
+from smartbroker_plus_api._resources._tradeability import (
     AsyncTradeability,
     Tradeability,
 )
-from smartbroker_plus_api.resources.marketstate import (
+from smartbroker_plus_api._resources._marketstate import (
     AsyncMarketstate,
     Marketstate,
 )
-from smartbroker_plus_api.resources.health import AsyncHealth, Health
-from smartbroker_plus_api.resources.profile import AsyncProfile, Profile
-from smartbroker_plus_api.resources.transactions import (
+from smartbroker_plus_api._resources._health import AsyncHealth, Health
+from smartbroker_plus_api._resources._profile import AsyncProfile, Profile
+from smartbroker_plus_api._resources._transactions import (
     AsyncTransactionsResource,
     TransactionsResource,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 
 _DEFAULT_TOKEN_SERVICE_BASE = "/token-service/api/v1"
 

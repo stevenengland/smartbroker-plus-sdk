@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from smartbroker_plus_api.models.portfolios import (
+from smartbroker_plus_api._models._portfolios import (
     CryptoAccount,
     Portfolio,
     PortfolioType,

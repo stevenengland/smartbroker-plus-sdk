@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from smartbroker_plus_api.models.common import (
+from smartbroker_plus_api._models._common import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,
@@ -13,7 +13,7 @@ from smartbroker_plus_api.models.common import (
     TrailingStopType,
     ValidityType,
 )
-from smartbroker_plus_api.models.orders import (
+from smartbroker_plus_api._models._orders import (
     CalculatedOrder,
     CalculatedOrderRequest,
     CalculatedRealtimeOrder,
@@ -23,7 +23,7 @@ from smartbroker_plus_api.models.orders import (
     Fee,
     Order,
 )
-from smartbroker_plus_api.models.orders import (
+from smartbroker_plus_api._models._orders import (
     OrderRequest,
     Orders,
     RealtimeOrderRequest,

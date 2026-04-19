@@ -6,17 +6,17 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api.models.account_transactions import (
+from smartbroker_plus_api._models._account_transactions import (
     AccountTransactions,
     RestAccountTransaction,
 )
-from smartbroker_plus_api.models.common import SortDirection
-from smartbroker_plus_api.resources.account_transactions import (
+from smartbroker_plus_api._models._common import SortDirection
+from smartbroker_plus_api._resources._account_transactions import (
     AccountTransactionListFilters,
     AccountTransactions as AccountTransactionsResource,
     AsyncAccountTransactions as AsyncAccountTransactionsResource,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
 
 

@@ -6,15 +6,15 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api.models.portfolios import (
+from smartbroker_plus_api._models._portfolios import (
     Portfolio,
     PortfolioType,
 )
-from smartbroker_plus_api.resources.portfolios import (
+from smartbroker_plus_api._resources._portfolios import (
     AsyncPortfolios,
     Portfolios,
 )
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
 
 

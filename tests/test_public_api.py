@@ -9,6 +9,9 @@ EXPECTED_SYMBOLS = frozenset(
         # Clients
         "SmartbrokerClient",
         "AsyncSmartbrokerClient",
+        # OAuth helpers
+        "generate_code_verifier",
+        "generate_code_challenge",
         # Exceptions
         "SmartbrokerApiError",
         "AuthenticationError",
@@ -134,3 +137,55 @@ def test_named_logger() -> None:
     pkg_logger = logging.getLogger("smartbroker_plus_api")
     assert len(pkg_logger.handlers) == 1
     assert isinstance(pkg_logger.handlers[0], logging.NullHandler)
+
+
+@pytest.mark.parametrize(
+    "exc_name",
+    [
+        "SmartbrokerApiError",
+        "AuthenticationError",
+        "AuthorizationError",
+        "NotFoundError",
+        "ValidationError",
+        "OrderRejectedError",
+        "InsufficientBalanceError",
+        "BuyingPowerExceededError",
+        "ServerError",
+        "TwoFactorError",
+        "RetryExhaustedError",
+    ],
+)
+def test_exception_importable_from_public_module(exc_name: str) -> None:
+    import importlib
+
+    mod = importlib.import_module("smartbroker_plus_api.exceptions")
+    assert hasattr(mod, exc_name)
+
+
+def test_exceptions_module_all_matches_expected() -> None:
+    import importlib
+
+    mod = importlib.import_module("smartbroker_plus_api.exceptions")
+    expected = frozenset(
+        [
+            "SmartbrokerApiError",
+            "AuthenticationError",
+            "AuthorizationError",
+            "NotFoundError",
+            "ValidationError",
+            "OrderRejectedError",
+            "InsufficientBalanceError",
+            "BuyingPowerExceededError",
+            "ServerError",
+            "TwoFactorError",
+            "RetryExhaustedError",
+        ]
+    )
+    assert frozenset(mod.__all__) == expected
+
+
+def test_py_typed_marker_present() -> None:
+    import importlib.resources
+
+    ref = importlib.resources.files("smartbroker_plus_api").joinpath("py.typed")
+    assert ref.is_file()

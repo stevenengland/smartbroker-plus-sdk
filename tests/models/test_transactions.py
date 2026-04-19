@@ -2,7 +2,7 @@
 
 import pytest
 
-from smartbroker_plus_api.models.transactions import (
+from smartbroker_plus_api._models._transactions import (
     Transaction,
     TransactionDetail,
     TransactionDetailType,

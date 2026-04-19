@@ -7,10 +7,10 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api.models.common import CostReportPositionType, InstrumentType
-from smartbroker_plus_api.models.cost_report import CostReport
-from smartbroker_plus_api.resources.cost_report import AsyncCostReports, CostReports
-from smartbroker_plus_api.transport.http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._models._common import CostReportPositionType, InstrumentType
+from smartbroker_plus_api._models._cost_report import CostReport
+from smartbroker_plus_api._resources._cost_report import AsyncCostReports, CostReports
+from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
 from tests.transport.conftest import async_future
 
 _API_KEY = "key"

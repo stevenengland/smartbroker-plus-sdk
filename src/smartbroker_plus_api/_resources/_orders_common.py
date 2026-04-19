@@ -4,12 +4,12 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Optional
 
-from smartbroker_plus_api.models.common import (
+from smartbroker_plus_api._models._common import (
     OrderDirectionFilter,
     OrderState,
     SortDirection,
 )
-from smartbroker_plus_api.resources._validation import validate_pagination
+from smartbroker_plus_api._resources._validation import validate_pagination
 
 
 @dataclass(frozen=True)
