@@ -43,7 +43,7 @@ jobs:
 
       - name: Perform unit and E2E tests with coverage
         shell: bash
-        run: "python ./tools/tests.py --short --all"
+        run: "python ./tools/tests.py --all"
 
       - name: Build and check package
         shell: bash
@@ -80,4 +80,4 @@ jobs:
 
       - name: Perform unit tests
         shell: bash
-        run: "python ./tools/tests.py --short --no-cov"
+        run: "python ./tools/tests.py --no-cov"
