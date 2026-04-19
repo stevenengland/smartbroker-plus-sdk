@@ -1,10 +1,11 @@
 """Smoke tests driving SmartbrokerClient/AsyncSmartbrokerClient from the public surface."""
 
-from typing import cast
+from collections.abc import Awaitable
+from typing import Callable, cast
 
 import httpx
 import pytest
-from mockito import mock, verify, when
+from mockito import arg_that, mock, verify, when
 
 from smartbroker_plus_api import (
     AsyncSmartbrokerClient,
@@ -60,15 +61,15 @@ def _order_json() -> dict[str, object]:
     }
 
 
-def _orders_json() -> dict[str, object]:
+def _orders_resp() -> dict[str, object]:
     return {"items": [], "size": 0, "total": 0}
 
 
-def _positions_json() -> dict[str, object]:
+def _positions_resp() -> dict[str, object]:
     return {"items": [], "size": 0, "total": 0}
 
 
-def _profile_json() -> dict[str, object]:
+def _profile_resp() -> dict[str, object]:
     return {
         "accountNumber": "ACC-001",
         "custodyAccountNumber": "CUS-001",
@@ -76,11 +77,11 @@ def _profile_json() -> dict[str, object]:
     }
 
 
-def _account_txns_json() -> dict[str, object]:
+def _account_txns_resp() -> dict[str, object]:
     return {"accountTransactionList": []}
 
 
-def _mod_props_json() -> dict[str, object]:
+def _mod_props_resp() -> dict[str, object]:
     return {"orderData": _order_json(), "currentValues": {}, "capabilities": {}}
 
 
@@ -120,205 +121,149 @@ async def _make_async(raw: httpx.AsyncClient, body: object) -> AsyncSmartbrokerC
     return client
 
 
-class TestOrdersSmoke:
-    """Smoke tests for the orders resource."""
+def _url_matches(expected: str) -> Callable[[object], bool]:
+    """Return a predicate that matches URLs ending with *expected*."""
 
-    def test_sync_get_open_orders_calls_http(self) -> None:
+    def _check(actual: object) -> bool:
+        return str(actual).endswith(expected)
+
+    return _check
+
+
+_FACADE_SCENARIOS = [
+    pytest.param(
+        lambda c: c.orders.get_open_orders(_PORTFOLIO, _filters()),
+        "GET",
+        f"/v1/portfolios/{_PORTFOLIO}/orders/open",
+        _orders_resp,
+        id="orders-get_open",
+    ),
+    pytest.param(
+        lambda c: c.portfolios.get_portfolios(),
+        "GET",
+        "/v1/portfolios",
+        list,
+        id="portfolios-get",
+    ),
+    pytest.param(
+        lambda c: c.positions.get_positions(_PORTFOLIO),
+        "GET",
+        f"/v1/portfolios/{_PORTFOLIO}/positions",
+        _positions_resp,
+        id="positions-get",
+    ),
+    pytest.param(
+        lambda c: c.tradeability.check_tradeability(_PORTFOLIO, _ISIN),
+        "GET",
+        f"/v2/portfolios/{_PORTFOLIO}/tradeability/{_ISIN}",
+        dict,
+        id="tradeability-check",
+    ),
+    pytest.param(
+        lambda c: c.marketstate.get_crypto_prices(_ISIN),
+        "GET",
+        "/v1/marketstate",
+        dict,
+        id="marketstate-crypto",
+    ),
+    pytest.param(
+        lambda c: c.cost_report.get_cost_estimation(_PORTFOLIO, _EXANTE),
+        "GET",
+        f"/v1/portfolios/{_PORTFOLIO}/orders/costreport/{_EXANTE}",
+        dict,
+        id="cost_report-estimate",
+    ),
+    pytest.param(
+        lambda c: c.account_transactions.get_account_transactions(
+            _PORTFOLIO,
+            _ACCOUNT,
+        ),
+        "GET",
+        f"/v1/portfolios/{_PORTFOLIO}/accounttransactions/{_ACCOUNT}",
+        _account_txns_resp,
+        id="account_txns-get",
+    ),
+    pytest.param(
+        lambda c: c.order_modifications.get_modification_properties(
+            _PORTFOLIO,
+            _ORDER,
+        ),
+        "GET",
+        f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER}/modification-properties",
+        _mod_props_resp,
+        id="mods-props",
+    ),
+    pytest.param(
+        lambda c: c.profile.get_account_numbers(),
+        "GET",
+        "/v1/profiles/me/account-numbers",
+        _profile_resp,
+        id="profile-acct_numbers",
+    ),
+    pytest.param(
+        lambda c: c.transactions.list_pending(),
+        "GET",
+        "/transaction-service/api/v1/transactions/me",
+        list,
+        id="txns-list_pending",
+    ),
+    pytest.param(
+        lambda c: c.health.check(),
+        "GET",
+        "/v1/health",
+        dict,
+        id="health-check",
+    ),
+    pytest.param(
+        lambda c: c.orders_v2.get_open_orders(_PORTFOLIO, _filters()),
+        "GET",
+        f"/v2/portfolios/{_PORTFOLIO}/orders/open",
+        _orders_resp,
+        id="orders_v2-get_open",
+    ),
+]
+
+
+@pytest.mark.parametrize("action,http_method,url_path,body_fn", _FACADE_SCENARIOS)
+class TestSyncFacadeSmoke:
+    """Parametrized sync smoke tests for every public facade resource."""
+
+    def test_dispatches_correct_request(
+        self,
+        action: Callable[..., object],
+        http_method: str,
+        url_path: str,
+        body_fn: Callable[[], object],
+    ) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
-        client = _make_sync(raw, _orders_json())
-        client.orders.get_open_orders(_PORTFOLIO, _filters())
-        verify(raw).request(...)
+        client = _make_sync(raw, body_fn())
+        action(client)
+        verify(raw).request(
+            http_method,
+            arg_that(_url_matches(url_path)),
+            ...,
+        )
+
+
+@pytest.mark.parametrize("action,http_method,url_path,body_fn", _FACADE_SCENARIOS)
+class TestAsyncFacadeSmoke:
+    """Parametrized async smoke tests for every public facade resource."""
 
     @pytest.mark.asyncio
-    async def test_async_get_open_orders_calls_http(self) -> None:
+    async def test_dispatches_correct_request(
+        self,
+        action: Callable[..., object],
+        http_method: str,
+        url_path: str,
+        body_fn: Callable[[], object],
+    ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        client = await _make_async(raw, _orders_json())
-        await client.orders.get_open_orders(_PORTFOLIO, _filters())
-        verify(raw).request(...)
-
-
-class TestPortfoliosSmoke:
-    """Smoke tests for the portfolios resource."""
-
-    def test_sync_get_portfolios_calls_http(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        client = _make_sync(raw, [])
-        client.portfolios.get_portfolios()
-        verify(raw).request(...)
-
-    @pytest.mark.asyncio
-    async def test_async_get_portfolios_calls_http(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        client = await _make_async(raw, [])
-        await client.portfolios.get_portfolios()
-        verify(raw).request(...)
-
-
-class TestPositionsSmoke:
-    """Smoke tests for the positions resource."""
-
-    def test_sync_get_positions_calls_http(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        client = _make_sync(raw, _positions_json())
-        client.positions.get_positions(_PORTFOLIO)
-        verify(raw).request(...)
-
-    @pytest.mark.asyncio
-    async def test_async_get_positions_calls_http(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        client = await _make_async(raw, _positions_json())
-        await client.positions.get_positions(_PORTFOLIO)
-        verify(raw).request(...)
-
-
-class TestTradeabilitySmoke:
-    """Smoke tests for the tradeability resource."""
-
-    def test_sync_check_tradeability_calls_http(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        client = _make_sync(raw, {})
-        client.tradeability.check_tradeability(_PORTFOLIO, _ISIN)
-        verify(raw).request(...)
-
-    @pytest.mark.asyncio
-    async def test_async_check_tradeability_calls_http(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        client = await _make_async(raw, {})
-        await client.tradeability.check_tradeability(_PORTFOLIO, _ISIN)
-        verify(raw).request(...)
-
-
-class TestMarketstateSmoke:
-    """Smoke tests for the marketstate resource."""
-
-    def test_sync_get_crypto_prices_calls_http(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        client = _make_sync(raw, {})
-        client.marketstate.get_crypto_prices(_ISIN)
-        verify(raw).request(...)
-
-    @pytest.mark.asyncio
-    async def test_async_get_crypto_prices_calls_http(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        client = await _make_async(raw, {})
-        await client.marketstate.get_crypto_prices(_ISIN)
-        verify(raw).request(...)
-
-
-class TestCostReportSmoke:
-    """Smoke tests for the cost report resource."""
-
-    def test_sync_get_cost_estimation_calls_http(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        client = _make_sync(raw, {})
-        client.cost_report.get_cost_estimation(_PORTFOLIO, _EXANTE)
-        verify(raw).request(...)
-
-    @pytest.mark.asyncio
-    async def test_async_get_cost_estimation_calls_http(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        client = await _make_async(raw, {})
-        await client.cost_report.get_cost_estimation(_PORTFOLIO, _EXANTE)
-        verify(raw).request(...)
-
-
-class TestAccountTransactionsSmoke:
-    """Smoke tests for the account transactions resource."""
-
-    def test_sync_get_account_transactions_calls_http(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        client = _make_sync(raw, _account_txns_json())
-        client.account_transactions.get_account_transactions(_PORTFOLIO, _ACCOUNT)
-        verify(raw).request(...)
-
-    @pytest.mark.asyncio
-    async def test_async_get_account_transactions_calls_http(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        client = await _make_async(raw, _account_txns_json())
-        await client.account_transactions.get_account_transactions(_PORTFOLIO, _ACCOUNT)
-        verify(raw).request(...)
-
-
-class TestOrderModificationsSmoke:
-    """Smoke tests for the order modifications resource."""
-
-    def test_sync_get_modification_properties_calls_http(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        client = _make_sync(raw, _mod_props_json())
-        client.order_modifications.get_modification_properties(_PORTFOLIO, _ORDER)
-        verify(raw).request(...)
-
-    @pytest.mark.asyncio
-    async def test_async_get_modification_properties_calls_http(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        client = await _make_async(raw, _mod_props_json())
-        await client.order_modifications.get_modification_properties(_PORTFOLIO, _ORDER)
-        verify(raw).request(...)
-
-
-class TestProfileSmoke:
-    """Smoke tests for the profile resource."""
-
-    def test_sync_get_account_numbers_calls_http(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        client = _make_sync(raw, _profile_json())
-        client.profile.get_account_numbers()
-        verify(raw).request(...)
-
-    @pytest.mark.asyncio
-    async def test_async_get_account_numbers_calls_http(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        client = await _make_async(raw, _profile_json())
-        await client.profile.get_account_numbers()
-        verify(raw).request(...)
-
-
-class TestTransactionsSmoke:
-    """Smoke tests for the transactions resource."""
-
-    def test_sync_list_pending_calls_http(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        client = _make_sync(raw, [])
-        client.transactions.list_pending()
-        verify(raw).request(...)
-
-    @pytest.mark.asyncio
-    async def test_async_list_pending_calls_http(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        client = await _make_async(raw, [])
-        await client.transactions.list_pending()
-        verify(raw).request(...)
-
-
-class TestHealthSmoke:
-    """Smoke tests for the health resource."""
-
-    def test_sync_check_calls_http(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        client = _make_sync(raw, {})
-        client.health.check()
-        verify(raw).request(...)
-
-    @pytest.mark.asyncio
-    async def test_async_check_calls_http(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        client = await _make_async(raw, {})
-        await client.health.check()
-        verify(raw).request(...)
-
-
-class TestOrdersV2Smoke:
-    """Smoke tests for the v2 orders resource."""
-
-    def test_sync_get_open_orders_calls_http(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        client = _make_sync(raw, _orders_json())
-        client.orders_v2.get_open_orders(_PORTFOLIO, _filters())
-        verify(raw).request(...)
-
-    @pytest.mark.asyncio
-    async def test_async_get_open_orders_calls_http(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        client = await _make_async(raw, _orders_json())
-        await client.orders_v2.get_open_orders(_PORTFOLIO, _filters())
-        verify(raw).request(...)
+        client = await _make_async(raw, body_fn())
+        coro_or_result = action(client)
+        if isinstance(coro_or_result, Awaitable):
+            await coro_or_result
+        verify(raw).request(
+            http_method,
+            arg_that(_url_matches(url_path)),
+            ...,
+        )

@@ -32,5 +32,6 @@ def test_symbol_importable_from_market(symbol: str) -> None:
 
 
 def test_non_advertised_symbol_not_importable_from_market() -> None:
-    with pytest.raises(ImportError):
-        importlib.import_module("smartbroker_plus_api.market._NonExistent")
+    mod = importlib.import_module("smartbroker_plus_api.market")
+    # Order exists in the package but must not leak into the market sub-namespace.
+    assert not hasattr(mod, "Order")
