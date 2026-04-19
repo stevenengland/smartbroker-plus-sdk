@@ -66,8 +66,10 @@ tokens = client.exchange_authorization_code(
     code_verifier=verifier,
 )
 
-# 4. Manual refresh is also available
+# 4. Manual refresh, token retrieval, and logout are also available
 client.refresh_access_token()
+token = client.get_valid_access_token()  # auto-refreshes if expired
+client.logout()  # revokes tokens
 ```
 
 ## Client Usage

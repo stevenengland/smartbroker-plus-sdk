@@ -341,11 +341,10 @@ class TestInvalidateToken:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).delete(...).thenReturn(httpx.Response(202))
         client = _make_sync_client(raw)
-        result = client.invalidate_token(
+        client.invalidate_token(
             token_id="tok-1",
             bearer_token="access_123",
         )
-        assert result is None
 
     @pytest.mark.asyncio()
     async def test_async_returns_none(self) -> None:
@@ -354,11 +353,10 @@ class TestInvalidateToken:
             _async_future(httpx.Response(202)),
         )
         client = _make_async_client(raw)
-        result = await client.invalidate_token(
+        await client.invalidate_token(
             token_id="tok-1",
             bearer_token="access_123",
         )
-        assert result is None
 
     @pytest.mark.parametrize(
         ("status_code", "exc_class"),
@@ -711,12 +709,10 @@ class TestGetToken:
 
     @pytest.mark.asyncio()
     async def test_async_returns_token_on_200(self) -> None:
-        from tests.transport.conftest import async_future
-
         raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         raw_bearer = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw_bearer).request(...).thenReturn(
-            async_future(httpx.Response(200, json=_sample_token_json())),
+            _async_future(httpx.Response(200, json=_sample_token_json())),
         )
         client = _make_async_client_with_bearer(raw_httpx, raw_bearer)
         token = await client.get_token(token_id=_SAMPLE_TOKEN_ID, bearer_token="tok")
@@ -725,12 +721,10 @@ class TestGetToken:
 
     @pytest.mark.asyncio()
     async def test_async_returns_none_on_404(self) -> None:
-        from tests.transport.conftest import async_future
-
         raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         raw_bearer = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw_bearer).request(...).thenReturn(
-            async_future(
+            _async_future(
                 httpx.Response(404, json={"status": 404, "title": "Not Found"})
             ),
         )
@@ -755,12 +749,10 @@ class TestGetToken:
 
     @pytest.mark.asyncio()
     async def test_async_calls_correct_url_and_headers(self) -> None:
-        from tests.transport.conftest import async_future
-
         raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         raw_bearer = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw_bearer).request(...).thenReturn(
-            async_future(httpx.Response(200, json=_sample_token_json())),
+            _async_future(httpx.Response(200, json=_sample_token_json())),
         )
         client = _make_async_client_with_bearer(raw_httpx, raw_bearer)
         await client.get_token(token_id=_SAMPLE_TOKEN_ID, bearer_token="tok")
@@ -785,55 +777,51 @@ class TestGetToken:
 class TestIsTokenValid:
     """is_token_valid checks X-2FA-TOKEN validity via GET /token-info."""
 
-    def test_returns_true_on_200(self) -> None:
+    @pytest.mark.parametrize(
+        ("status_code", "expected"),
+        [
+            pytest.param(200, True, id="200-true"),
+            pytest.param(401, False, id="401-false"),
+        ],
+    )
+    def test_sync_bool_response(self, status_code: int, expected: bool) -> None:
         raw_httpx = cast(httpx.Client, mock(httpx.Client))
         raw_bearer = cast(httpx.Client, mock(httpx.Client))
-        when(raw_httpx).get(...).thenReturn(httpx.Response(200))
+        when(raw_httpx).get(...).thenReturn(httpx.Response(status_code))
         client = _make_sync_client_with_bearer(raw_httpx, raw_bearer)
-        assert client.is_token_valid("2fa-tok", "bearer-tok") is True
+        assert client.is_token_valid("2fa-tok", "bearer-tok") is expected
 
-    def test_returns_false_on_401(self) -> None:
+    @pytest.mark.parametrize(
+        ("status_code", "exc_class"),
+        [
+            pytest.param(403, AuthorizationError, id="403-authz"),
+            pytest.param(500, ServerError, id="500-server"),
+        ],
+    )
+    def test_sync_raises_on_error(
+        self, status_code: int, exc_class: type[SmartbrokerApiError]
+    ) -> None:
         raw_httpx = cast(httpx.Client, mock(httpx.Client))
         raw_bearer = cast(httpx.Client, mock(httpx.Client))
-        when(raw_httpx).get(...).thenReturn(httpx.Response(401))
+        when(raw_httpx).get(...).thenReturn(httpx.Response(status_code))
         client = _make_sync_client_with_bearer(raw_httpx, raw_bearer)
-        assert client.is_token_valid("2fa-tok", "bearer-tok") is False
-
-    def test_raises_on_403(self) -> None:
-        raw_httpx = cast(httpx.Client, mock(httpx.Client))
-        raw_bearer = cast(httpx.Client, mock(httpx.Client))
-        when(raw_httpx).get(...).thenReturn(httpx.Response(403))
-        client = _make_sync_client_with_bearer(raw_httpx, raw_bearer)
-        with pytest.raises(AuthorizationError):
+        with pytest.raises(exc_class):
             client.is_token_valid("2fa-tok", "bearer-tok")
 
-    def test_raises_on_500(self) -> None:
-        raw_httpx = cast(httpx.Client, mock(httpx.Client))
-        raw_bearer = cast(httpx.Client, mock(httpx.Client))
-        when(raw_httpx).get(...).thenReturn(httpx.Response(500))
-        client = _make_sync_client_with_bearer(raw_httpx, raw_bearer)
-        with pytest.raises(ServerError):
-            client.is_token_valid("2fa-tok", "bearer-tok")
-
+    @pytest.mark.parametrize(
+        ("status_code", "expected"),
+        [
+            pytest.param(200, True, id="200-true"),
+            pytest.param(401, False, id="401-false"),
+        ],
+    )
     @pytest.mark.asyncio()
-    async def test_async_returns_true_on_200(self) -> None:
-        from tests.transport.conftest import async_future
-
+    async def test_async_bool_response(self, status_code: int, expected: bool) -> None:
         raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         raw_bearer = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw_httpx).get(...).thenReturn(async_future(httpx.Response(200)))
+        when(raw_httpx).get(...).thenReturn(_async_future(httpx.Response(status_code)))
         client = _make_async_client_with_bearer(raw_httpx, raw_bearer)
-        assert await client.is_token_valid("2fa-tok", "bearer-tok") is True
-
-    @pytest.mark.asyncio()
-    async def test_async_returns_false_on_401(self) -> None:
-        from tests.transport.conftest import async_future
-
-        raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        raw_bearer = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw_httpx).get(...).thenReturn(async_future(httpx.Response(401)))
-        client = _make_async_client_with_bearer(raw_httpx, raw_bearer)
-        assert await client.is_token_valid("2fa-tok", "bearer-tok") is False
+        assert await client.is_token_valid("2fa-tok", "bearer-tok") is expected
 
     def test_calls_correct_url_and_headers(self) -> None:
         raw_httpx = cast(httpx.Client, mock(httpx.Client))
@@ -851,11 +839,9 @@ class TestIsTokenValid:
 
     @pytest.mark.asyncio()
     async def test_async_calls_correct_url_and_headers(self) -> None:
-        from tests.transport.conftest import async_future
-
         raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         raw_bearer = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw_httpx).get(...).thenReturn(async_future(httpx.Response(200)))
+        when(raw_httpx).get(...).thenReturn(_async_future(httpx.Response(200)))
         client = _make_async_client_with_bearer(raw_httpx, raw_bearer)
         await client.is_token_valid("2fa-tok", "bearer-tok")
         verify(raw_httpx).get(

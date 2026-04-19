@@ -51,6 +51,6 @@ Use the bruno collection in `docs/api_official/sb_brunocollection` only if Swagg
 
 ## Architecture Rules
 
-- **Public-surface invariant:** No unprefixed submodule may exist under `src/smartbroker_plus_api/` other than `__init__.py`, `exceptions.py`, and `py.typed`. All implementation lives in underscore-prefixed packages (`_auth/`, `_models/`, `_resources/`, `_transport/`, `_client.py`, `_exceptions.py`).
+- **Public-surface invariant:** No unprefixed submodule may exist under `src/smartbroker_plus_api/` other than `__init__.py`, `exceptions.py`, `py.typed`, and `__main__.py`. All implementation lives in underscore-prefixed packages (`_auth/`, `_models/`, `_resources/`, `_transport/`, `_client.py`, `_exceptions.py`).
 - **Re-export idiom:** Every symbol in `__init__.py` and `exceptions.py` must use the `from ._x._y import Z as Z` form so mypy/pyright treats it as explicitly public.
 - **Internal-import rule:** Internal modules must import from other internal modules using their private paths (e.g. `from smartbroker_plus_api._models._common import ...`), never through the public re-export surface (`smartbroker_plus_api.__init__`).

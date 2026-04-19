@@ -152,7 +152,7 @@ def _sync_resource(
     return OrderModifications(
         HttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
         two_factor=two_factor,
-        bearer_token_source=lambda: _BEARER if two_factor else None,
+        bearer_token_source=(lambda: _BEARER) if two_factor else None,
     )
 
 
@@ -163,7 +163,7 @@ def _async_resource(
     return AsyncOrderModifications(
         AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
         two_factor=two_factor,
-        bearer_token_source=lambda: _BEARER if two_factor else None,
+        bearer_token_source=(lambda: _BEARER) if two_factor else None,
     )
 
 

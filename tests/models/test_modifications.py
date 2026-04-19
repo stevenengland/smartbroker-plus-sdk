@@ -128,7 +128,7 @@ def _modification_history_json() -> dict[str, object]:
 
 class TestModificationValues:
     def test_deserializes_from_vendor_json(self) -> None:
-        data = ModificationValues(**_modification_values_json())
+        data = ModificationValues.model_validate(_modification_values_json())
 
         assert data.model == OrderModel.LIMIT
         assert data.limit == pytest.approx(42.5)

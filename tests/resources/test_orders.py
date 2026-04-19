@@ -256,13 +256,9 @@ def _async_create_resource(
     )
 
 
-# ---------------------------------------------------------------------------
-# Sync
-# ---------------------------------------------------------------------------
-
-
-class TestOrdersSync:
-    """Sync Orders resource calls transport with correct paths and bodies."""
+@pytest.mark.asyncio
+class TestOrdersCalculate:
+    """Orders resource calls transport with correct paths and bodies."""
 
     def test_calculate_order_calls_correct_path_and_body(self) -> None:
         raw = mock(httpx.Client)
@@ -334,14 +330,86 @@ class TestOrdersSync:
         assert isinstance(result, CalculationRealtimeResponse)
         assert result.order_data.isin == "US67066G1040"
 
+    async def test_calculate_order_calls_correct_path_and_body_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "POST",
+            "/v1/portfolios/P-1/orders/calculate/basic",
+            headers={"Authorization": "Bearer tok", "X-API-KEY": "key"},
+            json=_order_request_payload(),
+            params=None,
+        ).thenReturn(async_future(_make_response(_calculation_response_json())))
 
-# ---------------------------------------------------------------------------
-# Sync — create_basic_order
-# ---------------------------------------------------------------------------
+        resource = AsyncOrders(
+            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+        )
+        await resource.calculate_order("P-1", _basic_order_request())
+
+        verify(raw).request(
+            "POST",
+            "/v1/portfolios/P-1/orders/calculate/basic",
+            headers={"Authorization": "Bearer tok", "X-API-KEY": "key"},
+            json=_order_request_payload(),
+            params=None,
+        )
+
+    async def test_calculate_order_returns_typed_model_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(
+            async_future(_make_response(_calculation_response_json()))
+        )
+        http = AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+
+        result = await AsyncOrders(http).calculate_order(
+            "P-1",
+            _basic_order_request(),
+        )
+        assert isinstance(result, CalculationResponse)
+        assert result.order_data.isin == "US67066G1040"
+
+    async def test_calculate_realtime_order_calls_correct_path_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "POST",
+            "/v1/portfolios/P-1/orders/calculate/realtime",
+            headers={"Authorization": "Bearer tok", "X-API-KEY": "key"},
+            json=_realtime_request_payload(),
+            params=None,
+        ).thenReturn(
+            async_future(_make_response(_calculation_realtime_response_json()))
+        )
+
+        resource = AsyncOrders(
+            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+        )
+        await resource.calculate_realtime_order("P-1", _realtime_order_request())
+
+        verify(raw).request(
+            "POST",
+            "/v1/portfolios/P-1/orders/calculate/realtime",
+            headers={"Authorization": "Bearer tok", "X-API-KEY": "key"},
+            json=_realtime_request_payload(),
+            params=None,
+        )
+
+    async def test_calculate_realtime_order_returns_typed_model_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(
+            async_future(_make_response(_calculation_realtime_response_json()))
+        )
+        http = AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+
+        result = await AsyncOrders(http).calculate_realtime_order(
+            "P-1",
+            _realtime_order_request(),
+        )
+        assert isinstance(result, CalculationRealtimeResponse)
+        assert result.order_data.isin == "US67066G1040"
 
 
-class TestCreateBasicOrderSync:
-    """Sync create_basic_order acquires 2FA token and submits order."""
+@pytest.mark.asyncio
+class TestCreateBasicOrder:
+    """create_basic_order acquires 2FA token and submits order."""
 
     def test_creates_order_with_2fa_token_header(self) -> None:
         raw = mock(httpx.Client)
@@ -362,9 +430,55 @@ class TestCreateBasicOrderSync:
         assert result.id == 12345
         assert result.isin == "US67066G1040"
 
+    async def test_creates_order_with_2fa_token_header_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "POST",
+            _CREATE_PATH,
+            headers=_create_headers(),
+            json=_calculated_order_body(),
+            params=None,
+        ).thenReturn(async_future(_make_response(_order_response_json())))
 
-class TestCreateRealtimeOrderSync:
-    """Sync create_realtime_order acquires 2FA token and submits order."""
+        resource = _async_create_resource(raw, two_fa)
+        result = await resource.create_basic_order(_PORTFOLIO, _calculated_order())
+
+        assert isinstance(result, Order)
+        assert result.id == 12345
+
+    async def test_creates_order_with_awaitable_bearer_source(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "POST",
+            _CREATE_PATH,
+            headers=_create_headers(),
+            json=_calculated_order_body(),
+            params=None,
+        ).thenReturn(async_future(_make_response(_order_response_json())))
+
+        async def _async_bearer() -> str:
+            return _BEARER
+
+        resource = _async_create_resource(
+            raw, two_fa, bearer_token_source=_async_bearer
+        )
+        result = await resource.create_basic_order(_PORTFOLIO, _calculated_order())
+
+        assert isinstance(result, Order)
+        assert result.id == 12345
+
+
+@pytest.mark.asyncio
+class TestCreateRealtimeOrder:
+    """create_realtime_order acquires 2FA token and submits order."""
 
     def test_creates_order_with_2fa_token_header(self) -> None:
         raw = mock(httpx.Client)
@@ -413,9 +527,86 @@ class TestCreateRealtimeOrderSync:
             params=None,
         )
 
+    async def test_creates_order_with_2fa_token_header_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            headers=_create_headers(),
+            json=_calculated_realtime_order_body(),
+            params=None,
+        ).thenReturn(async_future(_make_response(_order_response_json())))
+
+        resource = _async_create_resource(raw, two_fa)
+        result = await resource.create_realtime_order(
+            _PORTFOLIO, _calculated_realtime_order()
+        )
+
+        assert isinstance(result, Order)
+        assert result.id == 12345
+
+    async def test_includes_customer_id_when_provided_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            headers=_create_headers(),
+            json=_calculated_realtime_order_body(customer_id="CUST-1"),
+            params=None,
+        ).thenReturn(async_future(_make_response(_order_response_json())))
+
+        resource = _async_create_resource(raw, two_fa)
+        result = await resource.create_realtime_order(
+            _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
+        )
+
+        assert isinstance(result, Order)
+        verify(raw).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            headers=_create_headers(),
+            json=_calculated_realtime_order_body(customer_id="CUST-1"),
+            params=None,
+        )
+
+    async def test_creates_order_with_awaitable_bearer_source(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            headers=_create_headers(),
+            json=_calculated_realtime_order_body(),
+            params=None,
+        ).thenReturn(async_future(_make_response(_order_response_json())))
+
+        async def _async_bearer() -> str:
+            return _BEARER
+
+        resource = _async_create_resource(
+            raw, two_fa, bearer_token_source=_async_bearer
+        )
+        result = await resource.create_realtime_order(
+            _PORTFOLIO, _calculated_realtime_order()
+        )
+
+        assert isinstance(result, Order)
+        assert result.id == 12345
+
 
 # ---------------------------------------------------------------------------
-# Sync — shared create-order error scenarios (basic + realtime)
+# Shared create-order error scenarios (basic + realtime)
 # ---------------------------------------------------------------------------
 
 _SYNC_CREATE_VARIANTS = (
@@ -485,14 +676,10 @@ class TestCreateOrderSyncErrors:
 
     @pytest.mark.parametrize(("path", "body_fn", "call"), _SYNC_CREATE_VARIANTS)
     @pytest.mark.parametrize(
-        "kwargs",
+        ("has_bearer_source", "has_two_factor"),
         [
-            pytest.param(
-                {"bearer_token_source": lambda: _BEARER}, id="missing-two-factor"
-            ),
-            pytest.param(
-                {"two_factor": mock(TwoFactorClient)}, id="missing-bearer-source"
-            ),
+            pytest.param(True, False, id="missing-two-factor"),
+            pytest.param(False, True, id="missing-bearer-source"),
         ],
     )
     def test_raises_when_2fa_config_incomplete(
@@ -500,25 +687,104 @@ class TestCreateOrderSyncErrors:
         path: str,
         body_fn: Callable[[], object],
         call: Callable[..., object],
-        kwargs: dict[str, object],
+        has_bearer_source: bool,
+        has_two_factor: bool,
     ) -> None:
         resource = OrdersResource(
             HttpClient(
                 client=mock(httpx.Client), api_key=_API_KEY, bearer_token=_BEARER
             ),
-            **kwargs,
+            two_factor=mock(TwoFactorClient) if has_two_factor else None,
+            bearer_token_source=(lambda: _BEARER) if has_bearer_source else None,
         )
         with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
             call(resource)
 
 
-# ---------------------------------------------------------------------------
-# Sync — cancel_order
-# ---------------------------------------------------------------------------
+@pytest.mark.asyncio
+class TestCreateOrderAsyncErrors:
+    """Shared error scenarios for async create_basic_order and create_realtime_order."""
+
+    @pytest.mark.parametrize(("path", "body_fn", "call"), _SYNC_CREATE_VARIANTS)
+    async def test_2fa_failure_propagates(
+        self,
+        path: str,
+        body_fn: Callable[[], object],
+        call: Callable[..., Awaitable[object]],
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenRaise(
+            TwoFactorError("2FA approval timed out")
+        )
+
+        resource = _async_create_resource(raw, two_fa)
+        with pytest.raises(TwoFactorError, match="timed out"):
+            await call(resource)
+
+    @pytest.mark.parametrize(("path", "body_fn", "call"), _SYNC_CREATE_VARIANTS)
+    @pytest.mark.parametrize(
+        ("message_key", "expected_exception"),
+        [
+            ("ORDER_REJECTED", OrderRejectedError),
+            ("INSUFFICIENT_BALANCE", InsufficientBalanceError),
+            ("BUYINGPOWER_EXCEEDED", BuyingPowerExceededError),
+        ],
+    )
+    async def test_vendor_rejection_raises_domain_exception(
+        self,
+        path: str,
+        body_fn: Callable[[], object],
+        call: Callable[..., Awaitable[object]],
+        message_key: str,
+        expected_exception: type,
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
+            async_future(_TWO_FA_TOKEN_ID)
+        )
+        when(raw).request(
+            "POST",
+            path,
+            headers=_create_headers(),
+            json=body_fn(),
+            params=None,
+        ).thenReturn(async_future(_make_error_response(message_key)))
+
+        resource = _async_create_resource(raw, two_fa)
+        with pytest.raises(expected_exception):
+            await call(resource)
+
+    @pytest.mark.parametrize(("path", "body_fn", "call"), _SYNC_CREATE_VARIANTS)
+    @pytest.mark.parametrize(
+        ("has_bearer_source", "has_two_factor"),
+        [
+            pytest.param(True, False, id="missing-two-factor"),
+            pytest.param(False, True, id="missing-bearer-source"),
+        ],
+    )
+    async def test_raises_when_2fa_config_incomplete(
+        self,
+        path: str,
+        body_fn: Callable[[], object],
+        call: Callable[..., Awaitable[object]],
+        has_bearer_source: bool,
+        has_two_factor: bool,
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        resource = AsyncOrders(
+            AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
+            two_factor=mock(AsyncTwoFactorClient) if has_two_factor else None,
+            bearer_token_source=(lambda: _BEARER) if has_bearer_source else None,
+        )
+        with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
+            await call(resource)
 
 
-class TestCancelOrderSync:
-    """Sync cancel_order acquires 2FA token and sends DELETE."""
+@pytest.mark.asyncio
+class TestCancelOrder:
+    """cancel_order acquires 2FA token and sends DELETE."""
 
     def test_cancels_order_with_2fa_token_header(self) -> None:
         raw = mock(httpx.Client)
@@ -533,9 +799,8 @@ class TestCancelOrderSync:
         ).thenReturn(_make_void_response())
 
         resource = _sync_create_resource(raw, two_fa)
-        result = resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
+        resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
 
-        assert result is None
         verify(raw).request(
             "DELETE",
             _CANCEL_PATH,
@@ -572,22 +837,21 @@ class TestCancelOrderSync:
             resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
 
     @pytest.mark.parametrize(
-        "kwargs",
+        ("has_bearer_source", "has_two_factor"),
         [
-            pytest.param(
-                {"bearer_token_source": lambda: _BEARER}, id="missing-two-factor"
-            ),
-            pytest.param(
-                {"two_factor": mock(TwoFactorClient)}, id="missing-bearer-source"
-            ),
+            pytest.param(True, False, id="missing-two-factor"),
+            pytest.param(False, True, id="missing-bearer-source"),
         ],
     )
-    def test_raises_when_2fa_config_incomplete(self, kwargs: dict[str, object]) -> None:
+    def test_raises_when_2fa_config_incomplete(
+        self, has_bearer_source: bool, has_two_factor: bool
+    ) -> None:
         resource = OrdersResource(
             HttpClient(
                 client=mock(httpx.Client), api_key=_API_KEY, bearer_token=_BEARER
             ),
-            **kwargs,
+            two_factor=mock(TwoFactorClient) if has_two_factor else None,
+            bearer_token_source=(lambda: _BEARER) if has_bearer_source else None,
         )
         with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
             resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
@@ -601,343 +865,7 @@ class TestCancelOrderSync:
         with pytest.raises(ValueError, match="invalid characters"):
             resource.cancel_order(_PORTFOLIO, "../evil")
 
-
-# ---------------------------------------------------------------------------
-# Async — calculate
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-class TestOrdersAsync:
-    """Async Orders resource mirrors sync behavior."""
-
-    async def test_calculate_order_calls_correct_path_and_body(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
-            "POST",
-            "/v1/portfolios/P-1/orders/calculate/basic",
-            headers={"Authorization": "Bearer tok", "X-API-KEY": "key"},
-            json=_order_request_payload(),
-            params=None,
-        ).thenReturn(async_future(_make_response(_calculation_response_json())))
-
-        resource = AsyncOrders(
-            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
-        )
-        await resource.calculate_order("P-1", _basic_order_request())
-
-        verify(raw).request(
-            "POST",
-            "/v1/portfolios/P-1/orders/calculate/basic",
-            headers={"Authorization": "Bearer tok", "X-API-KEY": "key"},
-            json=_order_request_payload(),
-            params=None,
-        )
-
-    async def test_calculate_order_returns_typed_model(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(
-            async_future(_make_response(_calculation_response_json()))
-        )
-        http = AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
-
-        result = await AsyncOrders(http).calculate_order(
-            "P-1",
-            _basic_order_request(),
-        )
-        assert isinstance(result, CalculationResponse)
-        assert result.order_data.isin == "US67066G1040"
-
-    async def test_calculate_realtime_order_calls_correct_path(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
-            "POST",
-            "/v1/portfolios/P-1/orders/calculate/realtime",
-            headers={"Authorization": "Bearer tok", "X-API-KEY": "key"},
-            json=_realtime_request_payload(),
-            params=None,
-        ).thenReturn(
-            async_future(_make_response(_calculation_realtime_response_json()))
-        )
-
-        resource = AsyncOrders(
-            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
-        )
-        await resource.calculate_realtime_order("P-1", _realtime_order_request())
-
-        verify(raw).request(
-            "POST",
-            "/v1/portfolios/P-1/orders/calculate/realtime",
-            headers={"Authorization": "Bearer tok", "X-API-KEY": "key"},
-            json=_realtime_request_payload(),
-            params=None,
-        )
-
-    async def test_calculate_realtime_order_returns_typed_model(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(
-            async_future(_make_response(_calculation_realtime_response_json()))
-        )
-        http = AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
-
-        result = await AsyncOrders(http).calculate_realtime_order(
-            "P-1",
-            _realtime_order_request(),
-        )
-        assert isinstance(result, CalculationRealtimeResponse)
-        assert result.order_data.isin == "US67066G1040"
-
-
-# ---------------------------------------------------------------------------
-# Async — create_basic_order
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-class TestCreateBasicOrderAsync:
-    """Async create_basic_order acquires 2FA token and submits order."""
-
-    async def test_creates_order_with_2fa_token_header(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        when(raw).request(
-            "POST",
-            _CREATE_PATH,
-            headers=_create_headers(),
-            json=_calculated_order_body(),
-            params=None,
-        ).thenReturn(async_future(_make_response(_order_response_json())))
-
-        resource = _async_create_resource(raw, two_fa)
-        result = await resource.create_basic_order(_PORTFOLIO, _calculated_order())
-
-        assert isinstance(result, Order)
-        assert result.id == 12345
-
-    async def test_creates_order_with_awaitable_bearer_source(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        when(raw).request(
-            "POST",
-            _CREATE_PATH,
-            headers=_create_headers(),
-            json=_calculated_order_body(),
-            params=None,
-        ).thenReturn(async_future(_make_response(_order_response_json())))
-
-        async def _async_bearer() -> str:
-            return _BEARER
-
-        resource = _async_create_resource(
-            raw, two_fa, bearer_token_source=_async_bearer
-        )
-        result = await resource.create_basic_order(_PORTFOLIO, _calculated_order())
-
-        assert isinstance(result, Order)
-        assert result.id == 12345
-
-
-@pytest.mark.asyncio
-class TestCreateRealtimeOrderAsync:
-    """Async create_realtime_order acquires 2FA token and submits order."""
-
-    async def test_creates_order_with_2fa_token_header(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        when(raw).request(
-            "POST",
-            _CREATE_REALTIME_PATH,
-            headers=_create_headers(),
-            json=_calculated_realtime_order_body(),
-            params=None,
-        ).thenReturn(async_future(_make_response(_order_response_json())))
-
-        resource = _async_create_resource(raw, two_fa)
-        result = await resource.create_realtime_order(
-            _PORTFOLIO, _calculated_realtime_order()
-        )
-
-        assert isinstance(result, Order)
-        assert result.id == 12345
-
-    async def test_includes_customer_id_when_provided(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        when(raw).request(
-            "POST",
-            _CREATE_REALTIME_PATH,
-            headers=_create_headers(),
-            json=_calculated_realtime_order_body(customer_id="CUST-1"),
-            params=None,
-        ).thenReturn(async_future(_make_response(_order_response_json())))
-
-        resource = _async_create_resource(raw, two_fa)
-        result = await resource.create_realtime_order(
-            _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
-        )
-
-        assert isinstance(result, Order)
-        verify(raw).request(
-            "POST",
-            _CREATE_REALTIME_PATH,
-            headers=_create_headers(),
-            json=_calculated_realtime_order_body(customer_id="CUST-1"),
-            params=None,
-        )
-
-    async def test_creates_order_with_awaitable_bearer_source(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        when(raw).request(
-            "POST",
-            _CREATE_REALTIME_PATH,
-            headers=_create_headers(),
-            json=_calculated_realtime_order_body(),
-            params=None,
-        ).thenReturn(async_future(_make_response(_order_response_json())))
-
-        async def _async_bearer() -> str:
-            return _BEARER
-
-        resource = _async_create_resource(
-            raw, two_fa, bearer_token_source=_async_bearer
-        )
-        result = await resource.create_realtime_order(
-            _PORTFOLIO, _calculated_realtime_order()
-        )
-
-        assert isinstance(result, Order)
-        assert result.id == 12345
-
-
-# ---------------------------------------------------------------------------
-# Async — shared create-order error scenarios (basic + realtime)
-# ---------------------------------------------------------------------------
-
-_ASYNC_CREATE_VARIANTS = (
-    pytest.param(
-        _CREATE_PATH,
-        _calculated_order_body,
-        lambda r: r.create_basic_order(_PORTFOLIO, _calculated_order()),
-        id="basic",
-    ),
-    pytest.param(
-        _CREATE_REALTIME_PATH,
-        _calculated_realtime_order_body,
-        lambda r: r.create_realtime_order(_PORTFOLIO, _calculated_realtime_order()),
-        id="realtime",
-    ),
-)
-
-
-@pytest.mark.asyncio
-class TestCreateOrderAsyncErrors:
-    """Shared error scenarios for async create_basic_order and create_realtime_order."""
-
-    @pytest.mark.parametrize(("path", "body_fn", "call"), _ASYNC_CREATE_VARIANTS)
-    async def test_2fa_failure_propagates(
-        self,
-        path: str,
-        body_fn: Callable[[], object],
-        call: Callable[..., Awaitable[object]],
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenRaise(
-            TwoFactorError("2FA approval timed out")
-        )
-
-        resource = _async_create_resource(raw, two_fa)
-        with pytest.raises(TwoFactorError, match="timed out"):
-            await call(resource)
-
-    @pytest.mark.parametrize(("path", "body_fn", "call"), _ASYNC_CREATE_VARIANTS)
-    @pytest.mark.parametrize(
-        ("message_key", "expected_exception"),
-        [
-            ("ORDER_REJECTED", OrderRejectedError),
-            ("INSUFFICIENT_BALANCE", InsufficientBalanceError),
-            ("BUYINGPOWER_EXCEEDED", BuyingPowerExceededError),
-        ],
-    )
-    async def test_vendor_rejection_raises_domain_exception(
-        self,
-        path: str,
-        body_fn: Callable[[], object],
-        call: Callable[..., Awaitable[object]],
-        message_key: str,
-        expected_exception: type,
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        when(raw).request(
-            "POST",
-            path,
-            headers=_create_headers(),
-            json=body_fn(),
-            params=None,
-        ).thenReturn(async_future(_make_error_response(message_key)))
-
-        resource = _async_create_resource(raw, two_fa)
-        with pytest.raises(expected_exception):
-            await call(resource)
-
-    @pytest.mark.parametrize(("path", "body_fn", "call"), _ASYNC_CREATE_VARIANTS)
-    @pytest.mark.parametrize(
-        "kwargs",
-        [
-            pytest.param(
-                {"bearer_token_source": lambda: _BEARER}, id="missing-two-factor"
-            ),
-            pytest.param(
-                {"two_factor": mock(AsyncTwoFactorClient)}, id="missing-bearer-source"
-            ),
-        ],
-    )
-    async def test_raises_when_2fa_config_incomplete(
-        self,
-        path: str,
-        body_fn: Callable[[], object],
-        call: Callable[..., Awaitable[object]],
-        kwargs: dict[str, object],
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        resource = AsyncOrders(
-            AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
-            **kwargs,
-        )
-        with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
-            await call(resource)
-
-
-# ---------------------------------------------------------------------------
-# Async — cancel_order
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-class TestCancelOrderAsync:
-    """Async cancel_order acquires 2FA token and sends DELETE."""
-
-    async def test_cancels_order_with_2fa_token_header(self) -> None:
+    async def test_cancels_order_with_2fa_token_header_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         two_fa = mock(AsyncTwoFactorClient)
         when(two_fa).acquire_approved_token(_BEARER).thenReturn(
@@ -952,9 +880,8 @@ class TestCancelOrderAsync:
         ).thenReturn(async_future(_make_void_response()))
 
         resource = _async_create_resource(raw, two_fa)
-        result = await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
+        await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
 
-        assert result is None
         verify(raw).request(
             "DELETE",
             _CANCEL_PATH,
@@ -983,11 +910,9 @@ class TestCancelOrderAsync:
         resource = _async_create_resource(
             raw, two_fa, bearer_token_source=_async_bearer
         )
-        result = await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
+        await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
 
-        assert result is None
-
-    async def test_2fa_failure_propagates(self) -> None:
+    async def test_2fa_failure_propagates_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         two_fa = mock(AsyncTwoFactorClient)
         when(two_fa).acquire_approved_token(_BEARER).thenRaise(
@@ -998,7 +923,7 @@ class TestCancelOrderAsync:
         with pytest.raises(TwoFactorError, match="timed out"):
             await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
 
-    async def test_not_found_raises(self) -> None:
+    async def test_not_found_raises_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         two_fa = mock(AsyncTwoFactorClient)
         when(two_fa).acquire_approved_token(_BEARER).thenReturn(
@@ -1017,28 +942,25 @@ class TestCancelOrderAsync:
             await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
 
     @pytest.mark.parametrize(
-        "kwargs",
+        ("has_bearer_source", "has_two_factor"),
         [
-            pytest.param(
-                {"bearer_token_source": lambda: _BEARER}, id="missing-two-factor"
-            ),
-            pytest.param(
-                {"two_factor": mock(AsyncTwoFactorClient)}, id="missing-bearer-source"
-            ),
+            pytest.param(True, False, id="missing-two-factor"),
+            pytest.param(False, True, id="missing-bearer-source"),
         ],
     )
-    async def test_raises_when_2fa_config_incomplete(
-        self, kwargs: dict[str, object]
+    async def test_raises_when_2fa_config_incomplete_async(
+        self, has_bearer_source: bool, has_two_factor: bool
     ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         resource = AsyncOrders(
             AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
-            **kwargs,
+            two_factor=mock(AsyncTwoFactorClient) if has_two_factor else None,
+            bearer_token_source=(lambda: _BEARER) if has_bearer_source else None,
         )
         with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
             await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
 
-    async def test_validates_order_number(self) -> None:
+    async def test_validates_order_number_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         two_fa = mock(AsyncTwoFactorClient)
         when(two_fa).acquire_approved_token(_BEARER).thenReturn(
@@ -1113,13 +1035,9 @@ def _async_resource(raw: httpx.AsyncClient) -> AsyncOrders:
     )
 
 
-# ---------------------------------------------------------------------------
-# Sync — get_order
-# ---------------------------------------------------------------------------
-
-
-class TestGetOrderSync:
-    """Sync get_order calls correct path and returns Orders model."""
+@pytest.mark.asyncio
+class TestGetOrder:
+    """get_order calls correct path and returns Orders model."""
 
     def test_calls_correct_path(self) -> None:
         raw = mock(httpx.Client)
@@ -1156,10 +1074,20 @@ class TestGetOrderSync:
         with pytest.raises(ValueError, match="invalid characters"):
             _sync_resource(raw).get_order("P-1", "../evil")
 
+    async def test_calls_correct_path_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
 
-# ---------------------------------------------------------------------------
-# Sync — get_open_orders
-# ---------------------------------------------------------------------------
+        result = await _async_resource(raw).get_order("P-1", "ORD-001")
+
+        assert isinstance(result, Orders)
+        assert result.items[0].number == "ORD-001"
 
 
 # ---------------------------------------------------------------------------
@@ -1173,13 +1101,9 @@ _LIST_SEGMENTS = (
 )
 
 
-# ---------------------------------------------------------------------------
-# Sync — list endpoints (parametrized by segment)
-# ---------------------------------------------------------------------------
-
-
-class TestListOrdersSyncRouting:
-    """Sync list endpoints: path routing across all segments."""
+@pytest.mark.asyncio
+class TestListOrdersRouting:
+    """list endpoints: path routing across all segments."""
 
     @pytest.mark.parametrize(("segment", "method_name"), _LIST_SEGMENTS)
     def test_v1_path(self, segment: str, method_name: str) -> None:
@@ -1194,6 +1118,25 @@ class TestListOrdersSyncRouting:
 
         method = getattr(_sync_resource(raw), method_name)
         result = method(
+            "P-1",
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+
+        assert isinstance(result, Orders)
+
+    @pytest.mark.parametrize(("segment", "method_name"), _LIST_SEGMENTS)
+    async def test_v1_path_async(self, segment: str, method_name: str) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            f"/v1/portfolios/P-1/orders/{segment}",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
+
+        method = getattr(_async_resource(raw), method_name)
+        result = await method(
             "P-1",
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
         )
@@ -1276,60 +1219,6 @@ class TestGetOpenOrdersSync:
         )
 
 
-# ---------------------------------------------------------------------------
-# Async — get_order
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-class TestGetOrderAsync:
-    """Async get_order mirrors sync behavior."""
-
-    async def test_calls_correct_path(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/orders/ORD-001",
-            headers=_default_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(async_future(_make_response(_orders_response_json())))
-
-        result = await _async_resource(raw).get_order("P-1", "ORD-001")
-
-        assert isinstance(result, Orders)
-        assert result.items[0].number == "ORD-001"
-
-
-# ---------------------------------------------------------------------------
-# Async — list endpoints (parametrized by segment)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-class TestListOrdersAsyncRouting:
-    """Async list endpoints: path routing across all segments."""
-
-    @pytest.mark.parametrize(("segment", "method_name"), _LIST_SEGMENTS)
-    async def test_v1_path(self, segment: str, method_name: str) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
-            "GET",
-            f"/v1/portfolios/P-1/orders/{segment}",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "ALL"},
-        ).thenReturn(async_future(_make_response(_orders_response_json())))
-
-        method = getattr(_async_resource(raw), method_name)
-        result = await method(
-            "P-1",
-            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
-        )
-
-        assert isinstance(result, Orders)
-
-
 @pytest.mark.asyncio
 class TestGetOpenOrdersAsync:
     """Async get_open_orders: detailed query params tests."""
@@ -1396,13 +1285,9 @@ _ACCOUNT_LIST_SEGMENTS = (
 _ACCOUNT = "ACC-99"
 
 
-# ---------------------------------------------------------------------------
-# Sync — account-scoped get_order_for_account
-# ---------------------------------------------------------------------------
-
-
-class TestGetOrderForAccountSync:
-    """Sync get_order_for_account calls account-scoped path."""
+@pytest.mark.asyncio
+class TestGetOrderForAccount:
+    """get_order_for_account calls account-scoped path."""
 
     def test_calls_account_scoped_path(self) -> None:
         raw = mock(httpx.Client)
@@ -1430,14 +1315,40 @@ class TestGetOrderForAccountSync:
         with pytest.raises(ValueError, match="invalid characters"):
             _sync_resource(raw).get_order_for_account("P-1", "ORD-001", "../evil")
 
+    async def test_calls_account_scoped_path_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
 
-# ---------------------------------------------------------------------------
-# Sync — account-scoped list endpoints
-# ---------------------------------------------------------------------------
+        result = await _async_resource(raw).get_order_for_account(
+            "P-1", "ORD-001", _ACCOUNT
+        )
+
+        assert isinstance(result, Orders)
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        )
+
+    async def test_validates_account_id_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        with pytest.raises(ValueError, match="invalid characters"):
+            await _async_resource(raw).get_order_for_account(
+                "P-1", "ORD-001", "../evil"
+            )
 
 
-class TestListOrdersForAccountSync:
-    """Sync account-scoped list endpoints use V1 path with account segment."""
+@pytest.mark.asyncio
+class TestListOrdersForAccount:
+    """Account-scoped list endpoints use V1 path with account segment."""
 
     @pytest.mark.parametrize(("segment", "method_name"), _ACCOUNT_LIST_SEGMENTS)
     def test_uses_v1_account_path(self, segment: str, method_name: str) -> None:
@@ -1528,58 +1439,10 @@ class TestListOrdersForAccountSync:
             params=expected_params,
         )
 
-
-# ---------------------------------------------------------------------------
-# Async — account-scoped get_order_for_account
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-class TestGetOrderForAccountAsync:
-    """Async get_order_for_account calls account-scoped path."""
-
-    async def test_calls_account_scoped_path(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
-            headers=_default_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(async_future(_make_response(_orders_response_json())))
-
-        result = await _async_resource(raw).get_order_for_account(
-            "P-1", "ORD-001", _ACCOUNT
-        )
-
-        assert isinstance(result, Orders)
-        verify(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/account/ACC-99/orders/ORD-001",
-            headers=_default_headers(),
-            json=None,
-            params=None,
-        )
-
-    async def test_validates_account_id(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        with pytest.raises(ValueError, match="invalid characters"):
-            await _async_resource(raw).get_order_for_account(
-                "P-1", "ORD-001", "../evil"
-            )
-
-
-# ---------------------------------------------------------------------------
-# Async — account-scoped list endpoints
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-class TestListOrdersForAccountAsync:
-    """Async account-scoped list endpoints use V1 path with account segment."""
-
     @pytest.mark.parametrize(("segment", "method_name"), _ACCOUNT_LIST_SEGMENTS)
-    async def test_uses_v1_account_path(self, segment: str, method_name: str) -> None:
+    async def test_uses_v1_account_path_async(
+        self, segment: str, method_name: str
+    ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
             "GET",
@@ -1606,7 +1469,9 @@ class TestListOrdersForAccountAsync:
         )
 
     @pytest.mark.parametrize(("segment", "method_name"), _ACCOUNT_LIST_SEGMENTS)
-    async def test_validates_account_id(self, segment: str, method_name: str) -> None:
+    async def test_validates_account_id_async(
+        self, segment: str, method_name: str
+    ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         method = getattr(_async_resource(raw), method_name)
         with pytest.raises(ValueError, match="invalid characters"):
@@ -1618,7 +1483,7 @@ class TestListOrdersForAccountAsync:
                 ),
             )
 
-    async def test_forwards_all_query_params(self) -> None:
+    async def test_forwards_all_query_params_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         expected_params = {
             "orderDirection": "SELL",
@@ -1751,17 +1616,24 @@ class TestOrderListFiltersValidation:
     """OrderListFilters rejects invalid pagination values at construction."""
 
     @pytest.mark.parametrize(
-        "kwargs,match",
+        "page_offset,page_size,match",
         [
-            ({"page_offset": -1}, "page_offset"),
-            ({"page_size": 0}, "page_size"),
+            (-1, None, "page_offset"),
+            (None, 0, "page_size"),
         ],
     )
     def test_invalid_pagination_raises(
-        self, kwargs: dict[str, int], match: str
+        self,
+        page_offset: int | None,
+        page_size: int | None,
+        match: str,
     ) -> None:
         with pytest.raises(ValueError, match=match):
-            OrderListFilters(order_direction=OrderDirectionFilter.ALL, **kwargs)
+            OrderListFilters(
+                order_direction=OrderDirectionFilter.ALL,
+                page_offset=page_offset,
+                page_size=page_size,
+            )
 
     def test_valid_pagination(self) -> None:
         f = OrderListFilters(

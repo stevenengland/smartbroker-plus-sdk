@@ -17,7 +17,7 @@ from smartbroker_plus_api._models._orders import (
 )
 from smartbroker_plus_api._resources._validation import validate_path_segment
 from smartbroker_plus_api._resources._orders_common import (
-    OrderListFilters,
+    OrderListFilters as OrderListFilters,
     build_list_params,
 )
 from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient

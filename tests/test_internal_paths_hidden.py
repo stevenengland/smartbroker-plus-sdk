@@ -1,19 +1,17 @@
-"""Canary tests: old un-prefixed internal paths must not be importable."""
+"""Walking invariant: every top-level entry in the package must be on the
+allow-list or start with an underscore, enforcing the public-surface invariant.
+"""
 
-import importlib
+import importlib.resources
 
-import pytest
-
-_HIDDEN_PATHS = [
-    "smartbroker_plus_api.auth.oauth",
-    "smartbroker_plus_api.models.common",
-    "smartbroker_plus_api.resources.orders_v2",
-    "smartbroker_plus_api.transport.http_client",
-    "smartbroker_plus_api.client",
-]
+_ALLOWED = {"__init__.py", "exceptions.py", "py.typed", "__main__.py"}
 
 
-@pytest.mark.parametrize("module_path", _HIDDEN_PATHS)
-def test_internal_module_not_importable(module_path: str) -> None:
-    with pytest.raises(ImportError):
-        importlib.import_module(module_path)
+def test_all_package_entries_are_prefixed_or_allowed() -> None:
+    pkg = importlib.resources.files("smartbroker_plus_api")
+    violations = [
+        entry.name
+        for entry in pkg.iterdir()
+        if entry.name not in _ALLOWED and not entry.name.startswith("_")
+    ]
+    assert violations == [], f"Unprefixed public entries found: {violations}"

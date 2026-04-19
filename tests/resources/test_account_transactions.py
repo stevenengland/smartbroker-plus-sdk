@@ -327,17 +327,20 @@ class TestAccountTransactionListFiltersValidation:
     """AccountTransactionListFilters rejects invalid pagination at construction."""
 
     @pytest.mark.parametrize(
-        "kwargs,match",
+        "page_offset,page_size,match",
         [
-            ({"page_offset": -1}, "page_offset"),
-            ({"page_size": 0}, "page_size"),
+            (-1, None, "page_offset"),
+            (None, 0, "page_size"),
         ],
     )
     def test_invalid_pagination_raises(
-        self, kwargs: dict[str, int], match: str
+        self,
+        page_offset: int | None,
+        page_size: int | None,
+        match: str,
     ) -> None:
         with pytest.raises(ValueError, match=match):
-            AccountTransactionListFilters(**kwargs)
+            AccountTransactionListFilters(page_offset=page_offset, page_size=page_size)
 
     def test_valid_pagination(self) -> None:
         f = AccountTransactionListFilters(page_offset=0, page_size=1)

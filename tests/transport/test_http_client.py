@@ -394,9 +394,7 @@ class TestRequestVoid:
             api_key="my-key",
             bearer_token="my-token",
         )
-        result = client.request_void("DELETE", "/api/items/1")
-
-        assert result is None
+        client.request_void("DELETE", "/api/items/1")
 
     def test_sends_request_with_headers(self) -> None:
         raw_client = mock(httpx.Client)
@@ -420,9 +418,8 @@ class TestRequestVoid:
             api_key="my-key",
             bearer_token="my-token",
         )
-        result = client.request_void("DELETE", "/api/items/1")
+        client.request_void("DELETE", "/api/items/1")
 
-        assert result is None
         verify(raw_client).request(
             "DELETE",
             "/api/items/1",

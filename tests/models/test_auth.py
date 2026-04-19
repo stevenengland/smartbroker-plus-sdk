@@ -84,10 +84,10 @@ class TestTokenStatus:
     """TokenStatus enum matches the token-service API statuses."""
 
     def test_all_statuses_present(self) -> None:
-        assert TokenStatus.APPROVED == "APPROVED"
-        assert TokenStatus.PENDING == "PENDING"
-        assert TokenStatus.INVALIDATED == "INVALIDATED"
-        assert TokenStatus.GRACE_PERIOD == "GRACE_PERIOD"
+        assert TokenStatus.APPROVED.value == "APPROVED"
+        assert TokenStatus.PENDING.value == "PENDING"
+        assert TokenStatus.INVALIDATED.value == "INVALIDATED"
+        assert TokenStatus.GRACE_PERIOD.value == "GRACE_PERIOD"
 
     def test_exactly_four_members(self) -> None:
         assert len(TokenStatus) == 4

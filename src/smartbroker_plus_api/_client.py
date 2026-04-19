@@ -229,6 +229,25 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         """
         return self._oauth.refresh_access_token()
 
+    def get_valid_access_token(self) -> str:
+        """Return a valid access token, refreshing automatically if expired.
+
+        Returns:
+            A valid access token string.
+
+        Raises:
+            AuthenticationError: If no tokens are available or refresh fails.
+        """
+        return self._oauth.get_valid_access_token()
+
+    def logout(self) -> None:
+        """Revoke tokens and clear stored token state.
+
+        Raises:
+            AuthenticationError: If no tokens are stored or logout fails.
+        """
+        self._oauth.logout()
+
 
 class _AsyncClientResourcesMixin:  # noqa: WPS214
     """Groups all async resource accessor properties for the async client."""
@@ -410,3 +429,22 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             The new token response from the authorization server.
         """
         return await self._oauth.refresh_access_token()
+
+    async def get_valid_access_token(self) -> str:
+        """Return a valid access token, refreshing automatically if expired.
+
+        Returns:
+            A valid access token string.
+
+        Raises:
+            AuthenticationError: If no tokens are available or refresh fails.
+        """
+        return await self._oauth.get_valid_access_token()
+
+    async def logout(self) -> None:
+        """Revoke tokens and clear stored token state.
+
+        Raises:
+            AuthenticationError: If no tokens are stored or logout fails.
+        """
+        await self._oauth.logout()
