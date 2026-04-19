@@ -4,7 +4,16 @@ allow-list or start with an underscore, enforcing the public-surface invariant.
 
 import importlib.resources
 
-_ALLOWED = {"__init__.py", "exceptions.py", "py.typed", "__main__.py"}
+_ALLOWED = {
+    "__init__.py",
+    "exceptions.py",
+    "py.typed",
+    "__main__.py",
+    # Curated public type-only sub-namespaces (see Architecture Rules in CLAUDE.md)
+    "trading",
+    "market",
+    "account",
+}
 
 
 def test_all_package_entries_are_prefixed_or_allowed() -> None:
