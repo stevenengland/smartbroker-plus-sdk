@@ -8,6 +8,7 @@ from urllib.parse import parse_qs, urlparse
 from smartbroker_plus_api._exceptions import AuthenticationError
 
 _CALLBACK_TIMEOUT = 120.0
+_LOOPBACK_HOSTS = frozenset(("127.0.0.1", "localhost", "::1"))
 
 
 def wait_for_authorization_code(
@@ -33,6 +34,11 @@ def wait_for_authorization_code(
     """
     parsed = urlparse(redirect_uri)
     host = parsed.hostname or "127.0.0.1"
+    if host not in _LOOPBACK_HOSTS:
+        raise AuthenticationError(
+            f"redirect_uri host '{host}' is not a loopback address; "
+            "expected 127.0.0.1, localhost, or ::1"
+        )
     port = parsed.port or 8765
     callback_result: dict[str, Optional[str]] = {
         "auth_code": None,
