@@ -53,9 +53,18 @@ jobs:
           response=$(curl -s https://test.pypi.org/pypi/smartbroker-plus-api/json || echo "{}")
           latest_previous_version=$(echo $response | jq --raw-output "select(.releases != null) | .releases | keys_unsorted | last")
           new_version=''
-          if [ -z "$latest_previous_version" ]; then
-            echo "Package not found on Test PyPI."
-            exit 1
+
+          # First publish: no previous release exists on Test PyPI — seed from version.txt
+          if [ -z "$latest_previous_version" ] || [ "$latest_previous_version" = "null" ]; then
+            base=$(cat version.txt | tr -d '[:space:]')
+            if [[ ! $base =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo "Error: version.txt does not contain a valid X.Y.Z version: $base" >&2
+              exit 1
+            fi
+            new_version="${base}.dev1"
+            echo "No previous release found on Test PyPI. Seeding from version.txt: $new_version"
+            echo "$new_version" > version.txt
+            exit 0
           fi
 
           echo "Latest version on PyPI: ->$latest_previous_version"
@@ -97,7 +106,7 @@ jobs:
 
       - name: Build and check package
         shell: bash
-        run: "python -m build"
+        run: "python tools/build.py"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
