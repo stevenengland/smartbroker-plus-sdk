@@ -3,8 +3,9 @@
 import webbrowser
 
 import pytest
-from mockito import when
+from mockito import mock, when
 
+import smartbroker_plus_api._cli._oauth_browser as browser_mod
 from smartbroker_plus_api._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_api._exceptions import AuthenticationError
 
@@ -27,23 +28,23 @@ class TestLoopbackValidation:
             )
 
     def test_accepts_127_0_0_1(self) -> None:
-        """Valid loopback — loopback check passes; server times out waiting for code."""
+        fake_server = mock()
         when(webbrowser).open(...).thenReturn(True)
+        when(browser_mod).HTTPServer(..., ...).thenReturn(fake_server)
         with pytest.raises(AuthenticationError, match="timed out"):
             wait_for_authorization_code(
                 redirect_uri="http://127.0.0.1:8765/callback",
                 state="some-state",
                 auth_url="http://example.com/auth",
-                timeout=0.001,
             )
 
     def test_accepts_localhost(self) -> None:
-        """Valid loopback — loopback check passes; server times out waiting for code."""
+        fake_server = mock()
         when(webbrowser).open(...).thenReturn(True)
+        when(browser_mod).HTTPServer(..., ...).thenReturn(fake_server)
         with pytest.raises(AuthenticationError, match="timed out"):
             wait_for_authorization_code(
                 redirect_uri="http://localhost:8766/callback",
                 state="some-state",
                 auth_url="http://example.com/auth",
-                timeout=0.001,
             )
