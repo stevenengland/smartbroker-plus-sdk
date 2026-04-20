@@ -1,4 +1,4 @@
-"""Tests for the CLI payload loader."""
+"""Unit tests for the _payload_loader helper module (not CLI-surface tests)."""
 
 import json
 from pathlib import Path

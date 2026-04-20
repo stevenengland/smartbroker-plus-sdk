@@ -1,4 +1,4 @@
-"""Tests for the CLI logging setup."""
+"""Unit tests for the _logging_setup helper module (not CLI-surface tests)."""
 
 import logging
 

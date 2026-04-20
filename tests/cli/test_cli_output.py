@@ -1,4 +1,4 @@
-"""Tests for the CLI output module."""
+"""Unit tests for the _output helper module (not CLI-surface tests)."""
 
 from smartbroker_plus_api._cli._output import ColumnDef
 from smartbroker_plus_api._cli._output_format import OutputFormat

@@ -1,4 +1,4 @@
-"""Tests for the CLI error handler."""
+"""Unit tests for the _error_handler helper module."""
 
 import time
 from pathlib import Path
