@@ -1,19 +1,17 @@
 """Tests for the tradeability CLI command."""
 
-from typer.testing import CliRunner
+from typing import Any
 
 from smartbroker_plus_api._cli._app import app
 
-runner = CliRunner()
 
-
-def test_tradeability_help() -> None:
+def test_tradeability_help(runner: Any) -> None:
     result = runner.invoke(app, ["tradeability", "--help"])
     assert result.exit_code == 0
     assert "check" in result.output
 
 
-def test_tradeability_check_subcommand_exists() -> None:
+def test_tradeability_check_subcommand_exists(runner: Any) -> None:
     result = runner.invoke(app, ["tradeability", "check", "--help"])
     assert result.exit_code == 0
     assert "--portfolio" in result.output

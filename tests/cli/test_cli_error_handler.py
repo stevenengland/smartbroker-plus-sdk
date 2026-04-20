@@ -1,7 +1,8 @@
 """Tests for the CLI error handler."""
 
+from typing import Any
+
 import typer
-from typer.testing import CliRunner
 
 from smartbroker_plus_api._cli._error_handler import cli_error_handler
 from smartbroker_plus_api._exceptions import (
@@ -14,8 +15,6 @@ from smartbroker_plus_api._exceptions import (
     TwoFactorError,
     ValidationError,
 )
-
-runner = CliRunner()
 
 _test_app = typer.Typer()
 
@@ -74,47 +73,47 @@ def raise_kb_err(ctx: typer.Context) -> None:
     raise KeyboardInterrupt()
 
 
-def test_authentication_error_exit_2() -> None:
+def test_authentication_error_exit_2(runner: Any) -> None:
     res = runner.invoke(_test_app, ["authenticationerror"])
     assert res.exit_code == 2
     assert "Authentication" in res.output or "bad creds" in res.output
 
 
-def test_authorization_error_exit_2() -> None:
+def test_authorization_error_exit_2(runner: Any) -> None:
     res = runner.invoke(_test_app, ["authorizationerror"])
     assert res.exit_code == 2
 
 
-def test_not_found_error_exit_3() -> None:
+def test_not_found_error_exit_3(runner: Any) -> None:
     res = runner.invoke(_test_app, ["notfounderror"])
     assert res.exit_code == 3
 
 
-def test_validation_error_exit_4() -> None:
+def test_validation_error_exit_4(runner: Any) -> None:
     res = runner.invoke(_test_app, ["validationerror"])
     assert res.exit_code == 4
 
 
-def test_server_error_exit_5() -> None:
+def test_server_error_exit_5(runner: Any) -> None:
     res = runner.invoke(_test_app, ["servererror"])
     assert res.exit_code == 5
 
 
-def test_two_factor_error_exit_6() -> None:
+def test_two_factor_error_exit_6(runner: Any) -> None:
     res = runner.invoke(_test_app, ["twofactorerror"])
     assert res.exit_code == 6
 
 
-def test_retry_exhausted_error_exit_7() -> None:
+def test_retry_exhausted_error_exit_7(runner: Any) -> None:
     res = runner.invoke(_test_app, ["retryexhaustederror"])
     assert res.exit_code == 7
 
 
-def test_generic_api_error_exit_1() -> None:
+def test_generic_api_error_exit_1(runner: Any) -> None:
     res = runner.invoke(_test_app, ["smartbrokerapierror"])
     assert res.exit_code == 1
 
 
-def test_keyboard_interrupt_exit_130() -> None:
+def test_keyboard_interrupt_exit_130(runner: Any) -> None:
     res = runner.invoke(_test_app, ["keyboardinterrupt"])
     assert res.exit_code == 130
