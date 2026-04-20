@@ -13,7 +13,7 @@ from mockito import mock, verify, when
 from smartbroker_plus_api._auth._oauth import AsyncOAuthClient, OAuthClient
 from smartbroker_plus_api import generate_code_challenge, generate_code_verifier
 from smartbroker_plus_api.exceptions import AuthenticationError
-from tests.auth.conftest import (
+from .conftest import (
     async_future,
     authenticated_async_client,
     authenticated_sync_client,
