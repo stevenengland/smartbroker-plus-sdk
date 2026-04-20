@@ -1,33 +1,23 @@
 # smartbroker-plus-api
 
+[![Build](https://github.com/stevenengland/smartbroker-plus-api/actions/workflows/code_testing.yml/badge.svg)](https://github.com/stevenengland/smartbroker-plus-api/actions/workflows/code_testing.yml)
+[![Python Versions](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](https://www.python.org)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/stevenengland/smartbroker-plus-api/pulls)
+
 Python SDK for the Smartbroker+ B2B API.
 
-## Quick Start
+## Features
 
-### Development (devcontainer)
+- **OAuth2 Authorization Code + PKCE helpers** — full RFC 7636 implementation; the SDK handles token exchange, refresh, and revocation.
+- **Sync and async parity** — `SmartbrokerClient` and `AsyncSmartbrokerClient` expose identical resource surfaces.
+- **Full B2B resource coverage** — orders, order modifications, portfolios, positions, account transactions, market state, tradeability, cost report, and profile.
+- **2FA token header support** — automatic `X-2fa-Token` injection for order-modifying endpoints.
+- **Typed end-to-end** — Pydantic v2 models throughout, ships `py.typed`.
+- **RFC 9457 error mapping** — HTTP problem details mapped to a typed exception hierarchy.
+- **Python 3.11+**
 
-1. Open in VS Code
-2. "Reopen in Container"
-3. Ready — pre-commit hooks, linters, and tests are pre-configured
-
-## Development
-
-```bash
-python ./tools/checks.py              # Black + Flake8 + MyPy + Pyright
-python ./tools/tests.py --short       # unit tests
-python ./tools/tests.py --short --e2e # + E2E (requires Docker)
-glab                                  # GitLab CLI (or: gh for GitHub)
-```
-
-See [docs/development.md](docs/development.md) for the full development guide.
-
-## OAuth2 Authentication
-
-> **Note:** This API is under active development and subject to change.
-
-The SDK implements OAuth2 Authorization Code + PKCE (RFC 7636).
-The consumer handles the browser redirect; the SDK picks up from the
-authorization code onwards.
+## Quick Start (sync)
 
 ```python
 from smartbroker_plus_api import SmartbrokerClient, generate_code_verifier, generate_code_challenge
@@ -37,7 +27,7 @@ verifier = generate_code_verifier()
 challenge = generate_code_challenge(verifier)
 # → Send `challenge` as `code_challenge` in the authorization URL
 
-# 2. Create a client - it handles token exchange internally
+# 2. Create a client — it handles token exchange and refresh internally
 client = SmartbrokerClient(
     base_url="https://api.smartbroker.de",
     token_url="https://auth.smartbroker.de/.../token",
@@ -53,35 +43,69 @@ tokens = client.exchange_authorization_code(
     code_verifier=verifier,
 )
 
-# 4. Manual refresh, token retrieval, and logout are also available
-client.refresh_access_token()
-token = client.get_valid_access_token()  # auto-refreshes if expired
-client.logout()  # revokes tokens
-```
-
-## Client Usage
-
-```python
-from smartbroker_plus_api import SmartbrokerClient
-
-client = SmartbrokerClient(
-    base_url="https://api.smartbroker.de",
-    token_url="https://auth.smartbroker.de/.../token",
-    api_key="your_api_key",
-    client_id="your_client_id",
-    client_secret="your_client_secret",
-)
-
-# Verify API connectivity
-client.health.check()
-
-# Retrieve account numbers for the authenticated profile
+# 4. Use resources
 profile = client.profile.get_account_numbers()
 print(profile.account_number)
-print(profile.custody_account_number)
 ```
 
-An `AsyncSmartbrokerClient` is available for async code with the same resource surfaces.
+## Quick Start (async)
+
+```python
+import asyncio
+from smartbroker_plus_api import AsyncSmartbrokerClient, generate_code_verifier, generate_code_challenge
+
+async def main() -> None:
+    verifier = generate_code_verifier()
+    challenge = generate_code_challenge(verifier)
+
+    client = AsyncSmartbrokerClient(
+        base_url="https://api.smartbroker.de",
+        token_url="https://auth.smartbroker.de/.../token",
+        api_key="your_api_key",
+        client_id="your_client_id",
+        client_secret="your_client_secret",
+    )
+
+    await client.exchange_authorization_code(
+        code="authorization_code_from_callback",
+        redirect_uri="https://your-app.com/callback",
+        code_verifier=verifier,
+    )
+
+    profile = await client.profile.get_account_numbers()
+    print(profile.account_number)
+
+asyncio.run(main())
+```
+
+## Error Handling
+
+All SDK errors extend `SmartbrokerApiError`:
+
+```
+SmartbrokerApiError
+├── AuthenticationError       # HTTP 401 — invalid/expired credentials
+├── AuthorizationError        # HTTP 403 — insufficient permissions
+├── NotFoundError             # HTTP 404 — resource does not exist
+├── ValidationError           # HTTP 400/412 — request validation failed
+│   ├── OrderRejectedError    # messageKey: ORDER_REJECTED
+│   ├── InsufficientBalanceError   # messageKey: INSUFFICIENT_BALANCE
+│   └── BuyingPowerExceededError   # messageKey: BUYINGPOWER_EXCEEDED
+├── ServerError               # HTTP 5xx — vendor server-side failure
+├── TwoFactorError            # 2FA token flow failed (timeout, rejection)
+└── RetryExhaustedError       # all retry attempts exhausted
+```
+
+```python
+from smartbroker_plus_api.exceptions import SmartbrokerApiError, ValidationError
+
+try:
+    client.orders.create(...)
+except ValidationError as e:
+    print(f"Validation failed: {e}")
+except SmartbrokerApiError as e:
+    print(f"API error: {e}")
+```
 
 ## CLI Quick Start
 
@@ -106,6 +130,8 @@ smartbroker auth logout
 ```
 
 Use `--output` (or `-o`) to change the format: `table` (default), `wide`, `detail`, `json`.
+
+For terminal demo recordings see [docs/cast/](docs/cast/).
 
 ### Environment Variables
 
@@ -135,20 +161,29 @@ Use `--output` (or `-o`) to change the format: `table` (default), `wide`, `detai
 | `7` | Retry limit exhausted |
 | `130` | Interrupted (Ctrl-C) |
 
+## Migration from pre-0.2 (`#41` rename)
 
+The `smartbroker_plus_api.auth` sub-package was removed in 0.2.0. Update your imports:
 
-Review and customize these files for your project:
+```python
+# Before (≤0.1.x)
+from smartbroker_plus_api.auth import generate_code_verifier, generate_code_challenge
+from smartbroker_plus_api.auth.exceptions import AuthenticationError
 
-- [ ] `CLAUDE.md` — Fill in Project Intention, Audience, Scope boundary
-- [ ] `pyproject.toml` — Add dependencies
-- [ ] `setup.cfg` — Add per-file-ignores for your modules as needed; uncomment Pydantic mypy plugin if using Pydantic
-- [ ] `.env.example` — Define your project's secrets
-- [ ] `.vscode/launch.json` — Uncomment/add debug configurations
-- [ ] `data/config/` — Add config templates if applicable (or remove if unused)
-- [ ] `requirements/constraints.txt` — Pin versions for your runtime dependencies
+# After (≥0.2.0)
+from smartbroker_plus_api import generate_code_verifier, generate_code_challenge
+from smartbroker_plus_api.exceptions import AuthenticationError
+```
 
-## Python Version
+## Troubleshooting
 
-To change the Python version, update the base image tags in:
-- `.devcontainer/Dockerfile` — `FROM mcr.microsoft.com/devcontainers/python:X.Y-bookworm`
-- `pyproject.toml` — `requires-python = ">=X.Y"`
+See [docs/troubleshooting.md](docs/troubleshooting.md) for common gotchas.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
+
+## Development
+
+See [docs/development.md](docs/development.md) for the full development guide.
+
