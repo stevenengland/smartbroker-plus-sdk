@@ -69,33 +69,23 @@ class TestIsExpired:
         assert token.is_expired(now=1_000_000_100.0, safety_margin=no_margin) is True
 
 
-class TestFromDictErrors:
-    def test_wrong_schema_version_raises(self) -> None:
-        raw = _make_token().to_dict()
-        raw["schema_version"] = 99
-        with pytest.raises(ValueError, match="schema_version"):
-            CachedToken.from_dict(raw)
+_FROM_DICT_ERROR_CASES = [
+    ("wrong_schema_version", {"schema_version": 99}, "schema_version"),
+    ("missing_schema_version", None, "schema_version"),
+    ("missing_access_token", None, "access_token"),
+    ("missing_refresh_token", None, "refresh_token"),
+    ("missing_expires_at", None, "expires_at"),
+]
 
-    def test_missing_schema_version_raises(self) -> None:
-        raw = _make_token().to_dict()
-        raw.pop("schema_version")
-        with pytest.raises(ValueError, match="schema_version"):
-            CachedToken.from_dict(raw)
 
-    def test_missing_access_token_raises(self) -> None:
-        raw = _make_token().to_dict()
-        raw.pop("access_token")
-        with pytest.raises(ValueError, match="access_token"):
-            CachedToken.from_dict(raw)
-
-    def test_missing_refresh_token_raises(self) -> None:
-        raw = _make_token().to_dict()
-        raw.pop("refresh_token")
-        with pytest.raises(ValueError, match="refresh_token"):
-            CachedToken.from_dict(raw)
-
-    def test_missing_expires_at_raises(self) -> None:
-        raw = _make_token().to_dict()
-        raw.pop("expires_at")
-        with pytest.raises(ValueError, match="expires_at"):
-            CachedToken.from_dict(raw)
+@pytest.mark.parametrize("field,override,match", _FROM_DICT_ERROR_CASES)
+def test_from_dict_raises_for_invalid_input(
+    field: str, override: object, match: str
+) -> None:
+    raw = _make_token().to_dict()
+    if override is None:
+        raw.pop(field.replace("missing_", ""))
+    else:
+        raw[field.replace("wrong_", "")] = override
+    with pytest.raises(ValueError, match=match):
+        CachedToken.from_dict(raw)
