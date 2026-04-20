@@ -6,11 +6,38 @@ build-backend = "setuptools.build_meta"
 name = "smartbroker-plus-api"
 dynamic = ["version"]
 description = "Python SDK for the Smartbroker+ B2B API"
+readme = "README.md"
+license = {file = "LICENSE"}
+authors = [
+    {name = "Steven England", email = "github@steven-england.info"},
+]
+keywords = ["smartbroker", "smartbroker-plus", "trading", "brokerage"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Financial and Insurance Industry",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Topic :: Office/Business :: Financial :: Investment",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Typing :: Typed",
+]
 requires-python = ">=3.11"
 dependencies = [
     "httpx",
     "pydantic>=2.0",
 ]
+
+[project.urls]
+Homepage = "https://github.com/stevenengland/smartbroker-plus-api"
+Issues = "https://github.com/stevenengland/smartbroker-plus-api/issues"
+Documentation = "https://github.com/stevenengland/smartbroker-plus-api#readme"
+Changelog = "https://github.com/stevenengland/smartbroker-plus-api/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 cli = ["typer>=0.12", "rich>=13"]

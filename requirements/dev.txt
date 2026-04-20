@@ -15,6 +15,7 @@ pytest-env
 pytest-mock
 pytest-timeout
 testcontainers
+twine
 types-PyYAML
 types-requests
 wemake-python-styleguide
