@@ -83,12 +83,64 @@ print(profile.custody_account_number)
 
 An `AsyncSmartbrokerClient` is available for async code with the same resource surfaces.
 
-## Post-Clone Checklist
+## CLI Quick Start
+
+Install the package and run the CLI with `smartbroker`:
+
+```bash
+# 1. Set up the connection (or use env vars — see table below)
+export SMARTBROKER_BASE_URL=https://api.smartbroker.de
+export SMARTBROKER_AUTH_BASE_URL=https://auth.smartbroker.de/realms/myrealm
+export SMARTBROKER_CLIENT_ID=my-client-id
+
+# 2. Log in (opens the browser for PKCE flow)
+smartbroker auth login
+
+# 3. Check status and browse data
+smartbroker auth status
+smartbroker portfolios list
+smartbroker orders list --portfolio <portfolioId>
+
+# 4. Log out
+smartbroker auth logout
+```
+
+Use `--output` (or `-o`) to change the format: `table` (default), `wide`, `detail`, `json`.
+
+### Environment Variables
+
+| Variable | Flag | Description |
+|---|---|---|
+| `SMARTBROKER_BASE_URL` | `--base-url` | API base URL |
+| `SMARTBROKER_AUTH_BASE_URL` | `--auth-base-url` | Auth/IdP base URL (defaults to `--base-url`) |
+| `SMARTBROKER_API_KEY` | `--api-key` | API key |
+| `SMARTBROKER_CLIENT_ID` | `--client-id` | OAuth2 client ID |
+| `SMARTBROKER_CLIENT_SECRET` | `--client-secret` | OAuth2 client secret |
+| `SMARTBROKER_REDIRECT_URI` | `--redirect-uri` | OAuth2 redirect URI (default: `http://127.0.0.1:8765/callback`) |
+| `SMARTBROKER_CACHE_DIR` | `--cache-dir` | Token cache directory |
+| `SMARTBROKER_OUTPUT` | `--output` / `-o` | Default output format (`table`, `wide`, `detail`, `json`) |
+| `SMARTBROKER_TIMEOUT` | `--timeout` | HTTP request timeout in seconds (default: 30) |
+
+### Exit Codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | Success |
+| `1` | General error / unexpected exception |
+| `2` | Authentication or authorization failure |
+| `3` | Resource not found |
+| `4` | Validation error |
+| `5` | Server error |
+| `6` | 2FA required |
+| `7` | Retry limit exhausted |
+| `130` | Interrupted (Ctrl-C) |
+
+
 
 Review and customize these files for your project:
 
 - [ ] `CLAUDE.md` — Fill in Project Intention, Audience, Scope boundary
-- [ ] `pyproject.toml` — Add dependencies; uncomment `[project.scripts]` if building a CLI
+- [ ] `pyproject.toml` — Add dependencies
 - [ ] `setup.cfg` — Add per-file-ignores for your modules as needed; uncomment Pydantic mypy plugin if using Pydantic
 - [ ] `.env.example` — Define your project's secrets
 - [ ] `.vscode/launch.json` — Uncomment/add debug configurations

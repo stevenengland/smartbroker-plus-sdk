@@ -255,6 +255,33 @@ class OAuthClient:
         self._access_token = None
         self._refresh_token = None
 
+    def seed_tokens(
+        self,
+        access_token: str,
+        refresh_token: str,
+        expires_in: float,
+    ) -> None:
+        """Seed in-memory token state from an external source (e.g. disk cache).
+
+        Args:
+            access_token: The access token string.
+            refresh_token: The refresh token string.
+            expires_in: Seconds until the access token expires.
+        """
+        self._access_token = access_token
+        self._refresh_token = refresh_token
+        self._token_expires_at = time.monotonic() + expires_in
+
+    def snapshot_tokens(
+        self,
+    ) -> tuple[Optional[str], Optional[str], Optional[float]]:
+        """Return the current in-memory token state.
+
+        Returns:
+            Tuple of (access_token, refresh_token, token_expires_at).
+        """
+        return (self._access_token, self._refresh_token, self._token_expires_at)
+
     def _store_tokens(self, token: TokenResponse) -> TokenResponse:
         """Update internal token state and return the token."""
         self._access_token = token.access_token
@@ -405,6 +432,33 @@ class AsyncOAuthClient:
             _raise_for_oauth_error(response)
         self._access_token = None
         self._refresh_token = None
+
+    def seed_tokens(
+        self,
+        access_token: str,
+        refresh_token: str,
+        expires_in: float,
+    ) -> None:
+        """Seed in-memory token state from an external source (e.g. disk cache).
+
+        Args:
+            access_token: The access token string.
+            refresh_token: The refresh token string.
+            expires_in: Seconds until the access token expires.
+        """
+        self._access_token = access_token
+        self._refresh_token = refresh_token
+        self._token_expires_at = time.monotonic() + expires_in
+
+    def snapshot_tokens(
+        self,
+    ) -> tuple[Optional[str], Optional[str], Optional[float]]:
+        """Return the current in-memory token state.
+
+        Returns:
+            Tuple of (access_token, refresh_token, token_expires_at).
+        """
+        return (self._access_token, self._refresh_token, self._token_expires_at)
 
     def _store_tokens(self, token: TokenResponse) -> TokenResponse:
         """Update internal token state and return the token."""

@@ -41,6 +41,11 @@ python ./tools/tests.py --short --e2e # + E2E (requires Docker)
 - Mocking: **mockito** (not unittest.mock)
 - E2E: **testcontainers**; requires Docker + `--e2e` flag
 - Key fixtures: `when`, `unstub` (in `tests/conftest.py`)
+- **Two tiers of CLI tests:**
+  - *Unit tests* (`test_cli_output.py`, `test_cli_payload_loader.py`, `test_cli_error_handler.py`,
+    `test_cli_logging_setup.py`) — test the helper module directly; docstring says "Unit tests for the _X helper module".
+  - *CLI-surface tests* (`test_cli_auth_cmd.py`, `test_cli_orders_cmd.py`, etc.) — use `CliRunner`
+    and assert only on stdout/stderr/exit code.
 
 ## External APIs
 
