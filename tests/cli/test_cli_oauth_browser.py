@@ -1,6 +1,9 @@
 """Tests for the OAuth browser callback server."""
 
+import webbrowser
+
 import pytest
+from mockito import when
 
 from smartbroker_plus_api._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_api._exceptions import AuthenticationError
@@ -24,27 +27,23 @@ class TestLoopbackValidation:
             )
 
     def test_accepts_127_0_0_1(self) -> None:
-        """Valid loopback — should not raise before reaching server-bind step."""
-        with pytest.raises(Exception) as exc_info:
+        """Valid loopback — loopback check passes; server times out waiting for code."""
+        when(webbrowser).open(...).thenReturn(True)
+        with pytest.raises(AuthenticationError, match="timed out"):
             wait_for_authorization_code(
                 redirect_uri="http://127.0.0.1:8765/callback",
                 state="some-state",
                 auth_url="http://example.com/auth",
                 timeout=0.001,
             )
-        assert not isinstance(exc_info.value, AuthenticationError) or (
-            "loopback" not in str(exc_info.value)
-        )
 
     def test_accepts_localhost(self) -> None:
-        """Valid loopback — should not raise loopback error."""
-        with pytest.raises(Exception) as exc_info:
+        """Valid loopback — loopback check passes; server times out waiting for code."""
+        when(webbrowser).open(...).thenReturn(True)
+        with pytest.raises(AuthenticationError, match="timed out"):
             wait_for_authorization_code(
-                redirect_uri="http://localhost:8765/callback",
+                redirect_uri="http://localhost:8766/callback",
                 state="some-state",
                 auth_url="http://example.com/auth",
                 timeout=0.001,
             )
-        assert not isinstance(exc_info.value, AuthenticationError) or (
-            "loopback" not in str(exc_info.value)
-        )

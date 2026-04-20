@@ -153,3 +153,32 @@ class TestShowOrderPagination:
         )
 
         assert result.exit_code == 0
+
+    @pytest.mark.parametrize("fmt", ["wide", "json", "detail"])
+    def test_list_renders_all_formats(
+        self,
+        runner: Any,
+        fmt: str,
+    ) -> None:
+        page = _make_page([_make_order(1)], total=1)
+        fake_client = _FakeClient(_FakeOrdersV2([page]))
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            ["--output", fmt, "orders", "list", "--portfolio", "P1"],
+        )
+
+        assert result.exit_code == 0
+
+    def test_get_returns_exit_3_when_not_found(
+        self,
+        runner: Any,
+    ) -> None:
+        page = _make_page([], total=0)
+        fake_client = _FakeClient(_FakeOrdersV2([page]))
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(app, ["orders", "get", "999", "--portfolio", "P1"])
+
+        assert result.exit_code == 3

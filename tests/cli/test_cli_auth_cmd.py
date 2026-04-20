@@ -16,6 +16,7 @@ from smartbroker_plus_api._auth._token_cache._cached_token import CachedToken
 from smartbroker_plus_api._auth._token_cache._file_token_cache import FileTokenCache
 from smartbroker_plus_api._cli._app import app
 from smartbroker_plus_api._client import SmartbrokerClient
+from smartbroker_plus_api._models._auth import TokenResponse
 
 _BASE_URL = "http://api.example.com"
 _CLIENT_ID = "test-client"
@@ -197,3 +198,66 @@ class TestAuthLogout:
         )
 
         assert result.exit_code == 0
+
+
+class TestAuthLogin:
+    def test_login_saves_token_and_prints_success(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        fake_client = mock(SmartbrokerClient)
+        fake_token = TokenResponse(
+            access_token="new_access",
+            refresh_token="new_refresh",
+            expires_in=3600,
+            token_type="Bearer",
+        )
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(fake_token)
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--base-url",
+                _BASE_URL,
+                "--client-id",
+                _CLIENT_ID,
+                "auth",
+                "login",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert "Logged in" in result.output
+        cache = FileTokenCache(tmp_path)
+        assert cache.load(_ACCOUNT_KEY) is not None
+
+    def test_login_error_exits_with_nonzero_code(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(mock(SmartbrokerClient))
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenRaise(
+            Exception("browser closed")
+        )
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--base-url",
+                _BASE_URL,
+                "--client-id",
+                _CLIENT_ID,
+                "auth",
+                "login",
+            ],
+        )
+
+        assert result.exit_code != 0
