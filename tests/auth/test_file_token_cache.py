@@ -150,3 +150,18 @@ class TestDirectoryAndFilePermissions:
         token_file = tmp_path / "tokens.json"
         actual = os.stat(token_file).st_mode & 0o777
         assert actual == 0o600
+
+    @pytest.mark.skipif(
+        sys.platform == "win32",
+        reason="POSIX file modes not enforced on Windows",
+    )
+    def test_preexisting_directory_mode_corrected_to_0700(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        subdir = tmp_path / "cache"
+        subdir.mkdir(mode=0o755)
+        assert subdir.stat().st_mode & 0o777 == 0o755
+        cache = FileTokenCache(subdir)
+        cache.save("k", _make_token())
+        assert subdir.stat().st_mode & 0o777 == 0o700

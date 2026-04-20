@@ -115,6 +115,7 @@ class FileTokenCache(TokenCache):
         store: dict[str, dict[str, object]],
     ) -> None:
         self._cache_dir.mkdir(parents=True, exist_ok=True, mode=_DIR_MODE)
+        os.chmod(self._cache_dir, _DIR_MODE)
 
         fd, tmp_path = tempfile.mkstemp(
             dir=str(self._cache_dir),
