@@ -6,6 +6,7 @@ from typing import Any, Callable, TypeVar
 import typer
 from rich.console import Console
 
+import smartbroker_plus_api._cli._client_factory as _factory
 from smartbroker_plus_api._exceptions import (
     AuthenticationError,
     AuthorizationError,
@@ -70,6 +71,16 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
             _err.print(f"  [dim]detail:[/dim] {pd.detail}")
 
 
+def _persist_session_if_active() -> None:
+    session = _factory.get_active_session()
+    if session is None:
+        return
+    try:
+        _factory.persist_tokens(*session)
+    except Exception:
+        pass
+
+
 def cli_error_handler(func: _CommandFunc) -> _CommandFunc:
     """Decorator that wraps a Typer command with error handling."""
 
@@ -89,5 +100,7 @@ def cli_error_handler(func: _CommandFunc) -> _CommandFunc:
         except Exception as exc:
             _render_error(exc, verbose)
             raise typer.Exit(_exit_code_for(exc))
+        finally:
+            _persist_session_if_active()
 
     return wrapper  # type: ignore[return-value]

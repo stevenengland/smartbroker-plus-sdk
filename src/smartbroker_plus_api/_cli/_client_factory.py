@@ -1,6 +1,8 @@
 """Client factory — constructs SmartbrokerClient from cached tokens."""
 
 import time
+from contextvars import ContextVar
+from typing import Optional
 
 import httpx
 
@@ -16,6 +18,16 @@ from smartbroker_plus_api._client import SmartbrokerClient
 from smartbroker_plus_api._exceptions import AuthenticationError
 
 _TOKEN_URL_SUFFIX = "/protocol/openid-connect/token"
+
+_ActiveSession = Optional[tuple[SmartbrokerClient, CliContext, ResolvedAccount]]
+_active_session: ContextVar[_ActiveSession] = ContextVar(
+    "_active_session", default=None
+)
+
+
+def get_active_session() -> _ActiveSession:
+    """Return the client session set by the most recent make_client call."""
+    return _active_session.get()
 
 
 def _build_token_url(ctx: CliContext, base_url: str) -> str:
@@ -60,6 +72,7 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
         refresh_token=cached.refresh_token,
         expires_in=max(remaining, 0),
     )
+    _active_session.set((client, ctx, account))
     return client
 
 
