@@ -1,5 +1,7 @@
 """Cost report CLI subcommand — estimate."""
 
+from typing import Any
+
 import typer
 from rich.console import Console
 
@@ -8,6 +10,7 @@ from smartbroker_plus_api._cli._context import CliContext
 from smartbroker_plus_api._cli._detail_renderers import register_detail_renderer
 from smartbroker_plus_api._cli._error_handler import cli_error_handler
 from smartbroker_plus_api._cli._output import ColumnDef, render
+from smartbroker_plus_api._cli._output_format import OutputFormat
 from smartbroker_plus_api._models._cost_report import CostReport
 
 cost_report_app = typer.Typer(help="Cost report commands.")
@@ -61,7 +64,11 @@ def estimate(
         portfolio_id=portfolio,
         exante_request_id=exante_request_id,
     )
-    source = report if cli_ctx.output_format.value == "json" else report.costs_data
+    source: Any = (
+        report
+        if cli_ctx.output_format in (OutputFormat.JSON, OutputFormat.DETAIL)
+        else report.costs_data
+    )
     render(
         cli_ctx.output_format,
         source,
