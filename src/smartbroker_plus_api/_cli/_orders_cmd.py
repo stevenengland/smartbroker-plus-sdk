@@ -10,13 +10,16 @@ from smartbroker_plus_api._cli._context import CliContext
 from smartbroker_plus_api._cli._detail_renderers import register_detail_renderer
 from smartbroker_plus_api._cli._error_handler import cli_error_handler
 from smartbroker_plus_api._cli._output import ColumnDef, render
+from smartbroker_plus_api._exceptions import NotFoundError
 from smartbroker_plus_api._models._common import OrderDirectionFilter
 from smartbroker_plus_api._models._orders import Order
 from smartbroker_plus_api._resources._orders_common import OrderListFilters
+from smartbroker_plus_api._client import SmartbrokerClient
 
 orders_app = typer.Typer(help="Order management commands.")
 
 _EMPTY_MARKER = "-"
+_SEARCH_PAGE_SIZE = 100
 
 _ORDER_COLUMNS = (
     ColumnDef("ID", lambda row: row.id),
@@ -119,18 +122,8 @@ def show_order(
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
 
-    filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
-    orders = client.orders_v2.get_open_and_executed_orders(portfolio, filters)
-
-    order = None
-    for candidate in orders.items:
-        if str(candidate.id) == order_id:
-            order = candidate
-            break
-
+    order = _find_order_paginated(client, portfolio, order_id)
     if order is None:
-        from smartbroker_plus_api._exceptions import NotFoundError
-
         raise NotFoundError(f"Order {order_id} not found")
 
     render(
@@ -141,3 +134,25 @@ def show_order(
         wide_columns=_ORDER_WIDE_COLUMNS,
         detail_renderer=_render_order_detail,
     )
+
+
+def _find_order_paginated(
+    client: SmartbrokerClient,
+    portfolio: str,
+    order_id: str,
+) -> Optional[Order]:
+    page_offset = 0
+    while True:
+        filters = OrderListFilters(
+            order_direction=OrderDirectionFilter.ALL,
+            page_offset=page_offset,
+            page_size=_SEARCH_PAGE_SIZE,
+        )
+        orders = client.orders_v2.get_open_and_executed_orders(portfolio, filters)
+        for candidate in orders.items:
+            if str(candidate.id) == order_id:
+                return candidate
+        fetched_so_far = page_offset + len(orders.items)
+        if fetched_so_far >= orders.total:
+            return None
+        page_offset += _SEARCH_PAGE_SIZE
