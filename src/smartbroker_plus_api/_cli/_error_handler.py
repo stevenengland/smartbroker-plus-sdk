@@ -6,7 +6,7 @@ from typing import Any, Callable, TypeVar
 import typer
 from rich.console import Console
 
-import smartbroker_plus_api._cli._client_factory as _factory
+from smartbroker_plus_api._cli import _client_factory as _factory
 from smartbroker_plus_api._exceptions import (
     AuthenticationError,
     AuthorizationError,
