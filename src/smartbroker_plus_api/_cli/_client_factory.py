@@ -2,6 +2,8 @@
 
 import time
 
+import httpx
+
 from smartbroker_plus_api._auth._token_cache._cached_token import CachedToken
 from smartbroker_plus_api._cli._account_resolver import (
     ResolvedAccount,
@@ -43,12 +45,14 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
     if cached is None:
         raise AuthenticationError("Run 'smartbroker auth login' first")
 
+    httpx_client = httpx.Client(base_url=account.base_url, timeout=ctx.timeout)
     client = SmartbrokerClient(
         base_url=account.base_url,
         token_url=_build_token_url(ctx, account.base_url),
         api_key=ctx.api_key,
         client_id=account.client_id,
         client_secret=ctx.client_secret,
+        httpx_client=httpx_client,
     )
     remaining = cached.expires_at - time.time()
     client._oauth.seed_tokens(
@@ -69,12 +73,14 @@ def make_client_no_auth(ctx: CliContext, account: ResolvedAccount) -> Smartbroke
     Returns:
         A SmartbrokerClient without seeded tokens.
     """
+    httpx_client = httpx.Client(base_url=account.base_url, timeout=ctx.timeout)
     return SmartbrokerClient(
         base_url=account.base_url,
         token_url=_build_token_url(ctx, account.base_url),
         api_key=ctx.api_key,
         client_id=account.client_id,
         client_secret=ctx.client_secret,
+        httpx_client=httpx_client,
     )
 
 
