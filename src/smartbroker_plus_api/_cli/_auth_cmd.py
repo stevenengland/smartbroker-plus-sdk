@@ -19,7 +19,7 @@ from smartbroker_plus_api._cli._account_resolver import (
     cache_key_for,
     resolve_account,
 )
-from smartbroker_plus_api._cli._client_factory import make_client_no_auth
+from smartbroker_plus_api._cli._client_factory import make_client, make_client_no_auth
 from smartbroker_plus_api._cli._context import CliContext
 from smartbroker_plus_api._cli._error_handler import cli_error_handler
 from smartbroker_plus_api._cli._oauth_browser import wait_for_authorization_code
@@ -114,6 +114,13 @@ def logout(
         raise typer.Exit(1)
 
     key = cache_key_for(account)
+    if cache.load(key) is None:
+        print_error(
+            f"No cached credentials for {account.client_id} @ {account.base_url}"
+        )
+        raise typer.Exit(1)
+
+    _try_server_revoke(cli_ctx)
     cache.delete(key)
 
     active = store.load()
@@ -234,3 +241,10 @@ def _expires_text(token: CachedToken, now: float) -> str:
     if remaining > 0:
         return f"{remaining:.0f}s remaining"
     return "expired"
+
+
+def _try_server_revoke(ctx: CliContext) -> None:
+    try:
+        make_client(ctx).logout()
+    except Exception:
+        pass

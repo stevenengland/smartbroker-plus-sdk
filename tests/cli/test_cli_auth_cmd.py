@@ -1,0 +1,199 @@
+"""Behavioral tests for the auth CLI commands."""
+
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+import smartbroker_plus_api._cli._auth_cmd as auth_cmd_mod
+from mockito import mock, verify, when
+from smartbroker_plus_api._auth._active_account._active_account import ActiveAccount
+from smartbroker_plus_api._auth._active_account._active_account_store import (
+    ActiveAccountStore,
+)
+from smartbroker_plus_api._auth._token_cache._cached_token import CachedToken
+from smartbroker_plus_api._auth._token_cache._file_token_cache import FileTokenCache
+from smartbroker_plus_api._cli._app import app
+from smartbroker_plus_api._client import SmartbrokerClient
+
+_BASE_URL = "http://api.example.com"
+_CLIENT_ID = "test-client"
+_ACCOUNT_KEY = f"{_BASE_URL}|{_CLIENT_ID}"
+
+
+def _fresh_token() -> CachedToken:
+    return CachedToken(
+        access_token="access",
+        refresh_token="refresh",
+        expires_at=time.time() + 3600,
+    )
+
+
+def _setup_cache(cache_dir: Path) -> None:
+    cache = FileTokenCache(cache_dir)
+    cache.save(_ACCOUNT_KEY, _fresh_token())
+    store = ActiveAccountStore(cache_dir)
+    store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+
+
+class TestAuthStatusHelp:
+    def test_auth_help(self, runner: Any) -> None:
+        result = runner.invoke(app, ["auth", "--help"])
+        assert result.exit_code == 0
+        assert "login" in result.output
+        assert "logout" in result.output
+        assert "status" in result.output
+
+    def test_auth_login_help(self, runner: Any) -> None:
+        result = runner.invoke(app, ["auth", "login", "--help"])
+        assert result.exit_code == 0
+
+    def test_auth_logout_help(self, runner: Any) -> None:
+        result = runner.invoke(app, ["auth", "logout", "--help"])
+        assert result.exit_code == 0
+        assert "--all" in result.output
+
+    def test_auth_status_help(self, runner: Any) -> None:
+        result = runner.invoke(app, ["auth", "status", "--help"])
+        assert result.exit_code == 0
+
+
+class TestAuthStatus:
+    def test_status_shows_not_logged_in_without_cache(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "status"],
+        )
+        assert result.exit_code == 0
+        assert "NOT_LOGGED_IN" in result.output
+
+    def test_status_shows_account_when_logged_in(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache(tmp_path)
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "status"],
+        )
+        assert result.exit_code == 0
+        assert _CLIENT_ID in result.output
+        assert "VALID" in result.output
+
+    def test_status_all_shows_table(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache(tmp_path)
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "status", "--all"],
+        )
+        assert result.exit_code == 0
+        assert _ACCOUNT_KEY in result.output
+
+
+class TestAuthLogout:
+    def test_logout_calls_server_side_revoke(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache(tmp_path)
+        mock_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client(...).thenReturn(mock_client)
+        when(mock_client).logout().thenReturn(None)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "logout"],
+        )
+
+        assert result.exit_code == 0
+        verify(mock_client).logout()
+
+    def test_logout_still_clears_cache_when_server_revoke_fails(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache(tmp_path)
+        mock_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client(...).thenReturn(mock_client)
+        when(mock_client).logout().thenRaise(Exception("server unavailable"))
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "logout"],
+        )
+
+        assert result.exit_code == 0
+        cache = FileTokenCache(tmp_path)
+        assert cache.load(_ACCOUNT_KEY) is None
+
+    def test_logout_removes_cache_entry(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache(tmp_path)
+        mock_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client(...).thenReturn(mock_client)
+        when(mock_client).logout().thenReturn(None)
+
+        runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "logout"],
+        )
+
+        cache = FileTokenCache(tmp_path)
+        assert cache.load(_ACCOUNT_KEY) is None
+
+    def test_logout_no_account_exits_with_error(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--base-url",
+                _BASE_URL,
+                "--client-id",
+                _CLIENT_ID,
+                "auth",
+                "logout",
+            ],
+        )
+        assert result.exit_code != 0
+
+    @pytest.mark.parametrize(
+        "exception",
+        [Exception("network error"), ConnectionError("refused")],
+    )
+    def test_logout_server_errors_are_suppressed(
+        self,
+        runner: Any,
+        tmp_path: Path,
+        exception: Exception,
+    ) -> None:
+        _setup_cache(tmp_path)
+        mock_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client(...).thenReturn(mock_client)
+        when(mock_client).logout().thenRaise(exception)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "logout"],
+        )
+
+        assert result.exit_code == 0

@@ -10,7 +10,7 @@ _TOKEN_URL = "http://auth.example.com/protocol/openid-connect/token"
 _CLIENT_ID = "test-client"
 
 
-def _make_ctx(timeout: float = 30.0) -> CliContext:
+def _make_ctx(timeout: float = 30) -> CliContext:
     return CliContext(
         base_url=_BASE,
         auth_base_url=_BASE,
@@ -25,11 +25,11 @@ def _make_account() -> ResolvedAccount:
 
 class TestMakeClientNoAuthTimeout:
     def test_default_timeout_is_propagated(self) -> None:
-        ctx = _make_ctx(timeout=30.0)
+        ctx = _make_ctx(timeout=30)
         client = make_client_no_auth(ctx, _make_account())
-        assert client._httpx.timeout.read == 30.0
+        assert client._httpx.timeout.read == 30
 
     def test_custom_timeout_is_propagated(self) -> None:
-        ctx = _make_ctx(timeout=60.0)
+        ctx = _make_ctx(timeout=60)
         client = make_client_no_auth(ctx, _make_account())
-        assert client._httpx.timeout.read == 60.0
+        assert client._httpx.timeout.read == 60

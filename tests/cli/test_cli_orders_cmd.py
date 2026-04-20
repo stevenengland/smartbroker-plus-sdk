@@ -20,28 +20,30 @@ from smartbroker_plus_api._resources._orders_common import OrderListFilters
 
 
 def _make_order(order_id: int) -> Order:
-    return Order(
-        id=order_id,
-        number=f"ORD{order_id:04d}",
-        isin="DE0001234567",
-        asset_name="Test Asset",
-        asset_quotation=AssetQuotation.UNIT,
-        instrument_type=InstrumentType.SHARE,
-        direction=OrderDirection.BUY,
-        exchange="XETRA",
-        units=10.0,
-        model=OrderModel.MARKET,
-        status=OrderState.OPEN,
-        validity_type=ValidityType.GOOD_FOR_THE_DAY,
-        is_cancellable=True,
-        is_modifiable=True,
-        creation_date_time="2024-01-01T10:00:00Z",
-        trade_currency="EUR",
+    return Order.model_validate(
+        {
+            "id": order_id,
+            "number": f"ORD{order_id:04d}",
+            "isin": "DE0001234567",
+            "assetName": "Test Asset",
+            "assetQuotation": AssetQuotation.UNIT,
+            "instrumentType": InstrumentType.SHARE,
+            "direction": OrderDirection.BUY,
+            "exchange": "XETRA",
+            "units": 10.0,
+            "model": OrderModel.MARKET,
+            "status": OrderState.OPEN,
+            "validityType": ValidityType.GOOD_FOR_THE_DAY,
+            "isCancellable": True,
+            "isModifiable": True,
+            "creationDateTime": "2024-01-01T10:00:00Z",
+            "tradeCurrency": "EUR",
+        }
     )
 
 
 def _make_page(items: list[Order], total: int) -> Orders:
-    return Orders(items=items, total=total, size=len(items))
+    return Orders.model_validate({"items": items, "total": total, "size": len(items)})
 
 
 class _FakeOrdersV2:
@@ -51,9 +53,7 @@ class _FakeOrdersV2:
     def _next_page(self) -> Orders:
         return next(self._pages)
 
-    def get_open_orders(
-        self, portfolio_id: str, filters: OrderListFilters
-    ) -> Orders:
+    def get_open_orders(self, portfolio_id: str, filters: OrderListFilters) -> Orders:
         return self._next_page()
 
     def get_executed_orders(
