@@ -10,7 +10,14 @@ from mockito import mock, verify, when
 
 from smartbroker_plus_api import CustomerProfileAccountNumbers
 from smartbroker_plus_api._resources._profile import AsyncProfile, Profile
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
+from smartbroker_plus_api._transport._auth_policy import (
+    ApiKeyBearerPolicy,
+    AsyncApiKeyBearerPolicy,
+)
 from tests.transport.conftest import async_future
 
 
@@ -39,7 +46,7 @@ class _SyncAdapter:
         raw = mock(httpx.Client)
         when(raw).request(...).thenReturn(_make_response())
         self.resource = Profile(
-            HttpClient(client=raw, api_key="key", bearer_token="tok"),
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
         )
         self.raw_client = raw
 
@@ -52,7 +59,7 @@ class _AsyncAdapter:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenReturn(async_future(_make_response()))
         self.resource = AsyncProfile(
-            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok"),
+            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")),
         )
         self.raw_client = raw
 

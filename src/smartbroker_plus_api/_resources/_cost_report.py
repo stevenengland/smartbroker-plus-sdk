@@ -4,7 +4,10 @@ import logging
 
 from smartbroker_plus_api._models._cost_report import CostReport
 from smartbroker_plus_api._resources._validation import validate_path_segment
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +25,7 @@ def _cost_report_path(portfolio_id: str, exante_request_id: str) -> str:
 class CostReports:
     """Sync resource for the Cost Reports API endpoints."""
 
-    def __init__(self, http: HttpClient) -> None:
+    def __init__(self, http: HttpTransport) -> None:
         self._http = http
 
     def get_cost_estimation(
@@ -57,7 +60,7 @@ class CostReports:
 class AsyncCostReports:
     """Async resource for the Cost Reports API endpoints."""
 
-    def __init__(self, http: AsyncHttpClient) -> None:
+    def __init__(self, http: AsyncHttpTransport) -> None:
         self._http = http
 
     async def get_cost_estimation(

@@ -10,9 +10,15 @@ from smartbroker_plus_api._auth._oauth import (
 )
 from smartbroker_plus_api._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
 from smartbroker_plus_api._models._auth import TokenResponse
-from smartbroker_plus_api._transport._bearer_http_client import (
-    AsyncBearerHttpClient,
-    BearerHttpClient,
+from smartbroker_plus_api._transport._auth_policy import (
+    ApiKeyBearerPolicy,
+    AsyncApiKeyBearerPolicy,
+    AsyncBearerOnlyPolicy,
+    BearerOnlyPolicy,
+)
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
 )
 from smartbroker_plus_api._resources._account_transactions import (
     AccountTransactions,
@@ -44,7 +50,7 @@ from smartbroker_plus_api._resources._transactions import (
     AsyncTransactionsResource,
     TransactionsResource,
 )
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+
 
 _DEFAULT_TOKEN_SERVICE_BASE = "/token-service/api/v1"
 
@@ -163,14 +169,13 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
             client_id=client_id,
             client_secret=client_secret,
         )
-        self._http = HttpClient(
+        self._http = HttpTransport(
             client=self._httpx,
-            api_key=api_key,
-            bearer_token=self._oauth.get_valid_access_token,
+            auth=ApiKeyBearerPolicy(api_key, self._oauth.get_valid_access_token),
         )
-        self._bearer = BearerHttpClient(
+        self._bearer = HttpTransport(
             client=self._httpx,
-            bearer_token=self._oauth.get_valid_access_token,
+            auth=BearerOnlyPolicy(self._oauth.get_valid_access_token),
         )
         self._two_factor = TwoFactorClient(
             client=self._httpx,
@@ -362,14 +367,13 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             client_id=client_id,
             client_secret=client_secret,
         )
-        self._http = AsyncHttpClient(
+        self._http = AsyncHttpTransport(
             client=self._httpx,
-            api_key=api_key,
-            bearer_token=self._oauth.get_valid_access_token,
+            auth=AsyncApiKeyBearerPolicy(api_key, self._oauth.get_valid_access_token),
         )
-        self._bearer = AsyncBearerHttpClient(
+        self._bearer = AsyncHttpTransport(
             client=self._httpx,
-            bearer_token=self._oauth.get_valid_access_token,
+            auth=AsyncBearerOnlyPolicy(self._oauth.get_valid_access_token),
         )
         self._two_factor = AsyncTwoFactorClient(
             client=self._httpx,

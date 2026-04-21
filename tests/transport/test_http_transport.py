@@ -1,0 +1,450 @@
+"""Tests for HttpTransport and AsyncHttpTransport."""
+
+# Exercises internal transport layer; retains internal imports per public-surface exception rule (see issue #45).
+
+from typing import Any, cast
+from unittest.mock import patch
+
+import httpx
+import pytest
+from mockito import mock, verify, when
+
+from smartbroker_plus_api._exceptions import (
+    AuthenticationError,
+    AuthorizationError,
+    NotFoundError,
+    RetryExhaustedError,
+    ServerError,
+)
+from smartbroker_plus_api._transport._auth_policy import (
+    ApiKeyBearerPolicy,
+    AsyncApiKeyBearerPolicy,
+    AsyncBearerOnlyPolicy,
+    BearerOnlyPolicy,
+)
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+    _SAFE_METHODS,
+)
+from smartbroker_plus_api._transport._retry import RetryPolicy
+from tests.transport.conftest import SampleModel, async_future
+
+_API_KEY = "test-api-key"
+_BEARER = "test-bearer-token"
+_URL = "/api/v1/test"
+_EXPECTED_B2B_HEADERS = {
+    "Authorization": f"Bearer {_BEARER}",
+    "X-API-KEY": _API_KEY,
+}
+_EXPECTED_BEARER_HEADERS = {"Authorization": f"Bearer {_BEARER}"}
+
+
+def _no_delay_policy(max_retries: int) -> RetryPolicy:
+    return RetryPolicy(max_retries=max_retries, base_delay=0, max_delay=0)
+
+
+def _make_sync_ok(data: dict[str, Any] | list[Any] | None = None) -> httpx.Response:
+    if data is None:
+        data = {"name": "test", "value": 42}
+    return httpx.Response(200, json=data, request=httpx.Request("GET", _URL))
+
+
+def _make_error(status: int) -> httpx.Response:
+    return httpx.Response(
+        status,
+        json={"status": status, "title": "error"},
+        request=httpx.Request("GET", _URL),
+    )
+
+
+def _b2b_transport(
+    raw: httpx.Client, retry: RetryPolicy | None = None
+) -> HttpTransport:
+    return HttpTransport(
+        client=raw,
+        auth=ApiKeyBearerPolicy(_API_KEY, _BEARER),
+        retry_policy=retry,
+    )
+
+
+def _bearer_transport(raw: httpx.Client) -> HttpTransport:
+    return HttpTransport(client=raw, auth=BearerOnlyPolicy(_BEARER))
+
+
+def _async_b2b_transport(
+    raw: httpx.AsyncClient,
+    retry: RetryPolicy | None = None,
+) -> AsyncHttpTransport:
+    return AsyncHttpTransport(
+        client=raw,
+        auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER),
+        retry_policy=retry,
+    )
+
+
+def _async_bearer_transport(raw: httpx.AsyncClient) -> AsyncHttpTransport:
+    return AsyncHttpTransport(client=raw, auth=AsyncBearerOnlyPolicy(_BEARER))
+
+
+# ── Auth header injection ──────────────────────────────────────────────────────
+
+
+class TestAuthHeaders:
+    def test_b2b_policy_injects_both_headers(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_sync_ok())
+        _b2b_transport(raw).request("GET", _URL, response_model=SampleModel)
+        verify(raw).request(
+            "GET", _URL, headers=_EXPECTED_B2B_HEADERS, json=None, params=None
+        )
+
+    def test_bearer_only_policy_injects_one_header(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_sync_ok())
+        _bearer_transport(raw).request("GET", _URL, response_model=SampleModel)
+        verify(raw).request(
+            "GET", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
+        )
+
+    def test_policy_overwrites_caller_auth_header(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_sync_ok())
+        _b2b_transport(raw).request(
+            "GET",
+            _URL,
+            response_model=SampleModel,
+            headers={"Authorization": "Bearer injected-by-caller"},
+        )
+        verify(raw).request(
+            "GET", _URL, headers=_EXPECTED_B2B_HEADERS, json=None, params=None
+        )
+
+    @pytest.mark.asyncio()
+    async def test_async_b2b_policy_injects_both_headers(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(async_future(_make_sync_ok()))
+        await _async_b2b_transport(raw).request("GET", _URL, response_model=SampleModel)
+        verify(raw).request(
+            "GET", _URL, headers=_EXPECTED_B2B_HEADERS, json=None, params=None
+        )
+
+    @pytest.mark.asyncio()
+    async def test_async_bearer_only_policy_injects_one_header(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(async_future(_make_sync_ok()))
+        await _async_bearer_transport(raw).request(
+            "GET", _URL, response_model=SampleModel
+        )
+        verify(raw).request(
+            "GET", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
+        )
+
+
+# ── Callable token source ─────────────────────────────────────────────────────
+
+
+class TestCallableTokenSource:
+    def test_callable_bearer_resolved_per_request(self) -> None:
+        tokens = iter(["first", "second"])
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_sync_ok())
+        transport = HttpTransport(
+            client=raw, auth=ApiKeyBearerPolicy(_API_KEY, lambda: next(tokens))
+        )
+        transport.request("GET", _URL, response_model=SampleModel)
+        verify(raw).request(
+            "GET",
+            _URL,
+            headers={"Authorization": "Bearer first", "X-API-KEY": _API_KEY},
+            json=None,
+            params=None,
+        )
+
+    @pytest.mark.asyncio()
+    async def test_async_callable_awaited_when_coroutine(self) -> None:
+        async def async_token() -> str:
+            return "async-tok"
+
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(async_future(_make_sync_ok()))
+        transport = AsyncHttpTransport(
+            client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, async_token)
+        )
+        await transport.request("GET", _URL, response_model=SampleModel)
+        verify(raw).request(
+            "GET",
+            _URL,
+            headers={"Authorization": "Bearer async-tok", "X-API-KEY": _API_KEY},
+            json=None,
+            params=None,
+        )
+
+
+# ── request() deserialization ─────────────────────────────────────────────────
+
+
+class TestRequestDeserialization:
+    def test_returns_deserialized_model(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_sync_ok({"name": "hello", "value": 7}))
+        result = _b2b_transport(raw).request("GET", _URL, response_model=SampleModel)
+        assert result.name == "hello"
+        assert result.value == 7
+
+    def test_passes_json_body(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_sync_ok())
+        _b2b_transport(raw).request(
+            "POST", _URL, response_model=SampleModel, json_body={"key": "val"}
+        )
+        verify(raw).request(
+            "POST",
+            _URL,
+            headers=_EXPECTED_B2B_HEADERS,
+            json={"key": "val"},
+            params=None,
+        )
+
+    def test_passes_query_params(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_sync_ok())
+        _b2b_transport(raw).request(
+            "GET", _URL, response_model=SampleModel, query_params={"q": "1"}
+        )
+        verify(raw).request(
+            "GET",
+            _URL,
+            headers=_EXPECTED_B2B_HEADERS,
+            json=None,
+            params={"q": "1"},
+        )
+
+    @pytest.mark.asyncio()
+    async def test_async_returns_deserialized_model(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(
+            async_future(_make_sync_ok({"name": "async", "value": 3}))
+        )
+        result = await _async_b2b_transport(raw).request(
+            "GET", _URL, response_model=SampleModel
+        )
+        assert result.name == "async"
+        assert result.value == 3
+
+
+# ── request_list() ────────────────────────────────────────────────────────────
+
+
+class TestRequestList:
+    def test_returns_list_of_models(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        data = [{"name": "a", "value": 1}, {"name": "b", "value": 2}]
+        when(raw).request(...).thenReturn(
+            httpx.Response(200, json=data, request=httpx.Request("GET", _URL))
+        )
+        result = _b2b_transport(raw).request_list(
+            "GET", _URL, response_model=SampleModel
+        )
+        assert len(result) == 2
+        assert result[0].name == "a"
+
+    @pytest.mark.asyncio()
+    async def test_async_returns_list_of_models(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        data = [{"name": "x", "value": 9}]
+        when(raw).request(...).thenReturn(
+            async_future(
+                httpx.Response(200, json=data, request=httpx.Request("GET", _URL))
+            )
+        )
+        result = await _async_b2b_transport(raw).request_list(
+            "GET", _URL, response_model=SampleModel
+        )
+        assert len(result) == 1
+        assert result[0].name == "x"
+
+
+# ── request_void() ────────────────────────────────────────────────────────────
+
+
+class TestRequestVoid:
+    def test_succeeds_on_2xx(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(
+            httpx.Response(204, request=httpx.Request("DELETE", _URL))
+        )
+        _b2b_transport(raw).request_void("DELETE", _URL)
+        verify(raw).request(
+            "DELETE", _URL, headers=_EXPECTED_B2B_HEADERS, json=None, params=None
+        )
+
+    def test_raises_on_error(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_error(404))
+        with pytest.raises(NotFoundError):
+            _b2b_transport(raw).request_void("DELETE", _URL)
+
+    @pytest.mark.asyncio()
+    async def test_async_succeeds_on_2xx(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(
+            async_future(httpx.Response(204, request=httpx.Request("DELETE", _URL)))
+        )
+        await _async_b2b_transport(raw).request_void("DELETE", _URL)
+
+    @pytest.mark.asyncio()
+    async def test_async_raises_on_error(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(async_future(_make_error(401)))
+        with pytest.raises(AuthenticationError):
+            await _async_b2b_transport(raw).request_void("DELETE", _URL)
+
+
+# ── Error mapping ─────────────────────────────────────────────────────────────
+
+
+class TestErrorMapping:
+    @pytest.mark.parametrize(
+        ("status_code", "exc_class"),
+        [
+            (400, Exception),
+            (401, AuthenticationError),
+            (403, AuthorizationError),
+            (404, NotFoundError),
+            (500, ServerError),
+        ],
+        ids=["400", "401", "403", "404", "500"],
+    )
+    def test_raises_correct_exception(
+        self, status_code: int, exc_class: type[Exception]
+    ) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_error(status_code))
+        with pytest.raises(exc_class):
+            # Use POST to bypass retry logic
+            _b2b_transport(raw).request("POST", _URL, response_model=SampleModel)
+
+    @pytest.mark.asyncio()
+    @pytest.mark.parametrize(
+        ("status_code", "exc_class"),
+        [
+            (401, AuthenticationError),
+            (403, AuthorizationError),
+            (404, NotFoundError),
+            (500, ServerError),
+        ],
+        ids=["401", "403", "404", "500"],
+    )
+    async def test_async_raises_correct_exception(
+        self, status_code: int, exc_class: type[Exception]
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(async_future(_make_error(status_code)))
+        with pytest.raises(exc_class):
+            # Use POST to bypass retry logic
+            await _async_b2b_transport(raw).request(
+                "POST", _URL, response_model=SampleModel
+            )
+
+
+# ── Retry — safe methods ───────────────────────────────────────────────────────
+
+
+class TestRetrySafeMethods:
+    def test_retries_get_on_server_error(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(
+            _make_error(500),
+            _make_error(500),
+            _make_sync_ok(),
+        )
+        policy = _no_delay_policy(3)
+        result = _b2b_transport(raw, retry=policy).request(
+            "GET", _URL, response_model=SampleModel
+        )
+        assert result.name == "test"
+
+    def test_exhausts_retries_and_raises(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_error(500))
+        policy = _no_delay_policy(2)
+        with pytest.raises(RetryExhaustedError):
+            _b2b_transport(raw, retry=policy).request(
+                "GET", _URL, response_model=SampleModel
+            )
+
+    def test_retry_only_for_safe_methods(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_error(500))
+        policy = _no_delay_policy(3)
+        with pytest.raises(ServerError):
+            _b2b_transport(raw, retry=policy).request(
+                "POST", _URL, response_model=SampleModel
+            )
+
+    def test_safe_methods_set_is_correct(self) -> None:
+        assert _SAFE_METHODS == frozenset({"GET", "HEAD", "OPTIONS"})
+
+    @pytest.mark.asyncio()
+    async def test_async_retries_get_on_connect_error(self) -> None:
+        call_count = [0]
+        ok = async_future(_make_sync_ok())
+
+        async def fake_request(*args, **kwargs):  # noqa: WPS110
+            call_count[0] += 1
+            if call_count[0] < 3:
+                raise httpx.ConnectError("connect failed")
+            return await ok
+
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenAnswer(fake_request)
+        policy = _no_delay_policy(3)
+        result = await _async_b2b_transport(raw, retry=policy).request(
+            "GET", _URL, response_model=SampleModel
+        )
+        assert result.name == "test"
+
+    @pytest.mark.asyncio()
+    async def test_async_post_does_not_retry(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(async_future(_make_error(500)))
+        policy = _no_delay_policy(3)
+        with pytest.raises(ServerError):
+            await _async_b2b_transport(raw, retry=policy).request(
+                "POST", _URL, response_model=SampleModel
+            )
+
+    def test_retry_uses_backoff_delay(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_error(500), _make_sync_ok())
+        policy = RetryPolicy(max_retries=2, base_delay=1.0, max_delay=60.0)
+        slept: list[float] = []
+        with patch("smartbroker_plus_api._transport._http_transport.time.sleep") as m:
+            m.side_effect = lambda d: slept.append(d)
+            _b2b_transport(raw, retry=policy).request(
+                "GET", _URL, response_model=SampleModel
+            )
+        assert len(slept) == 1
+        assert slept[0] == 1
+
+    def test_retry_exhausted_error_has_cause(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_error(500))
+        policy = _no_delay_policy(1)
+        with pytest.raises(RetryExhaustedError) as exc_info:
+            _b2b_transport(raw, retry=policy).request(
+                "GET", _URL, response_model=SampleModel
+            )
+        assert isinstance(exc_info.value.__cause__, ServerError)
+
+    @pytest.mark.asyncio()
+    async def test_async_retry_exhausted_error_has_cause(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(async_future(_make_error(500)))
+        policy = _no_delay_policy(1)
+        with pytest.raises(RetryExhaustedError) as exc_info:
+            await _async_b2b_transport(raw, retry=policy).request(
+                "GET", _URL, response_model=SampleModel
+            )
+        assert isinstance(exc_info.value.__cause__, ServerError)

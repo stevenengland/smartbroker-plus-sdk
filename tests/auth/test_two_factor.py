@@ -643,9 +643,10 @@ def _make_sync_client_with_bearer(
     raw_httpx: httpx.Client,
     raw_bearer: httpx.Client,
 ) -> TwoFactorClient:
-    from smartbroker_plus_api._transport._bearer_http_client import BearerHttpClient
+    from smartbroker_plus_api._transport._http_transport import HttpTransport
+    from smartbroker_plus_api._transport._auth_policy import BearerOnlyPolicy
 
-    bearer = BearerHttpClient(client=raw_bearer, bearer_token="tok")
+    bearer = HttpTransport(client=raw_bearer, auth=BearerOnlyPolicy("tok"))
     return TwoFactorClient(
         client=raw_httpx,
         token_service_base=TOKEN_SERVICE_BASE,
@@ -658,11 +659,10 @@ def _make_async_client_with_bearer(
     raw_httpx: httpx.AsyncClient,
     raw_bearer: httpx.AsyncClient,
 ) -> AsyncTwoFactorClient:
-    from smartbroker_plus_api._transport._bearer_http_client import (
-        AsyncBearerHttpClient,
-    )
+    from smartbroker_plus_api._transport._http_transport import AsyncHttpTransport
+    from smartbroker_plus_api._transport._auth_policy import AsyncBearerOnlyPolicy
 
-    bearer = AsyncBearerHttpClient(client=raw_bearer, bearer_token="tok")
+    bearer = AsyncHttpTransport(client=raw_bearer, auth=AsyncBearerOnlyPolicy("tok"))
     return AsyncTwoFactorClient(
         client=raw_httpx,
         token_service_base=TOKEN_SERVICE_BASE,
@@ -742,6 +742,7 @@ class TestGetToken:
             "GET",
             _GET_TOKEN_URL,
             headers=_BEARER_AUTH_HEADER,
+            json=None,
             params=None,
         )
 
@@ -758,6 +759,7 @@ class TestGetToken:
             "GET",
             _GET_TOKEN_URL,
             headers=_BEARER_AUTH_HEADER,
+            json=None,
             params=None,
         )
 

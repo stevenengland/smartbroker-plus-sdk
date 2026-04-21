@@ -17,7 +17,14 @@ from smartbroker_plus_api._resources._positions import (
     AsyncPositions,
     Positions,
 )
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
+from smartbroker_plus_api._transport._auth_policy import (
+    ApiKeyBearerPolicy,
+    AsyncApiKeyBearerPolicy,
+)
 from tests.transport.conftest import async_future
 
 
@@ -63,7 +70,7 @@ class _SyncAdapter:
         raw = mock(httpx.Client)
         when(raw).request(...).thenReturn(_make_response(_positions_json()))
         self.resource = Positions(
-            HttpClient(client=raw, api_key="key", bearer_token="tok"),
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
         )
         self.raw_client = raw
 
@@ -96,7 +103,7 @@ class _AsyncAdapter:
             async_future(_make_response(_positions_json())),
         )
         self.resource = AsyncPositions(
-            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok"),
+            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")),
         )
         self.raw_client = raw
 
@@ -246,7 +253,9 @@ class TestPositionsPathSafety:
     )
     def test_rejects_malicious_portfolio_id(self, bad_id: str) -> None:
         raw = mock(httpx.Client)
-        resource = Positions(HttpClient(client=raw, api_key="key", bearer_token="tok"))
+        resource = Positions(
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
+        )
         with pytest.raises(ValueError, match="portfolio_id.*invalid characters"):
             resource.get_positions(bad_id)
 
@@ -256,7 +265,9 @@ class TestPositionsPathSafety:
     )
     def test_rejects_malicious_account_id(self, bad_id: str) -> None:
         raw = mock(httpx.Client)
-        resource = Positions(HttpClient(client=raw, api_key="key", bearer_token="tok"))
+        resource = Positions(
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
+        )
         with pytest.raises(ValueError, match="account_id.*invalid characters"):
             resource.get_positions_for_account("P-1", bad_id)
 

@@ -19,9 +19,13 @@ from smartbroker_plus_api._resources._transactions import (
     AsyncTransactionsResource,
     TransactionsResource,
 )
-from smartbroker_plus_api._transport._bearer_http_client import (
-    AsyncBearerHttpClient,
-    BearerHttpClient,
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
+from smartbroker_plus_api._transport._auth_policy import (
+    AsyncBearerOnlyPolicy,
+    BearerOnlyPolicy,
 )
 from tests.transport.conftest import async_future
 
@@ -69,7 +73,7 @@ class _SyncAdapter:
     def __init__(self) -> None:
         raw = mock(httpx.Client)
         self.raw = raw
-        http = BearerHttpClient(client=raw, bearer_token="tok")
+        http = HttpTransport(client=raw, auth=BearerOnlyPolicy("tok"))
         self.resource = TransactionsResource(http=http, base_url=_BASE_URL)
 
     async def list_pending(self) -> list[Transaction]:
@@ -83,7 +87,7 @@ class _AsyncAdapter:
     def __init__(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         self.raw = raw
-        http = AsyncBearerHttpClient(client=raw, bearer_token="tok")
+        http = AsyncHttpTransport(client=raw, auth=AsyncBearerOnlyPolicy("tok"))
         self.resource = AsyncTransactionsResource(http=http, base_url=_BASE_URL)
 
     async def list_pending(self) -> list[Transaction]:
@@ -118,6 +122,7 @@ class TestListPending:
             "GET",
             _PENDING_URL,
             headers=_AUTH_HEADER,
+            json=None,
             params=None,
         )
 
@@ -211,6 +216,7 @@ class TestGetStatus:
             "GET",
             _STATUS_URL,
             headers=_AUTH_HEADER,
+            json=None,
             params=None,
         )
 

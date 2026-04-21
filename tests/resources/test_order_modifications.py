@@ -25,7 +25,14 @@ from smartbroker_plus_api._resources._order_modifications import (
     AsyncOrderModifications,
     OrderModifications,
 )
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
+from smartbroker_plus_api._transport._auth_policy import (
+    ApiKeyBearerPolicy,
+    AsyncApiKeyBearerPolicy,
+)
 from tests.transport.conftest import async_future
 
 _API_KEY = "key"
@@ -149,7 +156,7 @@ def _sync_resource(
     two_factor: TwoFactorClient | None = None,
 ) -> OrderModifications:
     return OrderModifications(
-        HttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
+        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)),
         two_factor=two_factor,
         bearer_token_source=(lambda: _BEARER) if two_factor else None,
     )
@@ -160,7 +167,7 @@ def _async_resource(
     two_factor: AsyncTwoFactorClient | None = None,
 ) -> AsyncOrderModifications:
     return AsyncOrderModifications(
-        AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
+        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)),
         two_factor=two_factor,
         bearer_token_source=(lambda: _BEARER) if two_factor else None,
     )
@@ -300,7 +307,7 @@ class TestModifyOrder:
         request = _make_modification_request(order)
 
         resource = OrderModifications(
-            HttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER)
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER))
         )
         with pytest.raises(RuntimeError):
             resource.modify_order(_PORTFOLIO, _ORDER_NUMBER, request)
@@ -522,7 +529,9 @@ class TestAsyncModifyOrder:
         request = _make_modification_request(order)
 
         resource = AsyncOrderModifications(
-            AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER)
+            AsyncHttpTransport(
+                client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)
+            )
         )
         with pytest.raises(RuntimeError):
             await resource.modify_order(_PORTFOLIO, _ORDER_NUMBER, request)

@@ -6,7 +6,10 @@ from typing import Optional
 from smartbroker_plus_api._models._common import ApiVersion
 from smartbroker_plus_api._models._tradeability import Tradeability as _Tradeability
 from smartbroker_plus_api._resources._validation import validate_path_segment
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +72,7 @@ class Tradeability:
 
     def __init__(
         self,
-        http: HttpClient,
+        http: HttpTransport,
         api_version: ApiVersion = ApiVersion.V2,
     ) -> None:
         self._http = http
@@ -117,7 +120,7 @@ class AsyncTradeability:
 
     def __init__(
         self,
-        http: AsyncHttpClient,
+        http: AsyncHttpTransport,
         api_version: ApiVersion = ApiVersion.V2,
     ) -> None:
         self._http = http

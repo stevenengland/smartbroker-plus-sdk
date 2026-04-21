@@ -18,7 +18,14 @@ from smartbroker_plus_api._resources._account_transactions import (
     AccountTransactions as AccountTransactionsResource,
     AsyncAccountTransactions as AsyncAccountTransactionsResource,
 )
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
+from smartbroker_plus_api._transport._auth_policy import (
+    ApiKeyBearerPolicy,
+    AsyncApiKeyBearerPolicy,
+)
 from tests.transport.conftest import async_future
 
 
@@ -62,7 +69,7 @@ class _SyncAdapter:
             _make_response(_account_transactions_json()),
         )
         self.resource = AccountTransactionsResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok"),
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
         )
         self.raw_client = raw
 
@@ -86,7 +93,7 @@ class _AsyncAdapter:
             async_future(_make_response(_account_transactions_json())),
         )
         self.resource = AsyncAccountTransactionsResource(
-            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok"),
+            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")),
         )
         self.raw_client = raw
 
@@ -167,16 +174,15 @@ class TestAccountTransactions:
 
 def _make_sync_resource() -> AccountTransactionsResource:
     return AccountTransactionsResource(
-        HttpClient(client=mock(httpx.Client), api_key="key", bearer_token="tok"),
+        HttpTransport(client=mock(httpx.Client), auth=ApiKeyBearerPolicy("key", "tok")),
     )
 
 
 def _make_async_resource() -> AsyncAccountTransactionsResource:
     return AsyncAccountTransactionsResource(
-        AsyncHttpClient(
+        AsyncHttpTransport(
             client=cast(httpx.AsyncClient, mock(httpx.AsyncClient)),
-            api_key="key",
-            bearer_token="tok",
+            auth=AsyncApiKeyBearerPolicy("key", "tok"),
         ),
     )
 

@@ -14,7 +14,10 @@ from smartbroker_plus_api._models._modifications import (
 )
 from smartbroker_plus_api._models._orders import Order
 from smartbroker_plus_api._resources._validation import validate_path_segment
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -102,7 +105,7 @@ class OrderModifications:
 
     def __init__(
         self,
-        http: HttpClient,
+        http: HttpTransport,
         two_factor: Optional[TwoFactorClient] = None,
         bearer_token_source: Optional[Callable[[], str]] = None,
     ) -> None:
@@ -226,7 +229,7 @@ class AsyncOrderModifications:
 
     def __init__(
         self,
-        http: AsyncHttpClient,
+        http: AsyncHttpTransport,
         two_factor: Optional[AsyncTwoFactorClient] = None,
         bearer_token_source: Optional[_AsyncTokenSource] = None,
     ) -> None:

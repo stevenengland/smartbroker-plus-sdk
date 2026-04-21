@@ -8,7 +8,10 @@ from smartbroker_plus_api._resources._orders_common import (
     OrderListFilters,
     build_list_params,
 )
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +30,7 @@ def _list_path(portfolio_id: str, segment: str) -> str:
 class OrdersV2:
     """Sync V2 resource for portfolio order listing with partial execution summaries."""
 
-    def __init__(self, http: HttpClient) -> None:
+    def __init__(self, http: HttpTransport) -> None:
         self._http = http
 
     def get_open_orders(
@@ -100,7 +103,7 @@ class OrdersV2:
 class AsyncOrdersV2:
     """Async V2 resource for portfolio order listing with partial execution summaries."""
 
-    def __init__(self, http: AsyncHttpClient) -> None:
+    def __init__(self, http: AsyncHttpTransport) -> None:
         self._http = http
 
     async def get_open_orders(

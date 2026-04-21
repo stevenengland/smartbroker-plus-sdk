@@ -20,7 +20,10 @@ from smartbroker_plus_api._resources._orders_common import (
     OrderListFilters as OrderListFilters,
     build_list_params,
 )
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -146,7 +149,7 @@ class Orders:
 
     def __init__(
         self,
-        http: HttpClient,
+        http: HttpTransport,
         two_factor: Optional[TwoFactorClient] = None,
         bearer_token_source: Optional[Callable[[], str]] = None,
     ) -> None:
@@ -469,7 +472,7 @@ class AsyncOrders:
 
     def __init__(
         self,
-        http: AsyncHttpClient,
+        http: AsyncHttpTransport,
         two_factor: Optional[AsyncTwoFactorClient] = None,
         bearer_token_source: Optional[_AsyncTokenSource] = None,
     ) -> None:

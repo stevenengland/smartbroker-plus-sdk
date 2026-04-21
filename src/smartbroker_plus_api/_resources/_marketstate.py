@@ -4,7 +4,10 @@ import logging
 
 from smartbroker_plus_api._models._marketstate import Marketstate as MarketstateModel
 from smartbroker_plus_api._resources._validation import validate_path_segment
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -19,7 +22,7 @@ def _validate_isin(isin: str) -> None:
 class Marketstate:
     """Sync resource for the Marketstate API endpoints."""
 
-    def __init__(self, http: HttpClient) -> None:
+    def __init__(self, http: HttpTransport) -> None:
         self._http = http
 
     def get_crypto_prices(self, isin: str) -> MarketstateModel:
@@ -46,7 +49,7 @@ class Marketstate:
 class AsyncMarketstate:
     """Async resource for the Marketstate API endpoints."""
 
-    def __init__(self, http: AsyncHttpClient) -> None:
+    def __init__(self, http: AsyncHttpTransport) -> None:
         self._http = http
 
     async def get_crypto_prices(self, isin: str) -> MarketstateModel:
