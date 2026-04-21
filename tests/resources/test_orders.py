@@ -42,7 +42,14 @@ from smartbroker_plus_api._resources._orders import (
     Orders as OrdersResource,
     _mask_id,
 )
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
+from smartbroker_plus_api._transport._auth_policy import (
+    ApiKeyBearerPolicy,
+    AsyncApiKeyBearerPolicy,
+)
 from tests.transport.conftest import async_future
 
 _API_KEY = "key"
@@ -240,7 +247,7 @@ def _sync_create_resource(
     two_fa: TwoFactorClient,
 ) -> OrdersResource:
     return OrdersResource(
-        HttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
+        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)),
         two_factor=two_fa,
         bearer_token_source=lambda: _BEARER,
     )
@@ -252,7 +259,7 @@ def _async_create_resource(
     bearer_token_source=None,  # noqa: WPS110
 ) -> AsyncOrders:
     return AsyncOrders(
-        AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
+        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)),
         two_factor=two_fa,
         bearer_token_source=bearer_token_source or (lambda: _BEARER),
     )
@@ -273,7 +280,7 @@ class TestOrdersCalculate:
         ).thenReturn(_make_response(_calculation_response_json()))
 
         resource = OrdersResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok")
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
         )
         resource.calculate_order("P-1", _basic_order_request())
 
@@ -288,7 +295,7 @@ class TestOrdersCalculate:
     def test_calculate_order_returns_typed_model(self) -> None:
         raw = mock(httpx.Client)
         when(raw).request(...).thenReturn(_make_response(_calculation_response_json()))
-        http = HttpClient(client=raw, api_key="key", bearer_token="tok")
+        http = HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
 
         result = OrdersResource(http).calculate_order("P-1", _basic_order_request())
         assert isinstance(result, CalculationResponse)
@@ -306,7 +313,7 @@ class TestOrdersCalculate:
         ).thenReturn(_make_response(_calculation_realtime_response_json()))
 
         resource = OrdersResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok")
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
         )
         resource.calculate_realtime_order("P-1", _realtime_order_request())
 
@@ -323,7 +330,7 @@ class TestOrdersCalculate:
         when(raw).request(...).thenReturn(
             _make_response(_calculation_realtime_response_json())
         )
-        http = HttpClient(client=raw, api_key="key", bearer_token="tok")
+        http = HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
 
         result = OrdersResource(http).calculate_realtime_order(
             "P-1",
@@ -343,7 +350,7 @@ class TestOrdersCalculate:
         ).thenReturn(async_future(_make_response(_calculation_response_json())))
 
         resource = AsyncOrders(
-            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok"))
         )
         await resource.calculate_order("P-1", _basic_order_request())
 
@@ -360,7 +367,9 @@ class TestOrdersCalculate:
         when(raw).request(...).thenReturn(
             async_future(_make_response(_calculation_response_json()))
         )
-        http = AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+        http = AsyncHttpTransport(
+            client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")
+        )
 
         result = await AsyncOrders(http).calculate_order(
             "P-1",
@@ -382,7 +391,7 @@ class TestOrdersCalculate:
         )
 
         resource = AsyncOrders(
-            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok"))
         )
         await resource.calculate_realtime_order("P-1", _realtime_order_request())
 
@@ -399,7 +408,9 @@ class TestOrdersCalculate:
         when(raw).request(...).thenReturn(
             async_future(_make_response(_calculation_realtime_response_json()))
         )
-        http = AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+        http = AsyncHttpTransport(
+            client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")
+        )
 
         result = await AsyncOrders(http).calculate_realtime_order(
             "P-1",
@@ -693,8 +704,8 @@ class TestCreateOrderSyncErrors:
         has_two_factor: bool,
     ) -> None:
         resource = OrdersResource(
-            HttpClient(
-                client=mock(httpx.Client), api_key=_API_KEY, bearer_token=_BEARER
+            HttpTransport(
+                client=mock(httpx.Client), auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)
             ),
             two_factor=mock(TwoFactorClient) if has_two_factor else None,
             bearer_token_source=(lambda: _BEARER) if has_bearer_source else None,
@@ -776,7 +787,9 @@ class TestCreateOrderAsyncErrors:
     ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         resource = AsyncOrders(
-            AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
+            AsyncHttpTransport(
+                client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)
+            ),
             two_factor=mock(AsyncTwoFactorClient) if has_two_factor else None,
             bearer_token_source=(lambda: _BEARER) if has_bearer_source else None,
         )
@@ -849,8 +862,8 @@ class TestCancelOrder:
         self, has_bearer_source: bool, has_two_factor: bool
     ) -> None:
         resource = OrdersResource(
-            HttpClient(
-                client=mock(httpx.Client), api_key=_API_KEY, bearer_token=_BEARER
+            HttpTransport(
+                client=mock(httpx.Client), auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)
             ),
             two_factor=mock(TwoFactorClient) if has_two_factor else None,
             bearer_token_source=(lambda: _BEARER) if has_bearer_source else None,
@@ -955,7 +968,9 @@ class TestCancelOrder:
     ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         resource = AsyncOrders(
-            AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
+            AsyncHttpTransport(
+                client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)
+            ),
             two_factor=mock(AsyncTwoFactorClient) if has_two_factor else None,
             bearer_token_source=(lambda: _BEARER) if has_bearer_source else None,
         )
@@ -1027,13 +1042,13 @@ def _default_headers() -> dict[str, str]:
 
 def _sync_resource(raw: httpx.Client) -> OrdersResource:
     return OrdersResource(
-        HttpClient(client=raw, api_key="key", bearer_token="tok"),
+        HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
     )
 
 
 def _async_resource(raw: httpx.AsyncClient) -> AsyncOrders:
     return AsyncOrders(
-        AsyncHttpClient(client=raw, api_key="key", bearer_token="tok"),
+        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")),
     )
 
 

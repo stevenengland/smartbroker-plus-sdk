@@ -17,7 +17,14 @@ from smartbroker_plus_api._resources._tradeability import (
     AsyncTradeability,
     Tradeability as TradeabilityResource,
 )
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
+from smartbroker_plus_api._transport._auth_policy import (
+    ApiKeyBearerPolicy,
+    AsyncApiKeyBearerPolicy,
+)
 from tests.transport.conftest import async_future
 
 
@@ -78,7 +85,7 @@ class TestTradeabilitySync:
         ).thenReturn(_make_response(_tradeability_json()))
 
         resource = TradeabilityResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok")
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
         )
         resource.check_tradeability("P-1", "US67066G1040")
 
@@ -102,7 +109,7 @@ class TestTradeabilitySync:
         when(raw).request(...).thenReturn(_make_response(_tradeability_json()))
 
         resource = TradeabilityResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok")
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
         )
         resource.check_tradeability("P-1", "US67066G1040", check_portfolio=flag)
 
@@ -117,7 +124,7 @@ class TestTradeabilitySync:
     def test_check_tradeability_returns_typed_model(self) -> None:
         raw = mock(httpx.Client)
         when(raw).request(...).thenReturn(_make_response(_tradeability_json()))
-        http = HttpClient(client=raw, api_key="key", bearer_token="tok")
+        http = HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
 
         result = TradeabilityResource(http).check_tradeability("P-1", "US67066G1040")
 
@@ -138,7 +145,7 @@ class TestTradeabilitySync:
         ).thenReturn(_make_response(_tradeability_json()))
 
         resource = TradeabilityResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok")
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
         )
         resource.check_tradeability("P-1", "US67066G1040", account_id="ACC-99")
 
@@ -155,7 +162,7 @@ class TestTradeabilitySync:
         when(raw).request(...).thenReturn(_make_response(_tradeability_json()))
 
         resource = TradeabilityResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok")
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
         )
         resource.check_tradeability(
             "P-1", "US67066G1040", account_id="ACC-99", check_portfolio=True
@@ -180,7 +187,7 @@ class TestTradeabilitySync:
         ).thenReturn(_make_response(_tradeability_json()))
 
         resource = TradeabilityResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok")
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
         )
         resource.check_tradeability("P-1", "US67066G1040", api_version=ApiVersion.V1)
 
@@ -200,7 +207,7 @@ class TestTradeabilitySync:
     def test_returns_typed_model(self, api_version: ApiVersion | None) -> None:
         raw = mock(httpx.Client)
         when(raw).request(...).thenReturn(_make_response(_tradeability_json()))
-        http = HttpClient(client=raw, api_key="key", bearer_token="tok")
+        http = HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
 
         result = TradeabilityResource(http).check_tradeability(
             "P-1", "US67066G1040", api_version=api_version
@@ -220,7 +227,7 @@ class TestTradeabilitySync:
         ).thenReturn(_make_response(_tradeability_json()))
 
         resource = TradeabilityResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok"),
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
             api_version=ApiVersion.V1,
         )
         resource.check_tradeability("P-1", "US67066G1040")
@@ -236,7 +243,7 @@ class TestTradeabilitySync:
     def test_v1_with_account_id_raises(self) -> None:
         raw = mock(httpx.Client)
         resource = TradeabilityResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok")
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
         )
         with pytest.raises(ValueError, match="not available in V1"):
             resource.check_tradeability(
@@ -269,7 +276,7 @@ class TestTradeabilitySync:
         when(raw).request(...).thenReturn(_make_response(_tradeability_json()))
 
         resource = TradeabilityResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok"),
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
             api_version=resource_version,
         )
         resource.check_tradeability("P-1", "US67066G1040", api_version=per_call_version)
@@ -285,7 +292,7 @@ class TestTradeabilitySync:
     def test_resource_default_v1_with_account_id_raises(self) -> None:
         raw = mock(httpx.Client)
         resource = TradeabilityResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok"),
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
             api_version=ApiVersion.V1,
         )
         with pytest.raises(ValueError, match="not available in V1"):
@@ -307,7 +314,7 @@ class TestTradeabilityAsync:
         ).thenReturn(async_future(_make_response(_tradeability_json())))
 
         resource = AsyncTradeability(
-            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok"))
         )
         await resource.check_tradeability("P-1", "US67066G1040")
 
@@ -324,7 +331,9 @@ class TestTradeabilityAsync:
         when(raw).request(...).thenReturn(
             async_future(_make_response(_tradeability_json()))
         )
-        http = AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+        http = AsyncHttpTransport(
+            client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")
+        )
         result = await AsyncTradeability(http).check_tradeability("P-1", "US67066G1040")
 
         assert isinstance(result, Tradeability)
@@ -344,7 +353,7 @@ class TestTradeabilityAsync:
         )
 
         resource = AsyncTradeability(
-            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok"))
         )
         await resource.check_tradeability("P-1", "US67066G1040", check_portfolio=flag)
 
@@ -367,7 +376,7 @@ class TestTradeabilityAsync:
         ).thenReturn(async_future(_make_response(_tradeability_json())))
 
         resource = AsyncTradeability(
-            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok"))
         )
         await resource.check_tradeability("P-1", "US67066G1040", account_id="ACC-99")
 
@@ -386,7 +395,7 @@ class TestTradeabilityAsync:
         )
 
         resource = AsyncTradeability(
-            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok"))
         )
         await resource.check_tradeability(
             "P-1", "US67066G1040", account_id="ACC-99", check_portfolio=True
@@ -411,7 +420,7 @@ class TestTradeabilityAsync:
         ).thenReturn(async_future(_make_response(_tradeability_json())))
 
         resource = AsyncTradeability(
-            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok"))
         )
         await resource.check_tradeability(
             "P-1", "US67066G1040", api_version=ApiVersion.V1
@@ -435,7 +444,9 @@ class TestTradeabilityAsync:
         when(raw).request(...).thenReturn(
             async_future(_make_response(_tradeability_json()))
         )
-        http = AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+        http = AsyncHttpTransport(
+            client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")
+        )
         result = await AsyncTradeability(http).check_tradeability(
             "P-1", "US67066G1040", api_version=api_version
         )
@@ -446,7 +457,7 @@ class TestTradeabilityAsync:
     async def test_v1_with_account_id_raises(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         resource = AsyncTradeability(
-            AsyncHttpClient(client=raw, api_key="key", bearer_token="tok")
+            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok"))
         )
         with pytest.raises(ValueError, match="not available in V1"):
             await resource.check_tradeability(
@@ -467,7 +478,7 @@ class TestTradeabilityPathSafety:
     def test_rejects_malicious_portfolio_id(self, bad_id: str) -> None:
         raw = mock(httpx.Client)
         resource = TradeabilityResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok")
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
         )
         with pytest.raises(ValueError, match="portfolio_id.*invalid characters"):
             resource.check_tradeability(bad_id, "US67066G1040")
@@ -479,7 +490,7 @@ class TestTradeabilityPathSafety:
     def test_rejects_malicious_isin(self, bad_isin: str) -> None:
         raw = mock(httpx.Client)
         resource = TradeabilityResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok")
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
         )
         with pytest.raises(ValueError, match="isin.*invalid characters"):
             resource.check_tradeability("P-1", bad_isin)
@@ -487,7 +498,7 @@ class TestTradeabilityPathSafety:
     def test_rejects_malicious_account_id(self) -> None:
         raw = mock(httpx.Client)
         resource = TradeabilityResource(
-            HttpClient(client=raw, api_key="key", bearer_token="tok")
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
         )
         with pytest.raises(ValueError, match="account_id.*invalid characters"):
             resource.check_tradeability("P-1", "US67066G1040", account_id="../evil")

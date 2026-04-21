@@ -24,9 +24,9 @@ from smartbroker_plus_api._exceptions import (
 from smartbroker_plus_api._models._auth import ApprovalRequiredError, Token, TokenStatus
 from smartbroker_plus_api._resources._validation import validate_path_segment
 from smartbroker_plus_api._transport._urls import absolute_url
-from smartbroker_plus_api._transport._bearer_http_client import (
-    AsyncBearerHttpClient,
-    BearerHttpClient,
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
 )
 
 logger = logging.getLogger(__name__)
@@ -142,7 +142,7 @@ class TwoFactorClient(_TokenServiceBase):
         client: httpx.Client for making HTTP requests.
         token_service_base: Base URL path for the token-service API.
         base_url: Full base URL of the API (used for absolute URL building).
-        bearer_client: Optional BearerHttpClient for new token-service methods.
+        bearer_client: Optional HttpTransport for new token-service methods.
     """
 
     def __init__(
@@ -150,12 +150,12 @@ class TwoFactorClient(_TokenServiceBase):
         client: httpx.Client,
         token_service_base: str,
         base_url: str = "",
-        bearer_client: Optional[BearerHttpClient] = None,
+        bearer_client: Optional[HttpTransport] = None,
     ) -> None:
         super().__init__(token_service_base)
         self._client = client
         self._base_url = base_url
-        self._bearer_client: Optional[BearerHttpClient] = bearer_client
+        self._bearer_client: Optional[HttpTransport] = bearer_client
 
     def create_token(
         self,
@@ -318,7 +318,6 @@ class TwoFactorClient(_TokenServiceBase):
                 "GET",
                 url,
                 response_model=Token,
-                headers=self._headers(bearer_token),
             )
         except NotFoundError:
             return None
@@ -363,7 +362,7 @@ class AsyncTwoFactorClient(_TokenServiceBase):
         client: httpx.AsyncClient for making HTTP requests.
         token_service_base: Base URL path for the token-service API.
         base_url: Full base URL of the API (used for absolute URL building).
-        bearer_client: Optional AsyncBearerHttpClient for new token-service methods.
+        bearer_client: Optional AsyncHttpTransport for new token-service methods.
     """
 
     def __init__(
@@ -371,12 +370,12 @@ class AsyncTwoFactorClient(_TokenServiceBase):
         client: httpx.AsyncClient,
         token_service_base: str,
         base_url: str = "",
-        bearer_client: Optional[AsyncBearerHttpClient] = None,
+        bearer_client: Optional[AsyncHttpTransport] = None,
     ) -> None:
         super().__init__(token_service_base)
         self._client = client
         self._base_url = base_url
-        self._bearer_client: Optional[AsyncBearerHttpClient] = bearer_client
+        self._bearer_client: Optional[AsyncHttpTransport] = bearer_client
 
     async def create_token(
         self,
@@ -539,7 +538,6 @@ class AsyncTwoFactorClient(_TokenServiceBase):
                 "GET",
                 url,
                 response_model=Token,
-                headers=self._headers(bearer_token),
             )
         except NotFoundError:
             return None

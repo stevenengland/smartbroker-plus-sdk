@@ -5,9 +5,9 @@ import logging
 from smartbroker_plus_api._models._transactions import Transaction, TransactionStatus
 from smartbroker_plus_api._resources._validation import validate_path_segment
 from smartbroker_plus_api._transport._urls import absolute_url
-from smartbroker_plus_api._transport._bearer_http_client import (
-    AsyncBearerHttpClient,
-    BearerHttpClient,
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
 )
 
 logger = logging.getLogger(__name__)
@@ -32,7 +32,7 @@ def _status_url(base_url: str, transaction_id: str) -> str:
 class TransactionsResource:
     """Sync resource for the transaction-service API."""
 
-    def __init__(self, http: BearerHttpClient, base_url: str) -> None:
+    def __init__(self, http: HttpTransport, base_url: str) -> None:
         self._http = http
         self._base_url = base_url
 
@@ -76,7 +76,7 @@ class TransactionsResource:
 class AsyncTransactionsResource:
     """Async resource for the transaction-service API."""
 
-    def __init__(self, http: AsyncBearerHttpClient, base_url: str) -> None:
+    def __init__(self, http: AsyncHttpTransport, base_url: str) -> None:
         self._http = http
         self._base_url = base_url
 

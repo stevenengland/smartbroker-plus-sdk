@@ -19,7 +19,14 @@ from smartbroker_plus_api import (
     SortDirection,
 )
 from smartbroker_plus_api._resources._orders_v2 import AsyncOrdersV2, OrdersV2
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
+from smartbroker_plus_api._transport._auth_policy import (
+    ApiKeyBearerPolicy,
+    AsyncApiKeyBearerPolicy,
+)
 from tests.transport.conftest import async_future
 
 _API_KEY = "key"
@@ -80,12 +87,14 @@ def _default_headers() -> dict[str, str]:
 
 
 def _sync_resource(raw: httpx.Client) -> OrdersV2:
-    return OrdersV2(HttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER))
+    return OrdersV2(
+        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER))
+    )
 
 
 def _async_resource(raw: httpx.AsyncClient) -> AsyncOrdersV2:
     return AsyncOrdersV2(
-        AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER)
+        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER))
     )
 
 

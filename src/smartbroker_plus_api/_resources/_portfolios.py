@@ -3,7 +3,10 @@
 import logging
 
 from smartbroker_plus_api._models._portfolios import Portfolio
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -13,7 +16,7 @@ _PATH = "/v1/portfolios"
 class Portfolios:
     """Sync resource for the Portfolios API endpoint."""
 
-    def __init__(self, http: HttpClient) -> None:
+    def __init__(self, http: HttpTransport) -> None:
         self._http = http
 
     def get_portfolios(self) -> list[Portfolio]:
@@ -33,7 +36,7 @@ class Portfolios:
 class AsyncPortfolios:
     """Async resource for the Portfolios API endpoint."""
 
-    def __init__(self, http: AsyncHttpClient) -> None:
+    def __init__(self, http: AsyncHttpTransport) -> None:
         self._http = http
 
     async def get_portfolios(self) -> list[Portfolio]:

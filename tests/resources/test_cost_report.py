@@ -11,7 +11,14 @@ from mockito import mock, verify, when
 
 from smartbroker_plus_api import CostReport, CostReportPositionType, InstrumentType
 from smartbroker_plus_api._resources._cost_report import AsyncCostReports, CostReports
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
+from smartbroker_plus_api._transport._auth_policy import (
+    ApiKeyBearerPolicy,
+    AsyncApiKeyBearerPolicy,
+)
 from tests.transport.conftest import async_future
 
 _API_KEY = "key"
@@ -77,7 +84,7 @@ class _SyncAdapter:
         raw = mock(httpx.Client)
         when(raw).request(...).thenReturn(_make_response(_cost_report_json()))
         self.resource = CostReports(
-            HttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)),
         )
         self.raw_client = raw
 
@@ -96,7 +103,9 @@ class _AsyncAdapter:
             async_future(_make_response(_cost_report_json())),
         )
         self.resource = AsyncCostReports(
-            AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER),
+            AsyncHttpTransport(
+                client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)
+            ),
         )
         self.raw_client = raw
 
@@ -162,7 +171,7 @@ class TestCostReportPathSafety:
     ) -> None:
         raw = mock(httpx.Client)
         resource = CostReports(
-            HttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER)
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER))
         )
         with pytest.raises(ValueError, match=match_pattern):
             resource.get_cost_estimation(portfolio_id, exante_request_id)
@@ -178,7 +187,9 @@ class TestCostReportPathSafety:
     ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         resource = AsyncCostReports(
-            AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER)
+            AsyncHttpTransport(
+                client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)
+            )
         )
         with pytest.raises(ValueError, match=match_pattern):
             await resource.get_cost_estimation(portfolio_id, exante_request_id)
@@ -187,6 +198,6 @@ class TestCostReportPathSafety:
 def test_get_cost_estimation_is_coroutine() -> None:
     raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
     resource = AsyncCostReports(
-        AsyncHttpClient(client=raw, api_key=_API_KEY, bearer_token=_BEARER)
+        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER))
     )
     assert inspect.iscoroutinefunction(resource.get_cost_estimation)

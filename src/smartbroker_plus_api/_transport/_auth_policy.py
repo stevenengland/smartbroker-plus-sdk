@@ -1,0 +1,161 @@
+"""Authentication policy protocols and implementations for HTTP transport."""
+
+import inspect
+from collections.abc import Awaitable, MutableMapping
+from typing import Callable, Protocol, Union
+
+BearerTokenSource = Union[str, Callable[[], str]]
+
+_AUTH_HEADER = "Authorization"
+
+_AsyncTokenResult = Union[str, Awaitable[str]]
+AsyncBearerTokenSource = Union[str, Callable[[], _AsyncTokenResult]]
+
+
+def _resolve_token(source: BearerTokenSource) -> str:
+    """Resolve a bearer token from a static string or callable.
+
+    Args:
+        source: Either a raw token string or a callable returning one.
+
+    Returns:
+        The resolved token string.
+    """
+    if callable(source):
+        return source()
+    return source
+
+
+async def _resolve_token_async(source: AsyncBearerTokenSource) -> str:
+    """Resolve a bearer token, awaiting the result if it is a coroutine.
+
+    Args:
+        source: A raw token string, a sync callable, or an async callable.
+
+    Returns:
+        The resolved token string.
+    """
+    if callable(source):
+        called = source()
+        if inspect.isawaitable(called):
+            return await called
+        return called
+    return source
+
+
+class AuthPolicy(Protocol):
+    """Augments outbound request headers with authentication credentials."""
+
+    def apply(self, headers: MutableMapping[str, str]) -> None:
+        """Inject auth headers into the given mapping.
+
+        Args:
+            headers: Mutable header mapping to inject credentials into.
+        """
+
+
+class AsyncAuthPolicy(Protocol):
+    """Async variant of AuthPolicy for coroutine-based token sources."""
+
+    async def apply(self, headers: MutableMapping[str, str]) -> None:
+        """Inject auth headers asynchronously into the given mapping.
+
+        Args:
+            headers: Mutable header mapping to inject credentials into.
+        """
+
+
+class ApiKeyBearerPolicy:
+    """Adds Authorization (Bearer) and X-API-KEY headers.
+
+    Used for the main B2B API which requires both headers.
+    """
+
+    def __init__(self, api_key: str, bearer_source: BearerTokenSource) -> None:
+        self._api_key = api_key
+        self._bearer_source = bearer_source
+
+    def apply(self, headers: MutableMapping[str, str]) -> None:
+        """Inject Authorization and X-API-KEY headers.
+
+        Args:
+            headers: Mutable header mapping to inject credentials into.
+        """
+        token = _resolve_token(self._bearer_source)
+        headers[_AUTH_HEADER] = f"Bearer {token}"
+        headers["X-API-KEY"] = self._api_key
+
+
+class BearerOnlyPolicy:
+    """Adds Authorization (Bearer) header only.
+
+    Used for auxiliary services that do not accept the X-API-KEY header.
+    """
+
+    def __init__(self, bearer_source: BearerTokenSource) -> None:
+        self._bearer_source = bearer_source
+
+    def apply(self, headers: MutableMapping[str, str]) -> None:
+        """Inject Authorization header only.
+
+        Args:
+            headers: Mutable header mapping to inject credentials into.
+        """
+        token = _resolve_token(self._bearer_source)
+        headers[_AUTH_HEADER] = f"Bearer {token}"
+
+
+class AsyncApiKeyBearerPolicy:
+    """Async variant of ApiKeyBearerPolicy."""
+
+    def __init__(self, api_key: str, bearer_source: AsyncBearerTokenSource) -> None:
+        self._api_key = api_key
+        self._bearer_source = bearer_source
+
+    async def apply(self, headers: MutableMapping[str, str]) -> None:
+        """Inject Authorization and X-API-KEY headers asynchronously.
+
+        Args:
+            headers: Mutable header mapping to inject credentials into.
+        """
+        token = await _resolve_token_async(self._bearer_source)
+        headers[_AUTH_HEADER] = f"Bearer {token}"
+        headers["X-API-KEY"] = self._api_key
+
+
+class AsyncBearerOnlyPolicy:
+    """Async variant of BearerOnlyPolicy."""
+
+    def __init__(self, bearer_source: AsyncBearerTokenSource) -> None:
+        self._bearer_source = bearer_source
+
+    async def apply(self, headers: MutableMapping[str, str]) -> None:
+        """Inject Authorization header only, asynchronously.
+
+        Args:
+            headers: Mutable header mapping to inject credentials into.
+        """
+        token = await _resolve_token_async(self._bearer_source)
+        headers[_AUTH_HEADER] = f"Bearer {token}"
+
+
+class NoAuthPolicy:
+    """No-op auth policy for unauthenticated endpoints."""
+
+    def apply(self, headers: MutableMapping[str, str]) -> None:
+        """Apply no authentication headers.
+
+        Args:
+            headers: Mutable header mapping (unchanged).
+        """
+
+
+class AsyncNoAuthPolicy:
+    """Async no-op auth policy for unauthenticated endpoints."""
+
+    async def apply(self, headers: MutableMapping[str, str]) -> None:
+        """Apply no authentication headers asynchronously.
+
+        Args:
+            headers: Mutable header mapping (unchanged).
+        """

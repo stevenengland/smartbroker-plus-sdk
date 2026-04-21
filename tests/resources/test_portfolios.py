@@ -13,7 +13,14 @@ from smartbroker_plus_api._resources._portfolios import (
     AsyncPortfolios,
     Portfolios,
 )
-from smartbroker_plus_api._transport._http_client import AsyncHttpClient, HttpClient
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
+from smartbroker_plus_api._transport._auth_policy import (
+    ApiKeyBearerPolicy,
+    AsyncApiKeyBearerPolicy,
+)
 from tests.transport.conftest import async_future
 
 
@@ -45,7 +52,7 @@ class TestPortfoliosSync:
         )
         when(raw_client).request(...).thenReturn(response)
 
-        http = HttpClient(client=raw_client, api_key="key", bearer_token="tok")
+        http = HttpTransport(client=raw_client, auth=ApiKeyBearerPolicy("key", "tok"))
         portfolios = Portfolios(http)
         result = portfolios.get_portfolios()
 
@@ -69,7 +76,7 @@ class TestPortfoliosSync:
             params=None,
         ).thenReturn(response)
 
-        http = HttpClient(client=raw_client, api_key="key", bearer_token="tok")
+        http = HttpTransport(client=raw_client, auth=ApiKeyBearerPolicy("key", "tok"))
         portfolios = Portfolios(http)
         portfolios.get_portfolios()
 
@@ -90,7 +97,7 @@ class TestPortfoliosSync:
         )
         when(raw_client).request(...).thenReturn(response)
 
-        http = HttpClient(client=raw_client, api_key="key", bearer_token="tok")
+        http = HttpTransport(client=raw_client, auth=ApiKeyBearerPolicy("key", "tok"))
         portfolios = Portfolios(http)
 
         assert portfolios.get_portfolios() == []
@@ -109,7 +116,7 @@ class TestPortfoliosSync:
         )
         when(raw_client).request(...).thenReturn(response)
 
-        http = HttpClient(client=raw_client, api_key="key", bearer_token="tok")
+        http = HttpTransport(client=raw_client, auth=ApiKeyBearerPolicy("key", "tok"))
         portfolios = Portfolios(http)
         result = portfolios.get_portfolios()
 
@@ -130,10 +137,12 @@ class TestPortfoliosAsync:
         )
         when(raw_client).request(...).thenReturn(async_future(response))
 
-        http = AsyncHttpClient(
+        http = AsyncHttpTransport(
             client=raw_client,
-            api_key="key",
-            bearer_token="tok",
+            auth=AsyncApiKeyBearerPolicy(
+                "key",
+                "tok",
+            ),
         )
         portfolios = AsyncPortfolios(http)
         result = await portfolios.get_portfolios()
@@ -151,10 +160,12 @@ class TestPortfoliosAsync:
         )
         when(raw_client).request(...).thenReturn(async_future(response))
 
-        http = AsyncHttpClient(
+        http = AsyncHttpTransport(
             client=raw_client,
-            api_key="key",
-            bearer_token="tok",
+            auth=AsyncApiKeyBearerPolicy(
+                "key",
+                "tok",
+            ),
         )
         portfolios = AsyncPortfolios(http)
 
