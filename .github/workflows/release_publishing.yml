@@ -128,10 +128,11 @@ jobs:
           name: dist
           path: dist/
 
-      - name: Publish distribution to Test PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          repository-url: https://test.pypi.org/legacy/
+      # Cannot be published yet. ToDo: Revisit to publish later
+      # - name: Publish distribution to Test PyPI
+      #   uses: pypa/gh-action-pypi-publish@release/v1
+      #   with:
+      #     repository-url: https://test.pypi.org/legacy/
 
   pypi_publish:
     name: Upload release to PyPI
@@ -146,9 +147,10 @@ jobs:
         with:
           name: dist
           path: dist/
-
-      - name: Publish distribution to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+  
+      # Cannot be published yet. ToDo: Revisit to publish later
+      # - name: Publish distribution to PyPI
+      #   uses: pypa/gh-action-pypi-publish@release/v1
 
   release-notes:
     name: Create release notes
