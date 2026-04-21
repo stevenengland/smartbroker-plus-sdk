@@ -29,7 +29,6 @@ def main() -> int:
     _clean()
 
     steps = [
-        [sys.executable, "-m", "pip", "install", "build", "twine"],
         [sys.executable, "-m", "build"],
         [sys.executable, "-m", "twine", "check", "dist/*"],
     ]
