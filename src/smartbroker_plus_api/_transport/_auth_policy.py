@@ -137,3 +137,25 @@ class AsyncBearerOnlyPolicy:
         """
         token = await _resolve_token_async(self._bearer_source)
         headers[_AUTH_HEADER] = f"Bearer {token}"
+
+
+class NoAuthPolicy:
+    """No-op auth policy for unauthenticated endpoints."""
+
+    def apply(self, headers: MutableMapping[str, str]) -> None:
+        """Apply no authentication headers.
+
+        Args:
+            headers: Mutable header mapping (unchanged).
+        """
+
+
+class AsyncNoAuthPolicy:
+    """Async no-op auth policy for unauthenticated endpoints."""
+
+    async def apply(self, headers: MutableMapping[str, str]) -> None:
+        """Apply no authentication headers asynchronously.
+
+        Args:
+            headers: Mutable header mapping (unchanged).
+        """

@@ -17,6 +17,17 @@ _FORBIDDEN_IMPORT_MODULES = {
     "smartbroker_plus_api._transport._bearer_http_client",
 }
 
+_DELETED_CLASS_NAMES = frozenset(
+    {
+        "HttpClient",
+        "AsyncHttpClient",
+        "BearerHttpClient",
+        "AsyncBearerHttpClient",
+        "RetryHttpClient",
+        "AsyncRetryHttpClient",
+    }
+)
+
 
 def _iter_python_files() -> list[pathlib.Path]:
     return list(_SRC_ROOT.rglob("*.py"))
@@ -32,6 +43,10 @@ def _names_from_node(node: ast.AST) -> list[str]:
 
 def _collect_imports(tree: ast.AST) -> list[str]:
     return [name for node in ast.walk(tree) for name in _names_from_node(node)]
+
+
+def _collect_class_names(tree: ast.AST) -> list[str]:
+    return [node.name for node in ast.walk(tree) if isinstance(node, ast.ClassDef)]
 
 
 class TestDeletedFilesRemoved:
@@ -54,4 +69,20 @@ class TestNoImportsFromDeletedModules:
                     violations.append(f"{py_file}: imports {module}")
         assert not violations, "\n".join(
             ["Found imports from deleted transport modules:", *violations],
+        )
+
+
+class TestNoDeletedSymbols:
+    def test_no_stale_class_aliases(self) -> None:
+        violations: list[str] = []
+        for py_file in _iter_python_files():
+            try:
+                tree = ast.parse(py_file.read_text())
+            except SyntaxError:
+                continue
+            for name in _collect_class_names(tree):
+                if name in _DELETED_CLASS_NAMES:
+                    violations.append(f"{py_file}: defines class '{name}'")
+        assert not violations, "\n".join(
+            ["Found stale deleted class names:", *violations]
         )

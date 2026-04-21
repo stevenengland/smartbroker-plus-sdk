@@ -3,7 +3,8 @@
 import asyncio
 import logging
 import time
-from typing import Optional
+from collections.abc import Awaitable, Callable
+from typing import Optional, TypeVar
 
 import httpx
 
@@ -26,6 +27,7 @@ _LOG_RETRY = "Retry %d/%d after %.1fs for %s %s (%s)"
 
 _RETRYABLE_EXCEPTIONS = (ServerError, httpx.ConnectError, httpx.TimeoutException)
 _SAFE_METHODS = frozenset(("GET", "HEAD", "OPTIONS"))
+_Ret = TypeVar("_Ret")
 
 
 def _backoff_delay(policy: RetryPolicy, attempt: int) -> float:
@@ -88,13 +90,17 @@ class HttpTransport:
                 query_params=query_params,
                 headers=headers,
             )
-        return self._retry(
+        return self._run_with_retry(
             method,
             path,
-            response_model=response_model,
-            json_body=json_body,
-            query_params=query_params,
-            headers=headers,
+            lambda: self._attempt(
+                method,
+                path,
+                response_model=response_model,
+                json_body=json_body,
+                query_params=query_params,
+                headers=headers,
+            ),
         )
 
     def request_list(
@@ -130,12 +136,16 @@ class HttpTransport:
                 query_params=query_params,
                 headers=headers,
             )
-        return self._retry_list(
+        return self._run_with_retry(
             method,
             path,
-            response_model=response_model,
-            query_params=query_params,
-            headers=headers,
+            lambda: self._attempt_list(
+                method,
+                path,
+                response_model=response_model,
+                query_params=query_params,
+                headers=headers,
+            ),
         )
 
     def request_void(
@@ -155,14 +165,12 @@ class HttpTransport:
         Raises:
             SmartbrokerApiError: On any HTTP error response.
         """
-        logger.debug(_LOG_REQUEST, method, path)
-        merged = self._build_headers(headers)
-        response = self._client.request(
-            method, path, headers=merged, json=None, params=None
+        if method not in _SAFE_METHODS:
+            self._attempt_void(method, path, headers=headers)
+            return
+        self._run_with_retry(
+            method, path, lambda: self._attempt_void(method, path, headers=headers)
         )
-        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
-        if response.is_error:
-            raise_for_error_response(response)
 
     def _build_headers(self, extra: Optional[dict[str, str]]) -> dict[str, str]:
         headers: dict[str, str] = dict(extra or {})
@@ -208,64 +216,27 @@ class HttpTransport:
             raise_for_error_response(response)
         return deserialize_list(response, response_model)
 
-    def _retry(  # noqa: WPS211
+    def _attempt_void(
         self,
         method: str,
         path: str,
         *,
-        response_model: type[ModelT],
-        json_body: Optional[object],
-        query_params: QueryParams,
         headers: Optional[dict[str, str]],
-    ) -> ModelT:
-        last_exc: Exception | None = None
-        for attempt in range(self._retry_policy.max_retries + 1):
-            try:
-                return self._attempt(
-                    method,
-                    path,
-                    response_model=response_model,
-                    json_body=json_body,
-                    query_params=query_params,
-                    headers=headers,
-                )
-            except _RETRYABLE_EXCEPTIONS as exc:
-                last_exc = exc
-                if attempt < self._retry_policy.max_retries:
-                    delay = _backoff_delay(self._retry_policy, attempt)
-                    logger.warning(
-                        _LOG_RETRY,
-                        attempt + 1,
-                        self._retry_policy.max_retries,
-                        delay,
-                        method,
-                        path,
-                        type(exc).__name__,
-                    )
-                    time.sleep(delay)
-        raise RetryExhaustedError(
-            f"All {self._retry_policy.max_retries} retries exhausted"
-        ) from last_exc
+    ) -> None:
+        logger.debug(_LOG_REQUEST, method, path)
+        merged = self._build_headers(headers)
+        response = self._client.request(
+            method, path, headers=merged, json=None, params=None
+        )
+        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
+        if response.is_error:
+            raise_for_error_response(response)
 
-    def _retry_list(
-        self,
-        method: str,
-        path: str,
-        *,
-        response_model: type[ModelT],
-        query_params: QueryParams,
-        headers: Optional[dict[str, str]],
-    ) -> list[ModelT]:
+    def _run_with_retry(self, method: str, path: str, fn: Callable[[], _Ret]) -> _Ret:
         last_exc: Exception | None = None
         for attempt in range(self._retry_policy.max_retries + 1):
             try:
-                return self._attempt_list(
-                    method,
-                    path,
-                    response_model=response_model,
-                    query_params=query_params,
-                    headers=headers,
-                )
+                return fn()
             except _RETRYABLE_EXCEPTIONS as exc:
                 last_exc = exc
                 if attempt < self._retry_policy.max_retries:
@@ -341,13 +312,17 @@ class AsyncHttpTransport:
                 query_params=query_params,
                 headers=headers,
             )
-        return await self._retry(
+        return await self._arun_with_retry(  # noqa: WPS476
             method,
             path,
-            response_model=response_model,
-            json_body=json_body,
-            query_params=query_params,
-            headers=headers,
+            lambda: self._attempt(
+                method,
+                path,
+                response_model=response_model,
+                json_body=json_body,
+                query_params=query_params,
+                headers=headers,
+            ),
         )
 
     async def request_list(
@@ -383,12 +358,16 @@ class AsyncHttpTransport:
                 query_params=query_params,
                 headers=headers,
             )
-        return await self._retry_list(
+        return await self._arun_with_retry(  # noqa: WPS476
             method,
             path,
-            response_model=response_model,
-            query_params=query_params,
-            headers=headers,
+            lambda: self._attempt_list(
+                method,
+                path,
+                response_model=response_model,
+                query_params=query_params,
+                headers=headers,
+            ),
         )
 
     async def request_void(
@@ -408,14 +387,12 @@ class AsyncHttpTransport:
         Raises:
             SmartbrokerApiError: On any HTTP error response.
         """
-        merged = await self._build_headers(headers)
-        logger.debug(_LOG_REQUEST, method, path)
-        response = await self._client.request(
-            method, path, headers=merged, json=None, params=None
+        if method not in _SAFE_METHODS:
+            await self._attempt_void(method, path, headers=headers)
+            return
+        await self._arun_with_retry(
+            method, path, lambda: self._attempt_void(method, path, headers=headers)
         )
-        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
-        if response.is_error:
-            raise_for_error_response(response)
 
     async def _build_headers(self, extra: Optional[dict[str, str]]) -> dict[str, str]:
         headers: dict[str, str] = dict(extra or {})
@@ -461,64 +438,29 @@ class AsyncHttpTransport:
             raise_for_error_response(response)
         return deserialize_list(response, response_model)
 
-    async def _retry(  # noqa: WPS211
+    async def _attempt_void(
         self,
         method: str,
         path: str,
         *,
-        response_model: type[ModelT],
-        json_body: Optional[object],
-        query_params: QueryParams,
         headers: Optional[dict[str, str]],
-    ) -> ModelT:
-        last_exc: Exception | None = None
-        for attempt in range(self._retry_policy.max_retries + 1):
-            try:
-                return await self._attempt(  # noqa: WPS476
-                    method,
-                    path,
-                    response_model=response_model,
-                    json_body=json_body,
-                    query_params=query_params,
-                    headers=headers,
-                )
-            except _RETRYABLE_EXCEPTIONS as exc:
-                last_exc = exc
-                if attempt < self._retry_policy.max_retries:
-                    delay = _backoff_delay(self._retry_policy, attempt)
-                    logger.warning(
-                        _LOG_RETRY,
-                        attempt + 1,
-                        self._retry_policy.max_retries,
-                        delay,
-                        method,
-                        path,
-                        type(exc).__name__,
-                    )
-                    await asyncio.sleep(delay)  # noqa: WPS476
-        raise RetryExhaustedError(
-            f"All {self._retry_policy.max_retries} retries exhausted"
-        ) from last_exc
+    ) -> None:
+        merged = await self._build_headers(headers)
+        logger.debug(_LOG_REQUEST, method, path)
+        response = await self._client.request(
+            method, path, headers=merged, json=None, params=None
+        )
+        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
+        if response.is_error:
+            raise_for_error_response(response)
 
-    async def _retry_list(
-        self,
-        method: str,
-        path: str,
-        *,
-        response_model: type[ModelT],
-        query_params: QueryParams,
-        headers: Optional[dict[str, str]],
-    ) -> list[ModelT]:
+    async def _arun_with_retry(
+        self, method: str, path: str, fn: Callable[[], Awaitable[_Ret]]
+    ) -> _Ret:
         last_exc: Exception | None = None
         for attempt in range(self._retry_policy.max_retries + 1):
             try:
-                return await self._attempt_list(  # noqa: WPS476
-                    method,
-                    path,
-                    response_model=response_model,
-                    query_params=query_params,
-                    headers=headers,
-                )
+                return await fn()  # noqa: WPS476
             except _RETRYABLE_EXCEPTIONS as exc:
                 last_exc = exc
                 if attempt < self._retry_policy.max_retries:
