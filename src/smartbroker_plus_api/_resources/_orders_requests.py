@@ -1,0 +1,169 @@
+"""Sync-pure request helpers for the Orders resource.
+
+All functions are pure: no I/O, no httpx, no side effects.
+"""
+
+from dataclasses import dataclass
+from datetime import date
+from typing import Optional
+
+from smartbroker_plus_api._models._common import (
+    OrderDirectionFilter,
+    OrderState,
+    OrderStateScope,
+    SortDirection,
+)
+from smartbroker_plus_api._models._orders import (
+    CalculatedOrder,
+    CalculatedRealtimeOrder,
+    OrderRequest,
+    RealtimeOrderRequest,
+)
+from smartbroker_plus_api._resources._validation import (
+    validate_pagination,
+    validate_path_segment,
+)
+
+_PORTFOLIO_ID_LABEL = "portfolio_id"
+
+
+def calculate_basic_path(portfolio_id: str) -> str:
+    """Build the calculate-basic endpoint path."""
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    return f"/v1/portfolios/{portfolio_id}/orders/calculate/basic"
+
+
+def calculate_realtime_path(portfolio_id: str) -> str:
+    """Build the calculate-realtime endpoint path."""
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    return f"/v1/portfolios/{portfolio_id}/orders/calculate/realtime"
+
+
+def create_basic_path(portfolio_id: str) -> str:
+    """Build the create-basic endpoint path."""
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    return f"/v1/portfolios/{portfolio_id}/orders/create/basic"
+
+
+def create_realtime_path(portfolio_id: str) -> str:
+    """Build the create-realtime endpoint path."""
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    return f"/v1/portfolios/{portfolio_id}/orders/create/realtime"
+
+
+def get_order_path(
+    portfolio_id: str,
+    order_number: str,
+    account_id: Optional[str] = None,
+) -> str:
+    """Build the get-order endpoint path."""
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    validate_path_segment(order_number, "order_number")
+    if account_id is not None:
+        validate_path_segment(account_id, "account_id")
+        return (
+            f"/v1/portfolios/{portfolio_id}"
+            f"/account/{account_id}/orders/{order_number}"
+        )
+    return f"/v1/portfolios/{portfolio_id}/orders/{order_number}"
+
+
+def list_orders_path(
+    portfolio_id: str,
+    *,
+    scope: OrderStateScope,
+    account_id: Optional[str] = None,
+    include_partial_executions: bool = False,
+) -> str:
+    """Build the list-orders endpoint path, routing v1/v2 based on parameters."""
+    if include_partial_executions and account_id is not None:
+        raise ValueError(
+            "include_partial_executions=True is not supported with account_id"
+            " (no V2 account-scoped endpoint)"
+        )
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    segment = scope.value
+    if include_partial_executions:
+        return f"/v2/portfolios/{portfolio_id}/orders/{segment}"
+    if account_id is not None:
+        validate_path_segment(account_id, "account_id")
+        return f"/v1/portfolios/{portfolio_id}/account/{account_id}/orders/{segment}"
+    return f"/v1/portfolios/{portfolio_id}/orders/{segment}"
+
+
+def serialize_order_request(request: OrderRequest) -> dict[str, object]:
+    """Serialize an OrderRequest for use as a JSON body."""
+    return request.model_dump(by_alias=True, exclude_none=True)
+
+
+def serialize_realtime_request(request: RealtimeOrderRequest) -> dict[str, object]:
+    """Serialize a RealtimeOrderRequest for use as a JSON body."""
+    return request.model_dump(by_alias=True, exclude_none=True)
+
+
+def serialize_calculated(order_data: CalculatedOrder) -> dict[str, object]:
+    """Wrap a CalculatedOrder in the orderData envelope."""
+    return {"orderData": order_data.model_dump(by_alias=True, exclude_none=True)}
+
+
+def serialize_calculated_realtime(
+    order_data: CalculatedRealtimeOrder,
+    customer_id: Optional[str] = None,
+) -> dict[str, object]:
+    """Wrap a CalculatedRealtimeOrder in the orderData envelope."""
+    body: dict[str, object] = {
+        "orderData": order_data.model_dump(by_alias=True, exclude_none=True),
+    }
+    if customer_id is not None:
+        body["customerId"] = customer_id
+    return body
+
+
+@dataclass(frozen=True)
+class OrderListFilters:
+    """Query parameters for order list endpoints."""
+
+    order_direction: OrderDirectionFilter
+    order_states: Optional[list[OrderState]] = None
+    number: Optional[str] = None
+    isin: Optional[str] = None
+    exchange: Optional[str] = None
+    from_date: Optional[date] = None
+    to_date: Optional[date] = None
+    page_offset: Optional[int] = None
+    page_size: Optional[int] = None
+    sort_direction: Optional[SortDirection] = None
+    sort_columns: Optional[list[str]] = None
+
+    def __post_init__(self) -> None:
+        validate_pagination(self.page_offset, self.page_size)
+
+
+def build_list_params(
+    filters: OrderListFilters,
+) -> dict[str, str | list[str]]:
+    """Serialize an OrderListFilters instance into HTTP query parameters."""
+    query: dict[str, str | list[str]] = {
+        "orderDirection": filters.order_direction.value,
+    }
+    if filters.order_states is not None:
+        query["orderStates"] = [state.value for state in filters.order_states]
+    if filters.number is not None:
+        query["number"] = filters.number
+    if filters.isin is not None:
+        query["isin"] = filters.isin
+    if filters.exchange is not None:
+        query["exchange"] = filters.exchange
+    if filters.from_date is not None:
+        query["from"] = filters.from_date.isoformat()
+    if filters.to_date is not None:
+        query["to"] = filters.to_date.isoformat()
+    if filters.page_offset is not None:
+        query["pageOffset"] = str(filters.page_offset)
+    if filters.page_size is not None:
+        query["pageSize"] = str(filters.page_size)
+    if filters.sort_direction is not None:
+        query["sortDirection"] = filters.sort_direction.value
+    if filters.sort_columns is not None:
+        query["sortColumns"] = filters.sort_columns
+    return query
