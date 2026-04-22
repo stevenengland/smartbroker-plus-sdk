@@ -11,6 +11,7 @@ from smartbroker_plus_api import (
     AsyncSmartbrokerClient,
     OrderDirectionFilter,
     OrderListFilters,
+    OrderStateScope,
     SmartbrokerClient,
 )
 from tests.transport.conftest import async_future
@@ -132,11 +133,15 @@ def _url_matches(expected: str) -> Callable[[object], bool]:
 
 _FACADE_SCENARIOS = [
     pytest.param(
-        lambda c: c.orders.get_open_orders(_PORTFOLIO, _filters()),
+        lambda c: c.orders.list(
+            _PORTFOLIO,
+            scope=OrderStateScope.OPEN,
+            filters=_filters(),
+        ),
         "GET",
         f"/v1/portfolios/{_PORTFOLIO}/orders/open",
         _orders_resp,
-        id="orders-get_open",
+        id="orders-list_open",
     ),
     pytest.param(
         lambda c: c.portfolios.get_portfolios(),
