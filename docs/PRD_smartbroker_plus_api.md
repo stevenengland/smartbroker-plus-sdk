@@ -68,7 +68,7 @@ The SDK is organized into deep modules that group related functionality behind s
 - **`auth/two_factor`** — Manages the full 2FA token lifecycle: create token → poll status until APPROVED (with configurable timeout and interval) → return approved token ID. Also exposes building blocks (`create_token`, `get_token_status`, `refresh_token`, `invalidate_token`) for consumers who need manual control.
 - **`transport/http_client`** — Thin wrapper around `httpx.Client` / `httpx.AsyncClient`. Responsibilities: inject `Authorization` and `X-API-KEY` headers, deserialize responses into Pydantic models, translate HTTP errors to SDK exceptions. Does not contain retry logic.
 - **`transport/retry`** — Configurable retry policy with exponential backoff. Applied to transient failures (HTTP 5xx, connection errors, timeouts). Configurable max retries, base delay, and max delay.
-- **`resources/*`** — One module per API tag. Each resource class takes the transport client as a dependency and exposes methods matching the vendor's `operationId` in snake_case. Example: `orders.calculate_order(portfolio_id, request)`, `portfolios.get_portfolios()`.
+- **`resources/*`** — One module per API tag. Each resource class takes the transport client as a dependency and exposes intent-shaped methods. Example: `orders.list(portfolio_id, scope=..., filters=...)`, `portfolios.get_portfolios()`.
 - **`models/*`** — Pydantic v2 models grouped by domain. Shared enums (OrderDirection, OrderModel, ValidityType, InstrumentType, etc.) live in `models/common`. Each domain file contains all related request/response models.
 - **`exceptions`** — Hierarchy rooted at `SmartbrokerApiError`. Branches: `AuthenticationError` (401), `AuthorizationError` (403), `NotFoundError` (404), `ValidationError` (400/412), `OrderRejectedError`, `InsufficientBalanceError`, `BuyingPowerExceededError`, `ServerError` (5xx), `TwoFactorError` (2FA flow failures), `RetryExhaustedError`.
 
@@ -149,7 +149,7 @@ This phase delivers the minimum viable SDK for the core use case: authenticate, 
 | **1.11** | `models/tradeability` | Tradeability, TradeableExchanges, Exchange, AssetDetails models |
 | **1.12** | `resources/tradeability` | `check_tradeability(portfolio_id, isin)`, `check_tradeability_with_account(...)`, `check_tradeability_v1(...)` |
 | **1.13** | `models/orders` | Order, Orders, OrderRequest, CalculatedOrder, CalculatedOrderRequest, CalculationResponse, Fee models |
-| **1.14** | `resources/orders` | `calculate_order(...)`, `create_basic_order(...)` (with transparent 2FA), `get_order(...)`, `get_open_orders(...)`, `get_executed_orders(...)`, `get_open_and_executed_orders(...)`, `cancel_order(...)` (with transparent 2FA) |
+| **1.14** | `resources/orders` | `calculate(...)`, `place(...)` (with transparent 2FA), `get(...)`, `list(scope=..., filters=...)`, `cancel(...)` (with transparent 2FA) |
 | **1.15** | `models/positions` | Position, Positions models |
 | **1.16** | `resources/positions` | `get_positions(portfolio_id)`, `get_positions_for_account(...)` |
 | **1.17** | `client` | `SmartbrokerClient` (sync) and `AsyncSmartbrokerClient` (async) entry points wiring everything together |
@@ -162,9 +162,9 @@ This phase adds all remaining endpoints for full vendor API coverage.
 | Step | Module | Description |
 |---|---|---|
 | **2.1** | `models/orders` | RealtimeOrderRequest, CalculatedRealtimeOrder, CalculatedRealtimeOrderRequest, CalculationRealtimeResponse models |
-| **2.2** | `resources/orders` | `calculate_realtime_order(...)`, `create_realtime_order(...)` (with transparent 2FA) |
-| **2.3** | `resources/orders` | Account-scoped order endpoints: `get_order_for_account(...)`, `get_open_orders_for_account(...)`, `get_executed_orders_for_account(...)`, `get_open_and_executed_orders_for_account(...)` |
-| **2.4** | `resources/orders_v2` | V2 order listing: `get_open_orders(...)`, `get_executed_orders(...)`, `get_open_and_executed_orders(...)` — with partial execution summaries |
+| **2.2** | `resources/orders` | `calculate_realtime(...)`, `place_realtime(...)` (with transparent 2FA) |
+| **2.3** | `resources/orders` | Account-scoped retrieval and listing via `account_id` parameter on `get(...)` and `list(...)` |
+| **2.4** | `resources/orders` | V2 partial-execution listing via `include_partial_executions=True` on `list(...)` |
 | **2.5** | `models/modifications` | RestOrderModificationRequest, RestOrderModificationValues, OrderModificationCalculationRequest, OrderCalculatedModificationValues, OrderCalculatedModificationValuesResponse, RestOrderModificationHistory, RestOrderModificationHistoryRequest, RestOrderModificationCapabilities, RestOrderModificationProperties models |
 | **2.6** | `resources/order_modifications` | `get_modification_properties(...)`, `calculate_modification(...)`, `modify_order(...)` (with transparent 2FA), `get_modification_history(...)` |
 | **2.7** | `models/cost_report` | Costreport, CostreportOrderData, CostreportPosition models |
