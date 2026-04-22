@@ -214,13 +214,6 @@ _FACADE_SCENARIOS = [
         dict,
         id="health-check",
     ),
-    pytest.param(
-        lambda c: c.orders_v2.get_open_orders(_PORTFOLIO, _filters()),
-        "GET",
-        f"/v2/portfolios/{_PORTFOLIO}/orders/open",
-        _orders_resp,
-        id="orders_v2-get_open",
-    ),
 ]
 
 

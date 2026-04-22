@@ -17,7 +17,6 @@ from smartbroker_plus_api._resources._orders import (
     AsyncOrders,
     Orders,
 )
-from smartbroker_plus_api._resources._orders_v2 import AsyncOrdersV2, OrdersV2
 from smartbroker_plus_api._resources._positions import (
     AsyncPositions,
     Positions,
@@ -79,7 +78,6 @@ _SYNC_RESOURCES: list[tuple[str, type]] = [
     ("portfolios", Portfolios),
     ("tradeability", Tradeability),
     ("orders", Orders),
-    ("orders_v2", OrdersV2),
     ("positions", Positions),
     ("order_modifications", OrderModifications),
     ("cost_report", CostReports),
@@ -93,7 +91,6 @@ _ASYNC_RESOURCES: list[tuple[str, type]] = [
     ("portfolios", AsyncPortfolios),
     ("tradeability", AsyncTradeability),
     ("orders", AsyncOrders),
-    ("orders_v2", AsyncOrdersV2),
     ("positions", AsyncPositions),
     ("order_modifications", AsyncOrderModifications),
     ("cost_report", AsyncCostReports),

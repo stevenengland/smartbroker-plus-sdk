@@ -36,7 +36,6 @@ from smartbroker_plus_api._resources._order_modifications import (
     OrderModifications,
 )
 from smartbroker_plus_api._resources._orders import AsyncOrders, Orders
-from smartbroker_plus_api._resources._orders_v2 import AsyncOrdersV2, OrdersV2
 from smartbroker_plus_api._resources._portfolios import AsyncPortfolios, Portfolios
 from smartbroker_plus_api._resources._positions import (
     AsyncPositions,
@@ -65,7 +64,6 @@ class _SyncClientResourcesMixin:  # noqa: WPS214
     """Groups all sync resource accessor properties for the sync client."""
 
     _orders: Orders
-    _orders_v2: OrdersV2
     _portfolios: Portfolios
     _positions: Positions
     _tradeability: Tradeability
@@ -81,11 +79,6 @@ class _SyncClientResourcesMixin:  # noqa: WPS214
     def orders(self) -> Orders:
         """Access the Orders resource."""
         return self._orders
-
-    @property
-    def orders_v2(self) -> OrdersV2:
-        """Access the V2 Orders resource."""
-        return self._orders_v2
 
     @property
     def portfolios(self) -> Portfolios:
@@ -197,7 +190,6 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
             self._http,
             http_guard=self._http_guard,
         )
-        self._orders_v2 = OrdersV2(self._http)
         self._portfolios = Portfolios(self._http)
         self._positions = Positions(self._http)
         self._tradeability = Tradeability(self._http)
@@ -266,7 +258,6 @@ class _AsyncClientResourcesMixin:  # noqa: WPS214
     """Groups all async resource accessor properties for the async client."""
 
     _orders: AsyncOrders
-    _orders_v2: AsyncOrdersV2
     _portfolios: AsyncPortfolios
     _positions: AsyncPositions
     _tradeability: AsyncTradeability
@@ -282,11 +273,6 @@ class _AsyncClientResourcesMixin:  # noqa: WPS214
     def orders(self) -> AsyncOrders:
         """Access the Orders resource."""
         return self._orders
-
-    @property
-    def orders_v2(self) -> AsyncOrdersV2:
-        """Access the V2 Orders resource."""
-        return self._orders_v2
 
     @property
     def portfolios(self) -> AsyncPortfolios:
@@ -397,7 +383,6 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             self._http,
             http_guard=self._http_guard,
         )
-        self._orders_v2 = AsyncOrdersV2(self._http)
         self._portfolios = AsyncPortfolios(self._http)
         self._positions = AsyncPositions(self._http)
         self._tradeability = AsyncTradeability(self._http)
