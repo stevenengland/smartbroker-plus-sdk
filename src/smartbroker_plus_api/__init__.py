@@ -6,11 +6,18 @@ from ._exceptions import AuthenticationError as AuthenticationError
 from ._exceptions import AuthorizationError as AuthorizationError
 from ._exceptions import BuyingPowerExceededError as BuyingPowerExceededError
 from ._exceptions import InsufficientBalanceError as InsufficientBalanceError
+from ._exceptions import InvalidLimitStepError as InvalidLimitStepError
+from ._exceptions import (
+    MinimumInvestmentNotReachedError as MinimumInvestmentNotReachedError,
+)
 from ._exceptions import NotFoundError as NotFoundError
+from ._exceptions import NumbersNotAllowedError as NumbersNotAllowedError
 from ._exceptions import OrderRejectedError as OrderRejectedError
+from ._exceptions import PennyStockLimitRequiredError as PennyStockLimitRequiredError
 from ._exceptions import RetryExhaustedError as RetryExhaustedError
 from ._exceptions import ServerError as ServerError
 from ._exceptions import SmartbrokerApiError as SmartbrokerApiError
+from ._exceptions import StopLimitTooLowError as StopLimitTooLowError
 from ._exceptions import TwoFactorError as TwoFactorError
 from ._exceptions import ValidationError as ValidationError
 from ._models._auth import ApprovalRequiredError as ApprovalRequiredError
@@ -113,6 +120,11 @@ __all__ = [
     "OrderRejectedError",
     "InsufficientBalanceError",
     "BuyingPowerExceededError",
+    "InvalidLimitStepError",
+    "StopLimitTooLowError",
+    "MinimumInvestmentNotReachedError",
+    "PennyStockLimitRequiredError",
+    "NumbersNotAllowedError",
     "ServerError",
     "TwoFactorError",
     "RetryExhaustedError",

@@ -14,7 +14,9 @@ from smartbroker_plus_api._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
     AsyncBearerOnlyPolicy,
+    AsyncNoAuthPolicy,
     BearerOnlyPolicy,
+    NoAuthPolicy,
 )
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
@@ -178,10 +180,9 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
             auth=BearerOnlyPolicy(self._oauth.get_valid_access_token),
         )
         self._two_factor = TwoFactorClient(
-            client=self._httpx,
+            http=HttpTransport(client=self._httpx, auth=NoAuthPolicy()),
             token_service_base=token_service_base,
             base_url=base_url,
-            bearer_client=self._bearer,
         )
         self._orders = Orders(
             self._http,
@@ -376,10 +377,9 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             auth=AsyncBearerOnlyPolicy(self._oauth.get_valid_access_token),
         )
         self._two_factor = AsyncTwoFactorClient(
-            client=self._httpx,
+            http=AsyncHttpTransport(client=self._httpx, auth=AsyncNoAuthPolicy()),
             token_service_base=token_service_base,
             base_url=base_url,
-            bearer_client=self._bearer,
         )
         self._orders = AsyncOrders(
             self._http,

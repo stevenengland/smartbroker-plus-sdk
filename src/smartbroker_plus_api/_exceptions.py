@@ -53,6 +53,29 @@ class BuyingPowerExceededError(ValidationError):
     """Raised when buying power is exceeded (messageKey: BUYINGPOWER_EXCEEDED)."""
 
 
+class InvalidLimitStepError(ValidationError):
+    """Raised when the limit price does not match the required step size.
+
+    Covers messageKeys: FALSELIMITSTEP, FALSELIMITSTEP_TRAILSTOP.
+    """
+
+
+class StopLimitTooLowError(ValidationError):
+    """Raised when the stop-limit price is below the allowed minimum (messageKey: STOPLIMIT_LOW)."""
+
+
+class MinimumInvestmentNotReachedError(ValidationError):
+    """Raised when the investment amount is below the minimum (messageKey: MININVAMT_NOTREACHED)."""
+
+
+class PennyStockLimitRequiredError(ValidationError):
+    """Raised when a limit order is mandatory for penny stocks (messageKey: PENNYSTOCKS_MANDATORYLIMIT)."""
+
+
+class NumbersNotAllowedError(ValidationError):
+    """Raised when numeric characters are not permitted in the given field (messageKey: NUMBERS_NOT_ALLOWED)."""
+
+
 class ServerError(SmartbrokerApiError):
     """Raised on HTTP 5xx — vendor server-side failure."""
 
@@ -70,12 +93,12 @@ _MESSAGE_KEY_MAP = MappingProxyType(
         "ORDER_REJECTED": OrderRejectedError,
         "INSUFFICIENT_BALANCE": InsufficientBalanceError,
         "BUYINGPOWER_EXCEEDED": BuyingPowerExceededError,
-        "FALSELIMITSTEP": ValidationError,
-        "FALSELIMITSTEP_TRAILSTOP": ValidationError,
-        "STOPLIMIT_LOW": ValidationError,
-        "MININVAMT_NOTREACHED": ValidationError,
-        "PENNYSTOCKS_MANDATORYLIMIT": ValidationError,
-        "NUMBERS_NOT_ALLOWED": ValidationError,
+        "FALSELIMITSTEP": InvalidLimitStepError,
+        "FALSELIMITSTEP_TRAILSTOP": InvalidLimitStepError,
+        "STOPLIMIT_LOW": StopLimitTooLowError,
+        "MININVAMT_NOTREACHED": MinimumInvestmentNotReachedError,
+        "PENNYSTOCKS_MANDATORYLIMIT": PennyStockLimitRequiredError,
+        "NUMBERS_NOT_ALLOWED": NumbersNotAllowedError,
         "ASSET_NOT_FOUND": NotFoundError,
     }
 )
@@ -88,6 +111,6 @@ def map_message_key_to_exception(message_key: str) -> type[SmartbrokerApiError]:
         message_key: The messageKey value from a ProblemDetail response.
 
     Returns:
-        The exception class to raise. Defaults to ValidationError for unknown keys.
+        The exception class to raise. Defaults to ValidationError for unrecognised keys.
     """
     return _MESSAGE_KEY_MAP.get(message_key, ValidationError)
