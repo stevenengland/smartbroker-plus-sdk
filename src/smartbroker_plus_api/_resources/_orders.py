@@ -360,7 +360,6 @@ class Orders:
 
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
-            RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Creating basic order for portfolio %s", portfolio_id)
         return self._http_guard.request(
@@ -388,7 +387,6 @@ class Orders:
 
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
-            RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Creating realtime order for portfolio %s", portfolio_id)
         return self._http_guard.request(
@@ -412,7 +410,6 @@ class Orders:
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
             NotFoundError: When the order does not exist.
-            RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Cancelling order %s for portfolio %s", order_number, portfolio_id)
         path = _get_order_path(portfolio_id, order_number)
@@ -673,7 +670,6 @@ class AsyncOrders:
 
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
-            RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Creating basic order for portfolio %s", portfolio_id)
         return await self._http_guard.request(
@@ -701,7 +697,6 @@ class AsyncOrders:
 
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
-            RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Creating realtime order for portfolio %s", portfolio_id)
         return await self._http_guard.request(
@@ -725,7 +720,6 @@ class AsyncOrders:
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
             NotFoundError: When the order does not exist.
-            RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Cancelling order %s for portfolio %s", order_number, portfolio_id)
         path = _get_order_path(portfolio_id, order_number)

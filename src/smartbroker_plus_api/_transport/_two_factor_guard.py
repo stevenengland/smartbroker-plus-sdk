@@ -1,10 +1,13 @@
 """2FA-guarded HTTP transport primitives.
 
 Wraps an HttpTransport (or AsyncHttpTransport) so that every request
-is transparently gated behind a freshly acquired 2FA token.  The guard
+is transparently gated behind a freshly acquired 2FA token. The guard
 resolves the bearer token once per call, acquires an approved 2FA token,
-then merges ``X-2FA-TOKEN`` into the outgoing headers before delegating
-to the underlying transport.
+then injects both ``Authorization`` and ``X-2FA-TOKEN`` into the outgoing
+headers before delegating to the underlying transport.  Pre-setting
+``Authorization`` ensures the same bearer token is used for both the 2FA
+acquisition step and the actual API request, even when the token source
+can rotate between calls.
 """
 
 from collections.abc import Awaitable
@@ -69,7 +72,7 @@ class TwoFactorGuardedHttpTransport:
             response_model: Pydantic model to deserialize the response into.
             json_body: Optional JSON-serializable request body.
             query_params: Optional query parameters.
-            headers: Extra headers; ``X-2FA-TOKEN`` is always added/overwritten.
+            headers: Extra headers; ``Authorization`` and ``X-2FA-TOKEN`` are always added/overwritten.
 
         Returns:
             Deserialized response model instance.
@@ -96,7 +99,7 @@ class TwoFactorGuardedHttpTransport:
         Args:
             method: HTTP method (DELETE, etc.).
             path: URL path.
-            headers: Extra headers; ``X-2FA-TOKEN`` is always added/overwritten.
+            headers: Extra headers; ``Authorization`` and ``X-2FA-TOKEN`` are always added/overwritten.
         """
         guarded = self._build_guarded_headers(headers)
         self._http.request_void(method, path, headers=guarded)
@@ -107,6 +110,7 @@ class TwoFactorGuardedHttpTransport:
             bearer, self._poll_interval, self._timeout
         )
         built: dict[str, str] = dict(extra or {})
+        built["Authorization"] = f"Bearer {bearer}"
         built[_TWO_FA_TOKEN_HEADER] = token_id
         return built
 
@@ -155,7 +159,7 @@ class AsyncTwoFactorGuardedHttpTransport:
             response_model: Pydantic model to deserialize the response into.
             json_body: Optional JSON-serializable request body.
             query_params: Optional query parameters.
-            headers: Extra headers; ``X-2FA-TOKEN`` is always added/overwritten.
+            headers: Extra headers; ``Authorization`` and ``X-2FA-TOKEN`` are always added/overwritten.
 
         Returns:
             Deserialized response model instance.
@@ -182,7 +186,7 @@ class AsyncTwoFactorGuardedHttpTransport:
         Args:
             method: HTTP method (DELETE, etc.).
             path: URL path.
-            headers: Extra headers; ``X-2FA-TOKEN`` is always added/overwritten.
+            headers: Extra headers; ``Authorization`` and ``X-2FA-TOKEN`` are always added/overwritten.
         """
         built = await self._build_guarded_headers(headers)
         await self._http.request_void(method, path, headers=built)
@@ -195,5 +199,6 @@ class AsyncTwoFactorGuardedHttpTransport:
             bearer, self._poll_interval, self._timeout
         )
         built: dict[str, str] = dict(extra or {})
+        built["Authorization"] = f"Bearer {bearer}"
         built[_TWO_FA_TOKEN_HEADER] = token_id
         return built

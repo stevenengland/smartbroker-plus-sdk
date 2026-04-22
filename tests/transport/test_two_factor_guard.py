@@ -3,12 +3,19 @@
 # Exercises internal transport layer; retains internal imports per
 # public-surface exception rule (see issue #45).
 
+from typing import cast
+
+import httpx
 import pytest
 from mockito import mock, verify, when
 
 from smartbroker_plus_api._auth._two_factor import (
     AsyncTwoFactorClient,
     TwoFactorClient,
+)
+from smartbroker_plus_api._transport._auth_policy import (
+    ApiKeyBearerPolicy,
+    AsyncApiKeyBearerPolicy,
 )
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
@@ -80,7 +87,10 @@ class TestTwoFactorGuardedHttpTransport:
             response_model=SampleModel,
             json_body=_BODY,
             query_params=None,
-            headers={_TWO_FA_TOKEN_HEADER: _TOKEN_ID},
+            headers={
+                "Authorization": f"Bearer {_BEARER}",
+                _TWO_FA_TOKEN_HEADER: _TOKEN_ID,
+            },
         )
 
     def test_request_extra_headers_merged_token_wins(self, unstub):
@@ -102,6 +112,7 @@ class TestTwoFactorGuardedHttpTransport:
             query_params=None,
             headers={
                 _EXTRA_HEADER_KEY: _EXTRA_HEADER_VAL,
+                "Authorization": f"Bearer {_BEARER}",
                 _TWO_FA_TOKEN_HEADER: _TOKEN_ID,
             },
         )
@@ -117,7 +128,12 @@ class TestTwoFactorGuardedHttpTransport:
         _make_guard(http, two_fa).request_void("DELETE", _PATH)
 
         verify(http).request_void(
-            "DELETE", _PATH, headers={_TWO_FA_TOKEN_HEADER: _TOKEN_ID}
+            "DELETE",
+            _PATH,
+            headers={
+                "Authorization": f"Bearer {_BEARER}",
+                _TWO_FA_TOKEN_HEADER: _TOKEN_ID,
+            },
         )
 
     def test_request_void_extra_headers_merged_token_wins(self, unstub):
@@ -134,6 +150,7 @@ class TestTwoFactorGuardedHttpTransport:
             _PATH,
             headers={
                 _EXTRA_HEADER_KEY: _EXTRA_HEADER_VAL,
+                "Authorization": f"Bearer {_BEARER}",
                 _TWO_FA_TOKEN_HEADER: _TOKEN_ID,
             },
         )
@@ -175,6 +192,45 @@ class TestTwoFactorGuardedHttpTransport:
 
         assert calls == ["bearer-0", "bearer-1"]
 
+    def test_bearer_same_token_used_for_2fa_and_auth_header(self, unstub):
+        """Regression: bearer resolved once; Authorization matches 2FA acquisition token."""
+        call_count = [0]
+
+        def rotating_bearer() -> str:
+            token = f"token-{call_count[0]}"
+            call_count[0] += 1
+            return token
+
+        ok = httpx.Response(
+            200, json=_SAMPLE_DATA, request=httpx.Request("POST", _PATH)
+        )
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        when(raw_client).request(...).thenReturn(ok)
+        two_fa = mock(TwoFactorClient)
+        when(two_fa).acquire_approved_token(...).thenReturn(_TOKEN_ID)
+
+        policy = ApiKeyBearerPolicy(api_key="k", bearer_source=rotating_bearer)
+        real_http = HttpTransport(client=raw_client, auth=policy)
+        guard = TwoFactorGuardedHttpTransport(
+            http=real_http, two_factor=two_fa, bearer_source=rotating_bearer
+        )
+
+        guard.request("POST", _PATH, response_model=SampleModel, json_body=_BODY)
+
+        assert call_count[0] == 1
+        verify(two_fa).acquire_approved_token("token-0", ...)
+        verify(raw_client).request(
+            "POST",
+            _PATH,
+            headers={
+                "Authorization": "Bearer token-0",
+                "X-API-KEY": "k",
+                _TWO_FA_TOKEN_HEADER: _TOKEN_ID,
+            },
+            json=_BODY,
+            params=None,
+        )
+
 
 class TestAsyncTwoFactorGuardedHttpTransport:
     """Tests for the async guarded transport."""
@@ -198,7 +254,10 @@ class TestAsyncTwoFactorGuardedHttpTransport:
             response_model=SampleModel,
             json_body=_BODY,
             query_params=None,
-            headers={_TWO_FA_TOKEN_HEADER: _TOKEN_ID},
+            headers={
+                "Authorization": f"Bearer {_BEARER}",
+                _TWO_FA_TOKEN_HEADER: _TOKEN_ID,
+            },
         )
 
     @pytest.mark.asyncio
@@ -221,6 +280,7 @@ class TestAsyncTwoFactorGuardedHttpTransport:
             query_params=None,
             headers={
                 _EXTRA_HEADER_KEY: _EXTRA_HEADER_VAL,
+                "Authorization": f"Bearer {_BEARER}",
                 _TWO_FA_TOKEN_HEADER: _TOKEN_ID,
             },
         )
@@ -237,7 +297,12 @@ class TestAsyncTwoFactorGuardedHttpTransport:
         await _make_async_guard(http, two_fa).request_void("DELETE", _PATH)
 
         verify(http).request_void(
-            "DELETE", _PATH, headers={_TWO_FA_TOKEN_HEADER: _TOKEN_ID}
+            "DELETE",
+            _PATH,
+            headers={
+                "Authorization": f"Bearer {_BEARER}",
+                _TWO_FA_TOKEN_HEADER: _TOKEN_ID,
+            },
         )
 
     @pytest.mark.asyncio
@@ -257,6 +322,7 @@ class TestAsyncTwoFactorGuardedHttpTransport:
             _PATH,
             headers={
                 _EXTRA_HEADER_KEY: _EXTRA_HEADER_VAL,
+                "Authorization": f"Bearer {_BEARER}",
                 _TWO_FA_TOKEN_HEADER: _TOKEN_ID,
             },
         )
@@ -302,3 +368,43 @@ class TestAsyncTwoFactorGuardedHttpTransport:
         await guard.request("POST", _PATH, response_model=SampleModel)
 
         assert calls == ["bearer-0", "bearer-1"]
+
+    @pytest.mark.asyncio
+    async def test_bearer_same_token_used_for_2fa_and_auth_header(self, unstub):
+        """Regression: bearer resolved once; Authorization matches 2FA acquisition token."""
+        call_count = [0]
+
+        async def rotating_bearer() -> str:
+            token = f"token-{call_count[0]}"
+            call_count[0] += 1
+            return token
+
+        ok = httpx.Response(
+            200, json=_SAMPLE_DATA, request=httpx.Request("POST", _PATH)
+        )
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw_client).request(...).thenReturn(async_future(ok))
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(...).thenReturn(async_future(_TOKEN_ID))
+
+        policy = AsyncApiKeyBearerPolicy(api_key="k", bearer_source=rotating_bearer)
+        real_http = AsyncHttpTransport(client=raw_client, auth=policy)
+        guard = AsyncTwoFactorGuardedHttpTransport(
+            http=real_http, two_factor=two_fa, bearer_source=rotating_bearer
+        )
+
+        await guard.request("POST", _PATH, response_model=SampleModel, json_body=_BODY)
+
+        assert call_count[0] == 1
+        verify(two_fa).acquire_approved_token("token-0", ...)
+        verify(raw_client).request(
+            "POST",
+            _PATH,
+            headers={
+                "Authorization": "Bearer token-0",
+                "X-API-KEY": "k",
+                _TWO_FA_TOKEN_HEADER: _TOKEN_ID,
+            },
+            json=_BODY,
+            params=None,
+        )

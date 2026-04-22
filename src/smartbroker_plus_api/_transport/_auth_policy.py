@@ -78,11 +78,17 @@ class ApiKeyBearerPolicy:
     def apply(self, headers: MutableMapping[str, str]) -> None:
         """Inject Authorization and X-API-KEY headers.
 
+        Skips setting Authorization if it is already present so that a
+        caller (e.g. TwoFactorGuardedHttpTransport) can pre-resolve and
+        inject the bearer token once and guarantee the same token is used
+        for both the 2FA step and the actual request.
+
         Args:
             headers: Mutable header mapping to inject credentials into.
         """
-        token = _resolve_token(self._bearer_source)
-        headers[_AUTH_HEADER] = f"Bearer {token}"
+        if _AUTH_HEADER not in headers:
+            token = _resolve_token(self._bearer_source)
+            headers[_AUTH_HEADER] = f"Bearer {token}"
         headers["X-API-KEY"] = self._api_key
 
 
@@ -115,11 +121,17 @@ class AsyncApiKeyBearerPolicy:
     async def apply(self, headers: MutableMapping[str, str]) -> None:
         """Inject Authorization and X-API-KEY headers asynchronously.
 
+        Skips setting Authorization if it is already present so that a
+        caller (e.g. AsyncTwoFactorGuardedHttpTransport) can pre-resolve
+        and inject the bearer token once and guarantee the same token is
+        used for both the 2FA step and the actual request.
+
         Args:
             headers: Mutable header mapping to inject credentials into.
         """
-        token = await _resolve_token_async(self._bearer_source)
-        headers[_AUTH_HEADER] = f"Bearer {token}"
+        if _AUTH_HEADER not in headers:
+            token = await _resolve_token_async(self._bearer_source)
+            headers[_AUTH_HEADER] = f"Bearer {token}"
         headers["X-API-KEY"] = self._api_key
 
 

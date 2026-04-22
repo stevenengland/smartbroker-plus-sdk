@@ -160,7 +160,6 @@ class OrderModifications:
         Raises:
             ValueError: When exanteRequestid is missing or empty.
             TwoFactorError: When 2FA approval fails or times out.
-            RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Modifying order %s in portfolio %s", order_number, portfolio_id)
         return self._http_guard.request(
@@ -280,7 +279,6 @@ class AsyncOrderModifications:
         Raises:
             ValueError: When exanteRequestid is missing or empty.
             TwoFactorError: When 2FA approval fails or times out.
-            RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Modifying order %s in portfolio %s", order_number, portfolio_id)
         return await self._http_guard.request(
