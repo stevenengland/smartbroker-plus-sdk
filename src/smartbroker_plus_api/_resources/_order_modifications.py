@@ -1,10 +1,7 @@
 """Order Modifications resource — discover, preview, apply, and audit order changes."""
 
 import logging
-from collections.abc import Awaitable
-from typing import Callable, Optional, Union
 
-from smartbroker_plus_api._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
 from smartbroker_plus_api._models._modifications import (
     CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
@@ -18,18 +15,18 @@ from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
+from smartbroker_plus_api._transport._two_factor_guard import (
+    AsyncTwoFactorGuardedHttpTransport,
+    TwoFactorGuardedHttpTransport,
+)
 
 
 logger = logging.getLogger(__name__)
 
 _GET = "GET"
 _POST = "POST"
-_TWO_FA_HEADER = "X-2FA-TOKEN"
 _PORTFOLIO_ID_LABEL = "portfolio_id"
 _ORDER_NUMBER_LABEL = "order_number"
-_TWO_FA_REQUIRED_MSG = "2FA client and bearer token source are required"
-
-_AsyncTokenSource = Callable[[], Union[str, Awaitable[str]]]
 
 
 def _mod_properties_path(portfolio_id: str, order_number: str) -> str:
@@ -56,27 +53,6 @@ def _mod_history_path(portfolio_id: str, order_number: str) -> str:
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     validate_path_segment(order_number, _ORDER_NUMBER_LABEL)
     return f"/v1/portfolios/{portfolio_id}/orders/{order_number}/modification-history"
-
-
-def _require_two_fa_token(
-    two_factor: Optional[TwoFactorClient],
-    bearer_token_source: Optional[Callable[[], str]],
-) -> str:
-    if two_factor is None or bearer_token_source is None:
-        raise RuntimeError(_TWO_FA_REQUIRED_MSG)
-    return two_factor.acquire_approved_token(bearer_token_source())
-
-
-async def _require_two_fa_token_async(
-    two_factor: Optional[AsyncTwoFactorClient],
-    bearer_token_source: Optional[_AsyncTokenSource],
-) -> str:
-    if two_factor is None or bearer_token_source is None:
-        raise RuntimeError(_TWO_FA_REQUIRED_MSG)
-    bearer = bearer_token_source()
-    if not isinstance(bearer, str):
-        bearer = await bearer
-    return await two_factor.acquire_approved_token(bearer)
 
 
 def _serialize_calculation_request(
@@ -106,12 +82,10 @@ class OrderModifications:
     def __init__(
         self,
         http: HttpTransport,
-        two_factor: Optional[TwoFactorClient] = None,
-        bearer_token_source: Optional[Callable[[], str]] = None,
+        http_guard: TwoFactorGuardedHttpTransport,
     ) -> None:
         self._http = http
-        self._two_factor = two_factor
-        self._bearer_token_source = bearer_token_source
+        self._http_guard = http_guard
 
     def get_modification_properties(
         self,
@@ -186,16 +160,13 @@ class OrderModifications:
         Raises:
             ValueError: When exanteRequestid is missing or empty.
             TwoFactorError: When 2FA approval fails or times out.
-            RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Modifying order %s in portfolio %s", order_number, portfolio_id)
-        token_id = _require_two_fa_token(self._two_factor, self._bearer_token_source)
-        return self._http.request(
+        return self._http_guard.request(
             _POST,
             _modify_path(portfolio_id, order_number),
             response_model=Order,
             json_body=_serialize_modify_request(request),
-            headers={_TWO_FA_HEADER: token_id},
         )
 
     def get_modification_history(
@@ -230,12 +201,10 @@ class AsyncOrderModifications:
     def __init__(
         self,
         http: AsyncHttpTransport,
-        two_factor: Optional[AsyncTwoFactorClient] = None,
-        bearer_token_source: Optional[_AsyncTokenSource] = None,
+        http_guard: AsyncTwoFactorGuardedHttpTransport,
     ) -> None:
         self._http = http
-        self._two_factor = two_factor
-        self._bearer_token_source = bearer_token_source
+        self._http_guard = http_guard
 
     async def get_modification_properties(
         self,
@@ -310,18 +279,13 @@ class AsyncOrderModifications:
         Raises:
             ValueError: When exanteRequestid is missing or empty.
             TwoFactorError: When 2FA approval fails or times out.
-            RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Modifying order %s in portfolio %s", order_number, portfolio_id)
-        token_id = await _require_two_fa_token_async(
-            self._two_factor, self._bearer_token_source
-        )
-        return await self._http.request(
+        return await self._http_guard.request(
             _POST,
             _modify_path(portfolio_id, order_number),
             response_model=Order,
             json_body=_serialize_modify_request(request),
-            headers={_TWO_FA_HEADER: token_id},
         )
 
     async def get_modification_history(

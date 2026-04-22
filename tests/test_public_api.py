@@ -21,6 +21,11 @@ EXPECTED_SYMBOLS = frozenset(
         "OrderRejectedError",
         "InsufficientBalanceError",
         "BuyingPowerExceededError",
+        "InvalidLimitStepError",
+        "StopLimitTooLowError",
+        "MinimumInvestmentNotReachedError",
+        "PennyStockLimitRequiredError",
+        "NumbersNotAllowedError",
         "ServerError",
         "TwoFactorError",
         "RetryExhaustedError",
@@ -179,6 +184,11 @@ def test_exceptions_module_all_matches_expected() -> None:
             "ServerError",
             "TwoFactorError",
             "RetryExhaustedError",
+            "InvalidLimitStepError",
+            "StopLimitTooLowError",
+            "MinimumInvestmentNotReachedError",
+            "PennyStockLimitRequiredError",
+            "NumbersNotAllowedError",
         ]
     )
     assert frozenset(mod.__all__) == expected

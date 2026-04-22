@@ -117,7 +117,7 @@ class TestAuthHeaders:
             "GET", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
         )
 
-    def test_policy_overwrites_caller_auth_header(self) -> None:
+    def test_policy_respects_caller_auth_header(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).request(...).thenReturn(_make_sync_ok())
         _b2b_transport(raw).request(
@@ -127,7 +127,14 @@ class TestAuthHeaders:
             headers={"Authorization": "Bearer injected-by-caller"},
         )
         verify(raw).request(
-            "GET", _URL, headers=_EXPECTED_B2B_HEADERS, json=None, params=None
+            "GET",
+            _URL,
+            headers={
+                "Authorization": "Bearer injected-by-caller",
+                "X-API-KEY": _API_KEY,
+            },
+            json=None,
+            params=None,
         )
 
     @pytest.mark.asyncio()

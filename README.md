@@ -5,7 +5,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/stevenengland/smartbroker-plus-api/pulls)
 
-Python SDK for the Smartbroker+ B2B API.
+> *Typed Python SDK and CLI for the for the Smartbroker+ B2B API.*
+
+> [!WARNING]
+> **Alpha** — the public surface may still change. Unofficial project, not
+> affiliated with Smartbroker+.
 
 ## Features
 

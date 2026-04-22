@@ -9,13 +9,13 @@ from typing import Optional, TypeVar
 import httpx
 
 from smartbroker_plus_api._exceptions import RetryExhaustedError, ServerError
+from smartbroker_plus_api._error_mapping import exception_for_response
 from smartbroker_plus_api._transport._auth_policy import AsyncAuthPolicy, AuthPolicy
 from smartbroker_plus_api._transport._response import (
     ModelT,
     QueryParams,
     deserialize,
     deserialize_list,
-    raise_for_error_response,
 )
 from smartbroker_plus_api._transport._retry import RetryPolicy
 
@@ -172,10 +172,47 @@ class HttpTransport:
             method, path, lambda: self._attempt_void(method, path, headers=headers)
         )
 
-    def _build_headers(self, extra: Optional[dict[str, str]]) -> dict[str, str]:
-        headers: dict[str, str] = dict(extra or {})
-        self._auth.apply(headers)
-        return headers
+    def request_raw(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: Optional[dict[str, str]] = None,
+        json_body: Optional[object] = None,
+    ) -> httpx.Response:
+        """Send a raw HTTP request, returning the response without error-checking.
+
+        Applies the auth policy and dispatches the request. The caller is
+        responsible for inspecting the status code and raising exceptions.
+        No retry logic is applied.
+
+        Args:
+            method: HTTP method (GET, POST, etc.).
+            path: URL path relative to the base URL.
+            headers: Extra headers merged before auth policy is applied.
+            json_body: Optional JSON-serializable request body.
+
+        Returns:
+            The raw ``httpx.Response``.
+        """
+        return self._dispatch(method, path, headers, json_body=json_body)
+
+    def _dispatch(
+        self,
+        method: str,
+        path: str,
+        extra_headers: Optional[dict[str, str]],
+        json_body: Optional[object] = None,
+        query_params: QueryParams = None,
+    ) -> httpx.Response:
+        built: dict[str, str] = dict(extra_headers or {})
+        self._auth.apply(built)
+        logger.debug(_LOG_REQUEST, method, path)
+        response = self._client.request(
+            method, path, headers=built, json=json_body, params=query_params
+        )
+        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
+        return response
 
     def _attempt(  # noqa: WPS211
         self,
@@ -187,14 +224,11 @@ class HttpTransport:
         query_params: QueryParams,
         headers: Optional[dict[str, str]],
     ) -> ModelT:
-        merged = self._build_headers(headers)
-        logger.debug(_LOG_REQUEST, method, path)
-        response = self._client.request(
-            method, path, headers=merged, json=json_body, params=query_params
+        response = self._dispatch(
+            method, path, headers, json_body=json_body, query_params=query_params
         )
-        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
         if response.is_error:
-            raise_for_error_response(response)
+            raise exception_for_response(response)
         return deserialize(response, response_model)
 
     def _attempt_list(
@@ -206,14 +240,9 @@ class HttpTransport:
         query_params: QueryParams,
         headers: Optional[dict[str, str]],
     ) -> list[ModelT]:
-        merged = self._build_headers(headers)
-        logger.debug(_LOG_REQUEST, method, path)
-        response = self._client.request(
-            method, path, headers=merged, json=None, params=query_params
-        )
-        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
+        response = self._dispatch(method, path, headers, query_params=query_params)
         if response.is_error:
-            raise_for_error_response(response)
+            raise exception_for_response(response)
         return deserialize_list(response, response_model)
 
     def _attempt_void(
@@ -223,14 +252,9 @@ class HttpTransport:
         *,
         headers: Optional[dict[str, str]],
     ) -> None:
-        logger.debug(_LOG_REQUEST, method, path)
-        merged = self._build_headers(headers)
-        response = self._client.request(
-            method, path, headers=merged, json=None, params=None
-        )
-        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
+        response = self._dispatch(method, path, headers)
         if response.is_error:
-            raise_for_error_response(response)
+            raise exception_for_response(response)
 
     def _run_with_retry(self, method: str, path: str, fn: Callable[[], _Ret]) -> _Ret:
         last_exc: Exception | None = None
@@ -394,10 +418,47 @@ class AsyncHttpTransport:
             method, path, lambda: self._attempt_void(method, path, headers=headers)
         )
 
-    async def _build_headers(self, extra: Optional[dict[str, str]]) -> dict[str, str]:
-        headers: dict[str, str] = dict(extra or {})
-        await self._auth.apply(headers)
-        return headers
+    async def request_raw(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: Optional[dict[str, str]] = None,
+        json_body: Optional[object] = None,
+    ) -> httpx.Response:
+        """Send a raw async HTTP request, returning the response without error-checking.
+
+        Applies the auth policy and dispatches the request. The caller is
+        responsible for inspecting the status code and raising exceptions.
+        No retry logic is applied.
+
+        Args:
+            method: HTTP method (GET, POST, etc.).
+            path: URL path relative to the base URL.
+            headers: Extra headers merged before auth policy is applied.
+            json_body: Optional JSON-serializable request body.
+
+        Returns:
+            The raw ``httpx.Response``.
+        """
+        return await self._dispatch(method, path, headers, json_body=json_body)
+
+    async def _dispatch(
+        self,
+        method: str,
+        path: str,
+        extra_headers: Optional[dict[str, str]],
+        json_body: Optional[object] = None,
+        query_params: QueryParams = None,
+    ) -> httpx.Response:
+        built: dict[str, str] = dict(extra_headers or {})
+        await self._auth.apply(built)
+        logger.debug(_LOG_REQUEST, method, path)
+        response = await self._client.request(
+            method, path, headers=built, json=json_body, params=query_params
+        )
+        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
+        return response
 
     async def _attempt(  # noqa: WPS211
         self,
@@ -409,14 +470,11 @@ class AsyncHttpTransport:
         query_params: QueryParams,
         headers: Optional[dict[str, str]],
     ) -> ModelT:
-        merged = await self._build_headers(headers)
-        logger.debug(_LOG_REQUEST, method, path)
-        response = await self._client.request(
-            method, path, headers=merged, json=json_body, params=query_params
+        response = await self._dispatch(
+            method, path, headers, json_body=json_body, query_params=query_params
         )
-        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
         if response.is_error:
-            raise_for_error_response(response)
+            raise exception_for_response(response)
         return deserialize(response, response_model)
 
     async def _attempt_list(
@@ -428,14 +486,11 @@ class AsyncHttpTransport:
         query_params: QueryParams,
         headers: Optional[dict[str, str]],
     ) -> list[ModelT]:
-        merged = await self._build_headers(headers)
-        logger.debug(_LOG_REQUEST, method, path)
-        response = await self._client.request(
-            method, path, headers=merged, json=None, params=query_params
+        response = await self._dispatch(
+            method, path, headers, query_params=query_params
         )
-        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
         if response.is_error:
-            raise_for_error_response(response)
+            raise exception_for_response(response)
         return deserialize_list(response, response_model)
 
     async def _attempt_void(
@@ -445,14 +500,9 @@ class AsyncHttpTransport:
         *,
         headers: Optional[dict[str, str]],
     ) -> None:
-        merged = await self._build_headers(headers)
-        logger.debug(_LOG_REQUEST, method, path)
-        response = await self._client.request(
-            method, path, headers=merged, json=None, params=None
-        )
-        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
+        response = await self._dispatch(method, path, headers)
         if response.is_error:
-            raise_for_error_response(response)
+            raise exception_for_response(response)
 
     async def _arun_with_retry(
         self, method: str, path: str, fn: Callable[[], Awaitable[_Ret]]
