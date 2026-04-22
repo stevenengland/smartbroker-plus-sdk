@@ -200,3 +200,38 @@ class TestExceptionForResponse:
 
         assert isinstance(exc, expected_class)
         assert f"HTTP {status_code}" in str(exc)
+
+    @pytest.mark.parametrize(
+        ("message_key", "status", "expected_class"), _MESSAGE_KEY_CASES
+    )
+    def test_all_known_message_keys_attach_problem_detail(
+        self, message_key: str, status: int, expected_class: type
+    ) -> None:
+        resp = _resp(
+            status, {"status": status, "properties": {"messageKey": message_key}}
+        )
+
+        exc = exception_for_response(resp)
+
+        assert exc.problem_detail is not None
+        assert exc.problem_detail.message_key == message_key
+
+
+_VALIDATION_SUBCLASS_CASES = [
+    pytest.param(InvalidLimitStepError, id="InvalidLimitStepError"),
+    pytest.param(StopLimitTooLowError, id="StopLimitTooLowError"),
+    pytest.param(
+        MinimumInvestmentNotReachedError, id="MinimumInvestmentNotReachedError"
+    ),
+    pytest.param(PennyStockLimitRequiredError, id="PennyStockLimitRequiredError"),
+    pytest.param(NumbersNotAllowedError, id="NumbersNotAllowedError"),
+]
+
+
+class TestNewValidationSubclasses:
+    """New ValidationError subclasses must be catchable via except ValidationError."""
+
+    @pytest.mark.parametrize("exc_class", _VALIDATION_SUBCLASS_CASES)
+    def test_caught_by_except_validation_error(self, exc_class: type) -> None:
+        with pytest.raises(ValidationError):
+            raise exc_class()

@@ -203,6 +203,37 @@ class TestCreateToken:
         with pytest.raises(exc_class):
             await client.create_token(bearer_token="access_123")
 
+    def test_error_response_preserves_problem_detail(self) -> None:
+        http = cast(HttpTransport, mock(HttpTransport))
+        problem_body = {
+            "status": 400,
+            "title": "Token error",
+            "properties": {"messageKey": "UNKNOWN_TOKEN_ERROR"},
+        }
+        when(http).request_raw("POST", ...).thenReturn(
+            httpx.Response(400, json=problem_body),
+        )
+        client = _make_sync_client(http)
+        with pytest.raises(SmartbrokerApiError) as exc_info:
+            client.create_token(bearer_token="access_123")
+        assert exc_info.value.problem_detail is not None
+
+    @pytest.mark.asyncio()
+    async def test_async_error_response_preserves_problem_detail(self) -> None:
+        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
+        problem_body = {
+            "status": 400,
+            "title": "Token error",
+            "properties": {"messageKey": "UNKNOWN_TOKEN_ERROR"},
+        }
+        when(http).request_raw("POST", ...).thenReturn(
+            _async_future(httpx.Response(400, json=problem_body)),
+        )
+        client = _make_async_client(http)
+        with pytest.raises(SmartbrokerApiError) as exc_info:
+            await client.create_token(bearer_token="access_123")
+        assert exc_info.value.problem_detail is not None
+
 
 # ── get_token_status ─────────────────────────────────────────────
 

@@ -1,0 +1,145 @@
+"""Architecture invariants for centralized error mapping (issue #68)."""
+
+# Exercises internal source paths; retains internal imports per public-surface exception rule (see issue #45).
+
+import ast
+import pathlib
+
+import httpx
+import pytest
+
+from smartbroker_plus_api._exceptions import (
+    InvalidLimitStepError,
+    MinimumInvestmentNotReachedError,
+    NumbersNotAllowedError,
+    PennyStockLimitRequiredError,
+    SmartbrokerApiError,
+)
+from smartbroker_plus_api._exceptions import StopLimitTooLowError, ValidationError
+from smartbroker_plus_api._error_mapping import exception_for_response
+
+_SRC_ROOT = pathlib.Path(__file__).parents[2] / "src"
+_PKG = _SRC_ROOT / "smartbroker_plus_api"
+
+_ERROR_MAPPING_REL = "_error_mapping.py"
+
+_LEGACY_SYMBOLS = frozenset(
+    {
+        "_STATUS_EXCEPTION_MAP",
+        "_raise_for_status",
+    }
+)
+
+_PERMITTED_CALLERS = frozenset(
+    {
+        "_transport/_http_transport.py",
+        "_auth/_two_factor.py",
+    }
+)
+
+_NEW_VALIDATION_SUBCLASSES = [
+    pytest.param(InvalidLimitStepError, id="InvalidLimitStepError"),
+    pytest.param(StopLimitTooLowError, id="StopLimitTooLowError"),
+    pytest.param(
+        MinimumInvestmentNotReachedError, id="MinimumInvestmentNotReachedError"
+    ),
+    pytest.param(PennyStockLimitRequiredError, id="PennyStockLimitRequiredError"),
+    pytest.param(NumbersNotAllowedError, id="NumbersNotAllowedError"),
+]
+
+
+def _plain_assign_names(tree: ast.AST) -> list[str]:
+    return [
+        target.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Assign)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    ]
+
+
+def _ann_assign_names(tree: ast.AST) -> list[str]:
+    return [
+        node.target.id
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+    ]
+
+
+def _assignment_targets(tree: ast.AST) -> list[str]:
+    return _plain_assign_names(tree) + _ann_assign_names(tree)
+
+
+def _from_import_has_exception_for_response(node: ast.ImportFrom) -> bool:
+    return any(alias.name == "exception_for_response" for alias in node.names)
+
+
+def _module_import_has_error_mapping(node: ast.Import) -> bool:
+    return any("_error_mapping" in alias.name for alias in node.names)
+
+
+def _imports_exception_for_response(tree: ast.AST) -> bool:
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and _from_import_has_exception_for_response(
+            node
+        ):
+            return True
+        if isinstance(node, ast.Import) and _module_import_has_error_mapping(node):
+            return True
+    return False
+
+
+class TestSingleStatusCodeMappingSource:
+    """Legacy error-mapping symbols must not exist outside _error_mapping.py."""
+
+    def test_legacy_symbols_not_defined_outside_error_mapping(self) -> None:
+        violations: list[str] = []
+        for path in sorted(_PKG.rglob("*.py")):
+            rel = str(path.relative_to(_PKG))
+            if rel == _ERROR_MAPPING_REL:
+                continue
+            tree = ast.parse(path.read_text())
+            defined = set(_assignment_targets(tree))
+            for sym in _LEGACY_SYMBOLS:
+                if sym in defined:
+                    violations.append(f"{rel}: defines '{sym}'")
+        assert not violations, (
+            "Legacy error-mapping symbols found outside _error_mapping.py:\n"
+            + "\n".join(violations)
+        )
+
+
+class TestOneErrorTranslationEntryPoint:
+    """Only permitted files may import exception_for_response."""
+
+    def test_only_permitted_files_import_exception_for_response(self) -> None:
+        violations: list[str] = []
+        for path in sorted(_PKG.rglob("*.py")):
+            rel = str(path.relative_to(_PKG))
+            if rel == _ERROR_MAPPING_REL:
+                continue
+            tree = ast.parse(path.read_text())
+            if _imports_exception_for_response(tree) and rel not in _PERMITTED_CALLERS:
+                violations.append(rel)
+        assert not violations, (
+            "Files importing exception_for_response outside permitted set:\n"
+            + "\n".join(violations)
+        )
+
+
+class TestNewVendorCodeSubclassHierarchy:
+    """New ValidationError subclasses must be caught by except ValidationError."""
+
+    @pytest.mark.parametrize("exc_class", _NEW_VALIDATION_SUBCLASSES)
+    def test_is_subclass_of_validation_error(self, exc_class: type) -> None:
+        assert issubclass(exc_class, ValidationError)
+
+
+class TestExceptionForResponseReturns:
+    """exception_for_response must return a SmartbrokerApiError, not raise."""
+
+    def test_returns_api_error_instance(self) -> None:
+        req = httpx.Request("GET", "/")
+        resp = httpx.Response(400, text="error", request=req)
+        exc = exception_for_response(resp)
+        assert isinstance(exc, SmartbrokerApiError)
