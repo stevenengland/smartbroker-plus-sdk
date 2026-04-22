@@ -39,6 +39,7 @@ EXPECTED_SYMBOLS = frozenset(
         "TrailingStopType",
         "SortDirection",
         "OrderDirectionFilter",
+        "OrderStateScope",
         # Enums — domain
         "PortfolioType",
         "RiskHint",
@@ -115,6 +116,13 @@ EXPECTED_SYMBOLS = frozenset(
         "TransactionStatusValue",
     )
 )
+
+
+def test_order_state_scope_re_exported_at_public_top_level() -> None:
+    import smartbroker_plus_api as sdk
+
+    assert sdk.OrderStateScope is not None
+    assert "OrderStateScope" in sdk.__all__
 
 
 def test_all_exports_expected_symbols() -> None:

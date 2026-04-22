@@ -156,6 +156,14 @@ class OrderDirectionFilter(str, Enum):
     ALL = "ALL"
 
 
+class OrderStateScope(str, Enum):
+    """Scope filter for the Orders list endpoint segment."""
+
+    OPEN = "open"
+    EXECUTED = "executed"
+    ALL = "all"
+
+
 class ApiVersion(str, Enum):
     """API version for versioned endpoints."""
 

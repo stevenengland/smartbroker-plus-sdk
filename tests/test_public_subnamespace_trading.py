@@ -13,6 +13,7 @@ EXPECTED_SYMBOLS = frozenset(
         "ValidityType",
         "TrailingStopType",
         "SortDirection",
+        "OrderStateScope",
         "OrderListFilters",
         "PositionListFilters",
         "OrderRequest",
@@ -57,3 +58,10 @@ def test_non_advertised_symbol_not_importable_from_trading() -> None:
     mod = importlib.import_module("smartbroker_plus_api.trading")
     # Marketstate exists in the package but must not leak into the trading sub-namespace.
     assert not hasattr(mod, "Marketstate")
+
+
+def test_order_state_scope_re_exported_in_trading_namespace() -> None:
+    from smartbroker_plus_api import trading
+
+    assert trading.OrderStateScope is not None
+    assert "OrderStateScope" in trading.__all__

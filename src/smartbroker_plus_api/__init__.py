@@ -38,6 +38,7 @@ from ._models._common import ModificationRequestStatus as ModificationRequestSta
 from ._models._common import OrderDirection as OrderDirection
 from ._models._common import OrderDirectionFilter as OrderDirectionFilter
 from ._models._common import OrderModel as OrderModel
+from ._models._common import OrderStateScope as OrderStateScope
 from ._models._common import OrderState as OrderState
 from ._models._common import PaginatedResponse as PaginatedResponse
 from ._models._common import PaginationParams as PaginationParams
@@ -138,6 +139,7 @@ __all__ = [
     "TrailingStopType",
     "SortDirection",
     "OrderDirectionFilter",
+    "OrderStateScope",
     # Enums — domain
     "PortfolioType",
     "RiskHint",

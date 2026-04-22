@@ -297,3 +297,12 @@ class TestPaginatedResponse:
         response = PaginatedResponse[int].model_validate(raw)
 
         assert response.items == [1, 2, 3]
+
+
+def test_order_state_scope_has_expected_members() -> None:
+    from smartbroker_plus_api._models._common import OrderStateScope
+
+    assert OrderStateScope.OPEN.value == "open"
+    assert OrderStateScope.EXECUTED.value == "executed"
+    assert OrderStateScope.ALL.value == "all"
+    assert {member.value for member in OrderStateScope} == {"open", "executed", "all"}

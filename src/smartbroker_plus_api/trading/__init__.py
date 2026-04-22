@@ -8,6 +8,7 @@ from .._models._common import ModificationRequestStatus as ModificationRequestSt
 from .._models._common import OrderDirection as OrderDirection
 from .._models._common import OrderDirectionFilter as OrderDirectionFilter
 from .._models._common import OrderModel as OrderModel
+from .._models._common import OrderStateScope as OrderStateScope
 from .._models._common import OrderState as OrderState
 from .._models._common import SortDirection as SortDirection
 from .._models._common import TrailingStopType as TrailingStopType
@@ -58,6 +59,7 @@ __all__ = [
     "TrailingStopType",
     "SortDirection",
     "ModificationRequestStatus",
+    "OrderStateScope",
     "OrderListFilters",
     "PositionListFilters",
     "OrderRequest",
