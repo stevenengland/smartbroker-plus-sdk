@@ -1355,3 +1355,132 @@ class TestOrderListFiltersValidation:
         f2 = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
         assert f2.page_offset is None
         assert f2.page_size is None
+
+
+from smartbroker_plus_api import OrderStateScope  # noqa: E402
+
+
+@pytest.mark.asyncio
+class TestOrdersListFacade:
+    """Orders.list dispatches to v1 and v2 endpoints based on parameters."""
+
+    def test_list_v1_portfolio_scope(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        result = _sync_resource(raw).list(
+            "P-1",
+            scope=OrderStateScope.OPEN,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+
+        assert isinstance(result, Orders)
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        )
+
+    def test_list_v2_when_include_partial_executions(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/v2/portfolios/P-1/orders/all",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        _sync_resource(raw).list(
+            "P-1",
+            scope=OrderStateScope.ALL,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+            include_partial_executions=True,
+        )
+
+        verify(raw).request(
+            "GET",
+            "/v2/portfolios/P-1/orders/all",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        )
+
+    def test_list_v1_account_scope(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-9/orders/executed",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        _sync_resource(raw).list(
+            "P-1",
+            scope=OrderStateScope.EXECUTED,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+            account_id="ACC-9",
+        )
+
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-9/orders/executed",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        )
+
+    def test_list_rejects_partial_executions_with_account(self) -> None:
+        raw = mock(httpx.Client)
+        with pytest.raises(ValueError, match="not supported with account_id"):
+            _sync_resource(raw).list(
+                "P-1",
+                scope=OrderStateScope.OPEN,
+                filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+                account_id="ACC-9",
+                include_partial_executions=True,
+            )
+
+    async def test_list_v1_portfolio_scope_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/open",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
+
+        result = await _async_resource(raw).list(
+            "P-1",
+            scope=OrderStateScope.OPEN,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+
+        assert isinstance(result, Orders)
+
+    async def test_list_v2_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            "/v2/portfolios/P-1/orders/all",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL"},
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
+
+        await _async_resource(raw).list(
+            "P-1",
+            scope=OrderStateScope.ALL,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+            include_partial_executions=True,
+        )

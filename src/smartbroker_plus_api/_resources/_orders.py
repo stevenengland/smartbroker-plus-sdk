@@ -14,10 +14,12 @@ from smartbroker_plus_api._models._orders import (
     RealtimeOrderRequest,
 )
 from smartbroker_plus_api._resources._validation import validate_path_segment
+from smartbroker_plus_api._models._common import OrderStateScope
 from smartbroker_plus_api._resources._orders_common import (
     OrderListFilters as OrderListFilters,
     build_list_params,
 )
+from smartbroker_plus_api._resources._orders_requests import list_orders_path
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
@@ -130,6 +132,43 @@ class Orders:
     ) -> None:
         self._http = http
         self._http_guard = http_guard
+
+    def list(
+        self,
+        portfolio_id: str,
+        *,
+        scope: OrderStateScope,
+        filters: OrderListFilters,
+        account_id: Optional[str] = None,
+        include_partial_executions: bool = False,
+    ) -> OrdersModel:
+        """List orders by scope, optionally for a specific account or with partial-execution summaries.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            scope: Filter for open, executed, or all orders.
+            filters: Query filters (direction, states, pagination, etc.).
+            account_id: Optional account identifier for account-scoped listing.
+            include_partial_executions: When True, routes to v2 for richer response.
+
+        Returns:
+            Paginated orders response.
+
+        Raises:
+            ValueError: When include_partial_executions=True and account_id is set.
+        """
+        path = list_orders_path(
+            portfolio_id,
+            scope=scope,
+            account_id=account_id,
+            include_partial_executions=include_partial_executions,
+        )
+        return self._http.request(
+            _GET,
+            path,
+            response_model=OrdersModel,
+            query_params=build_list_params(filters),
+        )
 
     def calculate_order(
         self,
@@ -440,6 +479,43 @@ class AsyncOrders:
     ) -> None:
         self._http = http
         self._http_guard = http_guard
+
+    async def list(
+        self,
+        portfolio_id: str,
+        *,
+        scope: OrderStateScope,
+        filters: OrderListFilters,
+        account_id: Optional[str] = None,
+        include_partial_executions: bool = False,
+    ) -> OrdersModel:
+        """List orders by scope, optionally for a specific account or with partial-execution summaries.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            scope: Filter for open, executed, or all orders.
+            filters: Query filters (direction, states, pagination, etc.).
+            account_id: Optional account identifier for account-scoped listing.
+            include_partial_executions: When True, routes to v2 for richer response.
+
+        Returns:
+            Paginated orders response.
+
+        Raises:
+            ValueError: When include_partial_executions=True and account_id is set.
+        """
+        path = list_orders_path(
+            portfolio_id,
+            scope=scope,
+            account_id=account_id,
+            include_partial_executions=include_partial_executions,
+        )
+        return await self._http.request(
+            _GET,
+            path,
+            response_model=OrdersModel,
+            query_params=build_list_params(filters),
+        )
 
     async def calculate_order(
         self,
