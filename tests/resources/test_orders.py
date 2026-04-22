@@ -1361,6 +1361,82 @@ from smartbroker_plus_api import OrderStateScope  # noqa: E402
 
 
 @pytest.mark.asyncio
+class TestOrdersGetFacade:
+    """Orders.get dispatches to portfolio- and account-scoped paths."""
+
+    def test_get_portfolio_scope(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        result = _sync_resource(raw).get("P-1", "ORD-001")
+
+        assert isinstance(result, Orders)
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        )
+
+    def test_get_account_scope(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-9/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        _sync_resource(raw).get("P-1", "ORD-001", account_id="ACC-9")
+
+        verify(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-9/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        )
+
+    def test_get_validates_order_number(self) -> None:
+        raw = mock(httpx.Client)
+        with pytest.raises(ValueError, match="invalid characters"):
+            _sync_resource(raw).get("P-1", "../evil")
+
+    async def test_get_portfolio_scope_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
+
+        result = await _async_resource(raw).get("P-1", "ORD-001")
+        assert isinstance(result, Orders)
+
+    async def test_get_account_scope_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            "/v1/portfolios/P-1/account/ACC-9/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(async_future(_make_response(_orders_response_json())))
+
+        await _async_resource(raw).get("P-1", "ORD-001", account_id="ACC-9")
+
+
+@pytest.mark.asyncio
 class TestOrdersListFacade:
     """Orders.list dispatches to v1 and v2 endpoints based on parameters."""
 

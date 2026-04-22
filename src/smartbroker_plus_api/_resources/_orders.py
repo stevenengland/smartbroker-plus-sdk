@@ -19,7 +19,10 @@ from smartbroker_plus_api._resources._orders_common import (
     OrderListFilters as OrderListFilters,
     build_list_params,
 )
-from smartbroker_plus_api._resources._orders_requests import list_orders_path
+from smartbroker_plus_api._resources._orders_requests import (
+    get_order_path,
+    list_orders_path,
+)
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
@@ -168,6 +171,29 @@ class Orders:
             path,
             response_model=OrdersModel,
             query_params=build_list_params(filters),
+        )
+
+    def get(
+        self,
+        portfolio_id: str,
+        order_number: str,
+        *,
+        account_id: Optional[str] = None,
+    ) -> OrdersModel:
+        """Retrieve an order by number, optionally for a specific account.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_number: The order number to retrieve.
+            account_id: Optional account identifier for account-scoped retrieval.
+
+        Returns:
+            Orders wrapper (may contain multiple entries for partial executions).
+        """
+        return self._http.request(
+            _GET,
+            get_order_path(portfolio_id, order_number, account_id),
+            response_model=OrdersModel,
         )
 
     def calculate_order(
@@ -515,6 +541,29 @@ class AsyncOrders:
             path,
             response_model=OrdersModel,
             query_params=build_list_params(filters),
+        )
+
+    async def get(
+        self,
+        portfolio_id: str,
+        order_number: str,
+        *,
+        account_id: Optional[str] = None,
+    ) -> OrdersModel:
+        """Retrieve an order by number, optionally for a specific account.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_number: The order number to retrieve.
+            account_id: Optional account identifier for account-scoped retrieval.
+
+        Returns:
+            Orders wrapper (may contain multiple entries for partial executions).
+        """
+        return await self._http.request(
+            _GET,
+            get_order_path(portfolio_id, order_number, account_id),
+            response_model=OrdersModel,
         )
 
     async def calculate_order(
