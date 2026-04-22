@@ -1,10 +1,8 @@
 """Orders resource — order calculation, placement, and listing."""
 
 import logging
-from collections.abc import Awaitable
-from typing import Callable, Optional, Union
+from typing import Optional
 
-from smartbroker_plus_api._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
 from smartbroker_plus_api._models._orders import (
     CalculatedOrder,
     CalculatedRealtimeOrder,
@@ -24,6 +22,10 @@ from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
+from smartbroker_plus_api._transport._two_factor_guard import (
+    AsyncTwoFactorGuardedHttpTransport,
+    TwoFactorGuardedHttpTransport,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -31,9 +33,7 @@ logger = logging.getLogger(__name__)
 _GET = "GET"
 _POST = "POST"
 _DELETE = "DELETE"
-_TWO_FA_HEADER = "X-2FA-TOKEN"
 _PORTFOLIO_ID_LABEL = "portfolio_id"
-_TWO_FA_REQUIRED_MSG = "2FA client and bearer token source are required"
 _OPEN = "open"
 _EXECUTED = "executed"
 _ALL = "all"
@@ -68,30 +68,6 @@ def _create_basic_path(portfolio_id: str) -> str:
 def _create_realtime_path(portfolio_id: str) -> str:
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     return f"/v1/portfolios/{portfolio_id}/orders/create/realtime"
-
-
-_AsyncTokenSource = Callable[[], Union[str, Awaitable[str]]]
-
-
-def _require_two_fa_token(
-    two_factor: Optional[TwoFactorClient],
-    bearer_token_source: Optional[Callable[[], str]],
-) -> str:
-    if two_factor is None or bearer_token_source is None:
-        raise RuntimeError(_TWO_FA_REQUIRED_MSG)
-    return two_factor.acquire_approved_token(bearer_token_source())
-
-
-async def _require_two_fa_token_async(
-    two_factor: Optional[AsyncTwoFactorClient],
-    bearer_token_source: Optional[_AsyncTokenSource],
-) -> str:
-    if two_factor is None or bearer_token_source is None:
-        raise RuntimeError(_TWO_FA_REQUIRED_MSG)
-    bearer = bearer_token_source()
-    if not isinstance(bearer, str):
-        bearer = await bearer
-    return await two_factor.acquire_approved_token(bearer)
 
 
 def _serialize(request: OrderRequest | RealtimeOrderRequest) -> dict[str, object]:
@@ -150,12 +126,10 @@ class Orders:
     def __init__(
         self,
         http: HttpTransport,
-        two_factor: Optional[TwoFactorClient] = None,
-        bearer_token_source: Optional[Callable[[], str]] = None,
+        http_guard: TwoFactorGuardedHttpTransport,
     ) -> None:
         self._http = http
-        self._two_factor = two_factor
-        self._bearer_token_source = bearer_token_source
+        self._http_guard = http_guard
 
     def calculate_order(
         self,
@@ -389,13 +363,11 @@ class Orders:
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Creating basic order for portfolio %s", portfolio_id)
-        token_id = _require_two_fa_token(self._two_factor, self._bearer_token_source)
-        return self._http.request(
+        return self._http_guard.request(
             _POST,
             _create_basic_path(portfolio_id),
             response_model=Order,
             json_body=_serialize_calculated(order_data),
-            headers={_TWO_FA_HEADER: token_id},
         )
 
     def create_realtime_order(
@@ -419,13 +391,11 @@ class Orders:
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Creating realtime order for portfolio %s", portfolio_id)
-        token_id = _require_two_fa_token(self._two_factor, self._bearer_token_source)
-        return self._http.request(
+        return self._http_guard.request(
             _POST,
             _create_realtime_path(portfolio_id),
             response_model=Order,
             json_body=_serialize_calculated_realtime(order_data, customer_id),
-            headers={_TWO_FA_HEADER: token_id},
         )
 
     def cancel_order(
@@ -445,12 +415,8 @@ class Orders:
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Cancelling order %s for portfolio %s", order_number, portfolio_id)
-        token_id = _require_two_fa_token(self._two_factor, self._bearer_token_source)
-        self._http.request_void(
-            _DELETE,
-            _get_order_path(portfolio_id, order_number),
-            headers={_TWO_FA_HEADER: token_id},
-        )
+        path = _get_order_path(portfolio_id, order_number)
+        self._http_guard.request_void(_DELETE, path)
 
     def _list_orders(
         self,
@@ -473,12 +439,10 @@ class AsyncOrders:
     def __init__(
         self,
         http: AsyncHttpTransport,
-        two_factor: Optional[AsyncTwoFactorClient] = None,
-        bearer_token_source: Optional[_AsyncTokenSource] = None,
+        http_guard: AsyncTwoFactorGuardedHttpTransport,
     ) -> None:
         self._http = http
-        self._two_factor = two_factor
-        self._bearer_token_source = bearer_token_source
+        self._http_guard = http_guard
 
     async def calculate_order(
         self,
@@ -712,16 +676,11 @@ class AsyncOrders:
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Creating basic order for portfolio %s", portfolio_id)
-        token_id = await _require_two_fa_token_async(
-            self._two_factor,
-            self._bearer_token_source,
-        )
-        return await self._http.request(
+        return await self._http_guard.request(
             _POST,
             _create_basic_path(portfolio_id),
             response_model=Order,
             json_body=_serialize_calculated(order_data),
-            headers={_TWO_FA_HEADER: token_id},
         )
 
     async def create_realtime_order(
@@ -745,16 +704,11 @@ class AsyncOrders:
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Creating realtime order for portfolio %s", portfolio_id)
-        token_id = await _require_two_fa_token_async(
-            self._two_factor,
-            self._bearer_token_source,
-        )
-        return await self._http.request(
+        return await self._http_guard.request(
             _POST,
             _create_realtime_path(portfolio_id),
             response_model=Order,
             json_body=_serialize_calculated_realtime(order_data, customer_id),
-            headers={_TWO_FA_HEADER: token_id},
         )
 
     async def cancel_order(
@@ -774,15 +728,8 @@ class AsyncOrders:
             RuntimeError: When 2FA client or bearer token source is not configured.
         """
         logger.debug("Cancelling order %s for portfolio %s", order_number, portfolio_id)
-        token_id = await _require_two_fa_token_async(
-            self._two_factor,
-            self._bearer_token_source,
-        )
-        await self._http.request_void(
-            _DELETE,
-            _get_order_path(portfolio_id, order_number),
-            headers={_TWO_FA_HEADER: token_id},
-        )
+        path = _get_order_path(portfolio_id, order_number)
+        await self._http_guard.request_void(_DELETE, path)
 
     async def _list_orders(
         self,

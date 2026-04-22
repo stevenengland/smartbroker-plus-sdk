@@ -1,0 +1,199 @@
+"""2FA-guarded HTTP transport primitives.
+
+Wraps an HttpTransport (or AsyncHttpTransport) so that every request
+is transparently gated behind a freshly acquired 2FA token.  The guard
+resolves the bearer token once per call, acquires an approved 2FA token,
+then merges ``X-2FA-TOKEN`` into the outgoing headers before delegating
+to the underlying transport.
+"""
+
+from collections.abc import Awaitable
+from typing import Callable, Optional
+
+from smartbroker_plus_api._auth._two_factor_provider import (
+    AsyncTwoFactorProvider,
+    TwoFactorProvider,
+)
+from smartbroker_plus_api._transport._http_transport import (
+    AsyncHttpTransport,
+    HttpTransport,
+)
+from smartbroker_plus_api._transport._response import ModelT, QueryParams
+
+_DEFAULT_POLL_INTERVAL = 2.0
+_DEFAULT_TIMEOUT = 300.0
+_TWO_FA_TOKEN_HEADER = "X-2FA-TOKEN"
+
+
+class TwoFactorGuardedHttpTransport:
+    """Sync HTTP transport that gates every mutating request behind 2FA.
+
+    Args:
+        http: Underlying transport used to perform the actual HTTP request.
+        two_factor: Provider that creates and polls for an approved 2FA token.
+        bearer_source: Callable returning the current OAuth2 access token.
+        poll_interval: Seconds between 2FA status polls.
+        timeout: Maximum seconds to wait for 2FA approval.
+    """
+
+    def __init__(
+        self,
+        http: HttpTransport,
+        two_factor: TwoFactorProvider,
+        bearer_source: Callable[[], str],
+        *,
+        poll_interval: float = _DEFAULT_POLL_INTERVAL,
+        timeout: float = _DEFAULT_TIMEOUT,
+    ) -> None:
+        self._http = http
+        self._two_factor = two_factor
+        self._bearer_source = bearer_source
+        self._poll_interval = poll_interval
+        self._timeout = timeout
+
+    def request(  # noqa: WPS211
+        self,
+        method: str,
+        path: str,
+        *,
+        response_model: type[ModelT],
+        json_body: Optional[object] = None,
+        query_params: QueryParams = None,
+        headers: Optional[dict[str, str]] = None,
+    ) -> ModelT:
+        """Send a 2FA-gated request and deserialize the response.
+
+        Args:
+            method: HTTP method (GET, POST, etc.).
+            path: URL path.
+            response_model: Pydantic model to deserialize the response into.
+            json_body: Optional JSON-serializable request body.
+            query_params: Optional query parameters.
+            headers: Extra headers; ``X-2FA-TOKEN`` is always added/overwritten.
+
+        Returns:
+            Deserialized response model instance.
+        """
+        guarded = self._build_guarded_headers(headers)
+        return self._http.request(
+            method,
+            path,
+            response_model=response_model,
+            json_body=json_body,
+            query_params=query_params,
+            headers=guarded,
+        )
+
+    def request_void(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: Optional[dict[str, str]] = None,
+    ) -> None:
+        """Send a 2FA-gated request that returns no body.
+
+        Args:
+            method: HTTP method (DELETE, etc.).
+            path: URL path.
+            headers: Extra headers; ``X-2FA-TOKEN`` is always added/overwritten.
+        """
+        guarded = self._build_guarded_headers(headers)
+        self._http.request_void(method, path, headers=guarded)
+
+    def _build_guarded_headers(self, extra: Optional[dict[str, str]]) -> dict[str, str]:
+        bearer = self._bearer_source()
+        token_id = self._two_factor.acquire_approved_token(
+            bearer, self._poll_interval, self._timeout
+        )
+        built: dict[str, str] = dict(extra or {})
+        built[_TWO_FA_TOKEN_HEADER] = token_id
+        return built
+
+
+class AsyncTwoFactorGuardedHttpTransport:
+    """Async HTTP transport that gates every mutating request behind 2FA.
+
+    Args:
+        http: Underlying async transport used to perform the actual HTTP request.
+        two_factor: Async provider that creates and polls for an approved 2FA token.
+        bearer_source: Async callable returning the current OAuth2 access token.
+        poll_interval: Seconds between 2FA status polls.
+        timeout: Maximum seconds to wait for 2FA approval.
+    """
+
+    def __init__(
+        self,
+        http: AsyncHttpTransport,
+        two_factor: AsyncTwoFactorProvider,
+        bearer_source: Callable[[], Awaitable[str]],
+        *,
+        poll_interval: float = _DEFAULT_POLL_INTERVAL,
+        timeout: float = _DEFAULT_TIMEOUT,
+    ) -> None:
+        self._http = http
+        self._two_factor = two_factor
+        self._bearer_source = bearer_source
+        self._poll_interval = poll_interval
+        self._timeout = timeout
+
+    async def request(  # noqa: WPS211
+        self,
+        method: str,
+        path: str,
+        *,
+        response_model: type[ModelT],
+        json_body: Optional[object] = None,
+        query_params: QueryParams = None,
+        headers: Optional[dict[str, str]] = None,
+    ) -> ModelT:
+        """Send an async 2FA-gated request and deserialize the response.
+
+        Args:
+            method: HTTP method (GET, POST, etc.).
+            path: URL path.
+            response_model: Pydantic model to deserialize the response into.
+            json_body: Optional JSON-serializable request body.
+            query_params: Optional query parameters.
+            headers: Extra headers; ``X-2FA-TOKEN`` is always added/overwritten.
+
+        Returns:
+            Deserialized response model instance.
+        """
+        built = await self._build_guarded_headers(headers)
+        return await self._http.request(
+            method,
+            path,
+            response_model=response_model,
+            json_body=json_body,
+            query_params=query_params,
+            headers=built,
+        )
+
+    async def request_void(
+        self,
+        method: str,
+        path: str,
+        *,
+        headers: Optional[dict[str, str]] = None,
+    ) -> None:
+        """Send an async 2FA-gated request that returns no body.
+
+        Args:
+            method: HTTP method (DELETE, etc.).
+            path: URL path.
+            headers: Extra headers; ``X-2FA-TOKEN`` is always added/overwritten.
+        """
+        built = await self._build_guarded_headers(headers)
+        await self._http.request_void(method, path, headers=built)
+
+    async def _build_guarded_headers(
+        self, extra: Optional[dict[str, str]]
+    ) -> dict[str, str]:
+        bearer = await self._bearer_source()
+        token_id = await self._two_factor.acquire_approved_token(
+            bearer, self._poll_interval, self._timeout
+        )
+        built: dict[str, str] = dict(extra or {})
+        built[_TWO_FA_TOKEN_HEADER] = token_id
+        return built

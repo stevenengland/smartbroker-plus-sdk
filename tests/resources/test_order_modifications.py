@@ -7,9 +7,12 @@ from typing import cast
 
 import httpx
 import pytest
-from mockito import mock, verify, when
+from mockito import mock, when
 
-from smartbroker_plus_api._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_api._transport._two_factor_guard import (
+    AsyncTwoFactorGuardedHttpTransport,
+    TwoFactorGuardedHttpTransport,
+)
 from smartbroker_plus_api import (
     CalculatedModificationValues,
     CalculatedModificationValuesResponse,
@@ -37,7 +40,6 @@ from tests.transport.conftest import async_future
 
 _API_KEY = "key"
 _BEARER = "tok"
-_TWO_FA_TOKEN_ID = "2fa-token-id"
 _PORTFOLIO = "P-1"
 _ORDER_NUMBER = "ORD-001"
 
@@ -147,29 +149,32 @@ def _default_headers() -> dict[str, str]:
     return {"Authorization": f"Bearer {_BEARER}", "X-API-KEY": _API_KEY}
 
 
-def _two_fa_headers() -> dict[str, str]:
-    return {**_default_headers(), "X-2FA-TOKEN": _TWO_FA_TOKEN_ID}
-
-
 def _sync_resource(
     raw: httpx.Client,
-    two_factor: TwoFactorClient | None = None,
+    guard: TwoFactorGuardedHttpTransport | None = None,
 ) -> OrderModifications:
+    if guard is None:
+        guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
+        when(guard).request(...).thenReturn(None)
     return OrderModifications(
         HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)),
-        two_factor=two_factor,
-        bearer_token_source=(lambda: _BEARER) if two_factor else None,
+        http_guard=guard,
     )
 
 
 def _async_resource(
     raw: httpx.AsyncClient,
-    two_factor: AsyncTwoFactorClient | None = None,
+    guard: AsyncTwoFactorGuardedHttpTransport | None = None,
 ) -> AsyncOrderModifications:
+    if guard is None:
+        guard = cast(
+            AsyncTwoFactorGuardedHttpTransport,
+            mock(AsyncTwoFactorGuardedHttpTransport),
+        )
+        when(guard).request(...).thenReturn(async_future(None))
     return AsyncOrderModifications(
         AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)),
-        two_factor=two_factor,
-        bearer_token_source=(lambda: _BEARER) if two_factor else None,
+        http_guard=guard,
     )
 
 
@@ -271,51 +276,22 @@ def _make_modification_request(
 
 
 class TestModifyOrder:
-    def test_sends_two_fa_header_and_returns_order(self) -> None:
+    def test_modifies_order_via_guard(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
-        two_factor = cast(TwoFactorClient, mock(TwoFactorClient))
-        when(two_factor).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
-        response = _make_response(_order_json())
+        guard = mock(TwoFactorGuardedHttpTransport)
         order = Order.model_validate(_order_json())
         request = _make_modification_request(order)
-        expected_body = {
-            "orderData": order.model_dump(by_alias=True, exclude_none=True),
-            "modificationValues": request.modification_values.model_dump(
-                by_alias=True, exclude_none=True
-            ),
-            "exanteRequestid": "req-mod-123",
-        }
-        when(raw).request(
-            "POST",
-            _MODIFY_PATH,
-            headers=_two_fa_headers(),
-            json=expected_body,
-            params=None,
-        ).thenReturn(response)
+        when(guard).request(...).thenReturn(Order.model_validate(_order_json()))
 
-        result = _sync_resource(raw, two_factor).modify_order(
+        result = _sync_resource(raw, guard).modify_order(
             _PORTFOLIO, _ORDER_NUMBER, request
         )
 
         assert isinstance(result, Order)
         assert result.number == _ORDER_NUMBER
-        verify(two_factor).acquire_approved_token(_BEARER)
-
-    def test_raises_runtime_error_without_two_fa(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        order = Order.model_validate(_order_json())
-        request = _make_modification_request(order)
-
-        resource = OrderModifications(
-            HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER))
-        )
-        with pytest.raises(RuntimeError):
-            resource.modify_order(_PORTFOLIO, _ORDER_NUMBER, request)
 
     def test_raises_value_error_on_missing_exante_request_id(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
-        two_factor = cast(TwoFactorClient, mock(TwoFactorClient))
-        when(two_factor).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
         order = Order.model_validate(_order_json())
         calculated_no_id = CalculatedModificationValues.model_validate({})
         request = ModificationRequest(
@@ -324,27 +300,21 @@ class TestModifyOrder:
             modification_values=ModificationValues(model=OrderModel.LIMIT),
         )
         with pytest.raises(ValueError):
-            _sync_resource(raw, two_factor).modify_order(
-                _PORTFOLIO, _ORDER_NUMBER, request
-            )
+            _sync_resource(raw).modify_order(_PORTFOLIO, _ORDER_NUMBER, request)
 
     def test_raises_value_error_on_invalid_portfolio_id(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
-        two_factor = cast(TwoFactorClient, mock(TwoFactorClient))
-        when(two_factor).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
         order = Order.model_validate(_order_json())
         request = _make_modification_request(order)
         with pytest.raises(ValueError):
-            _sync_resource(raw, two_factor).modify_order("P/1", _ORDER_NUMBER, request)
+            _sync_resource(raw).modify_order("P/1", _ORDER_NUMBER, request)
 
     def test_raises_value_error_on_invalid_order_number(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
-        two_factor = cast(TwoFactorClient, mock(TwoFactorClient))
-        when(two_factor).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
         order = Order.model_validate(_order_json())
         request = _make_modification_request(order)
         with pytest.raises(ValueError):
-            _sync_resource(raw, two_factor).modify_order(_PORTFOLIO, "ORD/001", request)
+            _sync_resource(raw).modify_order(_PORTFOLIO, "ORD/001", request)
 
 
 # ---------------------------------------------------------------------------
@@ -490,59 +460,25 @@ class TestAsyncCalculateModification:
 
 class TestAsyncModifyOrder:
     @pytest.mark.asyncio
-    async def test_sends_two_fa_header_and_returns_order(self) -> None:
+    async def test_modifies_order_via_guard(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_factor = cast(AsyncTwoFactorClient, mock(AsyncTwoFactorClient))
-        when(two_factor).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        response = _make_response(_order_json())
+        guard = mock(AsyncTwoFactorGuardedHttpTransport)
         order = Order.model_validate(_order_json())
         request = _make_modification_request(order)
-        expected_body = {
-            "orderData": order.model_dump(by_alias=True, exclude_none=True),
-            "modificationValues": request.modification_values.model_dump(
-                by_alias=True, exclude_none=True
-            ),
-            "exanteRequestid": "req-mod-123",
-        }
-        when(raw).request(
-            "POST",
-            _MODIFY_PATH,
-            headers=_two_fa_headers(),
-            json=expected_body,
-            params=None,
-        ).thenReturn(async_future(response))
+        when(guard).request(...).thenReturn(
+            async_future(Order.model_validate(_order_json()))
+        )
 
-        result = await _async_resource(raw, two_factor).modify_order(
+        result = await _async_resource(raw, guard).modify_order(
             _PORTFOLIO, _ORDER_NUMBER, request
         )
 
         assert isinstance(result, Order)
         assert result.number == _ORDER_NUMBER
-        verify(two_factor).acquire_approved_token(_BEARER)
-
-    @pytest.mark.asyncio
-    async def test_raises_runtime_error_without_two_fa(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        order = Order.model_validate(_order_json())
-        request = _make_modification_request(order)
-
-        resource = AsyncOrderModifications(
-            AsyncHttpTransport(
-                client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)
-            )
-        )
-        with pytest.raises(RuntimeError):
-            await resource.modify_order(_PORTFOLIO, _ORDER_NUMBER, request)
 
     @pytest.mark.asyncio
     async def test_raises_value_error_on_missing_exante_request_id(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_factor = cast(AsyncTwoFactorClient, mock(AsyncTwoFactorClient))
-        when(two_factor).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
         order = Order.model_validate(_order_json())
         calculated_no_id = CalculatedModificationValues.model_validate({})
         request = ModificationRequest(
@@ -551,37 +487,23 @@ class TestAsyncModifyOrder:
             modification_values=ModificationValues(model=OrderModel.LIMIT),
         )
         with pytest.raises(ValueError):
-            await _async_resource(raw, two_factor).modify_order(
-                _PORTFOLIO, _ORDER_NUMBER, request
-            )
+            await _async_resource(raw).modify_order(_PORTFOLIO, _ORDER_NUMBER, request)
 
     @pytest.mark.asyncio
     async def test_raises_value_error_on_invalid_portfolio_id(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_factor = cast(AsyncTwoFactorClient, mock(AsyncTwoFactorClient))
-        when(two_factor).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
         order = Order.model_validate(_order_json())
         request = _make_modification_request(order)
         with pytest.raises(ValueError):
-            await _async_resource(raw, two_factor).modify_order(
-                "P/1", _ORDER_NUMBER, request
-            )
+            await _async_resource(raw).modify_order("P/1", _ORDER_NUMBER, request)
 
     @pytest.mark.asyncio
     async def test_raises_value_error_on_invalid_order_number(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_factor = cast(AsyncTwoFactorClient, mock(AsyncTwoFactorClient))
-        when(two_factor).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
         order = Order.model_validate(_order_json())
         request = _make_modification_request(order)
         with pytest.raises(ValueError):
-            await _async_resource(raw, two_factor).modify_order(
-                _PORTFOLIO, "ORD/001", request
-            )
+            await _async_resource(raw).modify_order(_PORTFOLIO, "ORD/001", request)
 
 
 class TestAsyncGetModificationHistory:

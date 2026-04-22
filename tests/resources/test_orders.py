@@ -4,14 +4,16 @@
 
 import inspect
 from datetime import date
-from collections.abc import Awaitable, Callable
 from typing import Optional, cast
 
 import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_api._transport._two_factor_guard import (
+    AsyncTwoFactorGuardedHttpTransport,
+    TwoFactorGuardedHttpTransport,
+)
 from smartbroker_plus_api import (
     CalculatedOrder,
     CalculatedRealtimeOrder,
@@ -54,7 +56,6 @@ from tests.transport.conftest import async_future
 
 _API_KEY = "key"
 _BEARER = "tok"
-_TWO_FA_TOKEN_ID = "2fa-token-id"
 _PORTFOLIO = "P-1"
 _ORDER_NUMBER = "ORD-001"
 _CREATE_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/create/basic"
@@ -70,32 +71,23 @@ def _make_response(json_body: object) -> httpx.Response:
     )
 
 
-def _make_void_response(status_code: int = 200) -> httpx.Response:
-    return httpx.Response(
-        status_code,
-        request=httpx.Request("DELETE", "http://test/"),
+def _sync_create_resource(
+    raw: httpx.Client,
+    guard: TwoFactorGuardedHttpTransport,
+) -> OrdersResource:
+    return OrdersResource(
+        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)),
+        http_guard=guard,
     )
 
 
-def _make_not_found_response() -> httpx.Response:
-    return httpx.Response(
-        404,
-        json={"status": 404, "title": "Not found"},
-        request=httpx.Request("DELETE", "http://test/"),
-    )
-
-
-def _make_error_response(message_key: str) -> httpx.Response:
-    return httpx.Response(
-        400,
-        json={
-            "type": "about:blank",
-            "title": "Invalid request",
-            "status": 400,
-            "detail": message_key,
-            "properties": {"messageKey": message_key},
-        },
-        request=httpx.Request("POST", "http://test/"),
+def _async_create_resource(
+    raw: httpx.AsyncClient,
+    guard: AsyncTwoFactorGuardedHttpTransport,
+) -> AsyncOrders:
+    return AsyncOrders(
+        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)),
+        http_guard=guard,
     )
 
 
@@ -234,37 +226,6 @@ def _realtime_order_request() -> RealtimeOrderRequest:
     )
 
 
-def _create_headers(two_fa_token: str = _TWO_FA_TOKEN_ID) -> dict[str, str]:
-    return {
-        "Authorization": f"Bearer {_BEARER}",
-        "X-API-KEY": _API_KEY,
-        "X-2FA-TOKEN": two_fa_token,
-    }
-
-
-def _sync_create_resource(
-    raw: httpx.Client,
-    two_fa: TwoFactorClient,
-) -> OrdersResource:
-    return OrdersResource(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)),
-        two_factor=two_fa,
-        bearer_token_source=lambda: _BEARER,
-    )
-
-
-def _async_create_resource(
-    raw: httpx.AsyncClient,
-    two_fa: AsyncTwoFactorClient,
-    bearer_token_source=None,  # noqa: WPS110
-) -> AsyncOrders:
-    return AsyncOrders(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)),
-        two_factor=two_fa,
-        bearer_token_source=bearer_token_source or (lambda: _BEARER),
-    )
-
-
 @pytest.mark.asyncio
 class TestOrdersCalculate:
     """Orders resource calls transport with correct paths and bodies."""
@@ -280,7 +241,8 @@ class TestOrdersCalculate:
         ).thenReturn(_make_response(_calculation_response_json()))
 
         resource = OrdersResource(
-            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
+            http_guard=mock(TwoFactorGuardedHttpTransport),
         )
         resource.calculate_order("P-1", _basic_order_request())
 
@@ -297,7 +259,9 @@ class TestOrdersCalculate:
         when(raw).request(...).thenReturn(_make_response(_calculation_response_json()))
         http = HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
 
-        result = OrdersResource(http).calculate_order("P-1", _basic_order_request())
+        result = OrdersResource(
+            http, http_guard=mock(TwoFactorGuardedHttpTransport)
+        ).calculate_order("P-1", _basic_order_request())
         assert isinstance(result, CalculationResponse)
         assert result.order_data.isin == "US67066G1040"
         assert len(result.fees) == 1
@@ -313,7 +277,8 @@ class TestOrdersCalculate:
         ).thenReturn(_make_response(_calculation_realtime_response_json()))
 
         resource = OrdersResource(
-            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
+            http_guard=mock(TwoFactorGuardedHttpTransport),
         )
         resource.calculate_realtime_order("P-1", _realtime_order_request())
 
@@ -332,7 +297,9 @@ class TestOrdersCalculate:
         )
         http = HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
 
-        result = OrdersResource(http).calculate_realtime_order(
+        result = OrdersResource(
+            http, http_guard=mock(TwoFactorGuardedHttpTransport)
+        ).calculate_realtime_order(
             "P-1",
             _realtime_order_request(),
         )
@@ -350,7 +317,8 @@ class TestOrdersCalculate:
         ).thenReturn(async_future(_make_response(_calculation_response_json())))
 
         resource = AsyncOrders(
-            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok"))
+            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")),
+            http_guard=mock(AsyncTwoFactorGuardedHttpTransport),
         )
         await resource.calculate_order("P-1", _basic_order_request())
 
@@ -371,7 +339,9 @@ class TestOrdersCalculate:
             client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")
         )
 
-        result = await AsyncOrders(http).calculate_order(
+        result = await AsyncOrders(
+            http, http_guard=mock(AsyncTwoFactorGuardedHttpTransport)
+        ).calculate_order(
             "P-1",
             _basic_order_request(),
         )
@@ -391,7 +361,8 @@ class TestOrdersCalculate:
         )
 
         resource = AsyncOrders(
-            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok"))
+            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")),
+            http_guard=mock(AsyncTwoFactorGuardedHttpTransport),
         )
         await resource.calculate_realtime_order("P-1", _realtime_order_request())
 
@@ -412,7 +383,9 @@ class TestOrdersCalculate:
             client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")
         )
 
-        result = await AsyncOrders(http).calculate_realtime_order(
+        result = await AsyncOrders(
+            http, http_guard=mock(AsyncTwoFactorGuardedHttpTransport)
+        ).calculate_realtime_order(
             "P-1",
             _realtime_order_request(),
         )
@@ -422,200 +395,126 @@ class TestOrdersCalculate:
 
 @pytest.mark.asyncio
 class TestCreateBasicOrder:
-    """create_basic_order acquires 2FA token and submits order."""
+    """create_basic_order delegates to the 2FA guard."""
 
-    def test_creates_order_with_2fa_token_header(self) -> None:
+    def test_creates_order_via_guard(self) -> None:
         raw = mock(httpx.Client)
-        two_fa = mock(TwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
-        when(raw).request(
-            "POST",
-            _CREATE_PATH,
-            headers=_create_headers(),
-            json=_calculated_order_body(),
-            params=None,
-        ).thenReturn(_make_response(_order_response_json()))
+        guard = mock(TwoFactorGuardedHttpTransport)
+        expected = Order.model_validate(_order_response_json())
+        when(guard).request(...).thenReturn(expected)
 
-        resource = _sync_create_resource(raw, two_fa)
+        resource = _sync_create_resource(raw, guard)
         result = resource.create_basic_order(_PORTFOLIO, _calculated_order())
 
         assert isinstance(result, Order)
         assert result.id == 12345
-        assert result.isin == "US67066G1040"
-
-    async def test_creates_order_with_2fa_token_header_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        when(raw).request(
+        verify(guard).request(
             "POST",
             _CREATE_PATH,
-            headers=_create_headers(),
-            json=_calculated_order_body(),
-            params=None,
-        ).thenReturn(async_future(_make_response(_order_response_json())))
+            response_model=Order,
+            json_body=_calculated_order_body(),
+        )
 
-        resource = _async_create_resource(raw, two_fa)
+    async def test_creates_order_via_guard_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        expected = Order.model_validate(_order_response_json())
+        when(guard).request(...).thenReturn(async_future(expected))
+
+        resource = _async_create_resource(raw, guard)
         result = await resource.create_basic_order(_PORTFOLIO, _calculated_order())
 
         assert isinstance(result, Order)
         assert result.id == 12345
-
-    async def test_creates_order_with_awaitable_bearer_source(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        when(raw).request(
+        verify(guard).request(
             "POST",
             _CREATE_PATH,
-            headers=_create_headers(),
-            json=_calculated_order_body(),
-            params=None,
-        ).thenReturn(async_future(_make_response(_order_response_json())))
-
-        async def _async_bearer() -> str:
-            return _BEARER
-
-        resource = _async_create_resource(
-            raw, two_fa, bearer_token_source=_async_bearer
+            response_model=Order,
+            json_body=_calculated_order_body(),
         )
-        result = await resource.create_basic_order(_PORTFOLIO, _calculated_order())
-
-        assert isinstance(result, Order)
-        assert result.id == 12345
 
 
 @pytest.mark.asyncio
 class TestCreateRealtimeOrder:
-    """create_realtime_order acquires 2FA token and submits order."""
+    """create_realtime_order delegates to the 2FA guard."""
 
-    def test_creates_order_with_2fa_token_header(self) -> None:
+    def test_creates_order_via_guard(self) -> None:
         raw = mock(httpx.Client)
-        two_fa = mock(TwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
-        when(raw).request(
-            "POST",
-            _CREATE_REALTIME_PATH,
-            headers=_create_headers(),
-            json=_calculated_realtime_order_body(),
-            params=None,
-        ).thenReturn(_make_response(_order_response_json()))
+        guard = mock(TwoFactorGuardedHttpTransport)
+        when(guard).request(...).thenReturn(
+            Order.model_validate(_order_response_json())
+        )
 
-        resource = _sync_create_resource(raw, two_fa)
+        resource = _sync_create_resource(raw, guard)
         result = resource.create_realtime_order(
             _PORTFOLIO, _calculated_realtime_order()
         )
 
         assert isinstance(result, Order)
-        assert result.id == 12345
-        assert result.isin == "US67066G1040"
+        verify(guard).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            response_model=Order,
+            json_body=_calculated_realtime_order_body(),
+        )
 
     def test_includes_customer_id_when_provided(self) -> None:
         raw = mock(httpx.Client)
-        two_fa = mock(TwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
-        when(raw).request(
-            "POST",
-            _CREATE_REALTIME_PATH,
-            headers=_create_headers(),
-            json=_calculated_realtime_order_body(customer_id="CUST-1"),
-            params=None,
-        ).thenReturn(_make_response(_order_response_json()))
+        guard = mock(TwoFactorGuardedHttpTransport)
+        when(guard).request(...).thenReturn(
+            Order.model_validate(_order_response_json())
+        )
 
-        resource = _sync_create_resource(raw, two_fa)
-        result = resource.create_realtime_order(
+        resource = _sync_create_resource(raw, guard)
+        resource.create_realtime_order(
             _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
         )
 
-        assert isinstance(result, Order)
-        verify(raw).request(
+        verify(guard).request(
             "POST",
             _CREATE_REALTIME_PATH,
-            headers=_create_headers(),
-            json=_calculated_realtime_order_body(customer_id="CUST-1"),
-            params=None,
+            response_model=Order,
+            json_body=_calculated_realtime_order_body(customer_id="CUST-1"),
         )
 
-    async def test_creates_order_with_2fa_token_header_async(self) -> None:
+    async def test_creates_order_via_guard_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
+        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        when(guard).request(...).thenReturn(
+            async_future(Order.model_validate(_order_response_json()))
         )
-        when(raw).request(
-            "POST",
-            _CREATE_REALTIME_PATH,
-            headers=_create_headers(),
-            json=_calculated_realtime_order_body(),
-            params=None,
-        ).thenReturn(async_future(_make_response(_order_response_json())))
 
-        resource = _async_create_resource(raw, two_fa)
+        resource = _async_create_resource(raw, guard)
         result = await resource.create_realtime_order(
             _PORTFOLIO, _calculated_realtime_order()
         )
 
         assert isinstance(result, Order)
-        assert result.id == 12345
+        verify(guard).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            response_model=Order,
+            json_body=_calculated_realtime_order_body(),
+        )
 
     async def test_includes_customer_id_when_provided_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
+        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        when(guard).request(...).thenReturn(
+            async_future(Order.model_validate(_order_response_json()))
         )
-        when(raw).request(
-            "POST",
-            _CREATE_REALTIME_PATH,
-            headers=_create_headers(),
-            json=_calculated_realtime_order_body(customer_id="CUST-1"),
-            params=None,
-        ).thenReturn(async_future(_make_response(_order_response_json())))
 
-        resource = _async_create_resource(raw, two_fa)
-        result = await resource.create_realtime_order(
+        resource = _async_create_resource(raw, guard)
+        await resource.create_realtime_order(
             _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
         )
 
-        assert isinstance(result, Order)
-        verify(raw).request(
+        verify(guard).request(
             "POST",
             _CREATE_REALTIME_PATH,
-            headers=_create_headers(),
-            json=_calculated_realtime_order_body(customer_id="CUST-1"),
-            params=None,
+            response_model=Order,
+            json_body=_calculated_realtime_order_body(customer_id="CUST-1"),
         )
-
-    async def test_creates_order_with_awaitable_bearer_source(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        when(raw).request(
-            "POST",
-            _CREATE_REALTIME_PATH,
-            headers=_create_headers(),
-            json=_calculated_realtime_order_body(),
-            params=None,
-        ).thenReturn(async_future(_make_response(_order_response_json())))
-
-        async def _async_bearer() -> str:
-            return _BEARER
-
-        resource = _async_create_resource(
-            raw, two_fa, bearer_token_source=_async_bearer
-        )
-        result = await resource.create_realtime_order(
-            _PORTFOLIO, _calculated_realtime_order()
-        )
-
-        assert isinstance(result, Order)
-        assert result.id == 12345
 
 
 # ---------------------------------------------------------------------------
@@ -642,75 +541,29 @@ class TestCreateOrderSyncErrors:
     """Shared error scenarios for sync create_basic_order and create_realtime_order."""
 
     @pytest.mark.parametrize(("path", "body_fn", "call"), _SYNC_CREATE_VARIANTS)
-    def test_2fa_failure_propagates(
-        self, path: str, body_fn: Callable[[], object], call: Callable[..., object]
-    ) -> None:
-        raw = mock(httpx.Client)
-        two_fa = mock(TwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenRaise(
-            TwoFactorError("2FA approval timed out")
-        )
-
-        resource = _sync_create_resource(raw, two_fa)
+    def test_2fa_failure_propagates(self, path, body_fn, call) -> None:
+        guard = mock(TwoFactorGuardedHttpTransport)
+        when(guard).request(...).thenRaise(TwoFactorError("2FA approval timed out"))
+        resource = _sync_create_resource(mock(httpx.Client), guard)
         with pytest.raises(TwoFactorError, match="timed out"):
             call(resource)
 
     @pytest.mark.parametrize(("path", "body_fn", "call"), _SYNC_CREATE_VARIANTS)
     @pytest.mark.parametrize(
-        ("message_key", "expected_exception"),
+        ("expected_exception",),
         [
-            ("ORDER_REJECTED", OrderRejectedError),
-            ("INSUFFICIENT_BALANCE", InsufficientBalanceError),
-            ("BUYINGPOWER_EXCEEDED", BuyingPowerExceededError),
+            (OrderRejectedError,),
+            (InsufficientBalanceError,),
+            (BuyingPowerExceededError,),
         ],
     )
     def test_vendor_rejection_raises_domain_exception(
-        self,
-        path: str,
-        body_fn: Callable[[], object],
-        call: Callable[..., object],
-        message_key: str,
-        expected_exception: type,
+        self, path, body_fn, call, expected_exception
     ) -> None:
-        raw = mock(httpx.Client)
-        two_fa = mock(TwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
-        when(raw).request(
-            "POST",
-            path,
-            headers=_create_headers(),
-            json=body_fn(),
-            params=None,
-        ).thenReturn(_make_error_response(message_key))
-
-        resource = _sync_create_resource(raw, two_fa)
+        guard = mock(TwoFactorGuardedHttpTransport)
+        when(guard).request(...).thenRaise(expected_exception("rejected"))
+        resource = _sync_create_resource(mock(httpx.Client), guard)
         with pytest.raises(expected_exception):
-            call(resource)
-
-    @pytest.mark.parametrize(("path", "body_fn", "call"), _SYNC_CREATE_VARIANTS)
-    @pytest.mark.parametrize(
-        ("has_bearer_source", "has_two_factor"),
-        [
-            pytest.param(True, False, id="missing-two-factor"),
-            pytest.param(False, True, id="missing-bearer-source"),
-        ],
-    )
-    def test_raises_when_2fa_config_incomplete(
-        self,
-        path: str,
-        body_fn: Callable[[], object],
-        call: Callable[..., object],
-        has_bearer_source: bool,
-        has_two_factor: bool,
-    ) -> None:
-        resource = OrdersResource(
-            HttpTransport(
-                client=mock(httpx.Client), auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)
-            ),
-            two_factor=mock(TwoFactorClient) if has_two_factor else None,
-            bearer_token_source=(lambda: _BEARER) if has_bearer_source else None,
-        )
-        with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
             call(resource)
 
 
@@ -719,272 +572,111 @@ class TestCreateOrderAsyncErrors:
     """Shared error scenarios for async create_basic_order and create_realtime_order."""
 
     @pytest.mark.parametrize(("path", "body_fn", "call"), _SYNC_CREATE_VARIANTS)
-    async def test_2fa_failure_propagates(
-        self,
-        path: str,
-        body_fn: Callable[[], object],
-        call: Callable[..., Awaitable[object]],
-    ) -> None:
+    async def test_2fa_failure_propagates(self, path, body_fn, call) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenRaise(
-            TwoFactorError("2FA approval timed out")
-        )
+        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        when(guard).request(...).thenRaise(TwoFactorError("2FA approval timed out"))
 
-        resource = _async_create_resource(raw, two_fa)
+        resource = _async_create_resource(raw, guard)
         with pytest.raises(TwoFactorError, match="timed out"):
             await call(resource)
 
     @pytest.mark.parametrize(("path", "body_fn", "call"), _SYNC_CREATE_VARIANTS)
     @pytest.mark.parametrize(
-        ("message_key", "expected_exception"),
+        ("expected_exception",),
         [
-            ("ORDER_REJECTED", OrderRejectedError),
-            ("INSUFFICIENT_BALANCE", InsufficientBalanceError),
-            ("BUYINGPOWER_EXCEEDED", BuyingPowerExceededError),
+            (OrderRejectedError,),
+            (InsufficientBalanceError,),
+            (BuyingPowerExceededError,),
         ],
     )
     async def test_vendor_rejection_raises_domain_exception(
-        self,
-        path: str,
-        body_fn: Callable[[], object],
-        call: Callable[..., Awaitable[object]],
-        message_key: str,
-        expected_exception: type,
+        self, path, body_fn, call, expected_exception
     ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        when(raw).request(
-            "POST",
-            path,
-            headers=_create_headers(),
-            json=body_fn(),
-            params=None,
-        ).thenReturn(async_future(_make_error_response(message_key)))
-
-        resource = _async_create_resource(raw, two_fa)
+        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        when(guard).request(...).thenRaise(expected_exception("rejected"))
+        resource = _async_create_resource(raw, guard)
         with pytest.raises(expected_exception):
-            await call(resource)
-
-    @pytest.mark.parametrize(("path", "body_fn", "call"), _SYNC_CREATE_VARIANTS)
-    @pytest.mark.parametrize(
-        ("has_bearer_source", "has_two_factor"),
-        [
-            pytest.param(True, False, id="missing-two-factor"),
-            pytest.param(False, True, id="missing-bearer-source"),
-        ],
-    )
-    async def test_raises_when_2fa_config_incomplete(
-        self,
-        path: str,
-        body_fn: Callable[[], object],
-        call: Callable[..., Awaitable[object]],
-        has_bearer_source: bool,
-        has_two_factor: bool,
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        resource = AsyncOrders(
-            AsyncHttpTransport(
-                client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)
-            ),
-            two_factor=mock(AsyncTwoFactorClient) if has_two_factor else None,
-            bearer_token_source=(lambda: _BEARER) if has_bearer_source else None,
-        )
-        with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
             await call(resource)
 
 
 @pytest.mark.asyncio
 class TestCancelOrder:
-    """cancel_order acquires 2FA token and sends DELETE."""
+    """cancel_order delegates to the 2FA guard."""
 
     def test_cancels_order_with_2fa_token_header(self) -> None:
         raw = mock(httpx.Client)
-        two_fa = mock(TwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
-        when(raw).request(
-            "DELETE",
-            _CANCEL_PATH,
-            headers=_create_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(_make_void_response())
+        guard = mock(TwoFactorGuardedHttpTransport)
+        when(guard).request_void(...).thenReturn(None)
 
-        resource = _sync_create_resource(raw, two_fa)
+        resource = _sync_create_resource(raw, guard)
         resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
 
-        verify(raw).request(
-            "DELETE",
-            _CANCEL_PATH,
-            headers=_create_headers(),
-            json=None,
-            params=None,
-        )
+        verify(guard).request_void("DELETE", _CANCEL_PATH)
 
     def test_2fa_failure_propagates(self) -> None:
         raw = mock(httpx.Client)
-        two_fa = mock(TwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenRaise(
+        guard = mock(TwoFactorGuardedHttpTransport)
+        when(guard).request_void(...).thenRaise(
             TwoFactorError("2FA approval timed out")
         )
 
-        resource = _sync_create_resource(raw, two_fa)
+        resource = _sync_create_resource(raw, guard)
         with pytest.raises(TwoFactorError, match="timed out"):
             resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
 
     def test_not_found_raises(self) -> None:
         raw = mock(httpx.Client)
-        two_fa = mock(TwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
-        when(raw).request(
-            "DELETE",
-            _CANCEL_PATH,
-            headers=_create_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(_make_not_found_response())
+        guard = mock(TwoFactorGuardedHttpTransport)
+        when(guard).request_void(...).thenRaise(NotFoundError("not found"))
 
-        resource = _sync_create_resource(raw, two_fa)
+        resource = _sync_create_resource(raw, guard)
         with pytest.raises(NotFoundError):
             resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
 
-    @pytest.mark.parametrize(
-        ("has_bearer_source", "has_two_factor"),
-        [
-            pytest.param(True, False, id="missing-two-factor"),
-            pytest.param(False, True, id="missing-bearer-source"),
-        ],
-    )
-    def test_raises_when_2fa_config_incomplete(
-        self, has_bearer_source: bool, has_two_factor: bool
-    ) -> None:
-        resource = OrdersResource(
-            HttpTransport(
-                client=mock(httpx.Client), auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)
-            ),
-            two_factor=mock(TwoFactorClient) if has_two_factor else None,
-            bearer_token_source=(lambda: _BEARER) if has_bearer_source else None,
-        )
-        with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
-            resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
-
     def test_validates_order_number(self) -> None:
-        raw = mock(httpx.Client)
-        two_fa = mock(TwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(_TWO_FA_TOKEN_ID)
-
-        resource = _sync_create_resource(raw, two_fa)
+        guard = mock(TwoFactorGuardedHttpTransport)
+        when(guard).request_void(...).thenReturn(None)
+        resource = _sync_create_resource(mock(httpx.Client), guard)
         with pytest.raises(ValueError, match="invalid characters"):
             resource.cancel_order(_PORTFOLIO, "../evil")
 
     async def test_cancels_order_with_2fa_token_header_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        when(raw).request(
-            "DELETE",
-            _CANCEL_PATH,
-            headers=_create_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(async_future(_make_void_response()))
+        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        when(guard).request_void(...).thenReturn(async_future(None))
 
-        resource = _async_create_resource(raw, two_fa)
+        resource = _async_create_resource(raw, guard)
         await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
 
-        verify(raw).request(
-            "DELETE",
-            _CANCEL_PATH,
-            headers=_create_headers(),
-            json=None,
-            params=None,
-        )
-
-    async def test_cancels_order_with_awaitable_bearer_source(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        when(raw).request(
-            "DELETE",
-            _CANCEL_PATH,
-            headers=_create_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(async_future(_make_void_response()))
-
-        async def _async_bearer() -> str:
-            return _BEARER
-
-        resource = _async_create_resource(
-            raw, two_fa, bearer_token_source=_async_bearer
-        )
-        await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
+        verify(guard).request_void("DELETE", _CANCEL_PATH)
 
     async def test_2fa_failure_propagates_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenRaise(
+        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        when(guard).request_void(...).thenRaise(
             TwoFactorError("2FA approval timed out")
         )
 
-        resource = _async_create_resource(raw, two_fa)
+        resource = _async_create_resource(raw, guard)
         with pytest.raises(TwoFactorError, match="timed out"):
             await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
 
     async def test_not_found_raises_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-        when(raw).request(
-            "DELETE",
-            _CANCEL_PATH,
-            headers=_create_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(async_future(_make_not_found_response()))
+        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        when(guard).request_void(...).thenRaise(NotFoundError("not found"))
 
-        resource = _async_create_resource(raw, two_fa)
+        resource = _async_create_resource(raw, guard)
         with pytest.raises(NotFoundError):
-            await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
-
-    @pytest.mark.parametrize(
-        ("has_bearer_source", "has_two_factor"),
-        [
-            pytest.param(True, False, id="missing-two-factor"),
-            pytest.param(False, True, id="missing-bearer-source"),
-        ],
-    )
-    async def test_raises_when_2fa_config_incomplete_async(
-        self, has_bearer_source: bool, has_two_factor: bool
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        resource = AsyncOrders(
-            AsyncHttpTransport(
-                client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)
-            ),
-            two_factor=mock(AsyncTwoFactorClient) if has_two_factor else None,
-            bearer_token_source=(lambda: _BEARER) if has_bearer_source else None,
-        )
-        with pytest.raises(RuntimeError, match="2FA client and bearer token source"):
             await resource.cancel_order(_PORTFOLIO, _ORDER_NUMBER)
 
     async def test_validates_order_number_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(_BEARER).thenReturn(
-            async_future(_TWO_FA_TOKEN_ID)
-        )
-
-        resource = _async_create_resource(raw, two_fa)
+        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        when(guard).request_void(...).thenReturn(async_future(None))
+        resource = _async_create_resource(raw, guard)
         with pytest.raises(ValueError, match="invalid characters"):
             await resource.cancel_order(_PORTFOLIO, "../evil")
 
@@ -1043,12 +735,14 @@ def _default_headers() -> dict[str, str]:
 def _sync_resource(raw: httpx.Client) -> OrdersResource:
     return OrdersResource(
         HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
+        http_guard=mock(TwoFactorGuardedHttpTransport),
     )
 
 
 def _async_resource(raw: httpx.AsyncClient) -> AsyncOrders:
     return AsyncOrders(
         AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")),
+        http_guard=mock(AsyncTwoFactorGuardedHttpTransport),
     )
 
 
