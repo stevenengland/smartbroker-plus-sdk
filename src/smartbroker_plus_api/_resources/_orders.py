@@ -19,14 +19,7 @@ from smartbroker_plus_api._resources._orders_common import (
     OrderListFilters as OrderListFilters,
     build_list_params,
 )
-from smartbroker_plus_api._resources._orders_requests import (
-    calculate_basic_path as _req_calculate_basic_path,
-    calculate_realtime_path as _req_calculate_realtime_path,
-    get_order_path,
-    list_orders_path,
-    serialize_order_request,
-    serialize_realtime_request,
-)
+from smartbroker_plus_api._resources import _orders_requests as _req
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
@@ -164,7 +157,7 @@ class Orders:
         Raises:
             ValueError: When include_partial_executions=True and account_id is set.
         """
-        path = list_orders_path(
+        path = _req.list_orders_path(
             portfolio_id,
             scope=scope,
             account_id=account_id,
@@ -196,7 +189,7 @@ class Orders:
         """
         return self._http.request(
             _GET,
-            get_order_path(portfolio_id, order_number, account_id),
+            _req.get_order_path(portfolio_id, order_number, account_id),
             response_model=OrdersModel,
         )
 
@@ -216,9 +209,9 @@ class Orders:
         """
         return self._http.request(
             _POST,
-            _req_calculate_basic_path(portfolio_id),
+            _req.calculate_basic_path(portfolio_id),
             response_model=CalculationResponse,
-            json_body=serialize_order_request(request),
+            json_body=_req.serialize_order_request(request),
         )
 
     def calculate_realtime(
@@ -237,9 +230,59 @@ class Orders:
         """
         return self._http.request(
             _POST,
-            _req_calculate_realtime_path(portfolio_id),
+            _req.calculate_realtime_path(portfolio_id),
             response_model=CalculationRealtimeResponse,
-            json_body=serialize_realtime_request(request),
+            json_body=_req.serialize_realtime_request(request),
+        )
+
+    def place(
+        self,
+        portfolio_id: str,
+        order_data: CalculatedOrder,
+    ) -> Order:
+        """Place a basic order with transparent 2FA token acquisition.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_data: Calculated order data from a prior calculate call.
+
+        Returns:
+            The created order.
+
+        Raises:
+            TwoFactorError: When 2FA approval fails or times out.
+        """
+        return self._http_guard.request(
+            _POST,
+            _req.create_basic_path(portfolio_id),
+            response_model=Order,
+            json_body=_req.serialize_calculated(order_data),
+        )
+
+    def place_realtime(
+        self,
+        portfolio_id: str,
+        order_data: CalculatedRealtimeOrder,
+        customer_id: Optional[str] = None,
+    ) -> Order:
+        """Place a realtime order with transparent 2FA token acquisition.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_data: Calculated realtime order data from a prior calculate call.
+            customer_id: Optional customer identifier.
+
+        Returns:
+            The created order.
+
+        Raises:
+            TwoFactorError: When 2FA approval fails or times out.
+        """
+        return self._http_guard.request(
+            _POST,
+            _req.create_realtime_path(portfolio_id),
+            response_model=Order,
+            json_body=_req.serialize_calculated_realtime(order_data, customer_id),
         )
 
     def calculate_order(
@@ -576,7 +619,7 @@ class AsyncOrders:
         Raises:
             ValueError: When include_partial_executions=True and account_id is set.
         """
-        path = list_orders_path(
+        path = _req.list_orders_path(
             portfolio_id,
             scope=scope,
             account_id=account_id,
@@ -608,7 +651,7 @@ class AsyncOrders:
         """
         return await self._http.request(
             _GET,
-            get_order_path(portfolio_id, order_number, account_id),
+            _req.get_order_path(portfolio_id, order_number, account_id),
             response_model=OrdersModel,
         )
 
@@ -628,9 +671,9 @@ class AsyncOrders:
         """
         return await self._http.request(
             _POST,
-            _req_calculate_basic_path(portfolio_id),
+            _req.calculate_basic_path(portfolio_id),
             response_model=CalculationResponse,
-            json_body=serialize_order_request(request),
+            json_body=_req.serialize_order_request(request),
         )
 
     async def calculate_realtime(
@@ -649,9 +692,59 @@ class AsyncOrders:
         """
         return await self._http.request(
             _POST,
-            _req_calculate_realtime_path(portfolio_id),
+            _req.calculate_realtime_path(portfolio_id),
             response_model=CalculationRealtimeResponse,
-            json_body=serialize_realtime_request(request),
+            json_body=_req.serialize_realtime_request(request),
+        )
+
+    async def place(
+        self,
+        portfolio_id: str,
+        order_data: CalculatedOrder,
+    ) -> Order:
+        """Place a basic order with transparent 2FA token acquisition.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_data: Calculated order data from a prior calculate call.
+
+        Returns:
+            The created order.
+
+        Raises:
+            TwoFactorError: When 2FA approval fails or times out.
+        """
+        return await self._http_guard.request(
+            _POST,
+            _req.create_basic_path(portfolio_id),
+            response_model=Order,
+            json_body=_req.serialize_calculated(order_data),
+        )
+
+    async def place_realtime(
+        self,
+        portfolio_id: str,
+        order_data: CalculatedRealtimeOrder,
+        customer_id: Optional[str] = None,
+    ) -> Order:
+        """Place a realtime order with transparent 2FA token acquisition.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_data: Calculated realtime order data from a prior calculate call.
+            customer_id: Optional customer identifier.
+
+        Returns:
+            The created order.
+
+        Raises:
+            TwoFactorError: When 2FA approval fails or times out.
+        """
+        return await self._http_guard.request(
+            _POST,
+            _req.create_realtime_path(portfolio_id),
+            response_model=Order,
+            json_body=_req.serialize_calculated_realtime(order_data, customer_id),
         )
 
     async def calculate_order(

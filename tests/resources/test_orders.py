@@ -1631,3 +1631,86 @@ class TestOrdersCalculateFacade:
             "P-1", _realtime_order_request()
         )
         assert isinstance(result, CalculationRealtimeResponse)
+
+
+@pytest.mark.asyncio
+class TestOrdersPlaceFacade:
+    """Orders.place and Orders.place_realtime delegate to the 2FA guard."""
+
+    def test_place_dispatches_via_guard(self) -> None:
+        raw = mock(httpx.Client)
+        guard = mock(TwoFactorGuardedHttpTransport)
+        expected = Order.model_validate(_order_response_json())
+        when(guard).request(...).thenReturn(expected)
+
+        resource = _sync_create_resource(raw, guard)
+        result = resource.place(_PORTFOLIO, _calculated_order())
+
+        assert isinstance(result, Order)
+        verify(guard).request(
+            "POST",
+            _CREATE_PATH,
+            response_model=Order,
+            json_body=_calculated_order_body(),
+        )
+
+    def test_place_realtime_includes_customer_id(self) -> None:
+        raw = mock(httpx.Client)
+        guard = mock(TwoFactorGuardedHttpTransport)
+        when(guard).request(...).thenReturn(
+            Order.model_validate(_order_response_json())
+        )
+
+        resource = _sync_create_resource(raw, guard)
+        resource.place_realtime(
+            _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
+        )
+
+        verify(guard).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            response_model=Order,
+            json_body=_calculated_realtime_order_body(customer_id="CUST-1"),
+        )
+
+    def test_place_propagates_two_factor_error(self) -> None:
+        guard = mock(TwoFactorGuardedHttpTransport)
+        when(guard).request(...).thenRaise(TwoFactorError("2FA approval timed out"))
+        resource = _sync_create_resource(mock(httpx.Client), guard)
+        with pytest.raises(TwoFactorError, match="timed out"):
+            resource.place(_PORTFOLIO, _calculated_order())
+
+    async def test_place_dispatches_via_guard_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        expected = Order.model_validate(_order_response_json())
+        when(guard).request(...).thenReturn(async_future(expected))
+
+        resource = _async_create_resource(raw, guard)
+        result = await resource.place(_PORTFOLIO, _calculated_order())
+        assert isinstance(result, Order)
+        verify(guard).request(
+            "POST",
+            _CREATE_PATH,
+            response_model=Order,
+            json_body=_calculated_order_body(),
+        )
+
+    async def test_place_realtime_async_includes_customer_id(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        when(guard).request(...).thenReturn(
+            async_future(Order.model_validate(_order_response_json()))
+        )
+
+        resource = _async_create_resource(raw, guard)
+        await resource.place_realtime(
+            _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
+        )
+
+        verify(guard).request(
+            "POST",
+            _CREATE_REALTIME_PATH,
+            response_model=Order,
+            json_body=_calculated_realtime_order_body(customer_id="CUST-1"),
+        )
