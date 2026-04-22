@@ -102,7 +102,7 @@ from ._models._transactions import TransactionStatusValue as TransactionStatusVa
 from ._resources._account_transactions import (
     AccountTransactionListFilters as AccountTransactionListFilters,
 )
-from ._resources._orders_common import OrderListFilters as OrderListFilters
+from ._resources._orders_requests import OrderListFilters as OrderListFilters
 from ._resources._positions import PositionListFilters as PositionListFilters
 
 __all__ = [

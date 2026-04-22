@@ -47,7 +47,7 @@ from .._models._orders import Orders as Orders
 from .._models._orders import RealtimeOrderRequest as RealtimeOrderRequest
 from .._models._positions import Position as Position
 from .._models._positions import Positions as Positions
-from .._resources._orders_common import OrderListFilters as OrderListFilters
+from .._resources._orders_requests import OrderListFilters as OrderListFilters
 from .._resources._positions import PositionListFilters as PositionListFilters
 
 __all__ = [

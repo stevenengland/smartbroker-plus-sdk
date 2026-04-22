@@ -15,11 +15,11 @@ from smartbroker_plus_api._models._orders import (
 )
 from smartbroker_plus_api._resources._validation import validate_path_segment
 from smartbroker_plus_api._models._common import OrderStateScope
+from smartbroker_plus_api._resources import _orders_requests as _req
 from smartbroker_plus_api._resources._orders_common import (
     OrderListFilters as OrderListFilters,
     build_list_params,
 )
-from smartbroker_plus_api._resources import _orders_requests as _req
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
@@ -138,7 +138,7 @@ class Orders:
         portfolio_id: str,
         *,
         scope: OrderStateScope,
-        filters: OrderListFilters,
+        filters: _req.OrderListFilters,
         account_id: Optional[str] = None,
         include_partial_executions: bool = False,
     ) -> OrdersModel:
@@ -167,7 +167,7 @@ class Orders:
             _GET,
             path,
             response_model=OrdersModel,
-            query_params=build_list_params(filters),
+            query_params=_req.build_list_params(filters),
         )
 
     def get(
@@ -619,7 +619,7 @@ class AsyncOrders:
         portfolio_id: str,
         *,
         scope: OrderStateScope,
-        filters: OrderListFilters,
+        filters: _req.OrderListFilters,
         account_id: Optional[str] = None,
         include_partial_executions: bool = False,
     ) -> OrdersModel:
@@ -648,7 +648,7 @@ class AsyncOrders:
             _GET,
             path,
             response_model=OrdersModel,
-            query_params=build_list_params(filters),
+            query_params=_req.build_list_params(filters),
         )
 
     async def get(

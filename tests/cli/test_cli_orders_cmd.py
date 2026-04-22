@@ -13,10 +13,11 @@ from smartbroker_plus_api._models._common import (
     OrderDirection,
     OrderModel,
     OrderState,
+    OrderStateScope,
     ValidityType,
 )
 from smartbroker_plus_api._models._orders import Order, Orders
-from smartbroker_plus_api._resources._orders_common import OrderListFilters
+from smartbroker_plus_api._resources._orders_requests import OrderListFilters
 
 
 def _make_order(order_id: int) -> Order:
@@ -46,32 +47,25 @@ def _make_page(items: list[Order], total: int) -> Orders:
     return Orders.model_validate({"items": items, "total": total, "size": len(items)})
 
 
-class _FakeOrdersV2:
+class _FakeOrders:
     def __init__(self, pages: list[Orders]) -> None:
         self._pages = iter(pages)
 
-    def _next_page(self) -> Orders:
-        return next(self._pages)
-
-    def get_open_orders(self, portfolio_id: str, filters: OrderListFilters) -> Orders:
-        return self._next_page()
-
-    def get_executed_orders(
-        self, portfolio_id: str, filters: OrderListFilters
-    ) -> Orders:
-        return self._next_page()
-
-    def get_open_and_executed_orders(
+    def list(
         self,
         portfolio_id: str,
+        *,
+        scope: OrderStateScope,
         filters: OrderListFilters,
+        account_id: str | None = None,
+        include_partial_executions: bool = False,
     ) -> Orders:
-        return self._next_page()
+        return next(self._pages)
 
 
 class _FakeClient:
-    def __init__(self, orders_v2: _FakeOrdersV2) -> None:
-        self.orders_v2 = orders_v2
+    def __init__(self, orders: _FakeOrders) -> None:
+        self.orders = orders
 
 
 def test_orders_help(runner: Any) -> None:
@@ -101,7 +95,7 @@ class TestShowOrderPagination:
     ) -> None:
         target = _make_order(42)
         page = _make_page([target], total=1)
-        fake_client = _FakeClient(_FakeOrdersV2([page]))
+        fake_client = _FakeClient(_FakeOrders([page]))
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(app, ["orders", "get", "42", "--portfolio", "P1"])
@@ -115,7 +109,7 @@ class TestShowOrderPagination:
         page1 = _make_page([_make_order(1), _make_order(2)], total=3)
         target = _make_order(99)
         page2 = _make_page([target], total=3)
-        fake_client = _FakeClient(_FakeOrdersV2([page1, page2]))
+        fake_client = _FakeClient(_FakeOrders([page1, page2]))
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(app, ["orders", "get", "99", "--portfolio", "P1"])
@@ -127,7 +121,7 @@ class TestShowOrderPagination:
         runner: Any,
     ) -> None:
         page = _make_page([_make_order(1), _make_order(2)], total=2)
-        fake_client = _FakeClient(_FakeOrdersV2([page]))
+        fake_client = _FakeClient(_FakeOrders([page]))
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(app, ["orders", "get", "999", "--portfolio", "P1"])
@@ -144,7 +138,7 @@ class TestShowOrderPagination:
         output_flag: str,
     ) -> None:
         page = _make_page([_make_order(1)], total=1)
-        fake_client = _FakeClient(_FakeOrdersV2([page]))
+        fake_client = _FakeClient(_FakeOrders([page]))
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -161,7 +155,7 @@ class TestShowOrderPagination:
         fmt: str,
     ) -> None:
         page = _make_page([_make_order(1)], total=1)
-        fake_client = _FakeClient(_FakeOrdersV2([page]))
+        fake_client = _FakeClient(_FakeOrders([page]))
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -176,7 +170,7 @@ class TestShowOrderPagination:
         runner: Any,
     ) -> None:
         page = _make_page([], total=0)
-        fake_client = _FakeClient(_FakeOrdersV2([page]))
+        fake_client = _FakeClient(_FakeOrders([page]))
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(app, ["orders", "get", "999", "--portfolio", "P1"])

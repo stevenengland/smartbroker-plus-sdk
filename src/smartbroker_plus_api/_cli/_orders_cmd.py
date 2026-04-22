@@ -11,9 +11,9 @@ from smartbroker_plus_api._cli._detail_renderers import register_detail_renderer
 from smartbroker_plus_api._cli._error_handler import cli_error_handler
 from smartbroker_plus_api._cli._output import ColumnDef, render
 from smartbroker_plus_api._exceptions import NotFoundError
-from smartbroker_plus_api._models._common import OrderDirectionFilter
+from smartbroker_plus_api._models._common import OrderDirectionFilter, OrderStateScope
 from smartbroker_plus_api._models._orders import Order
-from smartbroker_plus_api._resources._orders_common import OrderListFilters
+from smartbroker_plus_api._resources._orders_requests import OrderListFilters
 from smartbroker_plus_api._client import SmartbrokerClient
 
 orders_app = typer.Typer(help="Order management commands.")
@@ -95,11 +95,12 @@ def list_orders(
     )
 
     if all_orders:
-        orders = client.orders_v2.get_open_and_executed_orders(portfolio, filters)
+        scope = OrderStateScope.ALL
     elif executed:
-        orders = client.orders_v2.get_executed_orders(portfolio, filters)
+        scope = OrderStateScope.EXECUTED
     else:
-        orders = client.orders_v2.get_open_orders(portfolio, filters)
+        scope = OrderStateScope.OPEN
+    orders = client.orders.list(portfolio, scope=scope, filters=filters)
 
     render(
         cli_ctx.output_format,
@@ -148,7 +149,9 @@ def _find_order_paginated(
             page_offset=page_offset,
             page_size=_SEARCH_PAGE_SIZE,
         )
-        orders = client.orders_v2.get_open_and_executed_orders(portfolio, filters)
+        orders = client.orders.list(
+            portfolio, scope=OrderStateScope.ALL, filters=filters
+        )
         for candidate in orders.items:
             if str(candidate.id) == order_id:
                 return candidate
