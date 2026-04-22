@@ -1714,3 +1714,35 @@ class TestOrdersPlaceFacade:
             response_model=Order,
             json_body=_calculated_realtime_order_body(customer_id="CUST-1"),
         )
+
+
+@pytest.mark.asyncio
+class TestOrdersCancelFacade:
+    """Orders.cancel routes through the 2FA guard."""
+
+    def test_cancel_dispatches_via_guard(self) -> None:
+        raw = mock(httpx.Client)
+        guard = mock(TwoFactorGuardedHttpTransport)
+        when(guard).request_void(...).thenReturn(None)
+
+        resource = _sync_create_resource(raw, guard)
+        resource.cancel(_PORTFOLIO, _ORDER_NUMBER)
+
+        verify(guard).request_void("DELETE", _CANCEL_PATH)
+
+    def test_cancel_validates_order_number(self) -> None:
+        guard = mock(TwoFactorGuardedHttpTransport)
+        when(guard).request_void(...).thenReturn(None)
+        resource = _sync_create_resource(mock(httpx.Client), guard)
+        with pytest.raises(ValueError, match="invalid characters"):
+            resource.cancel(_PORTFOLIO, "../evil")
+
+    async def test_cancel_dispatches_via_guard_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        when(guard).request_void(...).thenReturn(async_future(None))
+
+        resource = _async_create_resource(raw, guard)
+        await resource.cancel(_PORTFOLIO, _ORDER_NUMBER)
+
+        verify(guard).request_void("DELETE", _CANCEL_PATH)

@@ -285,6 +285,25 @@ class Orders:
             json_body=_req.serialize_calculated_realtime(order_data, customer_id),
         )
 
+    def cancel(
+        self,
+        portfolio_id: str,
+        order_number: str,
+    ) -> None:
+        """Cancel an open order with transparent 2FA token acquisition.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_number: The order number to cancel.
+
+        Raises:
+            TwoFactorError: When 2FA approval fails or times out.
+            NotFoundError: When the order does not exist.
+        """
+        self._http_guard.request_void(
+            _DELETE, _req.get_order_path(portfolio_id, order_number)
+        )
+
     def calculate_order(
         self,
         portfolio_id: str,
@@ -745,6 +764,25 @@ class AsyncOrders:
             _req.create_realtime_path(portfolio_id),
             response_model=Order,
             json_body=_req.serialize_calculated_realtime(order_data, customer_id),
+        )
+
+    async def cancel(
+        self,
+        portfolio_id: str,
+        order_number: str,
+    ) -> None:
+        """Cancel an open order with transparent 2FA token acquisition.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_number: The order number to cancel.
+
+        Raises:
+            TwoFactorError: When 2FA approval fails or times out.
+            NotFoundError: When the order does not exist.
+        """
+        await self._http_guard.request_void(
+            _DELETE, _req.get_order_path(portfolio_id, order_number)
         )
 
     async def calculate_order(
