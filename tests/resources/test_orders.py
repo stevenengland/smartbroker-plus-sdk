@@ -1560,3 +1560,74 @@ class TestOrdersListFacade:
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
             include_partial_executions=True,
         )
+
+
+@pytest.mark.asyncio
+class TestOrdersCalculateFacade:
+    """Orders.calculate and Orders.calculate_realtime dispatch via helpers."""
+
+    def test_calculate_calls_basic_path_with_serialized_body(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "POST",
+            "/v1/portfolios/P-1/orders/calculate/basic",
+            headers=_default_headers(),
+            json=_order_request_payload(),
+            params=None,
+        ).thenReturn(_make_response(_calculation_response_json()))
+
+        result = _sync_resource(raw).calculate("P-1", _basic_order_request())
+
+        assert isinstance(result, CalculationResponse)
+        verify(raw).request(
+            "POST",
+            "/v1/portfolios/P-1/orders/calculate/basic",
+            headers=_default_headers(),
+            json=_order_request_payload(),
+            params=None,
+        )
+
+    def test_calculate_realtime_calls_realtime_path(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "POST",
+            "/v1/portfolios/P-1/orders/calculate/realtime",
+            headers=_default_headers(),
+            json=_realtime_request_payload(),
+            params=None,
+        ).thenReturn(_make_response(_calculation_realtime_response_json()))
+
+        result = _sync_resource(raw).calculate_realtime(
+            "P-1", _realtime_order_request()
+        )
+        assert isinstance(result, CalculationRealtimeResponse)
+
+    async def test_calculate_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "POST",
+            "/v1/portfolios/P-1/orders/calculate/basic",
+            headers=_default_headers(),
+            json=_order_request_payload(),
+            params=None,
+        ).thenReturn(async_future(_make_response(_calculation_response_json())))
+
+        result = await _async_resource(raw).calculate("P-1", _basic_order_request())
+        assert isinstance(result, CalculationResponse)
+
+    async def test_calculate_realtime_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "POST",
+            "/v1/portfolios/P-1/orders/calculate/realtime",
+            headers=_default_headers(),
+            json=_realtime_request_payload(),
+            params=None,
+        ).thenReturn(
+            async_future(_make_response(_calculation_realtime_response_json()))
+        )
+
+        result = await _async_resource(raw).calculate_realtime(
+            "P-1", _realtime_order_request()
+        )
+        assert isinstance(result, CalculationRealtimeResponse)

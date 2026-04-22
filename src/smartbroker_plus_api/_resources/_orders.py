@@ -20,8 +20,12 @@ from smartbroker_plus_api._resources._orders_common import (
     build_list_params,
 )
 from smartbroker_plus_api._resources._orders_requests import (
+    calculate_basic_path as _req_calculate_basic_path,
+    calculate_realtime_path as _req_calculate_realtime_path,
     get_order_path,
     list_orders_path,
+    serialize_order_request,
+    serialize_realtime_request,
 )
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
@@ -194,6 +198,48 @@ class Orders:
             _GET,
             get_order_path(portfolio_id, order_number, account_id),
             response_model=OrdersModel,
+        )
+
+    def calculate(
+        self,
+        portfolio_id: str,
+        request: OrderRequest,
+    ) -> CalculationResponse:
+        """Preview a basic order: fees, trade amount, and buying power.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            request: Order parameters to calculate.
+
+        Returns:
+            Calculation response with order data and fee breakdown.
+        """
+        return self._http.request(
+            _POST,
+            _req_calculate_basic_path(portfolio_id),
+            response_model=CalculationResponse,
+            json_body=serialize_order_request(request),
+        )
+
+    def calculate_realtime(
+        self,
+        portfolio_id: str,
+        request: RealtimeOrderRequest,
+    ) -> CalculationRealtimeResponse:
+        """Preview a realtime order with live price feed.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            request: Realtime order parameters to calculate.
+
+        Returns:
+            Realtime calculation response with order data and fee breakdown.
+        """
+        return self._http.request(
+            _POST,
+            _req_calculate_realtime_path(portfolio_id),
+            response_model=CalculationRealtimeResponse,
+            json_body=serialize_realtime_request(request),
         )
 
     def calculate_order(
@@ -564,6 +610,48 @@ class AsyncOrders:
             _GET,
             get_order_path(portfolio_id, order_number, account_id),
             response_model=OrdersModel,
+        )
+
+    async def calculate(
+        self,
+        portfolio_id: str,
+        request: OrderRequest,
+    ) -> CalculationResponse:
+        """Preview a basic order: fees, trade amount, and buying power.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            request: Order parameters to calculate.
+
+        Returns:
+            Calculation response with order data and fee breakdown.
+        """
+        return await self._http.request(
+            _POST,
+            _req_calculate_basic_path(portfolio_id),
+            response_model=CalculationResponse,
+            json_body=serialize_order_request(request),
+        )
+
+    async def calculate_realtime(
+        self,
+        portfolio_id: str,
+        request: RealtimeOrderRequest,
+    ) -> CalculationRealtimeResponse:
+        """Preview a realtime order with live price feed.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            request: Realtime order parameters to calculate.
+
+        Returns:
+            Realtime calculation response with order data and fee breakdown.
+        """
+        return await self._http.request(
+            _POST,
+            _req_calculate_realtime_path(portfolio_id),
+            response_model=CalculationRealtimeResponse,
+            json_body=serialize_realtime_request(request),
         )
 
     async def calculate_order(
