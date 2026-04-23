@@ -1,6 +1,8 @@
 """Orders resource — order calculation, placement, listing, and cancellation."""
 
 import logging
+from collections.abc import AsyncIterator, Iterator
+from dataclasses import replace
 from typing import Optional
 
 from smartbroker_plus_api._models._orders import (
@@ -13,7 +15,7 @@ from smartbroker_plus_api._models._orders import (
     Orders as OrdersModel,
     RealtimeOrderRequest,
 )
-from smartbroker_plus_api._models._common import OrderStateScope
+from smartbroker_plus_api._models._common import OrderDirectionFilter, OrderStateScope
 from smartbroker_plus_api._resources import _orders_requests as _req
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
@@ -79,6 +81,73 @@ class Orders:
             response_model=OrdersModel,
             query_params=_req.build_list_params(filters),
         )
+
+    def iter_all(
+        self,
+        portfolio_id: str,
+        *,
+        scope: OrderStateScope,
+        filters: _req.OrderListFilters,
+        account_id: Optional[str] = None,
+        page_size: int = 100,
+    ) -> Iterator[Order]:
+        """Yield every Order across all pages, fetching page by page.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            scope: Filter for open, executed, or all orders.
+            filters: Base query filters; must not have page_offset/page_size set.
+            account_id: Optional account identifier for account-scoped listing.
+            page_size: Number of items to fetch per page.
+
+        Raises:
+            ValueError: When filters.page_offset or filters.page_size is set.
+        """
+        if filters.page_offset is not None or filters.page_size is not None:
+            raise ValueError(
+                "iter_all manages pagination; filters.page_offset/page_size must be None",
+            )
+        offset = 0
+        while True:
+            page_filters = replace(filters, page_offset=offset, page_size=page_size)
+            page = self.list(
+                portfolio_id,
+                scope=scope,
+                filters=page_filters,
+                account_id=account_id,
+            )
+            yield from page.items
+            offset += len(page.items)
+            if offset >= page.total or not page.items:
+                return
+
+    def find_by_id(
+        self,
+        portfolio_id: str,
+        order_id: str,
+        *,
+        account_id: Optional[str] = None,
+    ) -> Optional[Order]:
+        """Fetch every page until the matching order is found, or None.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_id: The order ID to search for.
+            account_id: Optional account identifier for account-scoped listing.
+
+        Returns:
+            The matching Order, or None if not found.
+        """
+        filters = _req.OrderListFilters(order_direction=OrderDirectionFilter.ALL)
+        for order in self.iter_all(
+            portfolio_id,
+            scope=OrderStateScope.ALL,
+            filters=filters,
+            account_id=account_id,
+        ):
+            if str(order.id) == order_id:
+                return order
+        return None
 
     def get(
         self,
@@ -262,6 +331,74 @@ class AsyncOrders:
             response_model=OrdersModel,
             query_params=_req.build_list_params(filters),
         )
+
+    async def iter_all(
+        self,
+        portfolio_id: str,
+        *,
+        scope: OrderStateScope,
+        filters: _req.OrderListFilters,
+        account_id: Optional[str] = None,
+        page_size: int = 100,
+    ) -> AsyncIterator[Order]:
+        """Yield every Order across all pages, fetching page by page.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            scope: Filter for open, executed, or all orders.
+            filters: Base query filters; must not have page_offset/page_size set.
+            account_id: Optional account identifier for account-scoped listing.
+            page_size: Number of items to fetch per page.
+
+        Raises:
+            ValueError: When filters.page_offset or filters.page_size is set.
+        """
+        if filters.page_offset is not None or filters.page_size is not None:
+            raise ValueError(
+                "iter_all manages pagination; filters.page_offset/page_size must be None",
+            )
+        offset = 0
+        while True:
+            page_filters = replace(filters, page_offset=offset, page_size=page_size)
+            page = await self.list(
+                portfolio_id,
+                scope=scope,
+                filters=page_filters,
+                account_id=account_id,
+            )
+            for item in page.items:
+                yield item
+            offset += len(page.items)
+            if offset >= page.total or not page.items:
+                return
+
+    async def find_by_id(
+        self,
+        portfolio_id: str,
+        order_id: str,
+        *,
+        account_id: Optional[str] = None,
+    ) -> Optional[Order]:
+        """Fetch every page until the matching order is found, or None.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            order_id: The order ID to search for.
+            account_id: Optional account identifier for account-scoped listing.
+
+        Returns:
+            The matching Order, or None if not found.
+        """
+        filters = _req.OrderListFilters(order_direction=OrderDirectionFilter.ALL)
+        async for order in self.iter_all(
+            portfolio_id,
+            scope=OrderStateScope.ALL,
+            filters=filters,
+            account_id=account_id,
+        ):
+            if str(order.id) == order_id:
+                return order
+        return None
 
     async def get(
         self,
