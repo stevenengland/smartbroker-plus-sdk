@@ -7,36 +7,21 @@ from rich.console import Console
 
 from smartbroker_plus_api._cli._client_factory import make_client
 from smartbroker_plus_api._cli._context import CliContext
-from smartbroker_plus_api._cli._detail_renderers import register_detail_renderer
 from smartbroker_plus_api._cli._error_handler import cli_error_handler
-from smartbroker_plus_api._cli._output import ColumnDef, render
+from smartbroker_plus_api._cli._output import (
+    ColumnDef,
+    ListView,
+    render_detail,
+    render_list,
+)
 from smartbroker_plus_api._exceptions import NotFoundError
 from smartbroker_plus_api._models._common import OrderDirectionFilter, OrderStateScope
 from smartbroker_plus_api._models._orders import Order
 from smartbroker_plus_api._resources._orders_requests import OrderListFilters
-from smartbroker_plus_api._client import SmartbrokerClient
 
 orders_app = typer.Typer(help="Order management commands.")
 
 _EMPTY_MARKER = "-"
-_SEARCH_PAGE_SIZE = 100
-
-_ORDER_COLUMNS = (
-    ColumnDef("ID", lambda row: row.id),
-    ColumnDef("ISIN", lambda row: row.isin),
-    ColumnDef("Name", lambda row: row.asset_name),
-    ColumnDef("Direction", lambda row: row.direction.value),
-    ColumnDef("Units", lambda row: row.units),
-    ColumnDef("Model", lambda row: row.model.value),
-    ColumnDef("Status", lambda row: row.status.value),
-)
-
-_ORDER_WIDE_COLUMNS = (
-    ColumnDef("Exchange", lambda row: row.exchange),
-    ColumnDef("Limit", lambda row: row.limit or _EMPTY_MARKER),
-    ColumnDef("Created", lambda row: row.creation_date_time),
-    ColumnDef("Currency", lambda row: row.trade_currency),
-)
 
 
 def _render_order_detail(order: Order) -> None:
@@ -62,7 +47,25 @@ def _render_order_detail(order: Order) -> None:
     console.print(f"  Fee: {order.fee or _EMPTY_MARKER}")
 
 
-register_detail_renderer(Order, _render_order_detail)
+ORDER_VIEW: ListView[Order] = ListView(
+    title="Orders",
+    standard=(
+        ColumnDef("ID", lambda row: row.id),
+        ColumnDef("ISIN", lambda row: row.isin),
+        ColumnDef("Name", lambda row: row.asset_name),
+        ColumnDef("Direction", lambda row: row.direction.value),
+        ColumnDef("Units", lambda row: row.units),
+        ColumnDef("Model", lambda row: row.model.value),
+        ColumnDef("Status", lambda row: row.status.value),
+    ),
+    wide=(
+        ColumnDef("Exchange", lambda row: row.exchange),
+        ColumnDef("Limit", lambda row: row.limit or _EMPTY_MARKER),
+        ColumnDef("Created", lambda row: row.creation_date_time),
+        ColumnDef("Currency", lambda row: row.trade_currency),
+    ),
+    detail=_render_order_detail,
+)
 
 
 @orders_app.command(name="list")
@@ -70,11 +73,12 @@ register_detail_renderer(Order, _render_order_detail)
 def list_orders(
     ctx: typer.Context,
     portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
-    open_orders: bool = typer.Option(
-        False, "--open", help="Show open orders (default)."
+    state: OrderStateScope = typer.Option(
+        OrderStateScope.OPEN,
+        "--state",
+        case_sensitive=False,
+        help="Scope: open, executed, or all.",
     ),
-    executed: bool = typer.Option(False, "--executed", help="Show executed orders."),
-    all_orders: bool = typer.Option(False, "--all", help="Show all orders."),
     isin: Optional[str] = typer.Option(None, "--isin", help="Filter by ISIN."),
     exchange: Optional[str] = typer.Option(
         None, "--exchange", help="Filter by exchange."
@@ -85,7 +89,6 @@ def list_orders(
     """List orders for a portfolio."""
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
-
     filters = OrderListFilters(
         order_direction=OrderDirectionFilter.ALL,
         isin=isin,
@@ -93,23 +96,8 @@ def list_orders(
         page_offset=page_offset,
         page_size=page_size,
     )
-
-    if all_orders:
-        scope = OrderStateScope.ALL
-    elif executed:
-        scope = OrderStateScope.EXECUTED
-    else:
-        scope = OrderStateScope.OPEN
-    orders = client.orders.list(portfolio, scope=scope, filters=filters)
-
-    render(
-        cli_ctx.output_format,
-        orders.items,
-        _ORDER_COLUMNS,
-        title=f"Orders ({orders.total} total)",
-        wide_columns=_ORDER_WIDE_COLUMNS,
-        detail_renderer=_render_order_detail,
-    )
+    orders = client.orders.list(portfolio, scope=state, filters=filters)
+    render_list(cli_ctx, orders.items, total=orders.total, view=ORDER_VIEW)
 
 
 @orders_app.command(name="get")
@@ -122,40 +110,7 @@ def show_order(
     """Get a single order by ID."""
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
-
-    order = _find_order_paginated(client, portfolio, order_id)
+    order = client.orders.find_by_id(portfolio, order_id)
     if order is None:
         raise NotFoundError(f"Order {order_id} not found")
-
-    render(
-        cli_ctx.output_format,
-        order,
-        _ORDER_COLUMNS,
-        title=f"Order {order_id}",
-        wide_columns=_ORDER_WIDE_COLUMNS,
-        detail_renderer=_render_order_detail,
-    )
-
-
-def _find_order_paginated(
-    client: SmartbrokerClient,
-    portfolio: str,
-    order_id: str,
-) -> Optional[Order]:
-    page_offset = 0
-    while True:
-        filters = OrderListFilters(
-            order_direction=OrderDirectionFilter.ALL,
-            page_offset=page_offset,
-            page_size=_SEARCH_PAGE_SIZE,
-        )
-        orders = client.orders.list(
-            portfolio, scope=OrderStateScope.ALL, filters=filters
-        )
-        for candidate in orders.items:
-            if str(candidate.id) == order_id:
-                return candidate
-        fetched_so_far = page_offset + len(orders.items)
-        if fetched_so_far >= orders.total:
-            return None
-        page_offset += _SEARCH_PAGE_SIZE
+    render_detail(cli_ctx, order, view=ORDER_VIEW)
