@@ -3,14 +3,15 @@
 import logging
 
 from smartbroker_plus_api._models._portfolios import Portfolio
+from smartbroker_plus_api._resources._portfolios_requests import (
+    build_get_portfolios_request,
+)
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
 
 logger = logging.getLogger(__name__)
-
-_PATH = "/v1/portfolios"
 
 
 class Portfolios:
@@ -26,11 +27,8 @@ class Portfolios:
             List of portfolios with nested account details.
         """
         logger.debug("Listing portfolios")
-        return self._http.request_list(
-            "GET",
-            _PATH,
-            response_model=Portfolio,
-        )
+        req = build_get_portfolios_request()
+        return self._http.request_list(req.method, req.path, response_model=Portfolio)
 
 
 class AsyncPortfolios:
@@ -46,8 +44,7 @@ class AsyncPortfolios:
             List of portfolios with nested account details.
         """
         logger.debug("Listing portfolios")
+        req = build_get_portfolios_request()
         return await self._http.request_list(
-            "GET",
-            _PATH,
-            response_model=Portfolio,
+            req.method, req.path, response_model=Portfolio
         )
