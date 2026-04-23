@@ -317,7 +317,6 @@ def _pos_json(isin: str) -> dict[str, object]:
     }
 
 
-@pytest.mark.asyncio
 class TestPositionsIterAllFacade:
     """Positions.iter_all walks all pages until exhaustion."""
 
@@ -347,6 +346,7 @@ class TestPositionsIterAllFacade:
                 )
             )
 
+    @pytest.mark.asyncio
     async def test_async_iter_all_walks_all_pages(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         page1 = PositionsResponseModel.model_validate(
@@ -367,7 +367,6 @@ class TestPositionsIterAllFacade:
         assert [p.isin for p in collected] == ["ISIN1", "ISIN2", "ISIN3"]
 
 
-@pytest.mark.asyncio
 class TestPositionsFindByIdFacade:
     """Positions.find_by_id searches across pages by ISIN."""
 
@@ -396,6 +395,7 @@ class TestPositionsFindByIdFacade:
 
         assert resource.find_by_id(_PORTFOLIO, "NOPE") is None
 
+    @pytest.mark.asyncio
     async def test_async_find_by_id_returns_match(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         page = PositionsResponseModel.model_validate(

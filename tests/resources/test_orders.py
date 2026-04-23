@@ -249,7 +249,6 @@ def _async_resource(raw: httpx.AsyncClient) -> AsyncOrders:
     )
 
 
-@pytest.mark.asyncio
 class TestOrdersGetFacade:
     """Orders.get dispatches to portfolio- and account-scoped paths."""
 
@@ -299,6 +298,7 @@ class TestOrdersGetFacade:
         with pytest.raises(ValueError, match="invalid characters"):
             _sync_resource(raw).get("P-1", "../evil")
 
+    @pytest.mark.asyncio
     async def test_get_portfolio_scope_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
@@ -312,6 +312,7 @@ class TestOrdersGetFacade:
         result = await _async_resource(raw).get("P-1", "ORD-001")
         assert isinstance(result, Orders)
 
+    @pytest.mark.asyncio
     async def test_get_account_scope_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
@@ -325,7 +326,6 @@ class TestOrdersGetFacade:
         await _async_resource(raw).get("P-1", "ORD-001", account_id="ACC-9")
 
 
-@pytest.mark.asyncio
 class TestOrdersListFacade:
     """Orders.list dispatches to v1 and v2 endpoints based on parameters."""
 
@@ -415,6 +415,7 @@ class TestOrdersListFacade:
                 include_partial_executions=True,
             )
 
+    @pytest.mark.asyncio
     async def test_list_v1_portfolio_scope_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
@@ -433,6 +434,7 @@ class TestOrdersListFacade:
 
         assert isinstance(result, Orders)
 
+    @pytest.mark.asyncio
     async def test_list_v2_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
@@ -451,7 +453,6 @@ class TestOrdersListFacade:
         )
 
 
-@pytest.mark.asyncio
 class TestOrdersCalculateFacade:
     """Orders.calculate and Orders.calculate_realtime dispatch via helpers."""
 
@@ -491,6 +492,7 @@ class TestOrdersCalculateFacade:
         )
         assert isinstance(result, CalculationRealtimeResponse)
 
+    @pytest.mark.asyncio
     async def test_calculate_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
@@ -504,6 +506,7 @@ class TestOrdersCalculateFacade:
         result = await _async_resource(raw).calculate("P-1", _basic_order_request())
         assert isinstance(result, CalculationResponse)
 
+    @pytest.mark.asyncio
     async def test_calculate_realtime_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
@@ -522,7 +525,6 @@ class TestOrdersCalculateFacade:
         assert isinstance(result, CalculationRealtimeResponse)
 
 
-@pytest.mark.asyncio
 class TestOrdersPlaceFacade:
     """Orders.place and Orders.place_realtime delegate to the 2FA guard."""
 
@@ -569,6 +571,7 @@ class TestOrdersPlaceFacade:
         with pytest.raises(TwoFactorError, match="timed out"):
             resource.place(_PORTFOLIO, _calculated_order())
 
+    @pytest.mark.asyncio
     async def test_place_dispatches_via_guard_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         guard = mock(AsyncTwoFactorGuardedHttpTransport)
@@ -585,6 +588,7 @@ class TestOrdersPlaceFacade:
             json_body=_calculated_order_body(),
         )
 
+    @pytest.mark.asyncio
     async def test_place_realtime_async_includes_customer_id(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         guard = mock(AsyncTwoFactorGuardedHttpTransport)
@@ -605,7 +609,6 @@ class TestOrdersPlaceFacade:
         )
 
 
-@pytest.mark.asyncio
 class TestOrdersCancelFacade:
     """Orders.cancel routes through the 2FA guard."""
 
@@ -626,6 +629,7 @@ class TestOrdersCancelFacade:
         with pytest.raises(ValueError, match="invalid characters"):
             resource.cancel(_PORTFOLIO, "../evil")
 
+    @pytest.mark.asyncio
     async def test_cancel_dispatches_via_guard_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         guard = mock(AsyncTwoFactorGuardedHttpTransport)
@@ -658,7 +662,6 @@ def _order_json(order_id: int) -> dict[str, object]:
     }
 
 
-@pytest.mark.asyncio
 class TestOrdersIterAllFacade:
     """Orders.iter_all walks all pages until exhaustion."""
 
@@ -714,6 +717,7 @@ class TestOrdersIterAllFacade:
                 )
             )
 
+    @pytest.mark.asyncio
     async def test_async_iter_all_walks_all_pages(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         guard = cast(
@@ -740,7 +744,6 @@ class TestOrdersIterAllFacade:
         assert [o.id for o in collected] == [1, 2, 3]
 
 
-@pytest.mark.asyncio
 class TestOrdersFindByIdFacade:
     """Orders.find_by_id searches across pages for a matching order."""
 
@@ -771,6 +774,7 @@ class TestOrdersFindByIdFacade:
 
         assert resource.find_by_id(_PORTFOLIO, "999") is None
 
+    @pytest.mark.asyncio
     async def test_async_find_by_id_returns_match(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         guard = cast(

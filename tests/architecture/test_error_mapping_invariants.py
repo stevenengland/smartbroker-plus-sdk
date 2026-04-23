@@ -95,7 +95,7 @@ class TestSingleStatusCodeMappingSource:
     def test_legacy_symbols_not_defined_outside_error_mapping(self) -> None:
         violations: list[str] = []
         for path in sorted(_PKG.rglob("*.py")):
-            rel = str(path.relative_to(_PKG))
+            rel = path.relative_to(_PKG).as_posix()
             if rel == _ERROR_MAPPING_REL:
                 continue
             tree = ast.parse(path.read_text())
@@ -115,7 +115,7 @@ class TestOneErrorTranslationEntryPoint:
     def test_only_permitted_files_import_exception_for_response(self) -> None:
         violations: list[str] = []
         for path in sorted(_PKG.rglob("*.py")):
-            rel = str(path.relative_to(_PKG))
+            rel = path.relative_to(_PKG).as_posix()
             if rel == _ERROR_MAPPING_REL:
                 continue
             tree = ast.parse(path.read_text())
