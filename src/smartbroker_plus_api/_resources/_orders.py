@@ -366,8 +366,8 @@ class AsyncOrders:
                 filters=page_filters,
                 account_id=account_id,
             )
-            for item in page.items:
-                yield item
+            for order in page.items:
+                yield order
             offset += len(page.items)
             if offset >= page.total or not page.items:
                 return

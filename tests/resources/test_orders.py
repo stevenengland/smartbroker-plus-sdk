@@ -42,7 +42,12 @@ from smartbroker_plus_api._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )
-from smartbroker_plus_api._models._common import AssetQuotation, InstrumentType, OrderState, ValidityType
+from smartbroker_plus_api._models._common import (
+    AssetQuotation,
+    InstrumentType,
+    OrderState,
+    ValidityType,
+)
 from smartbroker_plus_api._models._orders import Orders as OrdersModel
 from tests.transport.conftest import async_future
 
@@ -670,7 +675,11 @@ class TestOrdersIterAllFacade:
         resource = OrdersResource(http, guard)
 
         filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
-        collected = list(resource.iter_all(_PORTFOLIO, scope=OrderStateScope.ALL, filters=filters, page_size=2))
+        collected = list(
+            resource.iter_all(
+                _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters, page_size=2
+            )
+        )
 
         assert [o.id for o in collected] == [1, 2, 3]
         verify(http, times=2).request(...)
@@ -679,35 +688,53 @@ class TestOrdersIterAllFacade:
         http = cast(HttpTransport, mock(HttpTransport))
         guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
         resource = OrdersResource(http, guard)
-        filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL, page_offset=5)
+        filters = OrderListFilters(
+            order_direction=OrderDirectionFilter.ALL, page_offset=5
+        )
 
         with pytest.raises(ValueError, match="page_offset"):
-            list(resource.iter_all(_PORTFOLIO, scope=OrderStateScope.ALL, filters=filters))
+            list(
+                resource.iter_all(
+                    _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters
+                )
+            )
 
     def test_iter_all_rejects_preset_page_size(self) -> None:
         http = cast(HttpTransport, mock(HttpTransport))
         guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
         resource = OrdersResource(http, guard)
-        filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL, page_size=5)
+        filters = OrderListFilters(
+            order_direction=OrderDirectionFilter.ALL, page_size=5
+        )
 
         with pytest.raises(ValueError, match="page_size"):
-            list(resource.iter_all(_PORTFOLIO, scope=OrderStateScope.ALL, filters=filters))
+            list(
+                resource.iter_all(
+                    _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters
+                )
+            )
 
     async def test_async_iter_all_walks_all_pages(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        guard = cast(AsyncTwoFactorGuardedHttpTransport, mock(AsyncTwoFactorGuardedHttpTransport))
+        guard = cast(
+            AsyncTwoFactorGuardedHttpTransport, mock(AsyncTwoFactorGuardedHttpTransport)
+        )
         page1 = OrdersModel.model_validate(
             {"items": [_order_json(1), _order_json(2)], "total": 3, "size": 2},
         )
         page2 = OrdersModel.model_validate(
             {"items": [_order_json(3)], "total": 3, "size": 1},
         )
-        when(http).request(...).thenReturn(async_future(page1)).thenReturn(async_future(page2))
+        when(http).request(...).thenReturn(async_future(page1)).thenReturn(
+            async_future(page2)
+        )
         resource = AsyncOrders(http, guard)
 
         collected = []
         filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
-        async for order in resource.iter_all(_PORTFOLIO, scope=OrderStateScope.ALL, filters=filters, page_size=2):
+        async for order in resource.iter_all(
+            _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters, page_size=2
+        ):
             collected.append(order)
 
         assert [o.id for o in collected] == [1, 2, 3]
@@ -746,7 +773,9 @@ class TestOrdersFindByIdFacade:
 
     async def test_async_find_by_id_returns_match(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        guard = cast(AsyncTwoFactorGuardedHttpTransport, mock(AsyncTwoFactorGuardedHttpTransport))
+        guard = cast(
+            AsyncTwoFactorGuardedHttpTransport, mock(AsyncTwoFactorGuardedHttpTransport)
+        )
         page = OrdersModel.model_validate(
             {"items": [_order_json(1), _order_json(2)], "total": 2, "size": 2},
         )
