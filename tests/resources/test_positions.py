@@ -13,6 +13,7 @@ from smartbroker_plus_api import (
     PositionListFilters,
     SortDirection,
 )
+from smartbroker_plus_api._models._positions import Positions as PositionsResponseModel
 from smartbroker_plus_api._resources._positions import (
     AsyncPositions,
     Positions,
@@ -26,6 +27,8 @@ from smartbroker_plus_api._transport._auth_policy import (
     AsyncApiKeyBearerPolicy,
 )
 from tests.transport.conftest import async_future
+
+_PORTFOLIO = "P-1"
 
 
 def _position_json() -> dict[str, object]:
@@ -298,3 +301,109 @@ class TestPositionListFiltersValidation:
         f2 = PositionListFilters()
         assert f2.page_offset is None
         assert f2.page_size is None
+
+
+def _pos_json(isin: str) -> dict[str, object]:
+    return {
+        "isin": isin,
+        "assetName": f"Asset {isin}",
+        "assetShortCode": isin[:4],
+        "assetQuotation": "UNIT",
+        "instrumentType": "SHARE",
+        "custodyCountry": "DE",
+        "currency": "EUR",
+        "units": 1.0,
+        "marketValue": 100.0,
+    }
+
+
+@pytest.mark.asyncio
+class TestPositionsIterAllFacade:
+    """Positions.iter_all walks all pages until exhaustion."""
+
+    def test_iter_all_walks_all_pages(self) -> None:
+        http = cast(HttpTransport, mock(HttpTransport))
+        page1 = PositionsResponseModel.model_validate(
+            {"items": [_pos_json("ISIN1"), _pos_json("ISIN2")], "total": 3, "size": 2},
+        )
+        page2 = PositionsResponseModel.model_validate(
+            {"items": [_pos_json("ISIN3")], "total": 3, "size": 1},
+        )
+        when(http).request(...).thenReturn(page1).thenReturn(page2)
+        resource = Positions(http)
+
+        collected = list(resource.iter_all(_PORTFOLIO, page_size=2))
+
+        assert [p.isin for p in collected] == ["ISIN1", "ISIN2", "ISIN3"]
+        verify(http, times=2).request(...)
+
+    def test_iter_all_rejects_preset_pagination(self) -> None:
+        http = cast(HttpTransport, mock(HttpTransport))
+        resource = Positions(http)
+        with pytest.raises(ValueError, match="page_offset"):
+            list(
+                resource.iter_all(
+                    _PORTFOLIO, filters=PositionListFilters(page_offset=5)
+                )
+            )
+
+    async def test_async_iter_all_walks_all_pages(self) -> None:
+        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
+        page1 = PositionsResponseModel.model_validate(
+            {"items": [_pos_json("ISIN1"), _pos_json("ISIN2")], "total": 3, "size": 2},
+        )
+        page2 = PositionsResponseModel.model_validate(
+            {"items": [_pos_json("ISIN3")], "total": 3, "size": 1},
+        )
+        when(http).request(...).thenReturn(async_future(page1)).thenReturn(
+            async_future(page2)
+        )
+        resource = AsyncPositions(http)
+
+        collected = []
+        async for pos in resource.iter_all(_PORTFOLIO, page_size=2):
+            collected.append(pos)
+
+        assert [p.isin for p in collected] == ["ISIN1", "ISIN2", "ISIN3"]
+
+
+@pytest.mark.asyncio
+class TestPositionsFindByIdFacade:
+    """Positions.find_by_id searches across pages by ISIN."""
+
+    def test_find_by_id_returns_match_from_second_page(self) -> None:
+        http = cast(HttpTransport, mock(HttpTransport))
+        page1 = PositionsResponseModel.model_validate(
+            {"items": [_pos_json("ISIN1"), _pos_json("ISIN2")], "total": 3, "size": 2},
+        )
+        page2 = PositionsResponseModel.model_validate(
+            {"items": [_pos_json("ISIN3")], "total": 3, "size": 1},
+        )
+        when(http).request(...).thenReturn(page1).thenReturn(page2)
+        resource = Positions(http)
+
+        found = resource.find_by_id(_PORTFOLIO, "ISIN3")
+        assert found is not None
+        assert found.isin == "ISIN3"
+
+    def test_find_by_id_returns_none_when_exhausted(self) -> None:
+        http = cast(HttpTransport, mock(HttpTransport))
+        page = PositionsResponseModel.model_validate(
+            {"items": [_pos_json("ISIN1")], "total": 1, "size": 1},
+        )
+        when(http).request(...).thenReturn(page)
+        resource = Positions(http)
+
+        assert resource.find_by_id(_PORTFOLIO, "NOPE") is None
+
+    async def test_async_find_by_id_returns_match(self) -> None:
+        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
+        page = PositionsResponseModel.model_validate(
+            {"items": [_pos_json("ISIN1"), _pos_json("ISIN2")], "total": 2, "size": 2},
+        )
+        when(http).request(...).thenReturn(async_future(page))
+        resource = AsyncPositions(http)
+
+        found = await resource.find_by_id(_PORTFOLIO, "ISIN2")
+        assert found is not None
+        assert found.isin == "ISIN2"
