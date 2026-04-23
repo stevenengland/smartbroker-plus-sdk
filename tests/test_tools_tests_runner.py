@@ -1,79 +1,167 @@
-import os
+from __future__ import annotations
+
 from importlib import util as importlib_util
+import os
 from pathlib import Path
+from types import ModuleType
+from typing import Iterator
 
 import pytest
 
-_TOOLS_DIR = Path(__file__).resolve().parent.parent / "tools"
-_SPEC = importlib_util.spec_from_file_location("tests_runner", _TOOLS_DIR / "tests.py")
-assert _SPEC and _SPEC.loader
-_MODULE = importlib_util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(_MODULE)
 
-_build_marker_args = _MODULE._build_marker_args
-_extract_no_cov = _MODULE._extract_no_cov
-
-
-class TestExtractNoCov:
-    def test_removes_flag_and_returns_true(self):
-        argv = ["--no-cov", "--verbose"]
-        result = _extract_no_cov(argv)
-
-        assert result is True
-        assert "--no-cov" not in argv
-
-    def test_returns_false_when_absent(self):
-        argv = ["--verbose"]
-        result = _extract_no_cov(argv)
-
-        assert result is False
-        assert argv == ["--verbose"]
+def _load_tests_runner() -> ModuleType:
+    repo_root = Path(__file__).resolve().parent.parent
+    module_path = repo_root / "tools" / "tests.py"
+    spec = importlib_util.spec_from_file_location("_tools_tests_runner", module_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib_util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
-class TestBuildMarkerArgsDefault:
-    def test_excludes_e2e(self):
-        argv: list[str] = []
-        result = _build_marker_args(argv)
+tests_runner = _load_tests_runner()
 
-        assert result == ["-m", "not e2e"]
+
+@pytest.fixture(autouse=True)
+def _clear_e2e_env() -> Iterator[None]:  # pyright: ignore[reportUnusedFunction]
+    prior = os.environ.pop("E2E_COLLECT", None)
+    try:
+        yield
+    finally:
+        os.environ.pop("E2E_COLLECT", None)
+        if prior is not None:
+            os.environ["E2E_COLLECT"] = prior
+
+
+@pytest.mark.parametrize(
+    "argv,expected_extra,expected_env,expected_argv",
+    [
+        pytest.param(
+            [],
+            ["-m", "not e2e"],
+            None,
+            [],
+            id="default-excludes-e2e",
+        ),
+        pytest.param(
+            ["--no-cov"],
+            ["-m", "not e2e", "--no-cov"],
+            None,
+            [],
+            id="default-with-no-cov-appends-flag",
+        ),
+        pytest.param(
+            ["--e2e"],
+            ["-m", "e2e", "--no-cov"],
+            "1",
+            [],
+            id="e2e-flag-selects-e2e-and-disables-coverage",
+        ),
+        pytest.param(
+            ["--all"],
+            ["-m", "e2e or not e2e"],
+            "1",
+            [],
+            id="all-flag-selects-everything-with-coverage",
+        ),
+        pytest.param(
+            ["--all", "--no-cov"],
+            ["-m", "e2e or not e2e", "--no-cov"],
+            "1",
+            [],
+            id="all-flag-with-no-cov-disables-coverage",
+        ),
+    ],
+)
+def test_build_marker_args(argv, expected_extra, expected_env, expected_argv):
+    extra = tests_runner._build_marker_args(argv)
+
+    assert extra == expected_extra
+    assert argv == expected_argv
+    if expected_env is None:
         assert "E2E_COLLECT" not in os.environ
-
-    def test_default_with_no_cov_appends_flag(self):
-        argv = ["--no-cov"]
-        result = _build_marker_args(argv)
-
-        assert result == ["-m", "not e2e", "--no-cov"]
+    else:
+        assert os.environ.get("E2E_COLLECT") == expected_env
 
 
-class TestBuildMarkerArgsE2e:
-    def test_forces_no_cov_and_sets_env(self):
-        argv = ["--e2e"]
-        result = _build_marker_args(argv)
+def test_all_and_e2e_are_mutually_exclusive():
+    with pytest.raises(SystemExit) as exc_info:
+        tests_runner._build_marker_args(["--all", "--e2e"])
 
-        assert result == ["-m", "e2e", "--no-cov"]
-        assert os.environ.get("E2E_COLLECT") == "1"
-        assert "--e2e" not in argv
+    assert exc_info.value.code == 2
 
 
-class TestBuildMarkerArgsAll:
-    def test_runs_all_with_coverage(self):
-        argv = ["--all"]
-        result = _build_marker_args(argv)
+@pytest.mark.parametrize(
+    "arg,expected",
+    [
+        ("tests/unit/test_foo.py", True),
+        ("tests/e2e/test_foo.py::TestX::test_y", True),
+        ("src/foo.py", True),
+        ("some/path", True),
+        ("-k", False),
+        ("pagination", False),
+        ("--short", False),
+        ("", False),
+    ],
+)
+def test_looks_like_target(arg, expected):
+    assert tests_runner._looks_like_target(arg) is expected
 
-        assert result == ["-m", "e2e or not e2e"]
-        assert os.environ.get("E2E_COLLECT") == "1"
-        assert "--all" not in argv
 
-    def test_all_with_no_cov_disables_coverage(self):
-        argv = ["--all", "--no-cov"]
-        result = _build_marker_args(argv)
+@pytest.mark.parametrize(
+    "argv,expected",
+    [
+        ([], False),
+        (["-k", "pagination"], False),
+        (["tests/unit/test_foo.py"], True),
+        (["-k", "pagination", "tests/unit/"], True),
+        (["--no-cov"], False),
+        (["path/with/sep"], True),
+    ],
+)
+def test_has_explicit_targets(argv, expected):
+    assert tests_runner._has_explicit_targets(argv) is expected
 
-        assert result == ["-m", "e2e or not e2e", "--no-cov"]
-        assert os.environ.get("E2E_COLLECT") == "1"
 
-    def test_all_and_e2e_mutually_exclusive(self):
-        argv = ["--all", "--e2e"]
-        with pytest.raises(SystemExit) as exc_info:
-            _build_marker_args(argv)
+@pytest.mark.parametrize(
+    "argv,has_targets,expected_extra,expected_env",
+    [
+        pytest.param([], True, ["--no-cov"], "1", id="targets-drop-default-marker"),
+        pytest.param(
+            ["--no-cov"],
+            True,
+            ["--no-cov"],
+            "1",
+            id="targets-preserve-no-cov",
+        ),
+        pytest.param(
+            ["--e2e"],
+            True,
+            ["-m", "e2e", "--no-cov"],
+            "1",
+            id="targets-plus-e2e-still-applies-e2e-marker",
+        ),
+    ],
+)
+def test_build_marker_args_with_targets(
+    argv, has_targets, expected_extra, expected_env
+):
+    extra = tests_runner._build_marker_args(argv, has_targets=has_targets)
 
-        assert exc_info.value.code == 2
+    assert extra == expected_extra
+    assert os.environ.get("E2E_COLLECT") == expected_env
+
+
+def test_compose_cmd_drops_root_when_targets_present():
+    argv = ["tests/unit/test_foo.py"]
+    cmd = tests_runner._compose_cmd(argv, has_targets=True)
+
+    assert "." not in cmd
+    assert "tests/unit/test_foo.py" in cmd
+
+
+def test_compose_cmd_adds_root_when_no_targets():
+    argv: list[str] = []
+    cmd = tests_runner._compose_cmd(argv, has_targets=False)
+
+    assert "." in cmd

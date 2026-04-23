@@ -1,0 +1,65 @@
+# Architecture
+
+> If this file diverges from `src/`, `src/` wins — update this file.
+
+Compact module map for orientation. Deep details live in code and docstrings.
+
+## Public surface
+
+| Module | Responsibility | Key exports |
+|---|---|---|
+| `smartbroker_plus_api` | Package root; re-exports public clients and errors | `SmartbrokerClient`, `AsyncSmartbrokerClient` |
+| `smartbroker_plus_api.trading` | Type-only slice: orders, modifications, positions | `Order`, `Orders`, `OrderRequest`, models and enums |
+| `smartbroker_plus_api.market` | Type-only slice: market state and tradeability | `Marketstate`, `Tradeability`, models |
+| `smartbroker_plus_api.account` | Type-only slice: portfolios, cost reports, transactions, profile | `Portfolio`, `CostReport`, `AccountTransactions`, models |
+| `smartbroker_plus_api.exceptions` | Public error hierarchy | `SmartbrokerApiError` and subclasses |
+
+Everything else (leading underscore) is **internal** and may change without
+notice — do not import from tests outside their own module, examples, or docs.
+
+## Internal layout (`src/smartbroker_plus_api/`)
+
+| Path | Role |
+|---|---|
+| `_auth/` | OAuth2/PKCE auth: token acquisition, refresh, bearer injection. |
+| `_auth/_active_account/` | Active-account selection and persistence. |
+| `_auth/_token_cache/` | File-backed token store (`CachedToken`, `FileTokenCache`). |
+| `_client.py` | `SmartbrokerClient` + `AsyncSmartbrokerClient` entry-point clients. |
+| `_models/` | Pydantic v2 response/request models per domain (one file per domain). |
+| `_resources/` | Per-endpoint resource classes (sync + async, one file per domain). |
+| `_transport/` | `httpx` transport: auth policy, retries, TLS, response handling, URL builders. |
+| `_error_mapping.py` | Maps vendor HTTP errors to `SmartbrokerApiError` subclasses. |
+| `_exceptions.py` | `SmartbrokerApiError` error hierarchy. |
+| `_cli/` | Typer + Rich CLI: entrypoints, subcommands, output helpers, error handler. |
+
+## Key conventions
+
+- **Sync/async parity:** every resource ships in both flavors
+  (`SmartbrokerClient` ↔ `AsyncSmartbrokerClient`).
+  Changing one without the other is a regression.
+- **Curated sub-namespaces:** `trading/`, `market/`, `account/` are public type-only slices
+  re-exporting models/enums/filters by domain. Resource classes stay internal.
+- **Re-export idiom:** `from ._x._y import Z as Z` in `__init__.py` and sub-namespace
+  `__init__.py` files so mypy/pyright treats symbols as explicitly public.
+- **Response models:** Pydantic v2, `ConfigDict(frozen=True)`.
+- **Errors:** raise only within the `SmartbrokerApiError` hierarchy from public
+  APIs; never leak `httpx.*` or stdlib exceptions.
+- **Transport stack:** `httpx` (sync + async), Pydantic v2, Typer + Rich (CLI).
+- **Mocking:** `mockito` for unit tests; `testcontainers` + WireMock for E2E.
+
+## Tests layout (`tests/`)
+
+- Unit tests live beside the modules they cover, in `tests/<area>/`.
+- E2E tests under `tests/e2e/`; require Docker and the `--e2e`/`--all` flag of
+  `tools/tests.py`.
+- Shared fixtures in `tests/conftest.py` (`when`, `unstub`).
+
+## Scripts (`tools/`)
+
+| Script | Purpose |
+|---|---|
+| `checks.py` | Black + Flake8 + MyPy + Pyright. `--short` for terse output. Accepts a tool name (`black` / `flake8` / `mypy` / `pyright`) and/or file paths to narrow the run; narrowed `mypy` auto-adds `--follow-imports=silent`. |
+| `tests.py` | Pytest wrapper. `--short` filters output; `--e2e` / `--all` pick markers. Accepts path/nodeid targets (e.g. `tests/foo.py::test_bar`); explicit targets drop the default `-m "not e2e"` marker and auto-disable coverage so single-file runs don't trip the 90% gate. |
+| `build.py` | Build sdist + wheel and run twine check. |
+| `fetch_api_docs.sh` | Refresh committed API documentation (local only). |
+| `init_project.sh`, `setup_bare_metal.sh` | Setup helpers. |
