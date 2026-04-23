@@ -42,6 +42,13 @@ from smartbroker_plus_api._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )
+from smartbroker_plus_api._models._common import (
+    AssetQuotation,
+    InstrumentType,
+    OrderState,
+    ValidityType,
+)
+from smartbroker_plus_api._models._orders import Orders as OrdersModel
 from tests.transport.conftest import async_future
 
 _API_KEY = "key"
@@ -242,7 +249,6 @@ def _async_resource(raw: httpx.AsyncClient) -> AsyncOrders:
     )
 
 
-@pytest.mark.asyncio
 class TestOrdersGetFacade:
     """Orders.get dispatches to portfolio- and account-scoped paths."""
 
@@ -292,6 +298,7 @@ class TestOrdersGetFacade:
         with pytest.raises(ValueError, match="invalid characters"):
             _sync_resource(raw).get("P-1", "../evil")
 
+    @pytest.mark.asyncio
     async def test_get_portfolio_scope_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
@@ -305,6 +312,7 @@ class TestOrdersGetFacade:
         result = await _async_resource(raw).get("P-1", "ORD-001")
         assert isinstance(result, Orders)
 
+    @pytest.mark.asyncio
     async def test_get_account_scope_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
@@ -318,7 +326,6 @@ class TestOrdersGetFacade:
         await _async_resource(raw).get("P-1", "ORD-001", account_id="ACC-9")
 
 
-@pytest.mark.asyncio
 class TestOrdersListFacade:
     """Orders.list dispatches to v1 and v2 endpoints based on parameters."""
 
@@ -408,6 +415,7 @@ class TestOrdersListFacade:
                 include_partial_executions=True,
             )
 
+    @pytest.mark.asyncio
     async def test_list_v1_portfolio_scope_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
@@ -426,6 +434,7 @@ class TestOrdersListFacade:
 
         assert isinstance(result, Orders)
 
+    @pytest.mark.asyncio
     async def test_list_v2_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
@@ -444,7 +453,6 @@ class TestOrdersListFacade:
         )
 
 
-@pytest.mark.asyncio
 class TestOrdersCalculateFacade:
     """Orders.calculate and Orders.calculate_realtime dispatch via helpers."""
 
@@ -484,6 +492,7 @@ class TestOrdersCalculateFacade:
         )
         assert isinstance(result, CalculationRealtimeResponse)
 
+    @pytest.mark.asyncio
     async def test_calculate_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
@@ -497,6 +506,7 @@ class TestOrdersCalculateFacade:
         result = await _async_resource(raw).calculate("P-1", _basic_order_request())
         assert isinstance(result, CalculationResponse)
 
+    @pytest.mark.asyncio
     async def test_calculate_realtime_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
@@ -515,7 +525,6 @@ class TestOrdersCalculateFacade:
         assert isinstance(result, CalculationRealtimeResponse)
 
 
-@pytest.mark.asyncio
 class TestOrdersPlaceFacade:
     """Orders.place and Orders.place_realtime delegate to the 2FA guard."""
 
@@ -562,6 +571,7 @@ class TestOrdersPlaceFacade:
         with pytest.raises(TwoFactorError, match="timed out"):
             resource.place(_PORTFOLIO, _calculated_order())
 
+    @pytest.mark.asyncio
     async def test_place_dispatches_via_guard_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         guard = mock(AsyncTwoFactorGuardedHttpTransport)
@@ -578,6 +588,7 @@ class TestOrdersPlaceFacade:
             json_body=_calculated_order_body(),
         )
 
+    @pytest.mark.asyncio
     async def test_place_realtime_async_includes_customer_id(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         guard = mock(AsyncTwoFactorGuardedHttpTransport)
@@ -598,7 +609,6 @@ class TestOrdersPlaceFacade:
         )
 
 
-@pytest.mark.asyncio
 class TestOrdersCancelFacade:
     """Orders.cancel routes through the 2FA guard."""
 
@@ -619,6 +629,7 @@ class TestOrdersCancelFacade:
         with pytest.raises(ValueError, match="invalid characters"):
             resource.cancel(_PORTFOLIO, "../evil")
 
+    @pytest.mark.asyncio
     async def test_cancel_dispatches_via_guard_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         guard = mock(AsyncTwoFactorGuardedHttpTransport)
@@ -628,3 +639,153 @@ class TestOrdersCancelFacade:
         await resource.cancel(_PORTFOLIO, _ORDER_NUMBER)
 
         verify(guard).request_void("DELETE", _CANCEL_PATH)
+
+
+def _order_json(order_id: int) -> dict[str, object]:
+    return {
+        "id": order_id,
+        "number": f"ORD{order_id:04d}",
+        "isin": "US67066G1040",
+        "assetName": "NVIDIA Corp",
+        "assetQuotation": AssetQuotation.UNIT.value,
+        "instrumentType": InstrumentType.SHARE.value,
+        "direction": "BUY",
+        "exchange": "NAD",
+        "units": 10.0,
+        "model": "MARKET",
+        "status": OrderState.OPEN.value,
+        "validityType": ValidityType.GOOD_FOR_THE_DAY.value,
+        "isCancellable": True,
+        "isModifiable": True,
+        "creationDateTime": "2026-04-04T10:00:00Z",
+        "tradeCurrency": "EUR",
+    }
+
+
+class TestOrdersIterAllFacade:
+    """Orders.iter_all walks all pages until exhaustion."""
+
+    def test_iter_all_walks_all_pages(self) -> None:
+        http = cast(HttpTransport, mock(HttpTransport))
+        guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
+        page1 = OrdersModel.model_validate(
+            {"items": [_order_json(1), _order_json(2)], "total": 3, "size": 2},
+        )
+        page2 = OrdersModel.model_validate(
+            {"items": [_order_json(3)], "total": 3, "size": 1},
+        )
+        when(http).request(...).thenReturn(page1).thenReturn(page2)
+        resource = OrdersResource(http, guard)
+
+        filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
+        collected = list(
+            resource.iter_all(
+                _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters, page_size=2
+            )
+        )
+
+        assert [o.id for o in collected] == [1, 2, 3]
+        verify(http, times=2).request(...)
+
+    def test_iter_all_rejects_preset_pagination(self) -> None:
+        http = cast(HttpTransport, mock(HttpTransport))
+        guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
+        resource = OrdersResource(http, guard)
+        filters = OrderListFilters(
+            order_direction=OrderDirectionFilter.ALL, page_offset=5
+        )
+
+        with pytest.raises(ValueError, match="page_offset"):
+            list(
+                resource.iter_all(
+                    _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters
+                )
+            )
+
+    def test_iter_all_rejects_preset_page_size(self) -> None:
+        http = cast(HttpTransport, mock(HttpTransport))
+        guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
+        resource = OrdersResource(http, guard)
+        filters = OrderListFilters(
+            order_direction=OrderDirectionFilter.ALL, page_size=5
+        )
+
+        with pytest.raises(ValueError, match="page_size"):
+            list(
+                resource.iter_all(
+                    _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters
+                )
+            )
+
+    @pytest.mark.asyncio
+    async def test_async_iter_all_walks_all_pages(self) -> None:
+        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
+        guard = cast(
+            AsyncTwoFactorGuardedHttpTransport, mock(AsyncTwoFactorGuardedHttpTransport)
+        )
+        page1 = OrdersModel.model_validate(
+            {"items": [_order_json(1), _order_json(2)], "total": 3, "size": 2},
+        )
+        page2 = OrdersModel.model_validate(
+            {"items": [_order_json(3)], "total": 3, "size": 1},
+        )
+        when(http).request(...).thenReturn(async_future(page1)).thenReturn(
+            async_future(page2)
+        )
+        resource = AsyncOrders(http, guard)
+
+        collected = []
+        filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
+        async for order in resource.iter_all(
+            _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters, page_size=2
+        ):
+            collected.append(order)
+
+        assert [o.id for o in collected] == [1, 2, 3]
+
+
+class TestOrdersFindByIdFacade:
+    """Orders.find_by_id searches across pages for a matching order."""
+
+    def test_find_by_id_returns_match_from_second_page(self) -> None:
+        http = cast(HttpTransport, mock(HttpTransport))
+        guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
+        page1 = OrdersModel.model_validate(
+            {"items": [_order_json(1), _order_json(2)], "total": 3, "size": 2},
+        )
+        page2 = OrdersModel.model_validate(
+            {"items": [_order_json(3)], "total": 3, "size": 1},
+        )
+        when(http).request(...).thenReturn(page1).thenReturn(page2)
+        resource = OrdersResource(http, guard)
+
+        found = resource.find_by_id(_PORTFOLIO, "3")
+        assert found is not None
+        assert str(found.id) == "3"
+
+    def test_find_by_id_returns_none_when_exhausted(self) -> None:
+        http = cast(HttpTransport, mock(HttpTransport))
+        guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
+        page = OrdersModel.model_validate(
+            {"items": [_order_json(1)], "total": 1, "size": 1},
+        )
+        when(http).request(...).thenReturn(page)
+        resource = OrdersResource(http, guard)
+
+        assert resource.find_by_id(_PORTFOLIO, "999") is None
+
+    @pytest.mark.asyncio
+    async def test_async_find_by_id_returns_match(self) -> None:
+        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
+        guard = cast(
+            AsyncTwoFactorGuardedHttpTransport, mock(AsyncTwoFactorGuardedHttpTransport)
+        )
+        page = OrdersModel.model_validate(
+            {"items": [_order_json(1), _order_json(2)], "total": 2, "size": 2},
+        )
+        when(http).request(...).thenReturn(async_future(page))
+        resource = AsyncOrders(http, guard)
+
+        found = await resource.find_by_id(_PORTFOLIO, "2")
+        assert found is not None
+        assert str(found.id) == "2"

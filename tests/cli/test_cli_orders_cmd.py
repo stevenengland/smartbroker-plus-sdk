@@ -1,8 +1,6 @@
 """Tests for the orders CLI command."""
 
-from typing import Any
-
-import pytest
+from typing import Any, Optional
 
 import smartbroker_plus_api._cli._orders_cmd as orders_cmd_mod
 from mockito import when
@@ -47,7 +45,21 @@ def _make_page(items: list[Order], total: int) -> Orders:
     return Orders.model_validate({"items": items, "total": total, "size": len(items)})
 
 
-class _FakeOrders:
+class _FakeOrdersFind:
+    def __init__(self, found: Order | None) -> None:
+        self._found = found
+
+    def find_by_id(
+        self,
+        portfolio_id: str,
+        order_id: str,
+        *,
+        account_id: Optional[str] = None,
+    ) -> Order | None:
+        return self._found
+
+
+class _FakeOrdersList:
     def __init__(self, pages: list[Orders]) -> None:
         self._pages = iter(pages)
 
@@ -64,7 +76,7 @@ class _FakeOrders:
 
 
 class _FakeClient:
-    def __init__(self, orders: _FakeOrders) -> None:
+    def __init__(self, orders: _FakeOrdersFind | _FakeOrdersList) -> None:
         self.orders = orders
 
 
@@ -88,91 +100,82 @@ def test_orders_get_help(runner: Any) -> None:
     assert "--portfolio" in result.output
 
 
-class TestShowOrderPagination:
-    def test_finds_order_on_first_page(
-        self,
-        runner: Any,
-    ) -> None:
+class TestShowOrder:
+    def test_finds_order_via_find_by_id(self, runner: Any) -> None:
         target = _make_order(42)
-        page = _make_page([target], total=1)
-        fake_client = _FakeClient(_FakeOrders([page]))
+        fake_client = _FakeClient(_FakeOrdersFind(found=target))
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(app, ["orders", "get", "42", "--portfolio", "P1"])
 
         assert result.exit_code == 0
 
-    def test_finds_order_on_second_page(
-        self,
-        runner: Any,
-    ) -> None:
-        page1 = _make_page([_make_order(1), _make_order(2)], total=3)
-        target = _make_order(99)
-        page2 = _make_page([target], total=3)
-        fake_client = _FakeClient(_FakeOrders([page1, page2]))
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(app, ["orders", "get", "99", "--portfolio", "P1"])
-
-        assert result.exit_code == 0
-
-    def test_not_found_after_all_pages_returns_exit_3(
-        self,
-        runner: Any,
-    ) -> None:
-        page = _make_page([_make_order(1), _make_order(2)], total=2)
-        fake_client = _FakeClient(_FakeOrders([page]))
+    def test_not_found_returns_exit_3(self, runner: Any) -> None:
+        fake_client = _FakeClient(_FakeOrdersFind(found=None))
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(app, ["orders", "get", "999", "--portfolio", "P1"])
 
         assert result.exit_code == 3
 
-    @pytest.mark.parametrize(
-        "output_flag",
-        ["--output", "-o"],
-    )
-    def test_list_renders_without_error(
-        self,
-        runner: Any,
-        output_flag: str,
-    ) -> None:
+
+class TestListOrders:
+    def test_list_renders_without_error(self, runner: Any) -> None:
         page = _make_page([_make_order(1)], total=1)
-        fake_client = _FakeClient(_FakeOrders([page]))
+        fake_client = _FakeClient(_FakeOrdersList([page]))
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(app, ["orders", "list", "--portfolio", "P1"])
+
+        assert result.exit_code == 0
+
+    def test_list_state_open_flag(self, runner: Any) -> None:
+        page = _make_page([_make_order(1)], total=1)
+        fake_client = _FakeClient(_FakeOrdersList([page]))
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
-            app,
-            [output_flag, "table", "orders", "list", "--portfolio", "P1"],
+            app, ["orders", "list", "--portfolio", "P1", "--state", "open"]
         )
 
         assert result.exit_code == 0
 
-    @pytest.mark.parametrize("fmt", ["wide", "json", "detail"])
-    def test_list_renders_all_formats(
-        self,
-        runner: Any,
-        fmt: str,
-    ) -> None:
+    def test_list_state_executed_flag(self, runner: Any) -> None:
         page = _make_page([_make_order(1)], total=1)
-        fake_client = _FakeClient(_FakeOrders([page]))
+        fake_client = _FakeClient(_FakeOrdersList([page]))
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
-            app,
-            ["--output", fmt, "orders", "list", "--portfolio", "P1"],
+            app, ["orders", "list", "--portfolio", "P1", "--state", "executed"]
         )
 
         assert result.exit_code == 0
 
-    def test_get_returns_exit_3_when_not_found(
-        self,
-        runner: Any,
-    ) -> None:
-        page = _make_page([], total=0)
-        fake_client = _FakeClient(_FakeOrders([page]))
+    def test_list_state_all_flag(self, runner: Any) -> None:
+        page = _make_page([_make_order(1)], total=1)
+        fake_client = _FakeClient(_FakeOrdersList([page]))
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
-        result = runner.invoke(app, ["orders", "get", "999", "--portfolio", "P1"])
+        result = runner.invoke(
+            app, ["orders", "list", "--portfolio", "P1", "--state", "all"]
+        )
 
-        assert result.exit_code == 3
+        assert result.exit_code == 0
+
+    def test_list_rejects_old_boolean_flag(self, runner: Any) -> None:
+        result = runner.invoke(app, ["orders", "list", "--portfolio", "P1", "--open"])
+
+        assert result.exit_code != 0
+
+    def test_list_renders_all_formats(self, runner: Any) -> None:
+        for fmt in ("wide", "json", "detail", "table"):
+            page = _make_page([_make_order(1)], total=1)
+            fake_client = _FakeClient(_FakeOrdersList([page]))
+            when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+            result = runner.invoke(
+                app,
+                ["--output", fmt, "orders", "list", "--portfolio", "P1"],
+            )
+
+            assert result.exit_code == 0

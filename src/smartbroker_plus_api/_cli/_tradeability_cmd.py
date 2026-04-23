@@ -7,27 +7,13 @@ from rich.console import Console
 
 from smartbroker_plus_api._cli._client_factory import make_client
 from smartbroker_plus_api._cli._context import CliContext
-from smartbroker_plus_api._cli._detail_renderers import register_detail_renderer
 from smartbroker_plus_api._cli._error_handler import cli_error_handler
-from smartbroker_plus_api._cli._output import ColumnDef, render
+from smartbroker_plus_api._cli._output import ColumnDef, ListView, render_detail
 from smartbroker_plus_api._models._tradeability import Tradeability
 
 tradeability_app = typer.Typer(help="Tradeability commands.")
 
 _EMPTY_MARKER = "-"
-
-_COLUMNS = (ColumnDef("Tradeable", lambda row: row.tradeable),)
-
-_WIDE_COLUMNS = (
-    ColumnDef(
-        "BuyAuth",
-        lambda row: row.buy.authorized if row.buy else _EMPTY_MARKER,
-    ),
-    ColumnDef(
-        "SellAuth",
-        lambda row: row.sell.authorized if row.sell else _EMPTY_MARKER,
-    ),
-)
 
 
 def _render_tradeability_detail(trade: Tradeability) -> None:
@@ -47,7 +33,21 @@ def _render_tradeability_detail(trade: Tradeability) -> None:
         console.print(f"  Tradeable: {trade.sell.tradeable}")
 
 
-register_detail_renderer(Tradeability, _render_tradeability_detail)
+TRADEABILITY_VIEW: ListView[Tradeability] = ListView(
+    title="Tradeability",
+    standard=(ColumnDef("Tradeable", lambda row: row.tradeable),),
+    wide=(
+        ColumnDef(
+            "BuyAuth",
+            lambda row: row.buy.authorized if row.buy else _EMPTY_MARKER,
+        ),
+        ColumnDef(
+            "SellAuth",
+            lambda row: row.sell.authorized if row.sell else _EMPTY_MARKER,
+        ),
+    ),
+    detail=_render_tradeability_detail,
+)
 
 
 @tradeability_app.command(name="check")
@@ -68,11 +68,4 @@ def check_tradeability(
         isin=isin,
         account_id=account,
     )
-    render(
-        cli_ctx.output_format,
-        tradeability,
-        _COLUMNS,
-        title=f"Tradeability: {isin}",
-        wide_columns=_WIDE_COLUMNS,
-        detail_renderer=_render_tradeability_detail,
-    )
+    render_detail(cli_ctx, tradeability, TRADEABILITY_VIEW)

@@ -1,15 +1,30 @@
 """Shared rendering primitives for CLI output."""
 
 import json
-from typing import Any, Callable, NamedTuple, Optional, Sequence
+from dataclasses import dataclass, field
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Generic,
+    NamedTuple,
+    Optional,
+    Sequence,
+    TypeVar,
+)
 
 from rich.console import Console
 from rich.table import Table
 
 from smartbroker_plus_api._cli._output_format import OutputFormat
 
+if TYPE_CHECKING:
+    from smartbroker_plus_api._cli._context import CliContext
+
 _console = Console()
 _err_console = Console(stderr=True)
+
+ModelT = TypeVar("ModelT")
 
 
 class ColumnDef(NamedTuple):
@@ -17,6 +32,16 @@ class ColumnDef(NamedTuple):
 
     header: str
     accessor: Callable[[Any], Any]
+
+
+@dataclass(frozen=True)
+class ListView(Generic[ModelT]):
+    """Declarative bundle of columns and detail renderer for a model."""
+
+    title: str
+    standard: Sequence[ColumnDef]
+    wide: Sequence[ColumnDef] = field(default_factory=tuple)
+    detail: Optional[Callable[[ModelT], None]] = None
 
 
 def render_table(
@@ -52,10 +77,9 @@ def render_json(source: Any) -> None:
     _console.print_json(json.dumps(dumped, default=str))
 
 
-def render_detail(
+def _render_item_detail(
     source: Any, renderer: Optional[Callable[[Any], None]] = None
 ) -> None:
-    """Render a single item in detail format."""
     if renderer is not None:
         renderer(source)
         return
@@ -85,12 +109,46 @@ def render(
         render_json(source)
     elif output_format == OutputFormat.DETAIL:
         for single_item in rows:
-            render_detail(single_item, renderer=detail_renderer)
+            _render_item_detail(single_item, renderer=detail_renderer)
     elif output_format == OutputFormat.WIDE:
         all_cols = list(columns) + list(wide_columns or [])
         render_table(rows, all_cols, title=title)
     else:
         render_table(rows, columns, title=title)
+
+
+def render_list(
+    cli_ctx: "CliContext",
+    rows: Sequence[Any],
+    total: int,
+    view: "ListView[Any]",
+) -> None:
+    """Render a paginated list using a ListView declaration."""
+    suffix = f" ({total} total)" if total else ""
+    render(
+        cli_ctx.output_format,
+        list(rows),
+        view.standard,
+        title=f"{view.title}{suffix}",
+        wide_columns=view.wide,
+        detail_renderer=view.detail,
+    )
+
+
+def render_detail(
+    cli_ctx: "CliContext",
+    record: Any,
+    view: "ListView[Any]",
+) -> None:
+    """Render a single item using a ListView declaration."""
+    render(
+        cli_ctx.output_format,
+        record,
+        view.standard,
+        title=view.title,
+        wide_columns=view.wide,
+        detail_renderer=view.detail,
+    )
 
 
 def print_success(message: str) -> None:

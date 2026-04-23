@@ -7,35 +7,19 @@ from rich.console import Console
 
 from smartbroker_plus_api._cli._client_factory import make_client
 from smartbroker_plus_api._cli._context import CliContext
-from smartbroker_plus_api._cli._detail_renderers import register_detail_renderer
 from smartbroker_plus_api._cli._error_handler import cli_error_handler
-from smartbroker_plus_api._cli._output import ColumnDef, render
+from smartbroker_plus_api._cli._output import (
+    ColumnDef,
+    ListView,
+    render_detail,
+    render_list,
+)
 from smartbroker_plus_api._models._positions import Position
 from smartbroker_plus_api._resources._positions import PositionListFilters
 
 positions_app = typer.Typer(help="Position commands.")
 
 _EMPTY_MARKER = "-"
-
-_COLUMNS = (
-    ColumnDef("ISIN", lambda row: row.isin),
-    ColumnDef("Name", lambda row: row.asset_name),
-    ColumnDef("Units", lambda row: row.units),
-    ColumnDef(
-        "PurchasePrice",
-        lambda row: row.purchase_price_trade_currency or _EMPTY_MARKER,
-    ),
-    ColumnDef(
-        "CurrentPrice",
-        lambda row: row.current_price_trade_currency or _EMPTY_MARKER,
-    ),
-)
-
-_WIDE_COLUMNS = (
-    ColumnDef("PurchaseValue", lambda row: row.purchase_value or _EMPTY_MARKER),
-    ColumnDef("Currency", lambda row: row.currency),
-    ColumnDef("Type", lambda row: row.instrument_type.value),
-)
 
 
 def _render_position_detail(position: Position) -> None:
@@ -55,7 +39,28 @@ def _render_position_detail(position: Position) -> None:
     console.print(f"[bold]MarketValue:[/bold] {position.market_value or _EMPTY_MARKER}")
 
 
-register_detail_renderer(Position, _render_position_detail)
+POSITION_VIEW: ListView[Position] = ListView(
+    title="Positions",
+    standard=(
+        ColumnDef("ISIN", lambda row: row.isin),
+        ColumnDef("Name", lambda row: row.asset_name),
+        ColumnDef("Units", lambda row: row.units),
+        ColumnDef(
+            "PurchasePrice",
+            lambda row: row.purchase_price_trade_currency or _EMPTY_MARKER,
+        ),
+        ColumnDef(
+            "CurrentPrice",
+            lambda row: row.current_price_trade_currency or _EMPTY_MARKER,
+        ),
+    ),
+    wide=(
+        ColumnDef("PurchaseValue", lambda row: row.purchase_value or _EMPTY_MARKER),
+        ColumnDef("Currency", lambda row: row.currency),
+        ColumnDef("Type", lambda row: row.instrument_type.value),
+    ),
+    detail=_render_position_detail,
+)
 
 
 @positions_app.command(name="list")
@@ -79,14 +84,7 @@ def list_positions(
     else:
         positions = client.positions.get_positions(portfolio, filters=filters)
 
-    render(
-        cli_ctx.output_format,
-        positions.items,
-        _COLUMNS,
-        title=f"Positions ({positions.total} total)",
-        wide_columns=_WIDE_COLUMNS,
-        detail_renderer=_render_position_detail,
-    )
+    render_list(cli_ctx, positions.items, total=positions.total, view=POSITION_VIEW)
 
 
 @positions_app.command(name="get")
@@ -99,21 +97,9 @@ def show_position(
     """Get a single position by ISIN."""
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
-    positions = client.positions.get_positions(portfolio)
-    match = None
-    for pos in positions.items:
-        if pos.isin == isin:
-            match = pos
-            break
+    match = client.positions.find_by_id(portfolio, isin)
     if match is None:
         from smartbroker_plus_api._exceptions import NotFoundError
 
         raise NotFoundError(f"Position {isin} not found")
-    render(
-        cli_ctx.output_format,
-        match,
-        _COLUMNS,
-        title=f"Position {isin}",
-        wide_columns=_WIDE_COLUMNS,
-        detail_renderer=_render_position_detail,
-    )
+    render_detail(cli_ctx, match, view=POSITION_VIEW)

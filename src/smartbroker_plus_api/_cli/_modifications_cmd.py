@@ -7,21 +7,24 @@ from rich.console import Console
 
 from smartbroker_plus_api._cli._client_factory import make_client
 from smartbroker_plus_api._cli._context import CliContext
-from smartbroker_plus_api._cli._detail_renderers import register_detail_renderer
 from smartbroker_plus_api._cli._error_handler import cli_error_handler
 from smartbroker_plus_api._cli._output import (
     ColumnDef,
+    ListView,
     print_info,
     print_success,
-    render,
+    render_detail,
+    render_list,
 )
 from smartbroker_plus_api._cli._payload_loader import require_payload
 from smartbroker_plus_api._models._modifications import (
+    CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
     ModificationHistoryEntry,
     ModificationProperties,
     ModificationRequest,
 )
+from smartbroker_plus_api._models._orders import Order
 
 modifications_app = typer.Typer(help="Order modification commands.")
 
@@ -29,53 +32,6 @@ _EMPTY_MARKER = "-"
 _PORTFOLIO_HELP = "Portfolio ID."
 _ORDER_HELP = "Order number."
 _PAYLOAD_HELP = "JSON payload file path."
-
-_PROPS_COLUMNS = (
-    ColumnDef("OrderID", lambda row: row.order_data.id),
-    ColumnDef("Modifiable", lambda row: row.order_data.is_modifiable),
-)
-
-_PROPS_WIDE_COLUMNS = (
-    ColumnDef("CanChangeLimit", lambda row: row.capabilities.can_change_limit),
-    ColumnDef(
-        "CanChangeStopLimit",
-        lambda row: row.capabilities.can_change_stop_limit,
-    ),
-    ColumnDef("CanChangeModel", lambda row: row.capabilities.can_change_model),
-)
-
-_HISTORY_COLUMNS = (
-    ColumnDef("ID", lambda row: row.id or _EMPTY_MARKER),
-    ColumnDef(
-        "Status",
-        lambda row: row.status.value if row.status else _EMPTY_MARKER,
-    ),
-    ColumnDef("Created", lambda row: row.created_on or _EMPTY_MARKER),
-)
-
-_HISTORY_WIDE_COLUMNS = (
-    ColumnDef("Modified", lambda row: row.modified_on or _EMPTY_MARKER),
-    ColumnDef("RequestNumber", lambda row: row.request_number or _EMPTY_MARKER),
-)
-
-_CALC_COLUMNS = (
-    ColumnDef(
-        "ExanteID",
-        lambda row: row.modification_values.exante_request_id or _EMPTY_MARKER,
-    ),
-    ColumnDef(
-        "Model",
-        lambda row: (
-            row.modification_values.model.value
-            if row.modification_values.model
-            else _EMPTY_MARKER
-        ),
-    ),
-    ColumnDef(
-        "Limit",
-        lambda row: row.modification_values.limit or _EMPTY_MARKER,
-    ),
-)
 
 
 def _render_props_detail(props: ModificationProperties) -> None:
@@ -102,8 +58,69 @@ def _render_history_detail(entry: ModificationHistoryEntry) -> None:
     console.print(f"[bold]Modified:[/bold] {entry.modified_on or _EMPTY_MARKER}")
 
 
-register_detail_renderer(ModificationProperties, _render_props_detail)
-register_detail_renderer(ModificationHistoryEntry, _render_history_detail)
+PROPS_VIEW: ListView[ModificationProperties] = ListView(
+    title="Modification Properties",
+    standard=(
+        ColumnDef("OrderID", lambda row: row.order_data.id),
+        ColumnDef("Modifiable", lambda row: row.order_data.is_modifiable),
+    ),
+    wide=(
+        ColumnDef("CanChangeLimit", lambda row: row.capabilities.can_change_limit),
+        ColumnDef(
+            "CanChangeStopLimit",
+            lambda row: row.capabilities.can_change_stop_limit,
+        ),
+        ColumnDef("CanChangeModel", lambda row: row.capabilities.can_change_model),
+    ),
+    detail=_render_props_detail,
+)
+
+HISTORY_VIEW: ListView[ModificationHistoryEntry] = ListView(
+    title="Modification History",
+    standard=(
+        ColumnDef("ID", lambda row: row.id or _EMPTY_MARKER),
+        ColumnDef(
+            "Status",
+            lambda row: row.status.value if row.status else _EMPTY_MARKER,
+        ),
+        ColumnDef("Created", lambda row: row.created_on or _EMPTY_MARKER),
+    ),
+    wide=(
+        ColumnDef("Modified", lambda row: row.modified_on or _EMPTY_MARKER),
+        ColumnDef("RequestNumber", lambda row: row.request_number or _EMPTY_MARKER),
+    ),
+    detail=_render_history_detail,
+)
+
+CALC_VIEW: ListView[CalculatedModificationValuesResponse] = ListView(
+    title="Calculated Modification",
+    standard=(
+        ColumnDef(
+            "ExanteID",
+            lambda row: row.modification_values.exante_request_id or _EMPTY_MARKER,
+        ),
+        ColumnDef(
+            "Model",
+            lambda row: (
+                row.modification_values.model.value
+                if row.modification_values.model
+                else _EMPTY_MARKER
+            ),
+        ),
+        ColumnDef(
+            "Limit",
+            lambda row: row.modification_values.limit or _EMPTY_MARKER,
+        ),
+    ),
+)
+
+MODIFIED_ORDER_VIEW: ListView[Order] = ListView(
+    title="Modified Order",
+    standard=(
+        ColumnDef("ID", lambda row: row.id),
+        ColumnDef("Status", lambda row: row.status.value),
+    ),
+)
 
 
 @modifications_app.command(name="properties")
@@ -119,14 +136,7 @@ def show_properties(
     props = client.order_modifications.get_modification_properties(
         portfolio_id, order_id
     )
-    render(
-        cli_ctx.output_format,
-        props,
-        _PROPS_COLUMNS,
-        title=f"Modification Properties: {order_id}",
-        wide_columns=_PROPS_WIDE_COLUMNS,
-        detail_renderer=_render_props_detail,
-    )
+    render_detail(cli_ctx, props, PROPS_VIEW)
 
 
 @modifications_app.command(name="history")
@@ -142,14 +152,8 @@ def show_history(
     history = client.order_modifications.get_modification_history(
         portfolio_id, order_id
     )
-    render(
-        cli_ctx.output_format,
-        history.modification_history,
-        _HISTORY_COLUMNS,
-        title=f"Modification History: {order_id}",
-        wide_columns=_HISTORY_WIDE_COLUMNS,
-        detail_renderer=_render_history_detail,
-    )
+    entries = history.modification_history
+    render_list(cli_ctx, entries, total=len(entries), view=HISTORY_VIEW)
 
 
 @modifications_app.command(name="calculate")
@@ -168,12 +172,7 @@ def calculate_modification(
     calculated = client.order_modifications.calculate_modification(
         portfolio_id, order_id, request
     )
-    render(
-        cli_ctx.output_format,
-        calculated,
-        _CALC_COLUMNS,
-        title=f"Calculated Modification: {order_id}",
-    )
+    render_detail(cli_ctx, calculated, CALC_VIEW)
 
 
 @modifications_app.command(name="modify")
@@ -189,15 +188,7 @@ def modify_order(
     body = require_payload(payload)
     client = make_client(cli_ctx)
     request = ModificationRequest.model_validate(body)
-    print_info("Waiting for 2FA approval on your device\u2026")
+    print_info("Waiting for 2FA approval on your device…")
     modified = client.order_modifications.modify_order(portfolio_id, order_id, request)
     print_success(f"Order {order_id} modified")
-    render(
-        cli_ctx.output_format,
-        modified,
-        (
-            ColumnDef("ID", lambda row: row.id),
-            ColumnDef("Status", lambda row: row.status.value),
-        ),
-        title=f"Modified Order: {order_id}",
-    )
+    render_detail(cli_ctx, modified, MODIFIED_ORDER_VIEW)
