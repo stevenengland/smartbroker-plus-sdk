@@ -5,25 +5,16 @@ from rich.console import Console
 
 from smartbroker_plus_api._cli._client_factory import make_client
 from smartbroker_plus_api._cli._context import CliContext
-from smartbroker_plus_api._cli._detail_renderers import register_detail_renderer
 from smartbroker_plus_api._cli._error_handler import cli_error_handler
-from smartbroker_plus_api._cli._output import ColumnDef, render
+from smartbroker_plus_api._cli._output import (
+    ColumnDef,
+    ListView,
+    render_detail,
+    render_list,
+)
 from smartbroker_plus_api._models._portfolios import Portfolio
 
 portfolios_app = typer.Typer(help="Portfolio commands.")
-
-_COLUMNS = (
-    ColumnDef("ID", lambda row: row.id),
-    ColumnDef("Name", lambda row: row.portfolio_name),
-    ColumnDef("Type", lambda row: row.portfolio_type.value),
-    ColumnDef("Trading", lambda row: row.trading_allowed),
-)
-
-_WIDE_COLUMNS = (
-    ColumnDef("Currency", lambda row: row.currency),
-    ColumnDef("Value", lambda row: row.total_value or "-"),
-    ColumnDef("BuyingPower", lambda row: row.total_buying_power or "-"),
-)
 
 _EMPTY_MARKER = "-"
 
@@ -41,7 +32,21 @@ def _render_portfolio_detail(portfolio: Portfolio) -> None:
         console.print(f"    BuyingPower: {acct.buying_power or _EMPTY_MARKER}")
 
 
-register_detail_renderer(Portfolio, _render_portfolio_detail)
+PORTFOLIO_VIEW: ListView[Portfolio] = ListView(
+    title="Portfolios",
+    standard=(
+        ColumnDef("ID", lambda row: row.id),
+        ColumnDef("Name", lambda row: row.portfolio_name),
+        ColumnDef("Type", lambda row: row.portfolio_type.value),
+        ColumnDef("Trading", lambda row: row.trading_allowed),
+    ),
+    wide=(
+        ColumnDef("Currency", lambda row: row.currency),
+        ColumnDef("Value", lambda row: row.total_value or _EMPTY_MARKER),
+        ColumnDef("BuyingPower", lambda row: row.total_buying_power or _EMPTY_MARKER),
+    ),
+    detail=_render_portfolio_detail,
+)
 
 
 @portfolios_app.command(name="list")
@@ -51,14 +56,7 @@ def list_portfolios(ctx: typer.Context) -> None:
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
     portfolios = client.portfolios.get_portfolios()
-    render(
-        cli_ctx.output_format,
-        portfolios,
-        _COLUMNS,
-        title="Portfolios",
-        wide_columns=_WIDE_COLUMNS,
-        detail_renderer=_render_portfolio_detail,
-    )
+    render_list(cli_ctx, portfolios, total=len(portfolios), view=PORTFOLIO_VIEW)
 
 
 @portfolios_app.command(name="get")
@@ -71,20 +69,9 @@ def show_portfolio(
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
     portfolios = client.portfolios.get_portfolios()
-    match = None
-    for portfolio in portfolios:
-        if portfolio.id == portfolio_id:
-            match = portfolio
-            break
+    match = next((pf for pf in portfolios if pf.id == portfolio_id), None)
     if match is None:
         from smartbroker_plus_api._exceptions import NotFoundError
 
         raise NotFoundError(f"Portfolio {portfolio_id} not found")
-    render(
-        cli_ctx.output_format,
-        match,
-        _COLUMNS,
-        title=f"Portfolio {portfolio_id}",
-        wide_columns=_WIDE_COLUMNS,
-        detail_renderer=_render_portfolio_detail,
-    )
+    render_detail(cli_ctx, match, PORTFOLIO_VIEW)

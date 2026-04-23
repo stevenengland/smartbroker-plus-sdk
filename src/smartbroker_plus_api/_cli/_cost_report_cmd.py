@@ -1,30 +1,23 @@
 """Cost report CLI subcommand — estimate."""
 
-from typing import Any
-
 import typer
 from rich.console import Console
 
 from smartbroker_plus_api._cli._client_factory import make_client
 from smartbroker_plus_api._cli._context import CliContext
-from smartbroker_plus_api._cli._detail_renderers import register_detail_renderer
 from smartbroker_plus_api._cli._error_handler import cli_error_handler
-from smartbroker_plus_api._cli._output import ColumnDef, render
+from smartbroker_plus_api._cli._output import (
+    ColumnDef,
+    ListView,
+    render_detail,
+    render_list,
+)
 from smartbroker_plus_api._cli._output_format import OutputFormat
-from smartbroker_plus_api._models._cost_report import CostReport
+from smartbroker_plus_api._models._cost_report import CostReport, CostReportPosition
 
 cost_report_app = typer.Typer(help="Cost report commands.")
 
 _EMPTY_MARKER = "-"
-
-_COST_COLUMNS = (
-    ColumnDef(
-        "Type",
-        lambda row: row.position_type.value if row.position_type else _EMPTY_MARKER,
-    ),
-    ColumnDef("Amount", lambda row: row.amount or _EMPTY_MARKER),
-    ColumnDef("Percentage", lambda row: row.percentage or _EMPTY_MARKER),
-)
 
 
 def _render_cost_report_detail(report: CostReport) -> None:
@@ -45,7 +38,28 @@ def _render_cost_report_detail(report: CostReport) -> None:
             )
 
 
-register_detail_renderer(CostReport, _render_cost_report_detail)
+COST_REPORT_VIEW: ListView[CostReport] = ListView(
+    title="Cost Report",
+    standard=(
+        ColumnDef(
+            "Type",
+            lambda row: _EMPTY_MARKER,
+        ),
+    ),
+    detail=_render_cost_report_detail,
+)
+
+COST_ITEM_VIEW: ListView[CostReportPosition] = ListView(
+    title="Cost Report",
+    standard=(
+        ColumnDef(
+            "Type",
+            lambda row: row.position_type.value if row.position_type else _EMPTY_MARKER,
+        ),
+        ColumnDef("Amount", lambda row: row.amount or _EMPTY_MARKER),
+        ColumnDef("Percentage", lambda row: row.percentage or _EMPTY_MARKER),
+    ),
+)
 
 
 @cost_report_app.command(name="estimate")
@@ -64,15 +78,12 @@ def estimate(
         portfolio_id=portfolio,
         exante_request_id=exante_request_id,
     )
-    source: Any = (
-        report
-        if cli_ctx.output_format in (OutputFormat.JSON, OutputFormat.DETAIL)
-        else report.costs_data
-    )
-    render(
-        cli_ctx.output_format,
-        source,
-        _COST_COLUMNS,
-        title="Cost Report",
-        detail_renderer=lambda _report: _render_cost_report_detail(report),
-    )
+    if cli_ctx.output_format in (OutputFormat.JSON, OutputFormat.DETAIL):
+        render_detail(cli_ctx, report, COST_REPORT_VIEW)
+    else:
+        render_list(
+            cli_ctx,
+            report.costs_data,
+            total=len(report.costs_data),
+            view=COST_ITEM_VIEW,
+        )
