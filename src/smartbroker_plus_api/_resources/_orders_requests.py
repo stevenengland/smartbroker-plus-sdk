@@ -1,6 +1,9 @@
 """Sync-pure request helpers for the Orders resource.
 
 All functions are pure: no I/O, no httpx, no side effects.
+
+See ``_portfolios_requests.py`` for the full pattern-setter conventions
+(issue #77 / PRD #65).
 """
 
 from dataclasses import dataclass
@@ -19,12 +22,14 @@ from smartbroker_plus_api._models._orders import (
     OrderRequest,
     RealtimeOrderRequest,
 )
+from smartbroker_plus_api._resources._request import ResourceRequest
 from smartbroker_plus_api._resources._validation import (
     validate_pagination,
     validate_path_segment,
 )
 
 _PORTFOLIO_ID_LABEL = "portfolio_id"
+_POST = "POST"
 
 
 def calculate_basic_path(portfolio_id: str) -> str:
@@ -167,3 +172,97 @@ def build_list_params(
     if filters.sort_columns is not None:
         query["sortColumns"] = filters.sort_columns
     return query
+
+
+def build_list_orders_request(
+    portfolio_id: str,
+    *,
+    scope: OrderStateScope,
+    filters: OrderListFilters,
+    account_id: Optional[str] = None,
+    include_partial_executions: bool = False,
+) -> ResourceRequest:
+    """Describe GET /v1(v2)/portfolios/{id}/(account/{aid}/)?orders/{scope}."""
+    return ResourceRequest(
+        method="GET",
+        path=list_orders_path(
+            portfolio_id,
+            scope=scope,
+            account_id=account_id,
+            include_partial_executions=include_partial_executions,
+        ),
+        query_params=build_list_params(filters),
+    )
+
+
+def build_get_order_request(
+    portfolio_id: str,
+    order_number: str,
+    *,
+    account_id: Optional[str] = None,
+) -> ResourceRequest:
+    """Describe GET /v1/portfolios/{id}/(account/{aid}/)?orders/{num}."""
+    return ResourceRequest(
+        method="GET",
+        path=get_order_path(portfolio_id, order_number, account_id),
+    )
+
+
+def build_calculate_request(
+    portfolio_id: str,
+    request: OrderRequest,
+) -> ResourceRequest:
+    """Describe POST /v1/portfolios/{id}/orders/calculate/basic."""
+    return ResourceRequest(
+        method=_POST,
+        path=calculate_basic_path(portfolio_id),
+        json_body=serialize_order_request(request),
+    )
+
+
+def build_calculate_realtime_request(
+    portfolio_id: str,
+    request: RealtimeOrderRequest,
+) -> ResourceRequest:
+    """Describe POST /v1/portfolios/{id}/orders/calculate/realtime."""
+    return ResourceRequest(
+        method=_POST,
+        path=calculate_realtime_path(portfolio_id),
+        json_body=serialize_realtime_request(request),
+    )
+
+
+def build_place_request(
+    portfolio_id: str,
+    order_data: CalculatedOrder,
+) -> ResourceRequest:
+    """Describe POST /v1/portfolios/{id}/orders/create/basic."""
+    return ResourceRequest(
+        method=_POST,
+        path=create_basic_path(portfolio_id),
+        json_body=serialize_calculated(order_data),
+    )
+
+
+def build_place_realtime_request(
+    portfolio_id: str,
+    order_data: CalculatedRealtimeOrder,
+    customer_id: Optional[str] = None,
+) -> ResourceRequest:
+    """Describe POST /v1/portfolios/{id}/orders/create/realtime."""
+    return ResourceRequest(
+        method=_POST,
+        path=create_realtime_path(portfolio_id),
+        json_body=serialize_calculated_realtime(order_data, customer_id),
+    )
+
+
+def build_cancel_request(
+    portfolio_id: str,
+    order_number: str,
+) -> ResourceRequest:
+    """Describe DELETE /v1/portfolios/{id}/orders/{num}."""
+    return ResourceRequest(
+        method="DELETE",
+        path=get_order_path(portfolio_id, order_number),
+    )
