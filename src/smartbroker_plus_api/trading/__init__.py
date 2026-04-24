@@ -48,7 +48,7 @@ from .._models._orders import RealtimeOrderRequest as RealtimeOrderRequest
 from .._models._positions import Position as Position
 from .._models._positions import Positions as Positions
 from .._resources._orders_requests import OrderListFilters as OrderListFilters
-from .._resources._positions import PositionListFilters as PositionListFilters
+from .._resources._positions_requests import PositionListFilters as PositionListFilters
 
 __all__ = [
     "OrderDirection",

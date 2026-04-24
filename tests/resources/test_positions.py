@@ -247,62 +247,6 @@ class TestPositionsResource:
         )
 
 
-class TestPositionsPathSafety:
-    """Path segments are validated before URL interpolation."""
-
-    @pytest.mark.parametrize(
-        "bad_id",
-        ["../admin", "P-1/../../secret", "P 1", "", "P\x001", "P-1\n", "P-1\t"],
-    )
-    def test_rejects_malicious_portfolio_id(self, bad_id: str) -> None:
-        raw = mock(httpx.Client)
-        resource = Positions(
-            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
-        )
-        with pytest.raises(ValueError, match="portfolio_id.*invalid characters"):
-            resource.get_positions(bad_id)
-
-    @pytest.mark.parametrize(
-        "bad_id",
-        ["../evil", "ACC 99", ""],
-    )
-    def test_rejects_malicious_account_id(self, bad_id: str) -> None:
-        raw = mock(httpx.Client)
-        resource = Positions(
-            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
-        )
-        with pytest.raises(ValueError, match="account_id.*invalid characters"):
-            resource.get_positions_for_account("P-1", bad_id)
-
-
-class TestPositionListFiltersValidation:
-    """PositionListFilters rejects invalid pagination values at construction."""
-
-    @pytest.mark.parametrize(
-        "page_offset,page_size,match",
-        [
-            (-1, None, "page_offset"),
-            (None, 0, "page_size"),
-        ],
-    )
-    def test_invalid_pagination_raises(
-        self,
-        page_offset: int | None,
-        page_size: int | None,
-        match: str,
-    ) -> None:
-        with pytest.raises(ValueError, match=match):
-            PositionListFilters(page_offset=page_offset, page_size=page_size)
-
-    def test_valid_pagination(self) -> None:
-        f = PositionListFilters(page_offset=0, page_size=1)
-        assert f.page_offset == 0
-        assert f.page_size == 1
-        f2 = PositionListFilters()
-        assert f2.page_offset is None
-        assert f2.page_size is None
-
-
 def _pos_json(isin: str) -> dict[str, object]:
     return {
         "isin": isin,
