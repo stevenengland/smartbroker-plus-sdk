@@ -99,7 +99,7 @@ from ._models._transactions import TransactionDetailType as TransactionDetailTyp
 from ._models._transactions import TransactionMode as TransactionMode
 from ._models._transactions import TransactionStatus as TransactionStatus
 from ._models._transactions import TransactionStatusValue as TransactionStatusValue
-from ._resources._account_transactions import (
+from ._resources._account_transactions_requests import (
     AccountTransactionListFilters as AccountTransactionListFilters,
 )
 from ._resources._orders_requests import OrderListFilters as OrderListFilters

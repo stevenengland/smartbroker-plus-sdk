@@ -202,7 +202,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         self._marketstate = Marketstate(self._http)
         self._profile = Profile(self._http)
         self._health = Health(self._http)
-        self._transactions = TransactionsResource(http=self._bearer, base_url=base_url)
+        self._transactions = TransactionsResource(http=self._bearer)
 
     def exchange_authorization_code(
         self,
@@ -395,9 +395,7 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         self._marketstate = AsyncMarketstate(self._http)
         self._profile = AsyncProfile(self._http)
         self._health = AsyncHealth(self._http)
-        self._transactions = AsyncTransactionsResource(
-            http=self._bearer, base_url=base_url
-        )
+        self._transactions = AsyncTransactionsResource(http=self._bearer)
 
     async def exchange_authorization_code(
         self,

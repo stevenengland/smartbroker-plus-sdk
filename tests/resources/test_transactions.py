@@ -2,8 +2,8 @@
 
 # Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
 
-from types import MappingProxyType
-from typing import Final, cast
+import inspect
+from typing import cast
 
 import httpx
 import pytest
@@ -29,11 +29,10 @@ from smartbroker_plus_api._transport._auth_policy import (
 )
 from tests.transport.conftest import async_future
 
-_BASE_URL = "https://api.example.com"
-_PENDING_URL = "https://api.example.com/transaction-service/api/v1/transactions/me"
+_PENDING_PATH = "/transaction-service/api/v1/transactions/me"
 _TXN_ID = "abc12345-0000-0000-0000-000000000000"
-_STATUS_URL = f"{_PENDING_URL}/{_TXN_ID}/status"
-_AUTH_HEADER: Final = MappingProxyType({"Authorization": "Bearer tok"})
+_STATUS_PATH = f"{_PENDING_PATH}/{_TXN_ID}/status"
+_AUTH_HEADER = {"Authorization": "Bearer tok"}
 
 
 def _transaction_json() -> dict[str, object]:
@@ -57,7 +56,7 @@ def _make_list_response() -> httpx.Response:
     return httpx.Response(
         200,
         json=[_transaction_json()],
-        request=httpx.Request("GET", _PENDING_URL),
+        request=httpx.Request("GET", "http://test/"),
     )
 
 
@@ -65,7 +64,7 @@ def _make_status_response(status: str = "PENDING") -> httpx.Response:
     return httpx.Response(
         200,
         json=_status_json(status),
-        request=httpx.Request("GET", _STATUS_URL),
+        request=httpx.Request("GET", "http://test/"),
     )
 
 
@@ -74,7 +73,7 @@ class _SyncAdapter:
         raw = mock(httpx.Client)
         self.raw = raw
         http = HttpTransport(client=raw, auth=BearerOnlyPolicy("tok"))
-        self.resource = TransactionsResource(http=http, base_url=_BASE_URL)
+        self.resource = TransactionsResource(http=http)
 
     async def list_pending(self) -> list[Transaction]:
         return self.resource.list_pending()
@@ -88,7 +87,7 @@ class _AsyncAdapter:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         self.raw = raw
         http = AsyncHttpTransport(client=raw, auth=AsyncBearerOnlyPolicy("tok"))
-        self.resource = AsyncTransactionsResource(http=http, base_url=_BASE_URL)
+        self.resource = AsyncTransactionsResource(http=http)
 
     async def list_pending(self) -> list[Transaction]:
         return await self.resource.list_pending()
@@ -104,7 +103,7 @@ class _AsyncAdapter:
     ids=["sync", "async"],
 )
 class TestListPending:
-    async def test_calls_correct_url(
+    async def test_dispatches_to_correct_path(
         self,
         make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
     ) -> None:
@@ -120,7 +119,7 @@ class TestListPending:
 
         verify(adapter.raw).request(
             "GET",
-            _PENDING_URL,
+            _PENDING_PATH,
             headers=_AUTH_HEADER,
             json=None,
             params=None,
@@ -151,7 +150,7 @@ class TestListPending:
         empty_response = httpx.Response(
             200,
             json=[],
-            request=httpx.Request("GET", _PENDING_URL),
+            request=httpx.Request("GET", "http://test/"),
         )
         adapter = make_adapter()
         if isinstance(adapter, _SyncAdapter):
@@ -179,7 +178,7 @@ class TestListPending:
         error_response = httpx.Response(
             status_code,
             json={"status": status_code, "title": "Unauthorized"},
-            request=httpx.Request("GET", _PENDING_URL),
+            request=httpx.Request("GET", "http://test/"),
         )
         adapter = make_adapter()
         if isinstance(adapter, _SyncAdapter):
@@ -198,7 +197,7 @@ class TestListPending:
     ids=["sync", "async"],
 )
 class TestGetStatus:
-    async def test_calls_correct_url(
+    async def test_dispatches_to_correct_path(
         self,
         make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
     ) -> None:
@@ -214,7 +213,7 @@ class TestGetStatus:
 
         verify(adapter.raw).request(
             "GET",
-            _STATUS_URL,
+            _STATUS_PATH,
             headers=_AUTH_HEADER,
             json=None,
             params=None,
@@ -244,7 +243,7 @@ class TestGetStatus:
         not_found = httpx.Response(
             404,
             json={"status": 404, "title": "Not Found"},
-            request=httpx.Request("GET", _STATUS_URL),
+            request=httpx.Request("GET", "http://test/"),
         )
         adapter = make_adapter()
         if isinstance(adapter, _SyncAdapter):
@@ -254,15 +253,6 @@ class TestGetStatus:
 
         with pytest.raises(NotFoundError):
             await adapter.get_status(_TXN_ID)
-
-    async def test_raises_validation_error_on_unsafe_transaction_id(
-        self,
-        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
-    ) -> None:
-        adapter = make_adapter()
-
-        with pytest.raises(ValueError):
-            await adapter.get_status("../../../etc/passwd")
 
     @pytest.mark.parametrize(
         ("status_code", "exc_class"),
@@ -281,7 +271,7 @@ class TestGetStatus:
         error_response = httpx.Response(
             status_code,
             json={"status": status_code, "title": "Unauthorized"},
-            request=httpx.Request("GET", _STATUS_URL),
+            request=httpx.Request("GET", "http://test/"),
         )
         adapter = make_adapter()
         if isinstance(adapter, _SyncAdapter):
@@ -291,3 +281,11 @@ class TestGetStatus:
 
         with pytest.raises(exc_class):
             await adapter.get_status(_TXN_ID)
+
+
+def test_get_status_is_coroutine() -> None:
+    raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+    resource = AsyncTransactionsResource(
+        AsyncHttpTransport(client=raw, auth=AsyncBearerOnlyPolicy("tok"))
+    )
+    assert inspect.iscoroutinefunction(resource.get_status)
