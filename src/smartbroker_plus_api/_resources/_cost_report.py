@@ -3,23 +3,15 @@
 import logging
 
 from smartbroker_plus_api._models._cost_report import CostReport
-from smartbroker_plus_api._resources._validation import validate_path_segment
+from smartbroker_plus_api._resources._cost_report_requests import (
+    build_get_cost_estimation_request,
+)
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
 
 logger = logging.getLogger(__name__)
-
-_GET = "GET"
-_PORTFOLIO_ID_LABEL = "portfolio_id"
-_EXANTE_REQUEST_ID_LABEL = "exante_request_id"
-
-
-def _cost_report_path(portfolio_id: str, exante_request_id: str) -> str:
-    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    validate_path_segment(exante_request_id, _EXANTE_REQUEST_ID_LABEL)
-    return f"/v1/portfolios/{portfolio_id}/orders/costreport/{exante_request_id}"
 
 
 class CostReports:
@@ -50,9 +42,10 @@ class CostReports:
             portfolio_id,
             exante_request_id,
         )
+        req = build_get_cost_estimation_request(portfolio_id, exante_request_id)
         return self._http.request(
-            _GET,
-            _cost_report_path(portfolio_id, exante_request_id),
+            req.method,
+            req.path,
             response_model=CostReport,
         )
 
@@ -85,8 +78,9 @@ class AsyncCostReports:
             portfolio_id,
             exante_request_id,
         )
+        req = build_get_cost_estimation_request(portfolio_id, exante_request_id)
         return await self._http.request(
-            _GET,
-            _cost_report_path(portfolio_id, exante_request_id),
+            req.method,
+            req.path,
             response_model=CostReport,
         )
