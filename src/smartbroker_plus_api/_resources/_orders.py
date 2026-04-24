@@ -16,7 +16,16 @@ from smartbroker_plus_api._models._orders import (
     RealtimeOrderRequest,
 )
 from smartbroker_plus_api._models._common import OrderDirectionFilter, OrderStateScope
-from smartbroker_plus_api._resources import _orders_requests as _req
+from smartbroker_plus_api._resources._orders_requests import (
+    OrderListFilters,
+    build_calculate_realtime_request,
+    build_calculate_request,
+    build_cancel_request,
+    build_get_order_request,
+    build_list_orders_request,
+    build_place_realtime_request,
+    build_place_request,
+)
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
@@ -28,10 +37,6 @@ from smartbroker_plus_api._transport._two_factor_guard import (
 
 
 logger = logging.getLogger(__name__)
-
-_GET = "GET"
-_POST = "POST"
-_DELETE = "DELETE"
 
 
 class Orders:
@@ -50,7 +55,7 @@ class Orders:
         portfolio_id: str,
         *,
         scope: OrderStateScope,
-        filters: _req.OrderListFilters,
+        filters: OrderListFilters,
         account_id: Optional[str] = None,
         include_partial_executions: bool = False,
     ) -> OrdersModel:
@@ -69,17 +74,19 @@ class Orders:
         Raises:
             ValueError: When include_partial_executions=True and account_id is set.
         """
-        path = _req.list_orders_path(
+        logger.debug("Listing orders for portfolio %s", portfolio_id)
+        req = build_list_orders_request(
             portfolio_id,
             scope=scope,
+            filters=filters,
             account_id=account_id,
             include_partial_executions=include_partial_executions,
         )
         return self._http.request(
-            _GET,
-            path,
+            req.method,
+            req.path,
             response_model=OrdersModel,
-            query_params=_req.build_list_params(filters),
+            query_params=req.query_params,
         )
 
     def iter_all(
@@ -87,7 +94,7 @@ class Orders:
         portfolio_id: str,
         *,
         scope: OrderStateScope,
-        filters: _req.OrderListFilters,
+        filters: OrderListFilters,
         account_id: Optional[str] = None,
         page_size: int = 100,
     ) -> Iterator[Order]:
@@ -138,7 +145,7 @@ class Orders:
         Returns:
             The matching Order, or None if not found.
         """
-        filters = _req.OrderListFilters(order_direction=OrderDirectionFilter.ALL)
+        filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
         for order in self.iter_all(
             portfolio_id,
             scope=OrderStateScope.ALL,
@@ -166,11 +173,9 @@ class Orders:
         Returns:
             Orders wrapper (may contain multiple entries for partial executions).
         """
-        return self._http.request(
-            _GET,
-            _req.get_order_path(portfolio_id, order_number, account_id),
-            response_model=OrdersModel,
-        )
+        logger.debug("Getting order %s in portfolio %s", order_number, portfolio_id)
+        req = build_get_order_request(portfolio_id, order_number, account_id=account_id)
+        return self._http.request(req.method, req.path, response_model=OrdersModel)
 
     def calculate(
         self,
@@ -186,11 +191,13 @@ class Orders:
         Returns:
             Calculation response with order data and fee breakdown.
         """
+        logger.debug("Calculating order for portfolio %s", portfolio_id)
+        req = build_calculate_request(portfolio_id, request)
         return self._http.request(
-            _POST,
-            _req.calculate_basic_path(portfolio_id),
+            req.method,
+            req.path,
             response_model=CalculationResponse,
-            json_body=_req.serialize_order_request(request),
+            json_body=req.json_body,
         )
 
     def calculate_realtime(
@@ -207,11 +214,13 @@ class Orders:
         Returns:
             Realtime calculation response with order data and fee breakdown.
         """
+        logger.debug("Calculating realtime order for portfolio %s", portfolio_id)
+        req = build_calculate_realtime_request(portfolio_id, request)
         return self._http.request(
-            _POST,
-            _req.calculate_realtime_path(portfolio_id),
+            req.method,
+            req.path,
             response_model=CalculationRealtimeResponse,
-            json_body=_req.serialize_realtime_request(request),
+            json_body=req.json_body,
         )
 
     def place(
@@ -231,11 +240,10 @@ class Orders:
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
         """
+        logger.debug("Placing order for portfolio %s", portfolio_id)
+        req = build_place_request(portfolio_id, order_data)
         return self._http_guard.request(
-            _POST,
-            _req.create_basic_path(portfolio_id),
-            response_model=Order,
-            json_body=_req.serialize_calculated(order_data),
+            req.method, req.path, response_model=Order, json_body=req.json_body
         )
 
     def place_realtime(
@@ -257,11 +265,10 @@ class Orders:
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
         """
+        logger.debug("Placing realtime order for portfolio %s", portfolio_id)
+        req = build_place_realtime_request(portfolio_id, order_data, customer_id)
         return self._http_guard.request(
-            _POST,
-            _req.create_realtime_path(portfolio_id),
-            response_model=Order,
-            json_body=_req.serialize_calculated_realtime(order_data, customer_id),
+            req.method, req.path, response_model=Order, json_body=req.json_body
         )
 
     def cancel(
@@ -279,9 +286,9 @@ class Orders:
             TwoFactorError: When 2FA approval fails or times out.
             NotFoundError: When the order does not exist.
         """
-        self._http_guard.request_void(
-            _DELETE, _req.get_order_path(portfolio_id, order_number)
-        )
+        logger.debug("Cancelling order %s in portfolio %s", order_number, portfolio_id)
+        req = build_cancel_request(portfolio_id, order_number)
+        self._http_guard.request_void(req.method, req.path)
 
 
 class AsyncOrders:
@@ -300,7 +307,7 @@ class AsyncOrders:
         portfolio_id: str,
         *,
         scope: OrderStateScope,
-        filters: _req.OrderListFilters,
+        filters: OrderListFilters,
         account_id: Optional[str] = None,
         include_partial_executions: bool = False,
     ) -> OrdersModel:
@@ -319,17 +326,19 @@ class AsyncOrders:
         Raises:
             ValueError: When include_partial_executions=True and account_id is set.
         """
-        path = _req.list_orders_path(
+        logger.debug("Listing orders for portfolio %s", portfolio_id)
+        req = build_list_orders_request(
             portfolio_id,
             scope=scope,
+            filters=filters,
             account_id=account_id,
             include_partial_executions=include_partial_executions,
         )
         return await self._http.request(
-            _GET,
-            path,
+            req.method,
+            req.path,
             response_model=OrdersModel,
-            query_params=_req.build_list_params(filters),
+            query_params=req.query_params,
         )
 
     async def iter_all(
@@ -337,7 +346,7 @@ class AsyncOrders:
         portfolio_id: str,
         *,
         scope: OrderStateScope,
-        filters: _req.OrderListFilters,
+        filters: OrderListFilters,
         account_id: Optional[str] = None,
         page_size: int = 100,
     ) -> AsyncIterator[Order]:
@@ -389,7 +398,7 @@ class AsyncOrders:
         Returns:
             The matching Order, or None if not found.
         """
-        filters = _req.OrderListFilters(order_direction=OrderDirectionFilter.ALL)
+        filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
         async for order in self.iter_all(
             portfolio_id,
             scope=OrderStateScope.ALL,
@@ -417,10 +426,10 @@ class AsyncOrders:
         Returns:
             Orders wrapper (may contain multiple entries for partial executions).
         """
+        logger.debug("Getting order %s in portfolio %s", order_number, portfolio_id)
+        req = build_get_order_request(portfolio_id, order_number, account_id=account_id)
         return await self._http.request(
-            _GET,
-            _req.get_order_path(portfolio_id, order_number, account_id),
-            response_model=OrdersModel,
+            req.method, req.path, response_model=OrdersModel
         )
 
     async def calculate(
@@ -437,11 +446,13 @@ class AsyncOrders:
         Returns:
             Calculation response with order data and fee breakdown.
         """
+        logger.debug("Calculating order for portfolio %s", portfolio_id)
+        req = build_calculate_request(portfolio_id, request)
         return await self._http.request(
-            _POST,
-            _req.calculate_basic_path(portfolio_id),
+            req.method,
+            req.path,
             response_model=CalculationResponse,
-            json_body=_req.serialize_order_request(request),
+            json_body=req.json_body,
         )
 
     async def calculate_realtime(
@@ -458,11 +469,13 @@ class AsyncOrders:
         Returns:
             Realtime calculation response with order data and fee breakdown.
         """
+        logger.debug("Calculating realtime order for portfolio %s", portfolio_id)
+        req = build_calculate_realtime_request(portfolio_id, request)
         return await self._http.request(
-            _POST,
-            _req.calculate_realtime_path(portfolio_id),
+            req.method,
+            req.path,
             response_model=CalculationRealtimeResponse,
-            json_body=_req.serialize_realtime_request(request),
+            json_body=req.json_body,
         )
 
     async def place(
@@ -482,11 +495,10 @@ class AsyncOrders:
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
         """
+        logger.debug("Placing order for portfolio %s", portfolio_id)
+        req = build_place_request(portfolio_id, order_data)
         return await self._http_guard.request(
-            _POST,
-            _req.create_basic_path(portfolio_id),
-            response_model=Order,
-            json_body=_req.serialize_calculated(order_data),
+            req.method, req.path, response_model=Order, json_body=req.json_body
         )
 
     async def place_realtime(
@@ -508,11 +520,10 @@ class AsyncOrders:
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
         """
+        logger.debug("Placing realtime order for portfolio %s", portfolio_id)
+        req = build_place_realtime_request(portfolio_id, order_data, customer_id)
         return await self._http_guard.request(
-            _POST,
-            _req.create_realtime_path(portfolio_id),
-            response_model=Order,
-            json_body=_req.serialize_calculated_realtime(order_data, customer_id),
+            req.method, req.path, response_model=Order, json_body=req.json_body
         )
 
     async def cancel(
@@ -530,6 +541,6 @@ class AsyncOrders:
             TwoFactorError: When 2FA approval fails or times out.
             NotFoundError: When the order does not exist.
         """
-        await self._http_guard.request_void(
-            _DELETE, _req.get_order_path(portfolio_id, order_number)
-        )
+        logger.debug("Cancelling order %s in portfolio %s", order_number, portfolio_id)
+        req = build_cancel_request(portfolio_id, order_number)
+        await self._http_guard.request_void(req.method, req.path)

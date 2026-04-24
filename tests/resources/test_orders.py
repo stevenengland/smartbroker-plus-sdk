@@ -273,31 +273,6 @@ class TestOrdersGetFacade:
             params=None,
         )
 
-    def test_get_account_scope(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/account/ACC-9/orders/ORD-001",
-            headers=_default_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(_make_response(_orders_response_json()))
-
-        _sync_resource(raw).get("P-1", "ORD-001", account_id="ACC-9")
-
-        verify(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/account/ACC-9/orders/ORD-001",
-            headers=_default_headers(),
-            json=None,
-            params=None,
-        )
-
-    def test_get_validates_order_number(self) -> None:
-        raw = mock(httpx.Client)
-        with pytest.raises(ValueError, match="invalid characters"):
-            _sync_resource(raw).get("P-1", "../evil")
-
     @pytest.mark.asyncio
     async def test_get_portfolio_scope_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
@@ -311,19 +286,6 @@ class TestOrdersGetFacade:
 
         result = await _async_resource(raw).get("P-1", "ORD-001")
         assert isinstance(result, Orders)
-
-    @pytest.mark.asyncio
-    async def test_get_account_scope_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/account/ACC-9/orders/ORD-001",
-            headers=_default_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(async_future(_make_response(_orders_response_json())))
-
-        await _async_resource(raw).get("P-1", "ORD-001", account_id="ACC-9")
 
 
 class TestOrdersListFacade:
@@ -349,56 +311,6 @@ class TestOrdersListFacade:
         verify(raw).request(
             "GET",
             "/v1/portfolios/P-1/orders/open",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "ALL"},
-        )
-
-    def test_list_v2_when_include_partial_executions(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
-            "GET",
-            "/v2/portfolios/P-1/orders/all",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "ALL"},
-        ).thenReturn(_make_response(_orders_response_json()))
-
-        _sync_resource(raw).list(
-            "P-1",
-            scope=OrderStateScope.ALL,
-            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
-            include_partial_executions=True,
-        )
-
-        verify(raw).request(
-            "GET",
-            "/v2/portfolios/P-1/orders/all",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "ALL"},
-        )
-
-    def test_list_v1_account_scope(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/account/ACC-9/orders/executed",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "ALL"},
-        ).thenReturn(_make_response(_orders_response_json()))
-
-        _sync_resource(raw).list(
-            "P-1",
-            scope=OrderStateScope.EXECUTED,
-            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
-            account_id="ACC-9",
-        )
-
-        verify(raw).request(
-            "GET",
-            "/v1/portfolios/P-1/account/ACC-9/orders/executed",
             headers=_default_headers(),
             json=None,
             params={"orderDirection": "ALL"},
@@ -433,24 +345,6 @@ class TestOrdersListFacade:
         )
 
         assert isinstance(result, Orders)
-
-    @pytest.mark.asyncio
-    async def test_list_v2_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
-            "GET",
-            "/v2/portfolios/P-1/orders/all",
-            headers=_default_headers(),
-            json=None,
-            params={"orderDirection": "ALL"},
-        ).thenReturn(async_future(_make_response(_orders_response_json())))
-
-        await _async_resource(raw).list(
-            "P-1",
-            scope=OrderStateScope.ALL,
-            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
-            include_partial_executions=True,
-        )
 
 
 class TestOrdersCalculateFacade:

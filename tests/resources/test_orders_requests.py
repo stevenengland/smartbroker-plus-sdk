@@ -1,9 +1,12 @@
 """Unit tests for the _orders_requests pure helper module."""
 
+import dataclasses
+
 import pytest
 
-from smartbroker_plus_api._models._common import OrderStateScope
+from smartbroker_plus_api._models._common import OrderDirectionFilter, OrderStateScope
 from smartbroker_plus_api._resources import _orders_requests as req
+from smartbroker_plus_api._resources._request import ResourceRequest
 
 
 def test_calculate_basic_path_includes_portfolio_id() -> None:
@@ -207,3 +210,190 @@ def test_order_list_filters_lives_in_requests_module() -> None:
 
 def test_build_list_params_lives_in_requests_module() -> None:
     assert callable(req.build_list_params)
+
+
+class TestBuildListOrdersRequest:
+    def test_builds_v1_portfolio_scope(self) -> None:
+        r = req.build_list_orders_request(
+            "P-1",
+            scope=OrderStateScope.OPEN,
+            filters=req.OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+        assert r == ResourceRequest(
+            method="GET",
+            path="/v1/portfolios/P-1/orders/open",
+            query_params={"orderDirection": "ALL"},
+        )
+
+    def test_builds_v2_with_partial_executions(self) -> None:
+        r = req.build_list_orders_request(
+            "P-1",
+            scope=OrderStateScope.ALL,
+            filters=req.OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+            include_partial_executions=True,
+        )
+        assert r.path == "/v2/portfolios/P-1/orders/all"
+        assert r.method == "GET"
+
+    def test_builds_v1_account_scope(self) -> None:
+        r = req.build_list_orders_request(
+            "P-1",
+            scope=OrderStateScope.EXECUTED,
+            filters=req.OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+            account_id="ACC-9",
+        )
+        assert r.path == "/v1/portfolios/P-1/account/ACC-9/orders/executed"
+
+    def test_rejects_partial_executions_with_account(self) -> None:
+        with pytest.raises(ValueError, match="not supported with account_id"):
+            req.build_list_orders_request(
+                "P-1",
+                scope=OrderStateScope.OPEN,
+                filters=req.OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+                account_id="ACC-9",
+                include_partial_executions=True,
+            )
+
+    def test_descriptor_is_frozen(self) -> None:
+        r = req.build_list_orders_request(
+            "P-1",
+            scope=OrderStateScope.OPEN,
+            filters=req.OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(r, "method", "POST")
+
+
+class TestBuildGetOrderRequest:
+    def test_builds_portfolio_scope(self) -> None:
+        r = req.build_get_order_request("P-1", "ORD-1")
+        assert r == ResourceRequest(
+            method="GET", path="/v1/portfolios/P-1/orders/ORD-1"
+        )
+
+    def test_builds_account_scope(self) -> None:
+        r = req.build_get_order_request("P-1", "ORD-1", account_id="ACC-9")
+        assert r.path == "/v1/portfolios/P-1/account/ACC-9/orders/ORD-1"
+
+    def test_validates_order_number(self) -> None:
+        with pytest.raises(ValueError, match="invalid characters"):
+            req.build_get_order_request("P-1", "../evil")
+
+    def test_descriptor_is_frozen(self) -> None:
+        r = req.build_get_order_request("P-1", "ORD-1")
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(r, "path", "/other")
+
+
+class TestBuildCalculateRequest:
+    def test_builds_descriptor(self) -> None:
+        r = req.build_calculate_request("P-1", _basic_order_request())
+        assert r.method == "POST"
+        assert r.path == "/v1/portfolios/P-1/orders/calculate/basic"
+        assert r.json_body == {
+            "direction": "BUY",
+            "isin": "US67066G1040",
+            "exchange": "NAD",
+            "model": "MARKET",
+            "units": 10.0,
+        }
+
+    def test_validates_portfolio_id(self) -> None:
+        with pytest.raises(ValueError, match="invalid characters"):
+            req.build_calculate_request("../evil", _basic_order_request())
+
+    def test_descriptor_is_frozen(self) -> None:
+        r = req.build_calculate_request("P-1", _basic_order_request())
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(r, "method", "GET")
+
+
+class TestBuildCalculateRealtimeRequest:
+    def test_builds_descriptor(self) -> None:
+        r = req.build_calculate_realtime_request(
+            "P-1",
+            RealtimeOrderRequest(
+                direction=OrderDirection.BUY,
+                isin="US67066G1040",
+                exchange="NAD",
+                units=5.0,
+            ),
+        )
+        assert r.method == "POST"
+        assert r.path == "/v1/portfolios/P-1/orders/calculate/realtime"
+        assert r.json_body == {
+            "direction": "BUY",
+            "isin": "US67066G1040",
+            "exchange": "NAD",
+            "units": 5.0,
+        }
+
+    def test_descriptor_is_frozen(self) -> None:
+        r = req.build_calculate_realtime_request(
+            "P-1",
+            RealtimeOrderRequest(
+                direction=OrderDirection.BUY, isin="X", exchange="Y", units=1.0
+            ),
+        )
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(r, "method", "GET")
+
+
+class TestBuildPlaceRequest:
+    def test_builds_descriptor(self) -> None:
+        calc = CalculatedOrder.model_validate(_calc_order_data())
+        r = req.build_place_request("P-1", calc)
+        assert r.method == "POST"
+        assert r.path == "/v1/portfolios/P-1/orders/create/basic"
+        assert r.json_body == {"orderData": _calc_order_data()}
+
+    def test_validates_portfolio_id(self) -> None:
+        calc = CalculatedOrder.model_validate(_calc_order_data())
+        with pytest.raises(ValueError, match="invalid characters"):
+            req.build_place_request("../evil", calc)
+
+    def test_descriptor_is_frozen(self) -> None:
+        calc = CalculatedOrder.model_validate(_calc_order_data())
+        r = req.build_place_request("P-1", calc)
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(r, "path", "/other")
+
+
+class TestBuildPlaceRealtimeRequest:
+    def test_builds_descriptor_without_customer_id(self) -> None:
+        calc = CalculatedRealtimeOrder.model_validate(_realtime_order_data())
+        r = req.build_place_realtime_request("P-1", calc)
+        assert r.method == "POST"
+        assert r.path == "/v1/portfolios/P-1/orders/create/realtime"
+        assert r.json_body == {"orderData": _realtime_order_data()}
+
+    def test_builds_descriptor_with_customer_id(self) -> None:
+        calc = CalculatedRealtimeOrder.model_validate(_realtime_order_data())
+        r = req.build_place_realtime_request("P-1", calc, customer_id="CUST-1")
+        assert r.json_body == {
+            "orderData": _realtime_order_data(),
+            "customerId": "CUST-1",
+        }
+
+    def test_descriptor_is_frozen(self) -> None:
+        calc = CalculatedRealtimeOrder.model_validate(_realtime_order_data())
+        r = req.build_place_realtime_request("P-1", calc)
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(r, "method", "GET")
+
+
+class TestBuildCancelRequest:
+    def test_builds_descriptor(self) -> None:
+        r = req.build_cancel_request("P-1", "ORD-1")
+        assert r == ResourceRequest(
+            method="DELETE", path="/v1/portfolios/P-1/orders/ORD-1"
+        )
+
+    def test_validates_order_number(self) -> None:
+        with pytest.raises(ValueError, match="invalid characters"):
+            req.build_cancel_request("P-1", "../evil")
+
+    def test_descriptor_is_frozen(self) -> None:
+        r = req.build_cancel_request("P-1", "ORD-1")
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(r, "method", "GET")
