@@ -2,14 +2,15 @@
 
 import logging
 
+from smartbroker_plus_api._resources._health_requests import (
+    build_check_health_request,
+)
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
 
 logger = logging.getLogger(__name__)
-
-_PATH = "/v1/health"
 
 
 class Health:
@@ -25,7 +26,8 @@ class Health:
             None — the API defines no response body for this endpoint.
         """
         logger.debug("Checking API health")
-        self._http.request_void("GET", _PATH)
+        req = build_check_health_request()
+        self._http.request_void(req.method, req.path)
 
 
 class AsyncHealth:
@@ -41,4 +43,5 @@ class AsyncHealth:
             None — the API defines no response body for this endpoint.
         """
         logger.debug("Checking API health")
-        await self._http.request_void("GET", _PATH)
+        req = build_check_health_request()
+        await self._http.request_void(req.method, req.path)

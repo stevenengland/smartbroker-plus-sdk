@@ -1,10 +1,15 @@
-"""Tests for the Health resource."""
+"""Dispatch tests for the Health resource.
+
+Verifies that ``Health`` / ``AsyncHealth`` forward the descriptor produced
+by ``build_check_health_request`` to the transport unchanged. Behavior of
+the descriptor itself lives in
+``tests/resources/test_health_requests.py``.
+"""
 
 # Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
 
 from typing import cast
 
-import httpx
 import pytest
 from mockito import mock, verify, when
 
@@ -13,77 +18,29 @@ from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from smartbroker_plus_api._transport._auth_policy import (
-    ApiKeyBearerPolicy,
-    AsyncApiKeyBearerPolicy,
-)
 from tests.transport.conftest import async_future
 
 
-def _make_response() -> httpx.Response:
-    return httpx.Response(
-        200,
-        request=httpx.Request("GET", "http://test/v1/health"),
-    )
+class TestHealthSync:
+    """Sync dispatch forwards descriptor fields to ``HttpTransport``."""
 
+    def test_check_forwards_to_transport(self) -> None:
+        http = mock(HttpTransport)
+        when(http).request_void("GET", "/v1/health").thenReturn(None)
 
-def _default_headers() -> dict[str, str]:
-    return {"Authorization": "Bearer tok", "X-API-KEY": "key"}
+        Health(cast(HttpTransport, http)).check()
 
-
-class _SyncAdapter:
-    def __init__(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(...).thenReturn(_make_response())
-        self.resource = Health(
-            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
-        )
-        self.raw_client = raw
-
-    async def check(self) -> None:
-        self.resource.check()
-
-
-class _AsyncAdapter:
-    def __init__(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(async_future(_make_response()))
-        self.resource = AsyncHealth(
-            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")),
-        )
-        self.raw_client = raw
-
-    async def check(self) -> None:
-        await self.resource.check()
+        verify(http).request_void("GET", "/v1/health")
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "make_adapter",
-    [_SyncAdapter, _AsyncAdapter],
-    ids=["sync", "async"],
-)
-class TestHealthResource:
-    """Sync and async Health resource calls transport correctly."""
+class TestHealthAsync:
+    """Async dispatch forwards descriptor fields to ``AsyncHttpTransport``."""
 
-    async def test_check_calls_correct_path(
-        self,
-        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
-    ) -> None:
-        adapter = make_adapter()
-        await adapter.check()
+    async def test_check_forwards_to_transport(self) -> None:
+        http = mock(AsyncHttpTransport)
+        when(http).request_void("GET", "/v1/health").thenReturn(async_future(None))
 
-        verify(adapter.raw_client).request(
-            "GET",
-            "/v1/health",
-            headers=_default_headers(),
-            json=None,
-            params=None,
-        )
+        await AsyncHealth(cast(AsyncHttpTransport, http)).check()
 
-    async def test_check_returns_none(
-        self,
-        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
-    ) -> None:
-        adapter = make_adapter()
-        await adapter.check()
+        verify(http).request_void("GET", "/v1/health")
