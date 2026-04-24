@@ -10,7 +10,12 @@ from smartbroker_plus_api._models._modifications import (
     ModificationRequest,
 )
 from smartbroker_plus_api._models._orders import Order
-from smartbroker_plus_api._resources._validation import validate_path_segment
+from smartbroker_plus_api._resources._order_modifications_requests import (
+    build_calculate_modification_request,
+    build_get_modification_history_request,
+    build_get_modification_properties_request,
+    build_modify_order_request,
+)
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
@@ -22,58 +27,6 @@ from smartbroker_plus_api._transport._two_factor_guard import (
 
 
 logger = logging.getLogger(__name__)
-
-_GET = "GET"
-_POST = "POST"
-_PORTFOLIO_ID_LABEL = "portfolio_id"
-_ORDER_NUMBER_LABEL = "order_number"
-
-
-def _mod_properties_path(portfolio_id: str, order_number: str) -> str:
-    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    validate_path_segment(order_number, _ORDER_NUMBER_LABEL)
-    return (
-        f"/v1/portfolios/{portfolio_id}/orders/{order_number}/modification-properties"
-    )
-
-
-def _calc_mod_path(portfolio_id: str, order_number: str) -> str:
-    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    validate_path_segment(order_number, _ORDER_NUMBER_LABEL)
-    return f"/v1/portfolios/{portfolio_id}/orders/{order_number}/calculate-modification"
-
-
-def _modify_path(portfolio_id: str, order_number: str) -> str:
-    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    validate_path_segment(order_number, _ORDER_NUMBER_LABEL)
-    return f"/v1/portfolios/{portfolio_id}/orders/{order_number}/modify"
-
-
-def _mod_history_path(portfolio_id: str, order_number: str) -> str:
-    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    validate_path_segment(order_number, _ORDER_NUMBER_LABEL)
-    return f"/v1/portfolios/{portfolio_id}/orders/{order_number}/modification-history"
-
-
-def _serialize_calculation_request(
-    request: ModificationCalculationRequest,
-) -> dict[str, object]:
-    return request.model_dump(by_alias=True, exclude_none=True)
-
-
-_EXANTE_REQUEST_ID_REQUIRED_MSG = "exanteRequestid is required but missing or empty"
-
-
-def _serialize_modify_request(request: ModificationRequest) -> dict[str, object]:
-    if not request.calculated.exante_request_id:
-        raise ValueError(_EXANTE_REQUEST_ID_REQUIRED_MSG)
-    return {
-        "orderData": request.order_data.model_dump(by_alias=True, exclude_none=True),
-        "modificationValues": request.modification_values.model_dump(
-            by_alias=True, exclude_none=True
-        ),
-        "exanteRequestid": request.calculated.exante_request_id,
-    }
 
 
 class OrderModifications:
@@ -106,10 +59,9 @@ class OrderModifications:
             order_number,
             portfolio_id,
         )
+        req = build_get_modification_properties_request(portfolio_id, order_number)
         return self._http.request(
-            _GET,
-            _mod_properties_path(portfolio_id, order_number),
-            response_model=ModificationProperties,
+            req.method, req.path, response_model=ModificationProperties
         )
 
     def calculate_modification(
@@ -133,11 +85,12 @@ class OrderModifications:
             order_number,
             portfolio_id,
         )
+        req = build_calculate_modification_request(portfolio_id, order_number, request)
         return self._http.request(
-            _POST,
-            _calc_mod_path(portfolio_id, order_number),
+            req.method,
+            req.path,
             response_model=CalculatedModificationValuesResponse,
-            json_body=_serialize_calculation_request(request),
+            json_body=req.json_body,
         )
 
     def modify_order(
@@ -162,11 +115,9 @@ class OrderModifications:
             TwoFactorError: When 2FA approval fails or times out.
         """
         logger.debug("Modifying order %s in portfolio %s", order_number, portfolio_id)
+        req = build_modify_order_request(portfolio_id, order_number, request)
         return self._http_guard.request(
-            _POST,
-            _modify_path(portfolio_id, order_number),
-            response_model=Order,
-            json_body=_serialize_modify_request(request),
+            req.method, req.path, response_model=Order, json_body=req.json_body
         )
 
     def get_modification_history(
@@ -188,10 +139,9 @@ class OrderModifications:
             order_number,
             portfolio_id,
         )
+        req = build_get_modification_history_request(portfolio_id, order_number)
         return self._http.request(
-            _GET,
-            _mod_history_path(portfolio_id, order_number),
-            response_model=ModificationHistory,
+            req.method, req.path, response_model=ModificationHistory
         )
 
 
@@ -225,10 +175,9 @@ class AsyncOrderModifications:
             order_number,
             portfolio_id,
         )
+        req = build_get_modification_properties_request(portfolio_id, order_number)
         return await self._http.request(
-            _GET,
-            _mod_properties_path(portfolio_id, order_number),
-            response_model=ModificationProperties,
+            req.method, req.path, response_model=ModificationProperties
         )
 
     async def calculate_modification(
@@ -252,11 +201,12 @@ class AsyncOrderModifications:
             order_number,
             portfolio_id,
         )
+        req = build_calculate_modification_request(portfolio_id, order_number, request)
         return await self._http.request(
-            _POST,
-            _calc_mod_path(portfolio_id, order_number),
+            req.method,
+            req.path,
             response_model=CalculatedModificationValuesResponse,
-            json_body=_serialize_calculation_request(request),
+            json_body=req.json_body,
         )
 
     async def modify_order(
@@ -281,11 +231,9 @@ class AsyncOrderModifications:
             TwoFactorError: When 2FA approval fails or times out.
         """
         logger.debug("Modifying order %s in portfolio %s", order_number, portfolio_id)
+        req = build_modify_order_request(portfolio_id, order_number, request)
         return await self._http_guard.request(
-            _POST,
-            _modify_path(portfolio_id, order_number),
-            response_model=Order,
-            json_body=_serialize_modify_request(request),
+            req.method, req.path, response_model=Order, json_body=req.json_body
         )
 
     async def get_modification_history(
@@ -307,8 +255,7 @@ class AsyncOrderModifications:
             order_number,
             portfolio_id,
         )
+        req = build_get_modification_history_request(portfolio_id, order_number)
         return await self._http.request(
-            _GET,
-            _mod_history_path(portfolio_id, order_number),
-            response_model=ModificationHistory,
+            req.method, req.path, response_model=ModificationHistory
         )
