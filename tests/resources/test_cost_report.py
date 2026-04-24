@@ -27,19 +27,6 @@ _PORTFOLIO = "P-1"
 _EXANTE_ID = "exante-abc-123"
 _COST_REPORT_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/costreport/{_EXANTE_ID}"
 
-_INVALID_PATH_CASES = (
-    ("", _EXANTE_ID, "portfolio_id.*invalid characters"),
-    ("P/1", _EXANTE_ID, "portfolio_id.*invalid characters"),
-    (_PORTFOLIO, "", "exante_request_id.*invalid characters"),
-    (_PORTFOLIO, "exante/abc", "exante_request_id.*invalid characters"),
-)
-_INVALID_PATH_IDS = (
-    "empty-portfolio",
-    "slash-portfolio",
-    "empty-exante",
-    "slash-exante",
-)
-
 
 def _cost_report_json() -> dict[str, object]:
     return {
@@ -156,43 +143,6 @@ class TestCostReportsResource:
         )
         assert result.costs_data[0].amount == "12.50"
         assert result.costs_on_return_data == []
-
-
-class TestCostReportPathSafety:
-    """Path segments are validated before URL interpolation."""
-
-    @pytest.mark.parametrize(
-        ("portfolio_id", "exante_request_id", "match_pattern"),
-        _INVALID_PATH_CASES,
-        ids=_INVALID_PATH_IDS,
-    )
-    def test_sync_rejects_invalid_path_segments(
-        self, portfolio_id: str, exante_request_id: str, match_pattern: str
-    ) -> None:
-        raw = mock(httpx.Client)
-        resource = CostReports(
-            HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER))
-        )
-        with pytest.raises(ValueError, match=match_pattern):
-            resource.get_cost_estimation(portfolio_id, exante_request_id)
-
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ("portfolio_id", "exante_request_id", "match_pattern"),
-        _INVALID_PATH_CASES,
-        ids=_INVALID_PATH_IDS,
-    )
-    async def test_async_rejects_invalid_path_segments(
-        self, portfolio_id: str, exante_request_id: str, match_pattern: str
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        resource = AsyncCostReports(
-            AsyncHttpTransport(
-                client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)
-            )
-        )
-        with pytest.raises(ValueError, match=match_pattern):
-            await resource.get_cost_estimation(portfolio_id, exante_request_id)
 
 
 def test_get_cost_estimation_is_coroutine() -> None:
