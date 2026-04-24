@@ -2,17 +2,17 @@
 
 import logging
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Optional
 
-from smartbroker_plus_api._models._common import SortDirection
 from smartbroker_plus_api._models._positions import (
     Position,
     Positions as PositionsModel,
 )
-from smartbroker_plus_api._resources._validation import (
-    validate_pagination,
-    validate_path_segment,
+from smartbroker_plus_api._resources._positions_requests import (
+    PositionListFilters,
+    build_list_positions_for_account_request,
+    build_list_positions_request,
 )
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
@@ -20,50 +20,6 @@ from smartbroker_plus_api._transport._http_transport import (
 )
 
 logger = logging.getLogger(__name__)
-
-_GET = "GET"
-_PORTFOLIO_ID_LABEL = "portfolio_id"
-
-
-def _positions_path(
-    portfolio_id: str,
-    account_id: Optional[str] = None,
-) -> str:
-    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    if account_id is not None:
-        validate_path_segment(account_id, "account_id")
-        return f"/v1/portfolios/{portfolio_id}" f"/account/{account_id}/positions"
-    return f"/v1/portfolios/{portfolio_id}/positions"
-
-
-def _build_positions_params(
-    filters: Optional["PositionListFilters"],
-) -> Optional[dict[str, str | list[str]]]:
-    if filters is None:
-        return None
-    query: dict[str, str | list[str]] = {}
-    if filters.page_offset is not None:
-        query["pageOffset"] = str(filters.page_offset)
-    if filters.page_size is not None:
-        query["pageSize"] = str(filters.page_size)
-    if filters.sort_direction is not None:
-        query["sortDirection"] = filters.sort_direction.value
-    if filters.sort_columns is not None:
-        query["sortColumns"] = filters.sort_columns
-    return query or None
-
-
-@dataclass(frozen=True)
-class PositionListFilters:
-    """Query parameters for position list endpoints."""
-
-    page_offset: Optional[int] = None
-    page_size: Optional[int] = None
-    sort_direction: Optional[SortDirection] = None
-    sort_columns: Optional[list[str]] = None
-
-    def __post_init__(self) -> None:
-        validate_pagination(self.page_offset, self.page_size)
 
 
 class Positions:
@@ -88,11 +44,12 @@ class Positions:
             Paginated positions response.
         """
         logger.debug("Listing positions for portfolio %s", portfolio_id)
+        req = build_list_positions_request(portfolio_id, filters)
         return self._http.request(
-            _GET,
-            _positions_path(portfolio_id),
+            req.method,
+            req.path,
             response_model=PositionsModel,
-            query_params=_build_positions_params(filters),
+            query_params=req.query_params,
         )
 
     def get_positions_for_account(
@@ -117,11 +74,14 @@ class Positions:
             portfolio_id,
             account_id,
         )
+        req = build_list_positions_for_account_request(
+            portfolio_id, account_id, filters
+        )
         return self._http.request(
-            _GET,
-            _positions_path(portfolio_id, account_id),
+            req.method,
+            req.path,
             response_model=PositionsModel,
-            query_params=_build_positions_params(filters),
+            query_params=req.query_params,
         )
 
     def iter_all(
@@ -217,11 +177,12 @@ class AsyncPositions:
             Paginated positions response.
         """
         logger.debug("Listing positions for portfolio %s", portfolio_id)
+        req = build_list_positions_request(portfolio_id, filters)
         return await self._http.request(
-            _GET,
-            _positions_path(portfolio_id),
+            req.method,
+            req.path,
             response_model=PositionsModel,
-            query_params=_build_positions_params(filters),
+            query_params=req.query_params,
         )
 
     async def get_positions_for_account(
@@ -246,11 +207,14 @@ class AsyncPositions:
             portfolio_id,
             account_id,
         )
+        req = build_list_positions_for_account_request(
+            portfolio_id, account_id, filters
+        )
         return await self._http.request(
-            _GET,
-            _positions_path(portfolio_id, account_id),
+            req.method,
+            req.path,
             response_model=PositionsModel,
-            query_params=_build_positions_params(filters),
+            query_params=req.query_params,
         )
 
     async def iter_all(

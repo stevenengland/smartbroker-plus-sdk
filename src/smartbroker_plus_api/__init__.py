@@ -103,7 +103,7 @@ from ._resources._account_transactions_requests import (
     AccountTransactionListFilters as AccountTransactionListFilters,
 )
 from ._resources._orders_requests import OrderListFilters as OrderListFilters
-from ._resources._positions import PositionListFilters as PositionListFilters
+from ._resources._positions_requests import PositionListFilters as PositionListFilters
 
 __all__ = [
     # Clients

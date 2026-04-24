@@ -15,7 +15,7 @@ from smartbroker_plus_api._cli._output import (
     render_list,
 )
 from smartbroker_plus_api._models._positions import Position
-from smartbroker_plus_api._resources._positions import PositionListFilters
+from smartbroker_plus_api._resources._positions_requests import PositionListFilters
 
 positions_app = typer.Typer(help="Position commands.")
 

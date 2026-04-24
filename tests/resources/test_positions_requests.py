@@ -1,0 +1,178 @@
+"""Pure-helper tests for the Positions request builders.
+
+No httpx, no mockito — just assertions over the descriptor returned by
+``build_*_request`` functions.
+"""
+
+# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+
+import dataclasses
+
+import pytest
+
+from smartbroker_plus_api._models._common import SortDirection
+from smartbroker_plus_api._resources._positions_requests import (
+    PositionListFilters,
+    build_list_positions_for_account_request,
+    build_list_positions_request,
+    positions_path,
+)
+from smartbroker_plus_api._resources._request import ResourceRequest
+
+_PORTFOLIO = "P-1"
+_ACCOUNT = "ACC-99"
+_DEFAULT_PATH = f"/v1/portfolios/{_PORTFOLIO}/positions"
+_ACCOUNT_PATH = f"/v1/portfolios/{_PORTFOLIO}/account/{_ACCOUNT}/positions"
+
+_INVALID_PORTFOLIO_CASES = (
+    ("", "portfolio_id.*invalid characters"),
+    ("P/1", "portfolio_id.*invalid characters"),
+    ("P 1", "portfolio_id.*invalid characters"),
+    ("../admin", "portfolio_id.*invalid characters"),
+    ("P-1/../../secret", "portfolio_id.*invalid characters"),
+)
+_INVALID_PORTFOLIO_IDS = ("empty", "slash", "space", "traversal", "deep-traversal")
+
+_INVALID_ACCOUNT_CASES = (
+    ("", "account_id.*invalid characters"),
+    ("ACC/99", "account_id.*invalid characters"),
+    ("ACC 99", "account_id.*invalid characters"),
+    ("../evil", "account_id.*invalid characters"),
+)
+_INVALID_ACCOUNT_IDS = ("empty", "slash", "space", "traversal")
+
+
+class TestPositionsPath:
+    """``positions_path`` builds expected paths and rejects invalid segments."""
+
+    def test_default_path(self) -> None:
+        assert positions_path(_PORTFOLIO) == _DEFAULT_PATH
+
+    def test_account_path(self) -> None:
+        assert positions_path(_PORTFOLIO, _ACCOUNT) == _ACCOUNT_PATH
+
+    @pytest.mark.parametrize(
+        ("portfolio_id", "match_pattern"),
+        _INVALID_PORTFOLIO_CASES,
+        ids=_INVALID_PORTFOLIO_IDS,
+    )
+    def test_rejects_invalid_portfolio_id(
+        self, portfolio_id: str, match_pattern: str
+    ) -> None:
+        with pytest.raises(ValueError, match=match_pattern):
+            positions_path(portfolio_id)
+
+    @pytest.mark.parametrize(
+        ("account_id", "match_pattern"),
+        _INVALID_ACCOUNT_CASES,
+        ids=_INVALID_ACCOUNT_IDS,
+    )
+    def test_rejects_invalid_account_id(
+        self, account_id: str, match_pattern: str
+    ) -> None:
+        with pytest.raises(ValueError, match=match_pattern):
+            positions_path(_PORTFOLIO, account_id)
+
+
+class TestBuildListPositionsRequest:
+    """``build_list_positions_request`` describes the default-account GET endpoint."""
+
+    def test_builds_descriptor_without_filters(self) -> None:
+        assert build_list_positions_request(_PORTFOLIO) == ResourceRequest(
+            method="GET", path=_DEFAULT_PATH
+        )
+
+    def test_builds_descriptor_with_all_filters(self) -> None:
+        filters = PositionListFilters(
+            page_offset=0,
+            page_size=20,
+            sort_direction=SortDirection.DESC,
+            sort_columns=["units"],
+        )
+        req = build_list_positions_request(_PORTFOLIO, filters)
+        assert req == ResourceRequest(
+            method="GET",
+            path=_DEFAULT_PATH,
+            query_params={
+                "pageOffset": "0",
+                "pageSize": "20",
+                "sortDirection": "DESC",
+                "sortColumns": ["units"],
+            },
+        )
+
+    def test_omits_none_filter_fields(self) -> None:
+        filters = PositionListFilters(page_offset=5)
+        req = build_list_positions_request(_PORTFOLIO, filters)
+        assert req.query_params == {"pageOffset": "5"}
+
+    def test_descriptor_is_frozen(self) -> None:
+        req = build_list_positions_request(_PORTFOLIO)
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(req, "method", "POST")
+
+
+class TestBuildListPositionsForAccountRequest:
+    """``build_list_positions_for_account_request`` describes the account-scoped GET endpoint."""
+
+    def test_builds_descriptor_without_filters(self) -> None:
+        assert build_list_positions_for_account_request(
+            _PORTFOLIO, _ACCOUNT
+        ) == ResourceRequest(method="GET", path=_ACCOUNT_PATH)
+
+    def test_builds_descriptor_with_all_filters(self) -> None:
+        filters = PositionListFilters(
+            page_offset=1,
+            page_size=10,
+            sort_direction=SortDirection.ASC,
+        )
+        req = build_list_positions_for_account_request(_PORTFOLIO, _ACCOUNT, filters)
+        assert req == ResourceRequest(
+            method="GET",
+            path=_ACCOUNT_PATH,
+            query_params={
+                "pageOffset": "1",
+                "pageSize": "10",
+                "sortDirection": "ASC",
+            },
+        )
+
+    def test_omits_none_filter_fields(self) -> None:
+        filters = PositionListFilters(sort_direction=SortDirection.DESC)
+        req = build_list_positions_for_account_request(_PORTFOLIO, _ACCOUNT, filters)
+        assert req.query_params == {"sortDirection": "DESC"}
+
+    def test_descriptor_is_frozen(self) -> None:
+        req = build_list_positions_for_account_request(_PORTFOLIO, _ACCOUNT)
+        with pytest.raises(dataclasses.FrozenInstanceError):
+            setattr(req, "path", "/other")
+
+
+class TestPositionListFilters:
+    """``PositionListFilters`` validates pagination at construction."""
+
+    @pytest.mark.parametrize(
+        ("page_offset", "page_size", "match"),
+        [
+            (-1, None, "page_offset"),
+            (None, 0, "page_size"),
+        ],
+    )
+    def test_invalid_pagination_raises(
+        self,
+        page_offset: int | None,
+        page_size: int | None,
+        match: str,
+    ) -> None:
+        with pytest.raises(ValueError, match=match):
+            PositionListFilters(page_offset=page_offset, page_size=page_size)
+
+    def test_valid_pagination(self) -> None:
+        f = PositionListFilters(page_offset=0, page_size=1)
+        assert f.page_offset == 0
+        assert f.page_size == 1
+
+    def test_all_none_is_valid(self) -> None:
+        f = PositionListFilters()
+        assert f.page_offset is None
+        assert f.page_size is None
