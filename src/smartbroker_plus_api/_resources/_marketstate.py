@@ -3,20 +3,15 @@
 import logging
 
 from smartbroker_plus_api._models._marketstate import Marketstate as MarketstateModel
-from smartbroker_plus_api._resources._validation import validate_path_segment
+from smartbroker_plus_api._resources._marketstate_requests import (
+    build_get_crypto_prices_request,
+)
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
 
 logger = logging.getLogger(__name__)
-
-_GET = "GET"
-_MARKETSTATE_PATH = "/v1/marketstate"
-
-
-def _validate_isin(isin: str) -> None:
-    validate_path_segment(isin, "isin")
 
 
 class Marketstate:
@@ -37,12 +32,13 @@ class Marketstate:
         Raises:
             ValueError: If isin is empty.
         """
-        _validate_isin(isin)
+        logger.debug("Getting crypto prices for ISIN %s", isin)
+        req = build_get_crypto_prices_request(isin)
         return self._http.request(
-            _GET,
-            _MARKETSTATE_PATH,
+            req.method,
+            req.path,
             response_model=MarketstateModel,
-            query_params={"isin": isin},
+            query_params=req.query_params,
         )
 
 
@@ -64,10 +60,11 @@ class AsyncMarketstate:
         Raises:
             ValueError: If isin is empty.
         """
-        _validate_isin(isin)
+        logger.debug("Getting crypto prices for ISIN %s", isin)
+        req = build_get_crypto_prices_request(isin)
         return await self._http.request(
-            _GET,
-            _MARKETSTATE_PATH,
+            req.method,
+            req.path,
             response_model=MarketstateModel,
-            query_params={"isin": isin},
+            query_params=req.query_params,
         )

@@ -3,14 +3,15 @@
 import logging
 
 from smartbroker_plus_api._models._profile import CustomerProfileAccountNumbers
+from smartbroker_plus_api._resources._profile_requests import (
+    build_get_account_numbers_request,
+)
 from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
 
 logger = logging.getLogger(__name__)
-
-_PATH = "/v1/profiles/me/account-numbers"
 
 
 class Profile:
@@ -26,9 +27,10 @@ class Profile:
             Account number identifiers for the customer profile.
         """
         logger.debug("Fetching profile account numbers")
+        req = build_get_account_numbers_request()
         return self._http.request(
-            "GET",
-            _PATH,
+            req.method,
+            req.path,
             response_model=CustomerProfileAccountNumbers,
         )
 
@@ -46,8 +48,9 @@ class AsyncProfile:
             Account number identifiers for the customer profile.
         """
         logger.debug("Fetching profile account numbers")
+        req = build_get_account_numbers_request()
         return await self._http.request(
-            "GET",
-            _PATH,
+            req.method,
+            req.path,
             response_model=CustomerProfileAccountNumbers,
         )

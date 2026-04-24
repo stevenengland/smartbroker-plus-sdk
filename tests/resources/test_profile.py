@@ -1,10 +1,15 @@
-"""Tests for the Profile resource."""
+"""Dispatch tests for the Profile resource.
+
+Verifies that ``Profile`` / ``AsyncProfile`` forward the descriptor
+produced by ``build_get_account_numbers_request`` to the transport
+unchanged. Behavior of the descriptor itself lives in
+``tests/resources/test_profile_requests.py``.
+"""
 
 # Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
 
 from typing import cast
 
-import httpx
 import pytest
 from mockito import mock, verify, when
 
@@ -14,91 +19,61 @@ from smartbroker_plus_api._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from smartbroker_plus_api._transport._auth_policy import (
-    ApiKeyBearerPolicy,
-    AsyncApiKeyBearerPolicy,
-)
 from tests.transport.conftest import async_future
 
 
-def _profile_json() -> dict[str, object]:
-    return {
-        "accountNumber": "8904485001",
-        "custodyAccountNumber": "123456789",
-        "customerNumber": "CU-999",
-    }
-
-
-def _make_response() -> httpx.Response:
-    return httpx.Response(
-        200,
-        json=_profile_json(),
-        request=httpx.Request("GET", "http://test/v1/profiles/me/account-numbers"),
+def _profile_model() -> CustomerProfileAccountNumbers:
+    return CustomerProfileAccountNumbers.model_validate(
+        {
+            "accountNumber": "8904485001",
+            "custodyAccountNumber": "123456789",
+            "customerNumber": "CU-999",
+        }
     )
 
 
-def _default_headers() -> dict[str, str]:
-    return {"Authorization": "Bearer tok", "X-API-KEY": "key"}
+class TestProfileSync:
+    """Sync dispatch forwards descriptor fields to ``HttpTransport``."""
 
+    def test_get_account_numbers_forwards_to_transport(self) -> None:
+        http = mock(HttpTransport)
+        expected = _profile_model()
+        when(http).request(
+            "GET",
+            "/v1/profiles/me/account-numbers",
+            response_model=CustomerProfileAccountNumbers,
+        ).thenReturn(expected)
 
-class _SyncAdapter:
-    def __init__(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(...).thenReturn(_make_response())
-        self.resource = Profile(
-            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
+        result = Profile(cast(HttpTransport, http)).get_account_numbers()
+
+        assert result is expected
+        verify(http).request(
+            "GET",
+            "/v1/profiles/me/account-numbers",
+            response_model=CustomerProfileAccountNumbers,
         )
-        self.raw_client = raw
-
-    async def get_account_numbers(self) -> CustomerProfileAccountNumbers:
-        return self.resource.get_account_numbers()
-
-
-class _AsyncAdapter:
-    def __init__(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(async_future(_make_response()))
-        self.resource = AsyncProfile(
-            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")),
-        )
-        self.raw_client = raw
-
-    async def get_account_numbers(self) -> CustomerProfileAccountNumbers:
-        return await self.resource.get_account_numbers()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "make_adapter",
-    [_SyncAdapter, _AsyncAdapter],
-    ids=["sync", "async"],
-)
-class TestProfileResource:
-    """Sync and async Profile resource calls transport correctly."""
+class TestProfileAsync:
+    """Async dispatch forwards descriptor fields to ``AsyncHttpTransport``."""
 
-    async def test_get_account_numbers_calls_correct_path(
-        self,
-        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
-    ) -> None:
-        adapter = make_adapter()
-        await adapter.get_account_numbers()
-
-        verify(adapter.raw_client).request(
+    async def test_get_account_numbers_forwards_to_transport(self) -> None:
+        http = mock(AsyncHttpTransport)
+        expected = _profile_model()
+        when(http).request(
             "GET",
             "/v1/profiles/me/account-numbers",
-            headers=_default_headers(),
-            json=None,
-            params=None,
+            response_model=CustomerProfileAccountNumbers,
+        ).thenReturn(async_future(expected))
+
+        result = await AsyncProfile(
+            cast(AsyncHttpTransport, http)
+        ).get_account_numbers()
+
+        assert result is expected
+        verify(http).request(
+            "GET",
+            "/v1/profiles/me/account-numbers",
+            response_model=CustomerProfileAccountNumbers,
         )
-
-    async def test_get_account_numbers_returns_model(
-        self,
-        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
-    ) -> None:
-        adapter = make_adapter()
-        result = await adapter.get_account_numbers()
-
-        assert isinstance(result, CustomerProfileAccountNumbers)
-        assert result.account_number == "8904485001"
-        assert result.custody_account_number == "123456789"
-        assert result.customer_number == "CU-999"
