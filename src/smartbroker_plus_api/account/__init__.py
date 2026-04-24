@@ -23,7 +23,7 @@ from .._models._portfolios import SecurityAccount as SecurityAccount
 from .._models._profile import (
     CustomerProfileAccountNumbers as CustomerProfileAccountNumbers,
 )
-from .._resources._account_transactions import (
+from .._resources._account_transactions_requests import (
     AccountTransactionListFilters as AccountTransactionListFilters,
 )
 
