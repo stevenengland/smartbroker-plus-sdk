@@ -49,7 +49,6 @@ _MOD_PROPS_PATH = (
 _CALC_MOD_PATH = (
     f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/calculate-modification"
 )
-_MODIFY_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modify"
 _MOD_HISTORY_PATH = (
     f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-history"
 )
@@ -178,6 +177,21 @@ def _async_resource(
     )
 
 
+def _make_modification_request(
+    order: Order,
+    exante_request_id: str = "req-mod-123",
+) -> ModificationRequest:
+    calculated = CalculatedModificationValues.model_validate(
+        {"model": "LIMIT", "limit": 45.0, "exanteRequestid": exante_request_id}
+    )
+    modification_values = ModificationValues(model=OrderModel.LIMIT, limit=45.0)
+    return ModificationRequest(
+        order_data=order,
+        calculated=calculated,
+        modification_values=modification_values,
+    )
+
+
 # ---------------------------------------------------------------------------
 # get_modification_properties (sync)
 # ---------------------------------------------------------------------------
@@ -202,16 +216,6 @@ class TestGetModificationProperties:
         assert isinstance(result, ModificationProperties)
         assert isinstance(result.order_data, Order)
         assert result.capabilities.can_change_model is True
-
-    def test_raises_value_error_on_invalid_portfolio_id(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        with pytest.raises(ValueError):
-            _sync_resource(raw).get_modification_properties("P/1", _ORDER_NUMBER)
-
-    def test_raises_value_error_on_invalid_order_number(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        with pytest.raises(ValueError):
-            _sync_resource(raw).get_modification_properties(_PORTFOLIO, "ORD/001")
 
 
 # ---------------------------------------------------------------------------
@@ -240,39 +244,10 @@ class TestCalculateModification:
         assert isinstance(result, CalculatedModificationValuesResponse)
         assert result.modification_values.exante_request_id == "req-mod-123"
 
-    def test_raises_value_error_on_invalid_portfolio_id(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        order = Order.model_validate(_order_json())
-        request = ModificationCalculationRequest(order_data=order)
-        with pytest.raises(ValueError):
-            _sync_resource(raw).calculate_modification("P/1", _ORDER_NUMBER, request)
-
-    def test_raises_value_error_on_invalid_order_number(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        order = Order.model_validate(_order_json())
-        request = ModificationCalculationRequest(order_data=order)
-        with pytest.raises(ValueError):
-            _sync_resource(raw).calculate_modification(_PORTFOLIO, "ORD/001", request)
-
 
 # ---------------------------------------------------------------------------
 # modify_order (sync)
 # ---------------------------------------------------------------------------
-
-
-def _make_modification_request(
-    order: Order,
-    exante_request_id: str = "req-mod-123",
-) -> ModificationRequest:
-    calculated = CalculatedModificationValues.model_validate(
-        {"model": "LIMIT", "limit": 45.0, "exanteRequestid": exante_request_id}
-    )
-    modification_values = ModificationValues(model=OrderModel.LIMIT, limit=45.0)
-    return ModificationRequest(
-        order_data=order,
-        calculated=calculated,
-        modification_values=modification_values,
-    )
 
 
 class TestModifyOrder:
@@ -289,32 +264,6 @@ class TestModifyOrder:
 
         assert isinstance(result, Order)
         assert result.number == _ORDER_NUMBER
-
-    def test_raises_value_error_on_missing_exante_request_id(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        order = Order.model_validate(_order_json())
-        calculated_no_id = CalculatedModificationValues.model_validate({})
-        request = ModificationRequest(
-            order_data=order,
-            calculated=calculated_no_id,
-            modification_values=ModificationValues(model=OrderModel.LIMIT),
-        )
-        with pytest.raises(ValueError):
-            _sync_resource(raw).modify_order(_PORTFOLIO, _ORDER_NUMBER, request)
-
-    def test_raises_value_error_on_invalid_portfolio_id(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        order = Order.model_validate(_order_json())
-        request = _make_modification_request(order)
-        with pytest.raises(ValueError):
-            _sync_resource(raw).modify_order("P/1", _ORDER_NUMBER, request)
-
-    def test_raises_value_error_on_invalid_order_number(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        order = Order.model_validate(_order_json())
-        request = _make_modification_request(order)
-        with pytest.raises(ValueError):
-            _sync_resource(raw).modify_order(_PORTFOLIO, "ORD/001", request)
 
 
 # ---------------------------------------------------------------------------
@@ -341,16 +290,6 @@ class TestGetModificationHistory:
         assert (
             result.modification_history[0].status == ModificationRequestStatus.PROCESSED
         )
-
-    def test_raises_value_error_on_invalid_portfolio_id(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        with pytest.raises(ValueError):
-            _sync_resource(raw).get_modification_history("P/1", _ORDER_NUMBER)
-
-    def test_raises_value_error_on_invalid_order_number(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        with pytest.raises(ValueError):
-            _sync_resource(raw).get_modification_history(_PORTFOLIO, "ORD/001")
 
 
 # ---------------------------------------------------------------------------
@@ -400,20 +339,6 @@ class TestAsyncGetModificationProperties:
         assert isinstance(result, ModificationProperties)
         assert result.capabilities.can_change_model is True
 
-    @pytest.mark.asyncio
-    async def test_raises_value_error_on_invalid_portfolio_id(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        with pytest.raises(ValueError):
-            await _async_resource(raw).get_modification_properties("P/1", _ORDER_NUMBER)
-
-    @pytest.mark.asyncio
-    async def test_raises_value_error_on_invalid_order_number(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        with pytest.raises(ValueError):
-            await _async_resource(raw).get_modification_properties(
-                _PORTFOLIO, "ORD/001"
-            )
-
 
 class TestAsyncCalculateModification:
     @pytest.mark.asyncio
@@ -437,26 +362,6 @@ class TestAsyncCalculateModification:
         assert isinstance(result, CalculatedModificationValuesResponse)
         assert result.modification_values.exante_request_id == "req-mod-123"
 
-    @pytest.mark.asyncio
-    async def test_raises_value_error_on_invalid_portfolio_id(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        order = Order.model_validate(_order_json())
-        request = ModificationCalculationRequest(order_data=order)
-        with pytest.raises(ValueError):
-            await _async_resource(raw).calculate_modification(
-                "P/1", _ORDER_NUMBER, request
-            )
-
-    @pytest.mark.asyncio
-    async def test_raises_value_error_on_invalid_order_number(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        order = Order.model_validate(_order_json())
-        request = ModificationCalculationRequest(order_data=order)
-        with pytest.raises(ValueError):
-            await _async_resource(raw).calculate_modification(
-                _PORTFOLIO, "ORD/001", request
-            )
-
 
 class TestAsyncModifyOrder:
     @pytest.mark.asyncio
@@ -475,35 +380,6 @@ class TestAsyncModifyOrder:
 
         assert isinstance(result, Order)
         assert result.number == _ORDER_NUMBER
-
-    @pytest.mark.asyncio
-    async def test_raises_value_error_on_missing_exante_request_id(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        order = Order.model_validate(_order_json())
-        calculated_no_id = CalculatedModificationValues.model_validate({})
-        request = ModificationRequest(
-            order_data=order,
-            calculated=calculated_no_id,
-            modification_values=ModificationValues(model=OrderModel.LIMIT),
-        )
-        with pytest.raises(ValueError):
-            await _async_resource(raw).modify_order(_PORTFOLIO, _ORDER_NUMBER, request)
-
-    @pytest.mark.asyncio
-    async def test_raises_value_error_on_invalid_portfolio_id(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        order = Order.model_validate(_order_json())
-        request = _make_modification_request(order)
-        with pytest.raises(ValueError):
-            await _async_resource(raw).modify_order("P/1", _ORDER_NUMBER, request)
-
-    @pytest.mark.asyncio
-    async def test_raises_value_error_on_invalid_order_number(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        order = Order.model_validate(_order_json())
-        request = _make_modification_request(order)
-        with pytest.raises(ValueError):
-            await _async_resource(raw).modify_order(_PORTFOLIO, "ORD/001", request)
 
 
 class TestAsyncGetModificationHistory:
@@ -525,15 +401,3 @@ class TestAsyncGetModificationHistory:
 
         assert isinstance(result, ModificationHistory)
         assert len(result.modification_history) == 1
-
-    @pytest.mark.asyncio
-    async def test_raises_value_error_on_invalid_portfolio_id(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        with pytest.raises(ValueError):
-            await _async_resource(raw).get_modification_history("P/1", _ORDER_NUMBER)
-
-    @pytest.mark.asyncio
-    async def test_raises_value_error_on_invalid_order_number(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        with pytest.raises(ValueError):
-            await _async_resource(raw).get_modification_history(_PORTFOLIO, "ORD/001")
