@@ -8,21 +8,21 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api import (
+from smartbroker_plus_sdk import (
     Positions as PositionsModel,
     PositionListFilters,
     SortDirection,
 )
-from smartbroker_plus_api._models._positions import Positions as PositionsResponseModel
-from smartbroker_plus_api._resources._positions import (
+from smartbroker_plus_sdk._models._positions import Positions as PositionsResponseModel
+from smartbroker_plus_sdk._resources._positions import (
     AsyncPositions,
     Positions,
 )
-from smartbroker_plus_api._transport._http_transport import (
+from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from smartbroker_plus_api._transport._auth_policy import (
+from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )

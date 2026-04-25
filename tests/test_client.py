@@ -6,37 +6,37 @@ import httpx
 import pytest
 from mockito import mock, when
 
-from smartbroker_plus_api._client import AsyncSmartbrokerClient, SmartbrokerClient
-from smartbroker_plus_api._models._portfolios import Portfolio
-from smartbroker_plus_api._resources._portfolios import AsyncPortfolios, Portfolios
-from smartbroker_plus_api._resources._order_modifications import (
+from smartbroker_plus_sdk._client import AsyncSmartbrokerClient, SmartbrokerClient
+from smartbroker_plus_sdk._models._portfolios import Portfolio
+from smartbroker_plus_sdk._resources._portfolios import AsyncPortfolios, Portfolios
+from smartbroker_plus_sdk._resources._order_modifications import (
     AsyncOrderModifications,
     OrderModifications,
 )
-from smartbroker_plus_api._resources._orders import (
+from smartbroker_plus_sdk._resources._orders import (
     AsyncOrders,
     Orders,
 )
-from smartbroker_plus_api._resources._positions import (
+from smartbroker_plus_sdk._resources._positions import (
     AsyncPositions,
     Positions,
 )
-from smartbroker_plus_api._resources._account_transactions import (
+from smartbroker_plus_sdk._resources._account_transactions import (
     AccountTransactions,
     AsyncAccountTransactions,
 )
-from smartbroker_plus_api._resources._cost_report import AsyncCostReports, CostReports
-from smartbroker_plus_api._resources._tradeability import (
+from smartbroker_plus_sdk._resources._cost_report import AsyncCostReports, CostReports
+from smartbroker_plus_sdk._resources._tradeability import (
     AsyncTradeability,
     Tradeability,
 )
-from smartbroker_plus_api._resources._health import AsyncHealth, Health
-from smartbroker_plus_api._resources._marketstate import (
+from smartbroker_plus_sdk._resources._health import AsyncHealth, Health
+from smartbroker_plus_sdk._resources._marketstate import (
     AsyncMarketstate,
     Marketstate,
 )
-from smartbroker_plus_api._resources._profile import AsyncProfile, Profile
-from smartbroker_plus_api._resources._transactions import (
+from smartbroker_plus_sdk._resources._profile import AsyncProfile, Profile
+from smartbroker_plus_sdk._resources._transactions import (
     AsyncTransactionsResource,
     TransactionsResource,
 )

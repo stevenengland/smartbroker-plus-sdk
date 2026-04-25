@@ -6,7 +6,7 @@ import ast
 import pathlib
 
 _SRC_ROOT = pathlib.Path(__file__).parents[2] / "src"
-_PKG = _SRC_ROOT / "smartbroker_plus_api"
+_PKG = _SRC_ROOT / "smartbroker_plus_sdk"
 
 _DELETED_SYMBOLS = frozenset(
     {

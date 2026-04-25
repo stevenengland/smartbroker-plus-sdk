@@ -7,19 +7,19 @@ from typing import Any
 import pytest
 import typer
 
-import smartbroker_plus_api._cli._client_factory as client_factory_mod
+import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
 from mockito import verify as mv
 from mockito import when as mwhen
-from smartbroker_plus_api._auth._active_account._active_account import ActiveAccount
-from smartbroker_plus_api._auth._active_account._active_account_store import (
+from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
+from smartbroker_plus_sdk._auth._active_account._active_account_store import (
     ActiveAccountStore,
 )
-from smartbroker_plus_api._auth._token_cache._cached_token import CachedToken
-from smartbroker_plus_api._auth._token_cache._file_token_cache import FileTokenCache
-from smartbroker_plus_api._cli._context import CliContext
-from smartbroker_plus_api._cli._error_handler import cli_error_handler
-from smartbroker_plus_api._cli._output_format import OutputFormat
-from smartbroker_plus_api._exceptions import (
+from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
+from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
+from smartbroker_plus_sdk._cli._output_format import OutputFormat
+from smartbroker_plus_sdk._exceptions import (
     AuthenticationError,
     AuthorizationError,
     NotFoundError,

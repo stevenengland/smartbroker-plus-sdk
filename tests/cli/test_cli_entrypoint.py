@@ -8,7 +8,7 @@ from importlib import util as importlib_util
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._cli import _entrypoint
+from smartbroker_plus_sdk._cli import _entrypoint
 
 
 def _stub_find_spec(typer_present: bool, rich_present: bool) -> None:
@@ -40,7 +40,7 @@ def test_main_exits_when_deps_missing(
     assert exc_info.value.code == 1
     captured = capsys.readouterr()
     assert expected_missing in captured.err
-    assert "pip install 'smartbroker-plus-api[cli]'" in captured.err
+    assert "pip install 'smartbroker-plus-sdk[cli]'" in captured.err
 
 
 def test_main_delegates_to_app_when_deps_present(
@@ -50,7 +50,7 @@ def test_main_delegates_to_app_when_deps_present(
 
     fake_app_module = mock()
     when(fake_app_module).app().thenReturn(None)
-    when(importlib).import_module("smartbroker_plus_api._cli._app").thenReturn(
+    when(importlib).import_module("smartbroker_plus_sdk._cli._app").thenReturn(
         fake_app_module,
     )
 

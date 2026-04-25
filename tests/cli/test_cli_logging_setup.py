@@ -2,14 +2,14 @@
 
 import logging
 
-from smartbroker_plus_api._cli._logging_setup import (
+from smartbroker_plus_sdk._cli._logging_setup import (
     configure_cli_logging,
     _HANDLER_NAME,
 )
 
 
 def test_verbose_0_attaches_nothing() -> None:
-    logger = logging.getLogger("smartbroker_plus_api")
+    logger = logging.getLogger("smartbroker_plus_sdk")
     before = len(logger.handlers)
     configure_cli_logging(0)
     after = len(logger.handlers)
@@ -17,7 +17,7 @@ def test_verbose_0_attaches_nothing() -> None:
 
 
 def test_verbose_1_attaches_nothing() -> None:
-    logger = logging.getLogger("smartbroker_plus_api")
+    logger = logging.getLogger("smartbroker_plus_sdk")
     before = len(logger.handlers)
     configure_cli_logging(1)
     after = len(logger.handlers)
@@ -25,7 +25,7 @@ def test_verbose_1_attaches_nothing() -> None:
 
 
 def test_verbose_2_attaches_handler() -> None:
-    logger = logging.getLogger("smartbroker_plus_api")
+    logger = logging.getLogger("smartbroker_plus_sdk")
     for h in list(logger.handlers):
         if getattr(h, "name", None) == _HANDLER_NAME:
             logger.removeHandler(h)
@@ -39,7 +39,7 @@ def test_verbose_2_attaches_handler() -> None:
 
 
 def test_repeated_calls_no_duplicate() -> None:
-    logger = logging.getLogger("smartbroker_plus_api")
+    logger = logging.getLogger("smartbroker_plus_sdk")
     for h in list(logger.handlers):
         if getattr(h, "name", None) == _HANDLER_NAME:
             logger.removeHandler(h)

@@ -1,0 +1,105 @@
+"""Positions CLI subcommands — list and get."""
+
+from typing import Optional
+
+import typer
+from rich.console import Console
+
+from smartbroker_plus_sdk._cli._client_factory import make_client
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
+from smartbroker_plus_sdk._cli._output import (
+    ColumnDef,
+    ListView,
+    render_detail,
+    render_list,
+)
+from smartbroker_plus_sdk._models._positions import Position
+from smartbroker_plus_sdk._resources._positions_requests import PositionListFilters
+
+positions_app = typer.Typer(help="Position commands.")
+
+_EMPTY_MARKER = "-"
+
+
+def _render_position_detail(position: Position) -> None:
+    console = Console()
+    console.print(f"[bold]ISIN:[/bold] {position.isin}")
+    console.print(f"[bold]Name:[/bold] {position.asset_name}")
+    console.print(f"[bold]Units:[/bold] {position.units}")
+    console.print(f"[bold]Currency:[/bold] {position.currency}")
+    console.print(
+        f"[bold]PurchasePrice:[/bold] "
+        f"{position.purchase_price_trade_currency or _EMPTY_MARKER}"
+    )
+    console.print(
+        f"[bold]CurrentPrice:[/bold] "
+        f"{position.current_price_trade_currency or _EMPTY_MARKER}"
+    )
+    console.print(f"[bold]MarketValue:[/bold] {position.market_value or _EMPTY_MARKER}")
+
+
+POSITION_VIEW: ListView[Position] = ListView(
+    title="Positions",
+    standard=(
+        ColumnDef("ISIN", lambda row: row.isin),
+        ColumnDef("Name", lambda row: row.asset_name),
+        ColumnDef("Units", lambda row: row.units),
+        ColumnDef(
+            "PurchasePrice",
+            lambda row: row.purchase_price_trade_currency or _EMPTY_MARKER,
+        ),
+        ColumnDef(
+            "CurrentPrice",
+            lambda row: row.current_price_trade_currency or _EMPTY_MARKER,
+        ),
+    ),
+    wide=(
+        ColumnDef("PurchaseValue", lambda row: row.purchase_value or _EMPTY_MARKER),
+        ColumnDef("Currency", lambda row: row.currency),
+        ColumnDef("Type", lambda row: row.instrument_type.value),
+    ),
+    detail=_render_position_detail,
+)
+
+
+@positions_app.command(name="list")
+@cli_error_handler
+def list_positions(
+    ctx: typer.Context,
+    portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
+    account: Optional[str] = typer.Option(None, "--account", help="Account number."),
+    page_offset: int = typer.Option(0, "--page-offset", help="Pagination offset."),
+    page_size: int = typer.Option(20, "--page-size", help="Page size."),
+) -> None:
+    """List positions for a portfolio."""
+    cli_ctx: CliContext = ctx.obj
+    client = make_client(cli_ctx)
+    filters = PositionListFilters(page_offset=page_offset, page_size=page_size)
+
+    if account:
+        positions = client.positions.get_positions_for_account(
+            portfolio, account, filters=filters
+        )
+    else:
+        positions = client.positions.get_positions(portfolio, filters=filters)
+
+    render_list(cli_ctx, positions.items, total=positions.total, view=POSITION_VIEW)
+
+
+@positions_app.command(name="get")
+@cli_error_handler
+def show_position(
+    ctx: typer.Context,
+    isin: str = typer.Argument(help="Position ISIN."),
+    portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
+) -> None:
+    """Get a single position by ISIN."""
+    cli_ctx: CliContext = ctx.obj
+    client = make_client(cli_ctx)
+    match = client.positions.find_by_id(portfolio, isin)
+    if match is None:
+        from smartbroker_plus_sdk._exceptions import NotFoundError
+
+        raise NotFoundError(f"Position {isin} not found")
+    render_detail(cli_ctx, match, view=POSITION_VIEW)

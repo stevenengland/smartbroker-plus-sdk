@@ -1,9 +1,9 @@
-# smartbroker-plus-api
+# smartbroker-plus-sdk
 
-[![Build](https://github.com/stevenengland/smartbroker-plus-api/actions/workflows/code_testing.yml/badge.svg)](https://github.com/stevenengland/smartbroker-plus-api/actions/workflows/code_testing.yml)
+[![Build](https://github.com/stevenengland/smartbroker-plus-sdk/actions/workflows/code_testing.yml/badge.svg)](https://github.com/stevenengland/smartbroker-plus-sdk/actions/workflows/code_testing.yml)
 [![Python Versions](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-blue)](https://www.python.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/stevenengland/smartbroker-plus-api/pulls)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/stevenengland/smartbroker-plus-sdk/pulls)
 
 > *Typed Python SDK and CLI for the for the Smartbroker+ B2B API.*
 
@@ -24,7 +24,7 @@
 ## Quick Start (sync)
 
 ```python
-from smartbroker_plus_api import SmartbrokerClient, generate_code_verifier, generate_code_challenge
+from smartbroker_plus_sdk import SmartbrokerClient, generate_code_verifier, generate_code_challenge
 
 # 1. Generate PKCE pair before starting the authorization flow
 verifier = generate_code_verifier()
@@ -56,7 +56,7 @@ print(profile.account_number)
 
 ```python
 import asyncio
-from smartbroker_plus_api import AsyncSmartbrokerClient, generate_code_verifier, generate_code_challenge
+from smartbroker_plus_sdk import AsyncSmartbrokerClient, generate_code_verifier, generate_code_challenge
 
 async def main() -> None:
     verifier = generate_code_verifier()
@@ -101,7 +101,7 @@ SmartbrokerApiError
 ```
 
 ```python
-from smartbroker_plus_api.exceptions import SmartbrokerApiError, ValidationError
+from smartbroker_plus_sdk.exceptions import SmartbrokerApiError, ValidationError
 
 try:
     client.orders.create(...)
@@ -113,7 +113,7 @@ except SmartbrokerApiError as e:
 
 ## CLI Quick Start
 
-Install the package and run the CLI with `smartbroker`:
+Install the package and run the CLI with `sbplus`:
 
 ```bash
 # 1. Set up the connection (or use env vars — see table below)
@@ -122,15 +122,15 @@ export SMARTBROKER_AUTH_BASE_URL=https://auth.smartbroker.de/realms/myrealm
 export SMARTBROKER_CLIENT_ID=my-client-id
 
 # 2. Log in (opens the browser for PKCE flow)
-smartbroker auth login
+sbplus auth login
 
 # 3. Check status and browse data
-smartbroker auth status
-smartbroker portfolios list
-smartbroker orders list --portfolio <portfolioId>
+sbplus auth status
+sbplus portfolios list
+sbplus orders list --portfolio <portfolioId>
 
 # 4. Log out
-smartbroker auth logout
+sbplus auth logout
 ```
 
 Use `--output` (or `-o`) to change the format: `table` (default), `wide`, `detail`, `json`.
@@ -167,16 +167,16 @@ For terminal demo recordings see [docs/cast/](docs/cast/).
 
 ## Migration from pre-0.2 (`#41` rename)
 
-The `smartbroker_plus_api.auth` sub-package was removed in 0.2.0. Update your imports:
+The `smartbroker_plus_sdk.auth` sub-package was removed in 0.2.0. Update your imports:
 
 ```python
 # Before (≤0.1.x)
-from smartbroker_plus_api.auth import generate_code_verifier, generate_code_challenge
-from smartbroker_plus_api.auth.exceptions import AuthenticationError
+from smartbroker_plus_sdk.auth import generate_code_verifier, generate_code_challenge
+from smartbroker_plus_sdk.auth.exceptions import AuthenticationError
 
 # After (≥0.2.0)
-from smartbroker_plus_api import generate_code_verifier, generate_code_challenge
-from smartbroker_plus_api.exceptions import AuthenticationError
+from smartbroker_plus_sdk import generate_code_verifier, generate_code_challenge
+from smartbroker_plus_sdk.exceptions import AuthenticationError
 ```
 
 ## Troubleshooting

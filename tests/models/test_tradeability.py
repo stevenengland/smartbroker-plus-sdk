@@ -3,7 +3,7 @@
 import pytest
 from pydantic import ValidationError
 
-from smartbroker_plus_api import (
+from smartbroker_plus_sdk import (
     AssetDetails,
     AssetQuotation,
     Exchange,
@@ -13,7 +13,7 @@ from smartbroker_plus_api import (
     Tradeability,
     TradeableExchanges,
 )
-from smartbroker_plus_api import ValidityType
+from smartbroker_plus_sdk import ValidityType
 
 
 def _asset_details_json() -> dict[str, object]:

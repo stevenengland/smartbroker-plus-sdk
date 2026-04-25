@@ -9,11 +9,11 @@ import httpx
 import pytest
 from mockito import mock, when
 
-from smartbroker_plus_api._transport._two_factor_guard import (
+from smartbroker_plus_sdk._transport._two_factor_guard import (
     AsyncTwoFactorGuardedHttpTransport,
     TwoFactorGuardedHttpTransport,
 )
-from smartbroker_plus_api import (
+from smartbroker_plus_sdk import (
     CalculatedModificationValues,
     CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
@@ -23,16 +23,16 @@ from smartbroker_plus_api import (
     ModificationRequestStatus,
     ModificationValues,
 )
-from smartbroker_plus_api import Order, OrderModel
-from smartbroker_plus_api._resources._order_modifications import (
+from smartbroker_plus_sdk import Order, OrderModel
+from smartbroker_plus_sdk._resources._order_modifications import (
     AsyncOrderModifications,
     OrderModifications,
 )
-from smartbroker_plus_api._transport._http_transport import (
+from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from smartbroker_plus_api._transport._auth_policy import (
+from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )

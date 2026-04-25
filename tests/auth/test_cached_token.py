@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from smartbroker_plus_api._auth._token_cache._cached_token import (
+from smartbroker_plus_sdk._auth._token_cache._cached_token import (
     CachedToken,
 )
 

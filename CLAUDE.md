@@ -29,10 +29,10 @@ wrappers filter output and save tokens):
 python ./tools/checks.py --short flake8
 
 # one tool, one file (mypy auto-adds --follow-imports=silent)
-python ./tools/checks.py --short mypy src/smartbroker_plus_api/_client.py
+python ./tools/checks.py --short mypy src/smartbroker_plus_sdk/_client.py
 
 # all tools, narrowed to path(s)
-python ./tools/checks.py --short src/smartbroker_plus_api/exceptions.py
+python ./tools/checks.py --short src/smartbroker_plus_sdk/exceptions.py
 
 # single test by nodeid (coverage auto-disabled when targets given)
 python ./tools/tests.py --short tests/test_foo.py::TestX::test_y
@@ -59,7 +59,7 @@ Keep searches tight. Saves tokens, avoids context poisoning.
 
 Full module map: @docs/architecture.md.
 
-- Public surface: `smartbroker_plus_api`, `.trading`, `.market`, `.account`, `.exceptions`.
+- Public surface: `smartbroker_plus_sdk`, `.trading`, `.market`, `.account`, `.exceptions`.
   Underscore modules internal — never import them from tests, examples, or docs.
 - Sync/async parity: `SmartbrokerClient` ↔ `AsyncSmartbrokerClient`. Update both on behavior change.
 - Stack: `httpx`, Pydantic v2, Typer + Rich (CLI).

@@ -5,7 +5,7 @@
 import ast
 import pathlib
 
-_CLI_PKG = pathlib.Path(__file__).parents[2] / "src" / "smartbroker_plus_api" / "_cli"
+_CLI_PKG = pathlib.Path(__file__).parents[2] / "src" / "smartbroker_plus_sdk" / "_cli"
 
 _DELETED_FILES = [
     "_detail_renderers.py",

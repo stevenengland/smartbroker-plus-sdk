@@ -41,7 +41,7 @@ are not supported.
 
 ### In scope
 
-- The `smartbroker_plus_api` SDK package published to PyPI
+- The `smartbroker_plus_sdk` SDK package published to PyPI
 
 ### Out of scope
 

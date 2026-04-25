@@ -10,13 +10,13 @@ import dataclasses
 
 import pytest
 
-from smartbroker_plus_api._resources._transactions_requests import (
+from smartbroker_plus_sdk._resources._transactions_requests import (
     build_get_status_request,
     build_list_pending_request,
     pending_transactions_path,
     transaction_status_path,
 )
-from smartbroker_plus_api._resources._request import ResourceRequest
+from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 _TXN_ID = "abc12345-0000-0000-0000-000000000000"
 _PENDING_PATH = "/transaction-service/api/v1/transactions/me"

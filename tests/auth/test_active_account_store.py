@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from smartbroker_plus_api._auth._active_account._active_account import ActiveAccount
-from smartbroker_plus_api._auth._active_account._active_account_store import (
+from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
+from smartbroker_plus_sdk._auth._active_account._active_account_store import (
     ActiveAccountStore,
 )
 

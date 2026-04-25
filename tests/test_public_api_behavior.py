@@ -7,7 +7,7 @@ import httpx
 import pytest
 from mockito import arg_that, mock, verify, when
 
-from smartbroker_plus_api import (
+from smartbroker_plus_sdk import (
     AsyncSmartbrokerClient,
     OrderDirectionFilter,
     OrderListFilters,

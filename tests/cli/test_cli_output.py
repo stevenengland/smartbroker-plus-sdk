@@ -3,14 +3,14 @@
 from typing import Any
 
 import pytest
-from smartbroker_plus_api._cli._context import CliContext
-from smartbroker_plus_api._cli._output import (
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
     render_detail,
     render_list,
 )
-from smartbroker_plus_api._cli._output_format import OutputFormat
+from smartbroker_plus_sdk._cli._output_format import OutputFormat
 
 
 def _make_cli_ctx(output_format: OutputFormat = OutputFormat.TABLE) -> CliContext:

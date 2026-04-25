@@ -1,8 +1,8 @@
 """Tests for _client_factory — verifies context options reach the httpx client."""
 
-from smartbroker_plus_api._cli._client_factory import make_client_no_auth
-from smartbroker_plus_api._cli._context import CliContext
-from smartbroker_plus_api._cli._account_resolver import ResolvedAccount
+from smartbroker_plus_sdk._cli._client_factory import make_client_no_auth
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._account_resolver import ResolvedAccount
 
 
 _BASE = "http://api.example.com"

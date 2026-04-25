@@ -9,14 +9,14 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._exceptions import (
+from smartbroker_plus_sdk._exceptions import (
     AuthenticationError,
     AuthorizationError,
     NotFoundError,
     RetryExhaustedError,
     ServerError,
 )
-from smartbroker_plus_api._transport._auth_policy import (
+from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
     AsyncBearerOnlyPolicy,
@@ -24,12 +24,12 @@ from smartbroker_plus_api._transport._auth_policy import (
     BearerOnlyPolicy,
     NoAuthPolicy,
 )
-from smartbroker_plus_api._transport._http_transport import (
+from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
     _SAFE_METHODS,
 )
-from smartbroker_plus_api._transport._retry import RetryPolicy
+from smartbroker_plus_sdk._transport._retry import RetryPolicy
 from tests.transport.conftest import SampleModel, async_future
 
 _API_KEY = "test-api-key"
@@ -478,7 +478,7 @@ class TestRetrySafeMethods:
         when(raw).request(...).thenReturn(_make_error(500), _make_sync_ok())
         policy = RetryPolicy(max_retries=2, base_delay=1.0, max_delay=60.0)
         slept: list[float] = []
-        with patch("smartbroker_plus_api._transport._http_transport.time.sleep") as m:
+        with patch("smartbroker_plus_sdk._transport._http_transport.time.sleep") as m:
             m.side_effect = lambda d: slept.append(d)
             _b2b_transport(raw, retry=policy).request(
                 "GET", _URL, response_model=SampleModel
@@ -521,7 +521,7 @@ class TestRetrySafeMethods:
             slept.append(delay)
 
         with patch(
-            "smartbroker_plus_api._transport._http_transport.asyncio.sleep", mock_sleep
+            "smartbroker_plus_sdk._transport._http_transport.asyncio.sleep", mock_sleep
         ):
             await _async_b2b_transport(raw, retry=policy).request(
                 "GET", _URL, response_model=SampleModel

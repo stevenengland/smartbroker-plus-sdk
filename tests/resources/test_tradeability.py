@@ -14,12 +14,12 @@ from typing import cast
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api import Tradeability as TradeabilityModel
-from smartbroker_plus_api._resources._tradeability import (
+from smartbroker_plus_sdk import Tradeability as TradeabilityModel
+from smartbroker_plus_sdk._resources._tradeability import (
     AsyncTradeability,
     Tradeability,
 )
-from smartbroker_plus_api._transport._http_transport import (
+from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )

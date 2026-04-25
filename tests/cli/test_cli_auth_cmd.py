@@ -6,17 +6,17 @@ from typing import Any
 
 import pytest
 
-import smartbroker_plus_api._cli._auth_cmd as auth_cmd_mod
+import smartbroker_plus_sdk._cli._auth_cmd as auth_cmd_mod
 from mockito import mock, verify, when
-from smartbroker_plus_api._auth._active_account._active_account import ActiveAccount
-from smartbroker_plus_api._auth._active_account._active_account_store import (
+from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
+from smartbroker_plus_sdk._auth._active_account._active_account_store import (
     ActiveAccountStore,
 )
-from smartbroker_plus_api._auth._token_cache._cached_token import CachedToken
-from smartbroker_plus_api._auth._token_cache._file_token_cache import FileTokenCache
-from smartbroker_plus_api._cli._app import app
-from smartbroker_plus_api._client import SmartbrokerClient
-from smartbroker_plus_api._models._auth import TokenResponse
+from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
+from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
+from smartbroker_plus_sdk._cli._app import app
+from smartbroker_plus_sdk._client import SmartbrokerClient
+from smartbroker_plus_sdk._models._auth import TokenResponse
 
 _BASE_URL = "http://api.example.com"
 _CLIENT_ID = "test-client"

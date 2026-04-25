@@ -1,0 +1,114 @@
+"""Root CLI application — wires together all command groups."""
+
+from typing import Optional
+
+import typer
+
+from smartbroker_plus_sdk._cli._auth_cmd import auth_app
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._cost_report_cmd import cost_report_app
+from smartbroker_plus_sdk._cli._logging_setup import configure_cli_logging
+from smartbroker_plus_sdk._cli._modifications_cmd import modifications_app
+from smartbroker_plus_sdk._cli._orders_cmd import orders_app
+from smartbroker_plus_sdk._cli._output_format import OutputFormat
+from smartbroker_plus_sdk._cli._portfolios_cmd import portfolios_app
+from smartbroker_plus_sdk._cli._positions_cmd import positions_app
+from smartbroker_plus_sdk._cli._tradeability_cmd import tradeability_app
+from smartbroker_plus_sdk._cli._transactions_cmd import transactions_app
+
+app = typer.Typer(
+    name="sbplus",
+    help="Smartbroker+ CLI — interact with the Smartbroker+ B2B API.",
+    no_args_is_help=True,
+)
+
+app.add_typer(auth_app, name="auth")
+app.add_typer(orders_app, name="orders")
+app.add_typer(portfolios_app, name="portfolios")
+app.add_typer(positions_app, name="positions")
+app.add_typer(transactions_app, name="transactions")
+app.add_typer(tradeability_app, name="tradeability")
+app.add_typer(cost_report_app, name="cost-report")
+app.add_typer(modifications_app, name="modifications")
+
+
+@app.callback()
+def main(
+    ctx: typer.Context,
+    output: OutputFormat = typer.Option(
+        OutputFormat.TABLE,
+        "-o",
+        "--output",
+        help="Output format.",
+        envvar="SMARTBROKER_OUTPUT",
+    ),
+    cache_dir: Optional[str] = typer.Option(
+        None,
+        "--cache-dir",
+        help="Token cache directory.",
+        envvar="SMARTBROKER_CACHE_DIR",
+    ),
+    verbose: int = typer.Option(
+        0,
+        "-v",
+        "--verbose",
+        count=True,
+        help="Increase verbosity (-v, -vv).",
+    ),
+    base_url: str = typer.Option(
+        "",
+        "--base-url",
+        help="API base URL.",
+        envvar="SMARTBROKER_BASE_URL",
+    ),
+    auth_base_url: str = typer.Option(
+        "",
+        "--auth-base-url",
+        help="Auth base URL (defaults to base-url).",
+        envvar="SMARTBROKER_AUTH_BASE_URL",
+    ),
+    api_key: str = typer.Option(
+        "",
+        "--api-key",
+        help="API key.",
+        envvar="SMARTBROKER_API_KEY",
+    ),
+    client_id: str = typer.Option(
+        "",
+        "--client-id",
+        help="OAuth2 client ID.",
+        envvar="SMARTBROKER_CLIENT_ID",
+    ),
+    client_secret: str = typer.Option(
+        "",
+        "--client-secret",
+        help="OAuth2 client secret.",
+        envvar="SMARTBROKER_CLIENT_SECRET",
+    ),
+    redirect_uri: str = typer.Option(
+        "http://127.0.0.1:8765/callback",
+        "--redirect-uri",
+        help="OAuth2 redirect URI.",
+        envvar="SMARTBROKER_REDIRECT_URI",
+    ),
+    timeout: float = typer.Option(
+        30.0,
+        "--timeout",
+        help="HTTP request timeout in seconds.",
+        envvar="SMARTBROKER_TIMEOUT",
+    ),
+) -> None:
+    """Global options for the Smartbroker+ CLI."""
+    configure_cli_logging(verbose)
+    ctx.obj = CliContext(
+        base_url=base_url,
+        auth_base_url=auth_base_url,
+        api_key=api_key,
+        client_id=client_id,
+        client_secret=client_secret,
+        redirect_uri=redirect_uri,
+        cache_dir=cache_dir,
+        output_format=output,
+        timeout=timeout,
+        verbose=verbose,
+    )

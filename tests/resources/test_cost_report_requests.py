@@ -10,11 +10,11 @@ import dataclasses
 
 import pytest
 
-from smartbroker_plus_api._resources._cost_report_requests import (
+from smartbroker_plus_sdk._resources._cost_report_requests import (
     build_get_cost_estimation_request,
     cost_report_path,
 )
-from smartbroker_plus_api._resources._request import ResourceRequest
+from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 _PORTFOLIO = "P-1"
 _EXANTE_ID = "exante-abc-123"

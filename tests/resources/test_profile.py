@@ -13,9 +13,9 @@ from typing import cast
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api import CustomerProfileAccountNumbers
-from smartbroker_plus_api._resources._profile import AsyncProfile, Profile
-from smartbroker_plus_api._transport._http_transport import (
+from smartbroker_plus_sdk import CustomerProfileAccountNumbers
+from smartbroker_plus_sdk._resources._profile import AsyncProfile, Profile
+from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )

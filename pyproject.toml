@@ -3,7 +3,7 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "smartbroker-plus-api"
+name = "smartbroker-plus-sdk"
 dynamic = ["version"]
 description = "Python SDK for the Smartbroker+ B2B API"
 readme = "README.md"
@@ -34,22 +34,22 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/stevenengland/smartbroker-plus-api"
-Issues = "https://github.com/stevenengland/smartbroker-plus-api/issues"
-Documentation = "https://github.com/stevenengland/smartbroker-plus-api#readme"
-Changelog = "https://github.com/stevenengland/smartbroker-plus-api/blob/main/CHANGELOG.md"
+Homepage = "https://github.com/stevenengland/smartbroker-plus-sdk"
+Issues = "https://github.com/stevenengland/smartbroker-plus-sdk/issues"
+Documentation = "https://github.com/stevenengland/smartbroker-plus-sdk#readme"
+Changelog = "https://github.com/stevenengland/smartbroker-plus-sdk/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 cli = ["typer>=0.12", "rich>=13"]
 
 [project.scripts]
-smartbroker = "smartbroker_plus_api._cli._entrypoint:main"
+sbplus = "smartbroker_plus_sdk._cli._entrypoint:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-smartbroker_plus_api = ["py.typed"]
+smartbroker_plus_sdk = ["py.typed"]
 
 [tool.setuptools.dynamic]
 version = {file = "version.txt"}

@@ -11,9 +11,9 @@ from typing import Optional
 
 import pytest
 
-from smartbroker_plus_api._models._common import ApiVersion
-from smartbroker_plus_api._resources._request import ResourceRequest
-from smartbroker_plus_api._resources._tradeability_requests import (
+from smartbroker_plus_sdk._models._common import ApiVersion
+from smartbroker_plus_sdk._resources._request import ResourceRequest
+from smartbroker_plus_sdk._resources._tradeability_requests import (
     build_check_tradeability_request,
 )
 
