@@ -422,24 +422,14 @@ class TestInvalidateToken:
 
 
 class TestAcquireApprovedToken:
-    """acquire_approved_token creates, polls, and returns approved token ID."""
+    """Driver wires create_token → poll_flow → get_token_status / sleep.
 
-    def test_returns_token_id_on_immediate_approval(self) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
-        when(http).request_raw("POST", ...).thenReturn(
-            httpx.Response(200, json=_future_pending_json()),
-        )
-        when(http).request_raw("GET", ...).thenReturn(
-            httpx.Response(200, json={"status": "APPROVED"}),
-        )
-        client = _make_sync_client(http)
-        approved_id = client.acquire_approved_token(
-            bearer_token="access_123",
-            poll_interval=0.01,
-        )
-        assert approved_id == _SAMPLE_TOKEN_ID
+    State-machine invariants (expiry, timeout, rejection, missing ID) are
+    covered exhaustively in tests/auth/test_two_factor_poll.py.
+    These tests verify only driver-specific dispatch.
+    """
 
-    def test_polls_until_approved(self) -> None:
+    def test_sync_driver_dispatches_pending_then_approved(self) -> None:
         http = cast(HttpTransport, mock(HttpTransport))
         when(http).request_raw("POST", ...).thenReturn(
             httpx.Response(200, json=_future_pending_json()),
@@ -447,74 +437,52 @@ class TestAcquireApprovedToken:
         when(http).request_raw("GET", ...).thenReturn(
             httpx.Response(200, json={"status": "PENDING"}),
         ).thenReturn(
-            httpx.Response(200, json={"status": "PENDING"}),
-        ).thenReturn(
             httpx.Response(200, json={"status": "APPROVED"}),
         )
         client = _make_sync_client(http)
-        approved_id = client.acquire_approved_token(
-            bearer_token="access_123",
-            poll_interval=0.01,
+        assert (
+            client.acquire_approved_token(bearer_token="access_123", poll_interval=0.01)
+            == _SAMPLE_TOKEN_ID
         )
-        assert approved_id == _SAMPLE_TOKEN_ID
 
-    def test_raises_on_rejection(self) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
+    @pytest.mark.asyncio()
+    async def test_async_driver_dispatches_pending_then_approved(self) -> None:
+        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         when(http).request_raw("POST", ...).thenReturn(
-            httpx.Response(200, json=_future_pending_json()),
+            _async_future(httpx.Response(200, json=_future_pending_json())),
         )
         when(http).request_raw("GET", ...).thenReturn(
-            httpx.Response(200, json={"status": "INVALIDATED"}),
+            _async_future(httpx.Response(200, json={"status": "PENDING"})),
+        ).thenReturn(
+            _async_future(httpx.Response(200, json={"status": "APPROVED"})),
         )
-        client = _make_sync_client(http)
-        with pytest.raises(TwoFactorError, match="rejected"):
-            client.acquire_approved_token(
-                bearer_token="access_123",
-                poll_interval=0.01,
+        client = _make_async_client(http)
+        assert (
+            await client.acquire_approved_token(
+                bearer_token="access_123", poll_interval=0.01
             )
-
-    def test_raises_on_token_expiry(self) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
-        expired_json = {**_sample_token_json(), "exp": int(time.time()) - 10}
-        when(http).request_raw("POST", ...).thenReturn(
-            httpx.Response(200, json=expired_json),
+            == _SAMPLE_TOKEN_ID
         )
-        client = _make_sync_client(http)
-        with pytest.raises(TwoFactorError, match="expired"):
-            client.acquire_approved_token(
-                bearer_token="access_123",
-                poll_interval=0.01,
-            )
 
-    def test_raises_on_timeout(self) -> None:
+    def test_raises_on_418_during_acquire(self) -> None:
         http = cast(HttpTransport, mock(HttpTransport))
         when(http).request_raw("POST", ...).thenReturn(
-            httpx.Response(200, json=_future_pending_json()),
-        )
-        when(http).request_raw("GET", ...).thenReturn(
-            httpx.Response(200, json={"status": "PENDING"}),
+            httpx.Response(418, json=_approval_required_json()),
         )
         client = _make_sync_client(http)
-        with pytest.raises(TwoFactorError, match="timed out"):
-            client.acquire_approved_token(
-                bearer_token="access_123",
-                poll_interval=0.01,
-                timeout=0.02,
-            )
+        with pytest.raises(TwoFactorError, match="requires approval"):
+            client.acquire_approved_token(bearer_token="access_123", poll_interval=0.01)
 
-    def test_raises_on_missing_token_id(self) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
-        no_id_json = {
-            key: val for key, val in _future_pending_json().items() if key != "id"
-        }
+    @pytest.mark.asyncio()
+    async def test_async_raises_on_418_during_acquire(self) -> None:
+        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         when(http).request_raw("POST", ...).thenReturn(
-            httpx.Response(200, json=no_id_json),
+            _async_future(httpx.Response(418, json=_approval_required_json())),
         )
-        client = _make_sync_client(http)
-        with pytest.raises(TwoFactorError, match="no token ID"):
-            client.acquire_approved_token(
-                bearer_token="access_123",
-                poll_interval=0.01,
+        client = _make_async_client(http)
+        with pytest.raises(TwoFactorError, match="requires approval"):
+            await client.acquire_approved_token(
+                bearer_token="access_123", poll_interval=0.01
             )
 
     @pytest.mark.parametrize(
@@ -540,132 +508,6 @@ class TestAcquireApprovedToken:
                 bearer_token="access_123",
                 poll_interval=interval,
                 timeout=tout,
-            )
-
-    def test_raises_on_418_during_acquire(self) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
-        when(http).request_raw("POST", ...).thenReturn(
-            httpx.Response(418, json=_approval_required_json()),
-        )
-        client = _make_sync_client(http)
-        with pytest.raises(TwoFactorError, match="requires approval"):
-            client.acquire_approved_token(
-                bearer_token="access_123",
-                poll_interval=0.01,
-            )
-
-    # ── Async variants ───────────────────────────────────────────
-
-    @pytest.mark.asyncio()
-    async def test_async_returns_token_id_on_approval(self) -> None:
-        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        when(http).request_raw("POST", ...).thenReturn(
-            _async_future(httpx.Response(200, json=_future_pending_json())),
-        )
-        when(http).request_raw("GET", ...).thenReturn(
-            _async_future(httpx.Response(200, json={"status": "APPROVED"})),
-        )
-        client = _make_async_client(http)
-        approved_id = await client.acquire_approved_token(
-            bearer_token="access_123",
-            poll_interval=0.01,
-        )
-        assert approved_id == _SAMPLE_TOKEN_ID
-
-    @pytest.mark.asyncio()
-    async def test_async_polls_until_approved(self) -> None:
-        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        when(http).request_raw("POST", ...).thenReturn(
-            _async_future(httpx.Response(200, json=_future_pending_json())),
-        )
-        when(http).request_raw("GET", ...).thenReturn(
-            _async_future(httpx.Response(200, json={"status": "PENDING"})),
-        ).thenReturn(
-            _async_future(httpx.Response(200, json={"status": "PENDING"})),
-        ).thenReturn(
-            _async_future(httpx.Response(200, json={"status": "APPROVED"})),
-        )
-        client = _make_async_client(http)
-        approved_id = await client.acquire_approved_token(
-            bearer_token="access_123",
-            poll_interval=0.01,
-        )
-        assert approved_id == _SAMPLE_TOKEN_ID
-
-    @pytest.mark.asyncio()
-    async def test_async_raises_on_rejection(self) -> None:
-        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        when(http).request_raw("POST", ...).thenReturn(
-            _async_future(httpx.Response(200, json=_future_pending_json())),
-        )
-        when(http).request_raw("GET", ...).thenReturn(
-            _async_future(httpx.Response(200, json={"status": "INVALIDATED"})),
-        )
-        client = _make_async_client(http)
-        with pytest.raises(TwoFactorError, match="rejected"):
-            await client.acquire_approved_token(
-                bearer_token="access_123",
-                poll_interval=0.01,
-            )
-
-    @pytest.mark.asyncio()
-    async def test_async_raises_on_token_expiry(self) -> None:
-        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        expired_json = {**_sample_token_json(), "exp": int(time.time()) - 10}
-        when(http).request_raw("POST", ...).thenReturn(
-            _async_future(httpx.Response(200, json=expired_json)),
-        )
-        client = _make_async_client(http)
-        with pytest.raises(TwoFactorError, match="expired"):
-            await client.acquire_approved_token(
-                bearer_token="access_123",
-                poll_interval=0.01,
-            )
-
-    @pytest.mark.asyncio()
-    async def test_async_raises_on_timeout(self) -> None:
-        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        when(http).request_raw("POST", ...).thenReturn(
-            _async_future(httpx.Response(200, json=_future_pending_json())),
-        )
-        when(http).request_raw("GET", ...).thenReturn(
-            _async_future(httpx.Response(200, json={"status": "PENDING"})),
-        )
-        client = _make_async_client(http)
-        with pytest.raises(TwoFactorError, match="timed out"):
-            await client.acquire_approved_token(
-                bearer_token="access_123",
-                poll_interval=0.01,
-                timeout=0.02,
-            )
-
-    @pytest.mark.asyncio()
-    async def test_async_raises_on_missing_token_id(self) -> None:
-        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        no_id_json = {
-            key: val for key, val in _future_pending_json().items() if key != "id"
-        }
-        when(http).request_raw("POST", ...).thenReturn(
-            _async_future(httpx.Response(200, json=no_id_json)),
-        )
-        client = _make_async_client(http)
-        with pytest.raises(TwoFactorError, match="no token ID"):
-            await client.acquire_approved_token(
-                bearer_token="access_123",
-                poll_interval=0.01,
-            )
-
-    @pytest.mark.asyncio()
-    async def test_async_raises_on_418_during_acquire(self) -> None:
-        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        when(http).request_raw("POST", ...).thenReturn(
-            _async_future(httpx.Response(418, json=_approval_required_json())),
-        )
-        client = _make_async_client(http)
-        with pytest.raises(TwoFactorError, match="requires approval"):
-            await client.acquire_approved_token(
-                bearer_token="access_123",
-                poll_interval=0.01,
             )
 
 
