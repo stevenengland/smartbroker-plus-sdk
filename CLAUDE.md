@@ -1,9 +1,11 @@
 # smartbroker-plus-sdk
 
 Typed Python SDK wrapping Smartbroker+ API.
-Python 3.11+. Dev guide: @docs/development.md. 
-Module map: @docs/architecture.md.
+Python 3.11+. Dev guide: @docs/development.md. Module map:
+@docs/architecture.md. Domain glossary: @docs/ubiquitous_language.md.
 Scope: Pure API wrapper + CLI
+
+ALWAYS read @AGENTS_PRIVATE_INSTRUCTIONS.md if exists.
 
 ## Environment
 
@@ -85,6 +87,9 @@ Full module map: @docs/architecture.md.
 
 Mocking: **mockito** (not `unittest.mock`). E2E: **testcontainers** via
 `--e2e`/`--all`. Key fixtures: `when`, `unstub` in `tests/conftest.py`.
+
+## Conversation Style
+- be concise
 
 ## References
 

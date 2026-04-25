@@ -1,0 +1,190 @@
+# Ubiquitous Language
+
+Domain glossary for the Smartbroker+ B2B SDK.
+
+> **Triage rule:** when SDK and vendor docs disagree on a name, the vendor
+> wins. Sources: `docs/api_official/b2b_api_doc.md` and
+> `docs/api_official/swagger/{b2b-api-docs,token-service-api,transaction-service-api}.yaml`.
+> Sub-namespaces map to [`docs/architecture.md`](docs/architecture.md).
+
+## Identity & access
+
+| Term              | Definition                                                                                                          |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------- |
+| **Partner**       | A B2B integrator onboarded with `client_id` + `api_key`; consumes the SDK on behalf of customers.                   |
+| **Customer**      | The end user holding accounts and portfolios at Smartbroker+.                                                       |
+| **Access token**  | Short-lived OAuth2 bearer (Authorization Code + PKCE).                                                              |
+| **Refresh token** | OAuth2 credential that mints a new access token without re-login.                                                   |
+| **API key**       | Static partner credential sent in `X-API-KEY` on every B2B call. Distinct from the access token.                    |
+| **2FA token**     | UUID issued by `token-service`, sent as `X-2FA-Token` to authorize order-modifying calls. **Not** an OAuth token.   |
+
+Avoid: *user* (use **Customer**), *bearer/JWT/MFA/OTP* (use the precise term),
+*session token* (the OAuth pair already covers it).
+
+## Portfolios & accounts
+
+Cross-ref: `smartbroker_plus_sdk.account`.
+
+| Term                 | Definition                                                                                                       |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **Portfolio**        | A customer's container of accounts. Typed `TRADING` (orders allowed) or `INTEREST` (`Zinskonto`, no orders).     |
+| **Cash account**     | Settlement account holding fiat, with `iban`, `balance`, `buyingPower`.                                          |
+| **Security account** | Account holding non-crypto securities.                                                                           |
+| **Crypto account**   | Account holding crypto positions; orders against it require `custodyCountry: DE_CRYPTO`.                         |
+| **Buying power**     | Funds usable for new orders. Exists at portfolio (`totalBuyingPower`) and account level.                         |
+| **Position**         | A current holding of one instrument within one account; carries units, prices, P&L.                              |
+
+Avoid: *depot* (vendor's `depotNumber` is a low-level identifier, not the
+domain term), *holding/lot* (use **Position**), *wallet* (use **Crypto account**).
+
+## Instruments & market data
+
+Cross-ref: `smartbroker_plus_sdk.market`, `smartbroker_plus_sdk.trading`.
+
+| Term                | Definition                                                                                                        |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **Instrument**      | A tradeable financial object identified by **ISIN**.                                                              |
+| **Instrument type** | `SHARE`, `BOND`, `STOCKRIGHT`, `PARTICIPATIONCERTIFICATE`, `INVESTMENTFUND`, `WARRANT`, `CERTIFICATE`, `CRYPTO`.   |
+| **Asset quotation** | How a price is expressed: `UNIT`, `PERCENTAGE`, `BASE_POINT`.                                                     |
+| **Exchange**        | Trading venue identified by short code (e.g. `NAD`); B2B uses `coperitusNaming` codes.                            |
+| **Tradeability**    | Whether a customer may buy/sell a given instrument on a given exchange now, with reasons and risk hints.          |
+| **Market state**    | Live and previous-close pricing snapshot (bid, ask, close).                                                       |
+
+**Trade currency** is the instrument's quote currency; **payment currency**
+is the settlement currency. They are not synonyms.
+
+**Custody country** identifies where the instrument is held; required on
+`SELL`. Crypto uses the sentinel `DE_CRYPTO`.
+
+Avoid: *symbol/ticker/WKN* for **ISIN**, *market/venue* for **Exchange**,
+*asset/security* without context (use **Instrument**), *quote currency* (use
+**Trade currency**), *settlement currency* (use **Payment currency**).
+
+## Order lifecycle
+
+Cross-ref: `smartbroker_plus_sdk.trading`.
+
+An **Order** is a customer's instruction to trade an instrument. Lifecycle:
+**Calculate** → **Create** (2FA) → state transitions
+(`OPEN` → `EXECUTED` | `CANCELLED`).
+
+| Term                | Definition                                                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| **Order direction** | `BUY` or `SELL`.                                                                                                        |
+| **Order model**     | The *kind* of order: `MARKET`, `LIMIT`, `STOP_MARKET`, `STOP_LIMIT`, `TRAILING_STOP_LOSS`, `ONE_CANCELS_THE_OTHER` (OCO). |
+| **Validity type**   | `GOOD_FOR_THE_DAY`, `GOOD_THIS_MONTH(_PLUS_ONE)`, `GOOD_TILL_CANCELLED`, `GOOD_FOR_DATE`.                               |
+| **Calculate**       | Pre-flight pricing (basic or realtime) returning calculated order data + fees. Required before create.                  |
+| **Create**          | Submission of an order using the calculated payload. Requires 2FA token.                                                |
+| **Exante request ID** | Server correlation ID (`exanteRequestid`) tying a calculation to its create or modify follow-up.                      |
+
+**Units** is the canonical name for the traded quantity (per swagger). The
+vendor sometimes serializes the same value as `numbers` on calculated
+payloads — same quantity, two field names.
+
+Per the **Order model**, additional fields apply: `limit` (LIMIT, OCO),
+`stopLimit` (STOP_LIMIT, TSL, OCO), `trailingStop` + `trailingStopType`
+(`ABSOLUTE` | `PERCENTAGE`) for TSL.
+
+Avoid: *trade/transaction* for **Order**, *order type/order kind* (use
+**Order model**), *side* (use **Order direction**), *TIF/time-in-force* (use
+**Validity type**), *quote/simulate* for **Calculate**, *quantity/size* for
+**Units**.
+
+## Order modification
+
+Cross-ref: `smartbroker_plus_sdk.trading`.
+
+A modification follows: **Get modification properties** (lists changeable
+fields and allowed values) → **Calculate modification** (yields a fresh
+**exante request ID**) → **Modify** (requires 2FA token). The fresh exante
+ID matters: reusing the original create's ID will be rejected.
+
+A **Modification history** records past modification requests on an order,
+each with its own status (`ACTIVE`, `OPEN`, `CANCELLED`, `PROCESSED`,
+`REFUSED`, …).
+
+## Costs & transactions
+
+A **Cost report** is a MiFID-style cost disclosure (entry, running, exit,
+FX cost lines) attached to an order calculation. Itemised charges within
+calculated orders are **fees**.
+
+An **Account transaction** is a booking on a cash account, typed by
+`TransactionType` and dated by booking date (recorded) and value date
+(value-effective for interest/balance).
+
+## Errors
+
+Vendor errors follow RFC 9457 problem-details (`type`, `title`, `status`,
+`detail`, `instance`). Machine-readable codes live in `properties.messageKey`
+(`ORDER_REJECTED`, `BUYINGPOWER_EXCEEDED`, `INSUFFICIENT_BALANCE`, …) and
+surface through the public `SmartbrokerApiError` hierarchy. `httpx` and stdlib
+exceptions must never leak past the public surface.
+
+## Relationships
+
+- A **Partner** authenticates a **Customer** via OAuth2, then operates against that customer's **Portfolios**.
+- A **Portfolio** contains zero-or-more **Cash accounts**, **Security accounts**, and **Crypto accounts**.
+- A **Position** belongs to one account inside a **Portfolio** and references one **Instrument** (by **ISIN**).
+- An **Order** targets one **Instrument** on one **Exchange** within one **Portfolio**.
+- **Calculate** and **Modify-calculate** each issue an **Exante request ID** that the matching create/modify must echo.
+- A **2FA token** is required for **Create** and **Modify**; it is independent of the OAuth **Access token**.
+
+## Example dialogue
+
+> **Dev:** "When the customer hits Buy, do we send the request straight to **Create**?"
+> **Domain expert:** "No — always **Calculate** first. The server returns calculated order data carrying an **exante request ID**. **Create** echoes that payload back; without the calc, the create is rejected."
+> **Dev:** "And the 2FA token only matters at create-time?"
+> **Domain expert:** "Right. **Calculate** only needs the OAuth **Access token** and the **API key**. **Create** and **Modify** also need an `X-2FA-Token`."
+> **Dev:** "If the customer wants to bump the **limit price** on an `OPEN` order?"
+> **Domain expert:** "Get **modification properties** to confirm `canChangeLimit`, then **calculate modification** for a fresh exante request ID, then **modify** with the 2FA token. Don't reuse the original create's exante ID."
+> **Dev:** "What about a Bitcoin order?"
+> **Domain expert:** "**Instrument type** is `CRYPTO`, you must pass the **Crypto account** number, and `custodyCountry` is `DE_CRYPTO`. The ISINs are the `XC…` ones."
+
+## Flagged ambiguities
+
+- **"Token" is overloaded.** Two unrelated tokens — the OAuth2 **Access
+  token** and the **2FA token** (`X-2FA-Token`) — coexist in the auth flow.
+  Always qualify in prose.
+- **"Account" is overloaded.** Cash, security, and crypto accounts each have
+  their own number; `customerNumber` and `custodyAccountNumber` are also
+  surfaced. Prefer the qualified term over bare "account".
+- **"Order model" has two wire names.** Vendor JSON uses `model` on inputs
+  and `orderType` on calculated payloads — same enum, two names. Use **Order
+  model** in prose.
+- **Units vs numbers.** Vendor docs canonicalize on `units`; `numbers`
+  appears on some calculated payloads as a synonym. Use **Units**.
+- **"Transaction" is about to overload.** Today's account transaction is a
+  cash booking. The `transaction-service` API defines a separate
+  *approval-workflow* transaction (`PENDING`/`APPROVED`/`DENIED`/`TIMED_OUT`)
+  reachable via `transactionId` on the 2FA-approval response. Disambiguate
+  before adding that surface.
+- **`OrderDirection` carries non-trade postings.** The enum lists
+  `INTEREST`, `SEPADEBITENTRY`, etc. On a real **Order**, only `BUY`/`SELL`
+  apply.
+
+## Appendix: SDK type → domain term
+
+For code-to-domain navigation only — not for use in prose.
+
+| SDK type                      | Domain term                                       |
+| ----------------------------- | ------------------------------------------------- |
+| `Portfolio`                   | Portfolio                                         |
+| `RestAccount`                 | Cash account                                      |
+| `SecurityAccount`             | Security account                                  |
+| `CryptoAccount`               | Crypto account                                    |
+| `Position` / `Positions`      | Position / paginated positions                    |
+| `Order` / `Orders`            | Order / paginated orders                          |
+| `OrderRequest`                | Order draft (input to Calculate)                  |
+| `CalculatedOrder`             | Calculated order (input to Create)                |
+| `ModificationProperties`      | Modification capabilities + current values        |
+| `ModificationHistory`         | Modification history                              |
+| `Marketstate`                 | Market state snapshot                             |
+| `Tradeability`                | Tradeability decision                             |
+| `CostReport`                  | Cost report                                       |
+| `Fee`                         | Fee                                               |
+| `RestAccountTransaction`      | Account transaction (cash booking)                |
+| `TokenResponse`               | OAuth token pair                                  |
+| `Token`                       | 2FA token                                         |
+| `ProblemDetail`               | RFC 9457 error envelope                           |
+| `SmartbrokerApiError`         | Public error root                                 |
