@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from smartbroker_plus_api._auth._token_cache._path_resolver import (
+from smartbroker_plus_sdk._auth._token_cache._path_resolver import (
     resolve_cache_dir,
 )
 

@@ -8,7 +8,7 @@ by each ``build_*_request`` function.
 
 import pytest
 
-from smartbroker_plus_api._auth._two_factor_requests import (
+from smartbroker_plus_sdk._auth._two_factor_requests import (
     build_create_token_request,
     build_get_token_request,
     build_get_token_status_request,
@@ -16,7 +16,7 @@ from smartbroker_plus_api._auth._two_factor_requests import (
     build_is_token_valid_request,
     build_refresh_token_request,
 )
-from smartbroker_plus_api._resources._request import ResourceRequest
+from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 _BASE = "/token-service/api/v1"
 _BASE_URL = "https://api.example.com"

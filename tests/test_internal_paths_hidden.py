@@ -17,7 +17,7 @@ _ALLOWED = {
 
 
 def test_all_package_entries_are_prefixed_or_allowed() -> None:
-    pkg = importlib.resources.files("smartbroker_plus_api")
+    pkg = importlib.resources.files("smartbroker_plus_sdk")
     violations = [
         entry.name
         for entry in pkg.iterdir()

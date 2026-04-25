@@ -8,11 +8,11 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._transport._two_factor_guard import (
+from smartbroker_plus_sdk._transport._two_factor_guard import (
     AsyncTwoFactorGuardedHttpTransport,
     TwoFactorGuardedHttpTransport,
 )
-from smartbroker_plus_api import (
+from smartbroker_plus_sdk import (
     CalculatedOrder,
     CalculatedRealtimeOrder,
     CalculationRealtimeResponse,
@@ -22,33 +22,33 @@ from smartbroker_plus_api import (
     OrderDirectionFilter,
     OrderListFilters,
 )
-from smartbroker_plus_api import (
+from smartbroker_plus_sdk import (
     OrderModel,
     OrderRequest,
     OrderStateScope,
     Orders,
     RealtimeOrderRequest,
 )
-from smartbroker_plus_api.exceptions import TwoFactorError
-from smartbroker_plus_api._resources._orders import (
+from smartbroker_plus_sdk.exceptions import TwoFactorError
+from smartbroker_plus_sdk._resources._orders import (
     AsyncOrders,
     Orders as OrdersResource,
 )
-from smartbroker_plus_api._transport._http_transport import (
+from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from smartbroker_plus_api._transport._auth_policy import (
+from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )
-from smartbroker_plus_api._models._common import (
+from smartbroker_plus_sdk._models._common import (
     AssetQuotation,
     InstrumentType,
     OrderState,
     ValidityType,
 )
-from smartbroker_plus_api._models._orders import Orders as OrdersModel
+from smartbroker_plus_sdk._models._orders import Orders as OrdersModel
 from tests.transport.conftest import async_future
 
 _API_KEY = "key"

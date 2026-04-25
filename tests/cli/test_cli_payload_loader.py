@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import typer
 
-from smartbroker_plus_api._cli._payload_loader import load_payload, require_payload
+from smartbroker_plus_sdk._cli._payload_loader import load_payload, require_payload
 
 
 def test_load_payload_happy(tmp_path: Path) -> None:

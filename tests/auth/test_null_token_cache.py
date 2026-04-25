@@ -1,9 +1,9 @@
 """Tests for NullTokenCache."""
 
-from smartbroker_plus_api._auth._token_cache._cached_token import (
+from smartbroker_plus_sdk._auth._token_cache._cached_token import (
     CachedToken,
 )
-from smartbroker_plus_api._auth._token_cache._null_token_cache import (
+from smartbroker_plus_sdk._auth._token_cache._null_token_cache import (
     NullTokenCache,
 )
 

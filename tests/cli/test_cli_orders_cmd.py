@@ -2,10 +2,10 @@
 
 from typing import Any, Optional
 
-import smartbroker_plus_api._cli._orders_cmd as orders_cmd_mod
+import smartbroker_plus_sdk._cli._orders_cmd as orders_cmd_mod
 from mockito import when
-from smartbroker_plus_api._cli._app import app
-from smartbroker_plus_api._models._common import (
+from smartbroker_plus_sdk._cli._app import app
+from smartbroker_plus_sdk._models._common import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,
@@ -14,8 +14,8 @@ from smartbroker_plus_api._models._common import (
     OrderStateScope,
     ValidityType,
 )
-from smartbroker_plus_api._models._orders import Order, Orders
-from smartbroker_plus_api._resources._orders_requests import OrderListFilters
+from smartbroker_plus_sdk._models._orders import Order, Orders
+from smartbroker_plus_sdk._resources._orders_requests import OrderListFilters
 
 
 def _make_order(order_id: int) -> Order:

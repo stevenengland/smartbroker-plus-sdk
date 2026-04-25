@@ -10,14 +10,14 @@ import dataclasses
 
 import pytest
 
-from smartbroker_plus_api._models._common import SortDirection
-from smartbroker_plus_api._resources._positions_requests import (
+from smartbroker_plus_sdk._models._common import SortDirection
+from smartbroker_plus_sdk._resources._positions_requests import (
     PositionListFilters,
     build_list_positions_for_account_request,
     build_list_positions_request,
     positions_path,
 )
-from smartbroker_plus_api._resources._request import ResourceRequest
+from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 _PORTFOLIO = "P-1"
 _ACCOUNT = "ACC-99"

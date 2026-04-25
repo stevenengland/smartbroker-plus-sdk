@@ -2,7 +2,7 @@ import logging
 
 import pytest
 
-import smartbroker_plus_api
+import smartbroker_plus_sdk
 
 EXPECTED_SYMBOLS = frozenset(
     (
@@ -119,19 +119,19 @@ EXPECTED_SYMBOLS = frozenset(
 
 
 def test_order_state_scope_re_exported_at_public_top_level() -> None:
-    import smartbroker_plus_api as sdk
+    import smartbroker_plus_sdk as sdk
 
     assert sdk.OrderStateScope is not None
     assert "OrderStateScope" in sdk.__all__
 
 
 def test_all_exports_expected_symbols() -> None:
-    assert set(smartbroker_plus_api.__all__) == EXPECTED_SYMBOLS
+    assert set(smartbroker_plus_sdk.__all__) == EXPECTED_SYMBOLS
 
 
 @pytest.mark.parametrize("symbol", sorted(EXPECTED_SYMBOLS))
 def test_exported_symbol_resolves(symbol: str) -> None:
-    assert getattr(smartbroker_plus_api, symbol) is not None
+    assert getattr(smartbroker_plus_sdk, symbol) is not None
 
 
 def test_no_accidental_exports() -> None:
@@ -139,15 +139,15 @@ def test_no_accidental_exports() -> None:
 
     public_names = {
         name
-        for name in dir(smartbroker_plus_api)
+        for name in dir(smartbroker_plus_sdk)
         if not name.startswith("_")
-        and not isinstance(getattr(smartbroker_plus_api, name), types.ModuleType)
+        and not isinstance(getattr(smartbroker_plus_sdk, name), types.ModuleType)
     }
     assert public_names == EXPECTED_SYMBOLS
 
 
 def test_named_logger() -> None:
-    pkg_logger = logging.getLogger("smartbroker_plus_api")
+    pkg_logger = logging.getLogger("smartbroker_plus_sdk")
     assert len(pkg_logger.handlers) == 1
     assert isinstance(pkg_logger.handlers[0], logging.NullHandler)
 
@@ -171,14 +171,14 @@ def test_named_logger() -> None:
 def test_exception_importable_from_public_module(exc_name: str) -> None:
     import importlib
 
-    mod = importlib.import_module("smartbroker_plus_api.exceptions")
+    mod = importlib.import_module("smartbroker_plus_sdk.exceptions")
     assert hasattr(mod, exc_name)
 
 
 def test_exceptions_module_all_matches_expected() -> None:
     import importlib
 
-    mod = importlib.import_module("smartbroker_plus_api.exceptions")
+    mod = importlib.import_module("smartbroker_plus_sdk.exceptions")
     expected = frozenset(
         [
             "SmartbrokerApiError",
@@ -205,5 +205,5 @@ def test_exceptions_module_all_matches_expected() -> None:
 def test_py_typed_marker_present() -> None:
     import importlib.resources
 
-    ref = importlib.resources.files("smartbroker_plus_api").joinpath("py.typed")
+    ref = importlib.resources.files("smartbroker_plus_sdk").joinpath("py.typed")
     assert ref.is_file()

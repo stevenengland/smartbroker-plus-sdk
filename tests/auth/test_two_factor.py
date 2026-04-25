@@ -10,16 +10,16 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._auth._two_factor import (
+from smartbroker_plus_sdk._auth._two_factor import (
     AsyncTwoFactorClient,
     TwoFactorClient,
 )
-from smartbroker_plus_api._transport._http_transport import (
+from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from smartbroker_plus_api import ApprovalRequiredError, Token, TokenStatus
-from smartbroker_plus_api.exceptions import (
+from smartbroker_plus_sdk import ApprovalRequiredError, Token, TokenStatus
+from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
     AuthorizationError,
     NotFoundError,

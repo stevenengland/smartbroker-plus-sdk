@@ -1,6 +1,6 @@
 """Tests for ProblemDetail model (RFC 9457 error responses)."""
 
-from smartbroker_plus_api import ProblemDetail
+from smartbroker_plus_sdk import ProblemDetail
 
 
 class TestProblemDetailDeserialization:

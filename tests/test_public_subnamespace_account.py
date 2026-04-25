@@ -1,4 +1,4 @@
-"""Public-surface assertions for the smartbroker_plus_api.account sub-namespace."""
+"""Public-surface assertions for the smartbroker_plus_sdk.account sub-namespace."""
 
 import importlib
 
@@ -26,17 +26,17 @@ EXPECTED_SYMBOLS = frozenset(
 
 
 def test_account_all_matches_expected() -> None:
-    mod = importlib.import_module("smartbroker_plus_api.account")
+    mod = importlib.import_module("smartbroker_plus_sdk.account")
     assert frozenset(mod.__all__) == EXPECTED_SYMBOLS
 
 
 @pytest.mark.parametrize("symbol", sorted(EXPECTED_SYMBOLS))
 def test_symbol_importable_from_account(symbol: str) -> None:
-    mod = importlib.import_module("smartbroker_plus_api.account")
+    mod = importlib.import_module("smartbroker_plus_sdk.account")
     assert hasattr(mod, symbol)
 
 
 def test_non_advertised_symbol_not_importable_from_account() -> None:
-    mod = importlib.import_module("smartbroker_plus_api.account")
+    mod = importlib.import_module("smartbroker_plus_sdk.account")
     # Tradeability exists in the package but must not leak into the account sub-namespace.
     assert not hasattr(mod, "Tradeability")

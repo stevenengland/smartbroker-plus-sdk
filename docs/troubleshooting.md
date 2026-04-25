@@ -16,7 +16,7 @@ Common gotchas when using the Smartbroker+ Python SDK.
 2. Re-run PKCE authentication and call `client.exchange_authorization_code(...)` to obtain a fresh token pair.
 
 ```python
-from smartbroker_plus_api.exceptions import AuthenticationError
+from smartbroker_plus_sdk.exceptions import AuthenticationError
 
 try:
     orders = client.orders.list(portfolio_id="...")

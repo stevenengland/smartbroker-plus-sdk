@@ -4,9 +4,9 @@ import dataclasses
 
 import pytest
 
-from smartbroker_plus_api._models._common import OrderDirectionFilter, OrderStateScope
-from smartbroker_plus_api._resources import _orders_requests as req
-from smartbroker_plus_api._resources._request import ResourceRequest
+from smartbroker_plus_sdk._models._common import OrderDirectionFilter, OrderStateScope
+from smartbroker_plus_sdk._resources import _orders_requests as req
+from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 
 def test_calculate_basic_path_includes_portfolio_id() -> None:
@@ -95,7 +95,7 @@ def test_list_orders_path_validates_portfolio_id() -> None:
         req.list_orders_path("../evil", scope=OrderStateScope.OPEN)
 
 
-from smartbroker_plus_api import (
+from smartbroker_plus_sdk import (
     CalculatedOrder,
     CalculatedRealtimeOrder,
     OrderDirection,

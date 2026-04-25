@@ -31,9 +31,9 @@ Set FontSize 14
 Set Width 1200
 Set Height 600
 
-Type "smartbroker auth login" Sleep 500ms Enter
+Type "sbplus auth login" Sleep 500ms Enter
 Sleep 3s
-Type "smartbroker auth status" Sleep 500ms Enter
+Type "sbplus auth status" Sleep 500ms Enter
 Sleep 2s
 ```
 

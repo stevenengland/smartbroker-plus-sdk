@@ -1,0 +1,26 @@
+"""Sync-pure request helpers for the Portfolios resource.
+
+All functions are pure: no I/O, no httpx, no side effects.
+
+Conventions — pattern-setter (issue #77 / PRD #65). Every subsequent
+resource slice follows this shape:
+
+- Helper module ``_<resource>_requests.py`` owns path, body, and query
+  construction. Sync-pure: no httpx, no I/O, no logging.
+- One ``build_<operation>_request(...) -> ResourceRequest`` per public
+  method on ``<Resource>`` / ``Async<Resource>``.
+- ``ResourceRequest`` lives in ``_resources/_request.py``: frozen, with
+  ``method``, ``path``, ``json_body``, ``query_params``, ``headers``.
+  Response model (single vs list) stays with the dispatch line.
+- Tests: pure-helper tests live in
+  ``tests/resources/test_<resource>_requests.py`` (no httpx, no mockito).
+  Dispatch tests in ``tests/resources/test_<resource>.py`` stay minimal
+  (one sync + one async per method) and mock the transport directly.
+"""
+
+from smartbroker_plus_sdk._resources._request import ResourceRequest
+
+
+def build_get_portfolios_request() -> ResourceRequest:
+    """Describe ``GET /v1/portfolios`` — list all customer portfolios."""
+    return ResourceRequest(method="GET", path="/v1/portfolios")

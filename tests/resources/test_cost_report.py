@@ -9,13 +9,13 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api import CostReport, CostReportPositionType, InstrumentType
-from smartbroker_plus_api._resources._cost_report import AsyncCostReports, CostReports
-from smartbroker_plus_api._transport._http_transport import (
+from smartbroker_plus_sdk import CostReport, CostReportPositionType, InstrumentType
+from smartbroker_plus_sdk._resources._cost_report import AsyncCostReports, CostReports
+from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from smartbroker_plus_api._transport._auth_policy import (
+from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )

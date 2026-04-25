@@ -10,7 +10,7 @@ import dataclasses
 
 import pytest
 
-from smartbroker_plus_api._resources._order_modifications_requests import (
+from smartbroker_plus_sdk._resources._order_modifications_requests import (
     calculate_modification_path,
     modification_history_path,
     modification_properties_path,
@@ -18,14 +18,14 @@ from smartbroker_plus_api._resources._order_modifications_requests import (
     serialize_calculation_request,
     serialize_modify_request,
 )
-from smartbroker_plus_api._resources._order_modifications_requests import (
+from smartbroker_plus_sdk._resources._order_modifications_requests import (
     build_calculate_modification_request,
     build_get_modification_history_request,
     build_get_modification_properties_request,
     build_modify_order_request,
 )
-from smartbroker_plus_api._resources._request import ResourceRequest
-from smartbroker_plus_api import (
+from smartbroker_plus_sdk._resources._request import ResourceRequest
+from smartbroker_plus_sdk import (
     CalculatedModificationValues,
     ModificationCalculationRequest,
     ModificationRequest,

@@ -10,15 +10,15 @@ import time
 
 import pytest
 
-from smartbroker_plus_api._auth._two_factor_poll import (
+from smartbroker_plus_sdk._auth._two_factor_poll import (
     Poll,
     Return,
     Sleep,
     poll_flow,
     validate_poll_args,
 )
-from smartbroker_plus_api._models._auth import Token, TokenStatus
-from smartbroker_plus_api.exceptions import TwoFactorError
+from smartbroker_plus_sdk._models._auth import Token, TokenStatus
+from smartbroker_plus_sdk.exceptions import TwoFactorError
 
 _TOKEN_ID = "tok-1"
 

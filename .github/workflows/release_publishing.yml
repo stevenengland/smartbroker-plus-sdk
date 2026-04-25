@@ -50,7 +50,7 @@ jobs:
       - name: Create test release version in the current version file
         if: ${{ contains(github.event.head_commit.message, '[test-release]') && needs.detect-and-tag-new-version.outputs.new_tag == '' }}
         run: |
-          response=$(curl -s https://test.pypi.org/pypi/smartbroker-plus-api/json || echo "{}")
+          response=$(curl -s https://test.pypi.org/pypi/smartbroker-plus-sdk/json || echo "{}")
           latest_previous_version=$(echo $response | jq --raw-output "select(.releases != null) | .releases | keys_unsorted | last")
           new_version=''
 

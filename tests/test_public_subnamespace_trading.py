@@ -1,4 +1,4 @@
-"""Public-surface assertions for the smartbroker_plus_api.trading sub-namespace."""
+"""Public-surface assertions for the smartbroker_plus_sdk.trading sub-namespace."""
 
 import importlib
 
@@ -44,24 +44,24 @@ EXPECTED_SYMBOLS = frozenset(
 
 
 def test_trading_all_matches_expected() -> None:
-    mod = importlib.import_module("smartbroker_plus_api.trading")
+    mod = importlib.import_module("smartbroker_plus_sdk.trading")
     assert frozenset(mod.__all__) == EXPECTED_SYMBOLS
 
 
 @pytest.mark.parametrize("symbol", sorted(EXPECTED_SYMBOLS))
 def test_symbol_importable_from_trading(symbol: str) -> None:
-    mod = importlib.import_module("smartbroker_plus_api.trading")
+    mod = importlib.import_module("smartbroker_plus_sdk.trading")
     assert hasattr(mod, symbol)
 
 
 def test_non_advertised_symbol_not_importable_from_trading() -> None:
-    mod = importlib.import_module("smartbroker_plus_api.trading")
+    mod = importlib.import_module("smartbroker_plus_sdk.trading")
     # Marketstate exists in the package but must not leak into the trading sub-namespace.
     assert not hasattr(mod, "Marketstate")
 
 
 def test_order_state_scope_re_exported_in_trading_namespace() -> None:
-    from smartbroker_plus_api import trading
+    from smartbroker_plus_sdk import trading
 
     assert trading.OrderStateScope is not None
     assert "OrderStateScope" in trading.__all__

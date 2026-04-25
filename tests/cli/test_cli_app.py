@@ -2,7 +2,7 @@
 
 from typing import Any
 
-from smartbroker_plus_api._cli._app import app
+from smartbroker_plus_sdk._cli._app import app
 
 
 def test_help_lists_all_command_groups(runner: Any) -> None:

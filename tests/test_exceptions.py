@@ -2,32 +2,32 @@
 
 import pytest
 
-from smartbroker_plus_api.exceptions import (
+from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
     AuthorizationError,
     BuyingPowerExceededError,
     InsufficientBalanceError,
 )
-from smartbroker_plus_api.exceptions import (
+from smartbroker_plus_sdk.exceptions import (
     InvalidLimitStepError,
     MinimumInvestmentNotReachedError,
     NotFoundError,
     NumbersNotAllowedError,
 )
-from smartbroker_plus_api.exceptions import (
+from smartbroker_plus_sdk.exceptions import (
     OrderRejectedError,
     PennyStockLimitRequiredError,
     RetryExhaustedError,
     ServerError,
     StopLimitTooLowError,
 )
-from smartbroker_plus_api.exceptions import (
+from smartbroker_plus_sdk.exceptions import (
     SmartbrokerApiError,
     TwoFactorError,
     ValidationError,
 )
-from smartbroker_plus_api._exceptions import map_message_key_to_exception
-from smartbroker_plus_api._models._common import ProblemDetail
+from smartbroker_plus_sdk._exceptions import map_message_key_to_exception
+from smartbroker_plus_sdk._models._common import ProblemDetail
 
 _ALL_EXCEPTION_SUBCLASSES = (
     AuthenticationError,

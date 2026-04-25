@@ -9,21 +9,21 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api import Transaction, TransactionStatus, TransactionStatusValue
-from smartbroker_plus_api.exceptions import (
+from smartbroker_plus_sdk import Transaction, TransactionStatus, TransactionStatusValue
+from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
     AuthorizationError,
     NotFoundError,
 )
-from smartbroker_plus_api._resources._transactions import (
+from smartbroker_plus_sdk._resources._transactions import (
     AsyncTransactionsResource,
     TransactionsResource,
 )
-from smartbroker_plus_api._transport._http_transport import (
+from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from smartbroker_plus_api._transport._auth_policy import (
+from smartbroker_plus_sdk._transport._auth_policy import (
     AsyncBearerOnlyPolicy,
     BearerOnlyPolicy,
 )

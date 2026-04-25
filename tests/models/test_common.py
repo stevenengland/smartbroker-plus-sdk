@@ -4,7 +4,7 @@ from enum import Enum
 
 import pytest
 
-from smartbroker_plus_api import (
+from smartbroker_plus_sdk import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,
@@ -14,7 +14,7 @@ from smartbroker_plus_api import (
     PaginationParams,
     SortDirection,
 )
-from smartbroker_plus_api import TrailingStopType, TransactionType, ValidityType
+from smartbroker_plus_sdk import TrailingStopType, TransactionType, ValidityType
 
 _ENUM_EXPECTED_VALUES = (
     pytest.param(
@@ -300,7 +300,7 @@ class TestPaginatedResponse:
 
 
 def test_order_state_scope_has_expected_members() -> None:
-    from smartbroker_plus_api._models._common import OrderStateScope
+    from smartbroker_plus_sdk._models._common import OrderStateScope
 
     assert OrderStateScope.OPEN.value == "open"
     assert OrderStateScope.EXECUTED.value == "executed"

@@ -10,10 +10,10 @@ import dataclasses
 
 import pytest
 
-from smartbroker_plus_api._resources._profile_requests import (
+from smartbroker_plus_sdk._resources._profile_requests import (
     build_get_account_numbers_request,
 )
-from smartbroker_plus_api._resources._request import ResourceRequest
+from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 
 class TestBuildGetAccountNumbersRequest:

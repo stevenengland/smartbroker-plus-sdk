@@ -6,7 +6,7 @@ from typing import cast
 
 import pytest
 
-from smartbroker_plus_api._resources._validation import (
+from smartbroker_plus_sdk._resources._validation import (
     validate_pagination,
     validate_path_segment,
 )

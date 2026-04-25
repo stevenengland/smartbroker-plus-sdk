@@ -9,24 +9,24 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_api._auth._two_factor import (
+from smartbroker_plus_sdk._auth._two_factor import (
     AsyncTwoFactorClient,
     TwoFactorClient,
 )
-from smartbroker_plus_api._transport._auth_policy import (
+from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )
-from smartbroker_plus_api._transport._http_transport import (
+from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from smartbroker_plus_api._transport._two_factor_guard import (
+from smartbroker_plus_sdk._transport._two_factor_guard import (
     AsyncTwoFactorGuardedHttpTransport,
     TwoFactorGuardedHttpTransport,
     _TWO_FA_TOKEN_HEADER,
 )
-from smartbroker_plus_api.exceptions import TwoFactorError
+from smartbroker_plus_sdk.exceptions import TwoFactorError
 from tests.transport.conftest import SampleModel, async_future
 
 _BEARER = "bearer-tok"

@@ -5,9 +5,9 @@ import webbrowser
 import pytest
 from mockito import mock, when
 
-import smartbroker_plus_api._cli._oauth_browser as browser_mod
-from smartbroker_plus_api._cli._oauth_browser import wait_for_authorization_code
-from smartbroker_plus_api._exceptions import AuthenticationError
+import smartbroker_plus_sdk._cli._oauth_browser as browser_mod
+from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
+from smartbroker_plus_sdk._exceptions import AuthenticationError
 
 
 class TestLoopbackValidation:

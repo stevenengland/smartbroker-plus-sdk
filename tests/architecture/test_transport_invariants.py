@@ -13,8 +13,8 @@ _DELETED_MODULES = [
 ]
 
 _FORBIDDEN_IMPORT_MODULES = {
-    "smartbroker_plus_api._transport._http_client",
-    "smartbroker_plus_api._transport._bearer_http_client",
+    "smartbroker_plus_sdk._transport._http_client",
+    "smartbroker_plus_sdk._transport._bearer_http_client",
 }
 
 _DELETED_CLASS_NAMES = frozenset(
@@ -51,7 +51,7 @@ def _collect_class_names(tree: ast.AST) -> list[str]:
 
 class TestDeletedFilesRemoved:
     def test_old_http_client_file_does_not_exist(self) -> None:
-        pkg = _SRC_ROOT / "smartbroker_plus_api"
+        pkg = _SRC_ROOT / "smartbroker_plus_sdk"
         for rel in _DELETED_MODULES:
             assert not (pkg / rel).exists(), f"File should have been deleted: {rel}"
 
