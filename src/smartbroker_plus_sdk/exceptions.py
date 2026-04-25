@@ -12,11 +12,13 @@ from ._exceptions import NotFoundError as NotFoundError
 from ._exceptions import NumbersNotAllowedError as NumbersNotAllowedError
 from ._exceptions import OrderRejectedError as OrderRejectedError
 from ._exceptions import PennyStockLimitRequiredError as PennyStockLimitRequiredError
+from ._exceptions import RefreshTokenExpiredError as RefreshTokenExpiredError
 from ._exceptions import RetryExhaustedError as RetryExhaustedError
 from ._exceptions import ServerError as ServerError
 from ._exceptions import SmartbrokerApiError as SmartbrokerApiError
 from ._exceptions import StopLimitTooLowError as StopLimitTooLowError
 from ._exceptions import TwoFactorError as TwoFactorError
+from ._exceptions import TwoFactorTokenExpiredError as TwoFactorTokenExpiredError
 from ._exceptions import ValidationError as ValidationError
 
 __all__ = [
@@ -35,5 +37,7 @@ __all__ = [
     "NumbersNotAllowedError",
     "ServerError",
     "TwoFactorError",
+    "RefreshTokenExpiredError",
+    "TwoFactorTokenExpiredError",
     "RetryExhaustedError",
 ]
