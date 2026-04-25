@@ -84,6 +84,14 @@ class TwoFactorError(SmartbrokerApiError):
     """Raised when the 2FA token flow fails (timeout, rejection, etc.)."""
 
 
+class RefreshTokenExpiredError(AuthenticationError):
+    """Raised when the OAuth2 refresh token has expired and cannot renew the session."""
+
+
+class TwoFactorTokenExpiredError(TwoFactorError):
+    """Raised when the 2FA token has expired before approval was received."""
+
+
 class RetryExhaustedError(SmartbrokerApiError):
     """Raised when all retry attempts have been exhausted."""
 
