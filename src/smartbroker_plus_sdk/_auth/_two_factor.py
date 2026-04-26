@@ -30,6 +30,7 @@ from smartbroker_plus_sdk._error_mapping import exception_for_response
 from smartbroker_plus_sdk._exceptions import (
     NotFoundError,
     TwoFactorError,
+    TwoFactorTokenExpiredError,
 )
 from smartbroker_plus_sdk._models._auth import ApprovalRequiredError, Token, TokenStatus
 from smartbroker_plus_sdk._resources._request import ResourceRequest
@@ -118,6 +119,8 @@ class TwoFactorClient:
         response = self._raw(
             build_get_token_status_request(self._base, token_id, bearer_token)
         )
+        if response.status_code == _HTTP_UNAUTHORIZED:
+            raise TwoFactorTokenExpiredError("2FA token expired (401 on status poll)")
         if response.is_error:
             raise exception_for_response(response)
         return TokenStatus(response.json()["status"])
@@ -335,6 +338,8 @@ class AsyncTwoFactorClient:
         resp = await self._araw(
             build_get_token_status_request(self._base, token_id, bearer_token)
         )
+        if resp.status_code == _HTTP_UNAUTHORIZED:
+            raise TwoFactorTokenExpiredError("2FA token expired (401 on status poll)")
         if resp.is_error:
             raise exception_for_response(resp)
         return TokenStatus(resp.json()["status"])

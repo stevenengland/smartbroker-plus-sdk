@@ -43,7 +43,7 @@ COST_REPORT_VIEW: ListView[CostReport] = ListView(
     standard=(
         ColumnDef(
             "Type",
-            lambda row: _EMPTY_MARKER,
+            lambda _: _EMPTY_MARKER,
         ),
     ),
     detail=_render_cost_report_detail,

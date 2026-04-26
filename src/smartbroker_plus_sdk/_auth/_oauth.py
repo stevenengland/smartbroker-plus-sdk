@@ -14,7 +14,10 @@ from typing import Optional
 
 import httpx
 
-from smartbroker_plus_sdk._exceptions import AuthenticationError
+from smartbroker_plus_sdk._exceptions import (
+    AuthenticationError,
+    RefreshTokenExpiredError,
+)
 from smartbroker_plus_sdk._models._auth import TokenResponse
 
 logger = logging.getLogger(__name__)
@@ -61,6 +64,8 @@ def _raise_for_oauth_error(response: httpx.Response) -> None:
     description = error_body.get("error_description", "")
     parts = [part for part in (error, description) if part]
     message = ": ".join(parts) if parts else f"HTTP {response.status_code}"
+    if error == "invalid_grant":
+        raise RefreshTokenExpiredError(message)
     raise AuthenticationError(message)
 
 

@@ -1,13 +1,15 @@
 """Unit tests for the _error_handler helper module."""
 
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Generator
 
 import pytest
 import typer
 
 import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
+import smartbroker_plus_sdk._cli._error_handler as error_handler_mod
 from mockito import verify as mv
 from mockito import when as mwhen
 from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
@@ -19,16 +21,11 @@ from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenC
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
-from smartbroker_plus_sdk._exceptions import (
-    AuthenticationError,
-    AuthorizationError,
-    NotFoundError,
-    RetryExhaustedError,
-    ServerError,
-    SmartbrokerApiError,
-    TwoFactorError,
-    ValidationError,
-)
+from smartbroker_plus_sdk._exceptions import AuthenticationError, AuthorizationError
+from smartbroker_plus_sdk._exceptions import NotFoundError, RefreshTokenExpiredError
+from smartbroker_plus_sdk._exceptions import RetryExhaustedError, ServerError
+from smartbroker_plus_sdk._exceptions import SmartbrokerApiError, TwoFactorError
+from smartbroker_plus_sdk._exceptions import TwoFactorTokenExpiredError, ValidationError
 
 _EXIT_CODE_CASES = [
     (AuthenticationError("bad creds"), 2),
@@ -46,7 +43,7 @@ _EXIT_CODE_CASES = [
 def _make_app_raising(exc: BaseException) -> typer.Typer:
     app = typer.Typer()
 
-    def exc_cmd(ctx: typer.Context) -> None:  # noqa: WPS441
+    def exc_cmd(_: typer.Context) -> None:  # noqa: WPS441
         raise exc
 
     app.command()(cli_error_handler(exc_cmd))
@@ -115,6 +112,85 @@ def cmd_fail_after_client(ctx: typer.Context) -> None:
 def cmd_succeed_after_client(ctx: typer.Context) -> None:
     cli_ctx: CliContext = ctx.obj
     client_factory_mod.make_client(cli_ctx)
+
+
+@contextmanager
+def _fake_tty(is_tty: bool) -> Generator[None, None, None]:
+    """Mock _stdin_is_tty() in the error_handler module to return *is_tty*."""
+    mwhen(error_handler_mod)._stdin_is_tty().thenReturn(is_tty)
+    yield
+
+
+class TestAutoReloginRetry:
+    """Tests for the single-retry auto-relogin paths in cli_error_handler."""
+
+    def _make_retry_app(
+        self,
+        first_exc: Exception,
+        second_exc: Exception | None = None,
+    ) -> typer.Typer:
+        """Build a Typer app whose command raises *first_exc* on the first call.
+
+        If *second_exc* is provided, raises it on the second call; otherwise
+        returns normally on the second call.
+        """
+        call_count = {"n": 0}
+        app = typer.Typer()
+
+        def cmd(_: typer.Context) -> None:  # noqa: WPS441
+            call_count["n"] += 1
+            if call_count["n"] == 1:
+                raise first_exc
+            if second_exc is not None:
+                raise second_exc
+
+        app.command()(cli_error_handler(cmd))
+        return app
+
+    def test_refresh_expiry_retries_and_succeeds(self, runner: Any) -> None:
+        mwhen(error_handler_mod)._reauth_oauth().thenReturn(None)
+        mwhen(client_factory_mod).get_active_session().thenReturn(None)
+        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+
+        app = self._make_retry_app(RefreshTokenExpiredError("expired"))
+        with _fake_tty(True):
+            result = runner.invoke(app, [])
+
+        assert result.exit_code == 0
+        mv(error_handler_mod, times=1)._reauth_oauth()
+
+    def test_refresh_expiry_non_tty_exits(self, runner: Any) -> None:
+        mwhen(client_factory_mod).get_active_session().thenReturn(None)
+        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+
+        app = self._make_retry_app(RefreshTokenExpiredError("expired"))
+        with _fake_tty(False):
+            result = runner.invoke(app, [])
+
+        assert result.exit_code == 2
+
+    def test_2fa_expiry_retries_and_succeeds(self, runner: Any) -> None:
+        mwhen(client_factory_mod).get_active_session().thenReturn(None)
+        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+
+        app = self._make_retry_app(TwoFactorTokenExpiredError("2fa expired"))
+        with _fake_tty(True):
+            result = runner.invoke(app, [])
+
+        assert result.exit_code == 0
+
+    def test_2fa_expiry_second_failure_exits(self, runner: Any) -> None:
+        mwhen(client_factory_mod).get_active_session().thenReturn(None)
+        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+
+        app = self._make_retry_app(
+            TwoFactorTokenExpiredError("2fa expired"),
+            TwoFactorTokenExpiredError("still expired"),
+        )
+        with _fake_tty(True):
+            result = runner.invoke(app, [])
+
+        assert result.exit_code == 6
 
 
 class TestTokenPersistAfterCommand:

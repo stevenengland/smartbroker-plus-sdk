@@ -1,22 +1,23 @@
 """CLI error handler — maps SDK exceptions to Rich error blocks and exit codes."""
 
 import functools
+import sys
 from typing import Any, Callable, TypeVar
 
 import typer
 from rich.console import Console
 
-from smartbroker_plus_sdk._cli import _client_factory as _factory
-from smartbroker_plus_sdk._exceptions import (
-    AuthenticationError,
-    AuthorizationError,
-    NotFoundError,
-    RetryExhaustedError,
-    ServerError,
-    SmartbrokerApiError,
-    TwoFactorError,
-    ValidationError,
+from smartbroker_plus_sdk._auth._oauth import (
+    generate_code_challenge,
+    generate_code_verifier,
 )
+from smartbroker_plus_sdk._cli import _client_factory as _factory
+from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
+from smartbroker_plus_sdk._exceptions import AuthenticationError, AuthorizationError
+from smartbroker_plus_sdk._exceptions import NotFoundError, RefreshTokenExpiredError
+from smartbroker_plus_sdk._exceptions import RetryExhaustedError, ServerError
+from smartbroker_plus_sdk._exceptions import SmartbrokerApiError, TwoFactorError
+from smartbroker_plus_sdk._exceptions import TwoFactorTokenExpiredError, ValidationError
 
 _err = Console(stderr=True)
 
@@ -71,6 +72,11 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
             _err.print(f"  [dim]detail:[/dim] {pd.detail}")
 
 
+def _stdin_is_tty() -> bool:
+    """Return True when stdin is a real terminal (guards interactive retries)."""
+    return sys.stdin.isatty()
+
+
 def _persist_session_if_active() -> None:
     session = _factory.get_active_session()
     if session is None:
@@ -79,6 +85,72 @@ def _persist_session_if_active() -> None:
         _factory.persist_tokens(*session)
     except Exception:
         pass
+
+
+def _reauth_oauth() -> None:
+    """Re-run the browser login flow and persist fresh tokens into the active session."""
+    session = _factory.get_active_session()
+    if session is None:
+        return
+    client, cli_ctx, account = session
+
+    verifier = generate_code_verifier()
+    challenge = generate_code_challenge(verifier)
+    state = generate_code_verifier()
+
+    auth_base = cli_ctx.auth_base_url or account.base_url
+    auth_url = (
+        f"{auth_base}/protocol/openid-connect/auth"
+        f"?response_type=code"
+        f"&client_id={account.client_id}"
+        f"&redirect_uri={cli_ctx.redirect_uri}"
+        f"&code_challenge={challenge}"
+        f"&code_challenge_method=S256"
+        f"&state={state}"
+        f"&scope=openid"
+    )
+
+    _err.print("[dim]Session expired — re-authenticating...[/dim]")
+    code = wait_for_authorization_code(
+        redirect_uri=cli_ctx.redirect_uri,
+        state=state,
+        auth_url=auth_url,
+    )
+    token_response = client.exchange_authorization_code(
+        code=code,
+        redirect_uri=cli_ctx.redirect_uri,
+        code_verifier=verifier,
+    )
+    client._oauth.seed_tokens(
+        access_token=token_response.access_token,
+        refresh_token=token_response.refresh_token or "",
+        expires_in=token_response.expires_in,
+    )
+    _factory.persist_tokens(client, cli_ctx, account)
+
+
+def _run_with_retry(
+    func: Callable[..., Any],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
+) -> Any:
+    """Run *func* once; on token-expiry, re-authenticate and retry once."""
+    expiry_error: Exception
+    try:
+        return func(*args, **kwargs)
+    except RefreshTokenExpiredError as exc:
+        expiry_error = exc
+        if not _stdin_is_tty():
+            raise
+        _reauth_oauth()
+    except TwoFactorTokenExpiredError as exc:
+        expiry_error = exc
+        if not _stdin_is_tty():
+            raise
+        _err.print("[dim]2FA token expired — re-acquiring...[/dim]")
+
+    del expiry_error
+    return func(*args, **kwargs)
 
 
 def cli_error_handler(func: _CommandFunc) -> _CommandFunc:
@@ -91,7 +163,7 @@ def cli_error_handler(func: _CommandFunc) -> _CommandFunc:
         if ctx and hasattr(ctx, "obj") and ctx.obj:
             verbose = getattr(ctx.obj, "verbose", 0)
         try:
-            return func(*args, **kwargs)
+            return _run_with_retry(func, args, kwargs)
         except KeyboardInterrupt:
             _err.print("\n[dim]Interrupted[/dim]")
             raise typer.Exit(130)

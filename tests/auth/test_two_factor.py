@@ -26,6 +26,7 @@ from smartbroker_plus_sdk.exceptions import (
     ServerError,
     SmartbrokerApiError,
     TwoFactorError,
+    TwoFactorTokenExpiredError,
 )
 
 ResultT = TypeVar("ResultT")
@@ -274,11 +275,11 @@ class TestGetTokenStatus:
     @pytest.mark.parametrize(
         ("status_code", "exc_class"),
         [
-            (401, AuthenticationError),
+            (401, TwoFactorTokenExpiredError),
             (403, AuthorizationError),
             (500, ServerError),
         ],
-        ids=["401-authn", "403-authz", "500-server"],
+        ids=["401-2fa-expired", "403-authz", "500-server"],
     )
     def test_raises_on_http_error(
         self,
@@ -290,6 +291,19 @@ class TestGetTokenStatus:
         client = _make_sync_client(http)
         with pytest.raises(exc_class):
             client.get_token_status(
+                token_id="tok-1",
+                bearer_token="access_123",
+            )
+
+    @pytest.mark.asyncio()
+    async def test_async_raises_on_http_401(self) -> None:
+        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
+        when(http).request_raw("GET", ...).thenReturn(
+            _async_future(httpx.Response(401)),
+        )
+        client = _make_async_client(http)
+        with pytest.raises(TwoFactorTokenExpiredError):
+            await client.get_token_status(
                 token_id="tok-1",
                 bearer_token="access_123",
             )
