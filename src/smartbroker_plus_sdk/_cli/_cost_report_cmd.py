@@ -13,7 +13,7 @@ from smartbroker_plus_sdk._cli._output import (
     render_list,
 )
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
-from smartbroker_plus_sdk._models._cost_report import CostReport, CostReportPosition
+from smartbroker_plus_sdk.account import CostReport, CostReportPosition
 
 cost_report_app = typer.Typer(help="Cost report commands.")
 

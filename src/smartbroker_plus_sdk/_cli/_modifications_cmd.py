@@ -17,14 +17,14 @@ from smartbroker_plus_sdk._cli._output import (
     render_list,
 )
 from smartbroker_plus_sdk._cli._payload_loader import require_payload
-from smartbroker_plus_sdk._models._modifications import (
+from smartbroker_plus_sdk.trading import (
     CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
     ModificationHistoryEntry,
     ModificationProperties,
     ModificationRequest,
+    Order,
 )
-from smartbroker_plus_sdk._models._orders import Order
 
 modifications_app = typer.Typer(help="Order modification commands.")
 

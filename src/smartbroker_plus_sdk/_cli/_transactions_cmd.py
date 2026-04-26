@@ -12,7 +12,7 @@ from smartbroker_plus_sdk._cli._output import (
     render_detail,
     render_list,
 )
-from smartbroker_plus_sdk._models._transactions import Transaction, TransactionStatus
+from smartbroker_plus_sdk import Transaction, TransactionStatus
 
 transactions_app = typer.Typer(help="Transaction commands.")
 

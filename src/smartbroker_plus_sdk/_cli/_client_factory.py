@@ -6,7 +6,7 @@ from typing import Optional
 
 import httpx
 
-from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
+from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk._cli._account_resolver import (
     ResolvedAccount,
     build_file_cache,

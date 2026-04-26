@@ -15,9 +15,12 @@ from smartbroker_plus_sdk._cli._output import (
     render_list,
 )
 from smartbroker_plus_sdk._exceptions import NotFoundError
-from smartbroker_plus_sdk._models._common import OrderDirectionFilter, OrderStateScope
-from smartbroker_plus_sdk._models._orders import Order
-from smartbroker_plus_sdk._resources._orders_requests import OrderListFilters
+from smartbroker_plus_sdk.trading import (
+    Order,
+    OrderDirectionFilter,
+    OrderListFilters,
+    OrderStateScope,
+)
 
 orders_app = typer.Typer(help="Order management commands.")
 

@@ -6,12 +6,11 @@ import typer
 from rich.console import Console
 from rich.table import Table
 
-from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
+from smartbroker_plus_sdk import ActiveAccount, CachedToken
 from smartbroker_plus_sdk._auth._oauth import (
     generate_code_challenge,
     generate_code_verifier,
 )
-from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
 from smartbroker_plus_sdk._cli._account_resolver import (
     ResolvedAccount,
     build_active_store,
