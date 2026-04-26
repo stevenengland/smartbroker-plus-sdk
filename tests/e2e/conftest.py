@@ -1,8 +1,23 @@
 """E2E test infrastructure.
 
-This conftest provides fixtures for end-to-end tests using testcontainers.
-Tests in this directory are only collected when E2E_COLLECT=1 is set
-(see tests/conftest.py for the collection guard).
+Fixture map (read this before adding a new e2e test):
+
+* ``wiremock_container`` — session-scoped DockerContainer running
+  WireMock, started once per test session.
+* ``wiremock_base_url`` — function-scoped HTTP base URL of the running
+  container with all stub mappings reset between tests.
+* ``seeded_wiremock`` — same URL, with the default Smartbroker+ stubs
+  (``stub_portfolios`` + ``stub_calculate_basic_order``) loaded.
+* ``cli_runner`` — function-scoped callable returning
+  ``subprocess.CompletedProcess``. Spawns the installed ``sbplus``
+  console script with a pre-seeded token cache and the env vars the
+  CLI needs to point at WireMock. The deliberately wider boundary
+  (real packaging + entrypoint shim + env-var plumbing) is the reason
+  the e2e ring uses subprocess instead of Typer's ``CliRunner``; for
+  the in-process Typer boundary see ``tests/cli/``.
+
+Tests in this directory are only collected when ``E2E_COLLECT=1`` is
+set (see ``tests/conftest.py`` for the collection guard).
 
 Usage:
     python ./tools/tests.py --short --e2e
@@ -22,7 +37,7 @@ from testcontainers.core.container import DockerContainer
 from testcontainers.core.waiting_utils import wait_for_logs
 
 from tests.e2e._stubs import stub_calculate_basic_order, stub_portfolios
-from tests.e2e._support import _FAKE_CLIENT_ID, seed_token_cache
+from tests.e2e._support import FAKE_CLIENT_ID, seed_token_cache
 
 WIREMOCK_IMAGE = "wiremock/wiremock:3.13.0"
 WIREMOCK_PORT = 8080
@@ -42,10 +57,21 @@ def _ensure_proxy_bypass() -> None:
         os.environ.pop(name, None)
     # Ryuk reaper requires a secondary TCP port that is often blocked inside
     # devcontainers; disable it so testcontainers can start containers at all.
+    # Trade-off: a hard pytest crash leaks the WireMock container until the
+    # next session-scoped fixture cleanup or a manual `docker container prune`.
+    # Acceptable in CI (ephemeral runners) and devcontainers (developer-driven
+    # cleanup); revisit if the suite ever runs on a long-lived shared host.
     os.environ.setdefault("TESTCONTAINERS_RYUK_DISABLED", "true")
 
 
 def _container_ip(container: DockerContainer) -> str:
+    # We deliberately bypass testcontainers' ``get_container_host_ip()`` /
+    # ``get_exposed_port()`` API. Inside this devcontainer the container is
+    # not reachable on the host bridge mapping; the standard helpers hand back
+    # 0.0.0.0 / a host-only port that the test process cannot connect to. The
+    # internal Docker network IP works because we share the same docker
+    # daemon. Do not "simplify" this back to the standard testcontainers API
+    # without re-running the e2e suite inside the devcontainer first.
     cid = str(container.get_wrapped_container().id)
     out = subprocess.run(
         [
@@ -123,7 +149,7 @@ def cli_runner(
             env.pop(proxy_var, None)
         env["NO_COLOR"] = "1"
         env["SMARTBROKER_BASE_URL"] = seeded_wiremock
-        env["SMARTBROKER_CLIENT_ID"] = _FAKE_CLIENT_ID
+        env["SMARTBROKER_CLIENT_ID"] = FAKE_CLIENT_ID
         env["SMARTBROKER_CLIENT_SECRET"] = "e2e-secret"
         env["SMARTBROKER_API_KEY"] = "e2e-api-key"
         env["SMARTBROKER_CACHE_DIR"] = str(tmp_path)

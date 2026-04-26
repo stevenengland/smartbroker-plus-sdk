@@ -1,4 +1,13 @@
-"""WireMock stub-mapping helpers for Smartbroker+ E2E tests."""
+"""WireMock stub-mapping helpers for Smartbroker+ E2E tests.
+
+Each helper is a plain function that POSTs a single mapping definition
+to the WireMock admin API on a running container. One helper per request
+shape — keep them small and explicit so a new e2e test can compose its
+own scenario without inheriting unrelated stubs.
+
+Mappings are reset between tests by the ``wiremock_base_url`` fixture
+in ``tests/e2e/conftest.py``; helpers do not need to clean up.
+"""
 
 from __future__ import annotations
 
@@ -28,6 +37,30 @@ def stub_portfolios(base_url: str) -> None:
                     "securityAccounts": [],
                 }
             ],
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
+
+
+def stub_invalid_grant_on_refresh(base_url: str) -> None:
+    """Register POST /protocol/openid-connect/token with an invalid_grant error.
+
+    Mirrors a Keycloak refresh-token rejection. The CLI maps this to
+    ``RefreshTokenExpiredError``, which the auto-relogin retry path then
+    handles (or, in non-TTY mode, surfaces as an authentication exit).
+    """
+    mapping = {
+        "request": {
+            "method": "POST",
+            "urlPath": "/protocol/openid-connect/token",
+        },
+        "response": {
+            "status": 400,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": {
+                "error": "invalid_grant",
+                "error_description": "Refresh token expired",
+            },
         },
     }
     httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)

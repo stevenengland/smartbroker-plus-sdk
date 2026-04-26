@@ -1,6 +1,7 @@
 """CLI error handler — maps SDK exceptions to Rich error blocks and exit codes."""
 
 import functools
+import logging
 import sys
 from typing import Any, Callable, TypeVar
 
@@ -8,6 +9,7 @@ import typer
 from rich.console import Console
 
 from smartbroker_plus_sdk._auth._oauth import (
+    build_authorize_url,
     generate_code_challenge,
     generate_code_verifier,
 )
@@ -20,6 +22,7 @@ from smartbroker_plus_sdk._exceptions import SmartbrokerApiError, TwoFactorError
 from smartbroker_plus_sdk._exceptions import TwoFactorTokenExpiredError, ValidationError
 
 _err = Console(stderr=True)
+logger = logging.getLogger(__name__)
 
 _CommandFunc = TypeVar("_CommandFunc", bound=Callable[..., Any])
 
@@ -99,17 +102,15 @@ def _reauth_oauth() -> None:
     state = generate_code_verifier()
 
     auth_base = cli_ctx.auth_base_url or account.base_url
-    auth_url = (
-        f"{auth_base}/protocol/openid-connect/auth"
-        f"?response_type=code"
-        f"&client_id={account.client_id}"
-        f"&redirect_uri={cli_ctx.redirect_uri}"
-        f"&code_challenge={challenge}"
-        f"&code_challenge_method=S256"
-        f"&state={state}"
-        f"&scope=openid"
+    auth_url = build_authorize_url(
+        auth_base=auth_base,
+        client_id=account.client_id,
+        redirect_uri=cli_ctx.redirect_uri,
+        code_challenge=challenge,
+        state=state,
     )
 
+    logger.info("auto-relogin: refresh token expired, re-running browser flow")
     _err.print("[dim]Session expired — re-authenticating...[/dim]")
     code = wait_for_authorization_code(
         redirect_uri=cli_ctx.redirect_uri,
@@ -121,7 +122,7 @@ def _reauth_oauth() -> None:
         redirect_uri=cli_ctx.redirect_uri,
         code_verifier=verifier,
     )
-    client._oauth.seed_tokens(
+    client.set_credentials(
         access_token=token_response.access_token,
         refresh_token=token_response.refresh_token or "",
         expires_in=token_response.expires_in,
@@ -135,21 +136,18 @@ def _run_with_retry(
     kwargs: dict[str, Any],
 ) -> Any:
     """Run *func* once; on token-expiry, re-authenticate and retry once."""
-    expiry_error: Exception
     try:
         return func(*args, **kwargs)
-    except RefreshTokenExpiredError as exc:
-        expiry_error = exc
+    except RefreshTokenExpiredError:
         if not _stdin_is_tty():
             raise
         _reauth_oauth()
-    except TwoFactorTokenExpiredError as exc:
-        expiry_error = exc
+    except TwoFactorTokenExpiredError:
         if not _stdin_is_tty():
             raise
+        logger.info("auto-relogin: 2fa token expired, retrying once")
         _err.print("[dim]2FA token expired — re-acquiring...[/dim]")
 
-    del expiry_error
     return func(*args, **kwargs)
 
 

@@ -8,6 +8,7 @@ from rich.table import Table
 
 from smartbroker_plus_sdk import ActiveAccount, CachedToken
 from smartbroker_plus_sdk._auth._oauth import (
+    build_authorize_url,
     generate_code_challenge,
     generate_code_verifier,
 )
@@ -48,15 +49,12 @@ def login(ctx: typer.Context) -> None:
     state = generate_code_verifier()
 
     auth_base = cli_ctx.auth_base_url or base_url
-    auth_url = (
-        f"{auth_base}/protocol/openid-connect/auth"
-        f"?response_type=code"
-        f"&client_id={client_id}"
-        f"&redirect_uri={cli_ctx.redirect_uri}"
-        f"&code_challenge={challenge}"
-        f"&code_challenge_method=S256"
-        f"&state={state}"
-        f"&scope=openid"
+    auth_url = build_authorize_url(
+        auth_base=auth_base,
+        client_id=client_id,
+        redirect_uri=cli_ctx.redirect_uri,
+        code_challenge=challenge,
+        state=state,
     )
 
     _err.print("[dim]Opening browser for authentication...[/dim]")

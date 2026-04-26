@@ -52,6 +52,38 @@ def generate_code_challenge(code_verifier: str) -> str:
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
+def build_authorize_url(
+    auth_base: str,
+    client_id: str,
+    redirect_uri: str,
+    code_challenge: str,
+    state: str,
+) -> str:
+    """Build an OAuth2 Authorization Code + PKCE authorize URL.
+
+    Args:
+        auth_base: Realm base URL (without the ``/protocol/...`` suffix).
+        client_id: OAuth2 client identifier.
+        redirect_uri: Redirect URI registered with the authorization server.
+        code_challenge: PKCE S256 code challenge (see
+            :func:`generate_code_challenge`).
+        state: Anti-CSRF nonce echoed back on the callback.
+
+    Returns:
+        Fully composed ``GET`` URL ready to open in a browser.
+    """
+    return (
+        f"{auth_base}/protocol/openid-connect/auth"
+        f"?response_type=code"
+        f"&client_id={client_id}"
+        f"&redirect_uri={redirect_uri}"
+        f"&code_challenge={code_challenge}"
+        f"&code_challenge_method=S256"
+        f"&state={state}"
+        f"&scope=openid"
+    )
+
+
 def _raise_for_oauth_error(response: httpx.Response) -> None:
     """Translate an OAuth error response into an AuthenticationError."""
     try:

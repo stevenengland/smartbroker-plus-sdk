@@ -253,6 +253,30 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         """
         self._oauth.logout()
 
+    def set_credentials(
+        self,
+        access_token: str,
+        refresh_token: str,
+        expires_in: float,
+    ) -> None:
+        """Seed in-memory OAuth credentials from an external source.
+
+        Use this to inject tokens obtained out-of-band (cached on disk,
+        passed in by an embedding application, or returned from a
+        higher-level browser flow) without going through
+        :meth:`exchange_authorization_code`.
+
+        Args:
+            access_token: The access token string.
+            refresh_token: The refresh token string.
+            expires_in: Seconds until the access token expires.
+        """
+        self._oauth.seed_tokens(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_in=expires_in,
+        )
+
 
 class _AsyncClientResourcesMixin:  # noqa: WPS214
     """Groups all async resource accessor properties for the async client."""
@@ -445,3 +469,26 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             AuthenticationError: If no tokens are stored or logout fails.
         """
         await self._oauth.logout()
+
+    def set_credentials(
+        self,
+        access_token: str,
+        refresh_token: str,
+        expires_in: float,
+    ) -> None:
+        """Seed in-memory OAuth credentials from an external source.
+
+        Async counterpart to :meth:`SmartbrokerClient.set_credentials`.
+        Token-state mutation itself is synchronous; the async client
+        exposes the same seam for symmetry with the rest of the API.
+
+        Args:
+            access_token: The access token string.
+            refresh_token: The refresh token string.
+            expires_in: Seconds until the access token expires.
+        """
+        self._oauth.seed_tokens(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_in=expires_in,
+        )

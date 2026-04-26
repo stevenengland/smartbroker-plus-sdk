@@ -67,7 +67,7 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
         httpx_client=httpx_client,
     )
     remaining = cached.expires_at - time.time()
-    client._oauth.seed_tokens(
+    client.set_credentials(
         access_token=cached.access_token,
         refresh_token=cached.refresh_token,
         expires_in=max(remaining, 0),

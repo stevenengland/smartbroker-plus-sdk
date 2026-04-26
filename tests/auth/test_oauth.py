@@ -12,7 +12,10 @@ from mockito import mock, verify, when
 
 from smartbroker_plus_sdk._auth._oauth import AsyncOAuthClient, OAuthClient
 from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier
-from smartbroker_plus_sdk.exceptions import AuthenticationError
+from smartbroker_plus_sdk.exceptions import (
+    AuthenticationError,
+    RefreshTokenExpiredError,
+)
 from .conftest import (
     async_future,
     authenticated_async_client,
@@ -268,8 +271,26 @@ class TestOAuthRefreshToken:
             httpx.Response(400, json=error_json),
         )
 
-        with pytest.raises(AuthenticationError, match="invalid_grant"):
+        with pytest.raises(RefreshTokenExpiredError, match="invalid_grant"):
             oauth.refresh_access_token()
+
+    @pytest.mark.asyncio()
+    async def test_async_refresh_raises_refresh_token_expired_on_invalid_grant(
+        self,
+    ) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw_client)
+
+        error_json = {
+            "error": "invalid_grant",
+            "error_description": "Token expired",
+        }
+        when(raw_client).post(...).thenReturn(
+            async_future(httpx.Response(400, json=error_json)),
+        )
+
+        with pytest.raises(RefreshTokenExpiredError, match="invalid_grant"):
+            await oauth.refresh_access_token()
 
 
 # ── Sync: Auto-refresh ──

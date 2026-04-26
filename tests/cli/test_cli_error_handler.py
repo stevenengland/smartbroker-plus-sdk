@@ -3,24 +3,34 @@
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Generator
+from typing import Any, Generator, cast
 
 import pytest
 import typer
+from mockito import mock
+from mockito import verify as mv
+from mockito import when as mwhen
 
 import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
 import smartbroker_plus_sdk._cli._error_handler as error_handler_mod
-from mockito import verify as mv
-from mockito import when as mwhen
+from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
 from smartbroker_plus_sdk._auth._active_account._active_account_store import (
     ActiveAccountStore,
 )
+from smartbroker_plus_sdk._auth._oauth import build_authorize_url
 from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
 from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
+from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
+from smartbroker_plus_sdk._cli._account_resolver import ResolvedAccount
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
+from smartbroker_plus_sdk._models._auth import TokenResponse
+from smartbroker_plus_sdk._transport._http_transport import HttpTransport
+from smartbroker_plus_sdk._transport._two_factor_guard import (
+    TwoFactorGuardedHttpTransport,
+)
 from smartbroker_plus_sdk._exceptions import AuthenticationError, AuthorizationError
 from smartbroker_plus_sdk._exceptions import NotFoundError, RefreshTokenExpiredError
 from smartbroker_plus_sdk._exceptions import RetryExhaustedError, ServerError
@@ -191,6 +201,194 @@ class TestAutoReloginRetry:
             result = runner.invoke(app, [])
 
         assert result.exit_code == 6
+
+
+# --- _reauth_oauth + 2FA retry contract ---
+
+_reauth_auth_base = "http://api.example.com"
+_reauth_redirect = "http://127.0.0.1:8765/cb"
+_reauth_client_id = "reauth-client"
+_reauth_verifier = "verifier_fixed_value"
+_reauth_state = "state_fixed_value"
+_reauth_challenge = "challenge_fixed_value"
+_reauth_code = "auth_code_returned"
+
+
+def _make_reauth_session() -> tuple[Any, CliContext, ResolvedAccount]:
+    client = mock(SmartbrokerClient)
+    cli_ctx = CliContext(
+        base_url=_reauth_auth_base,
+        auth_base_url=_reauth_auth_base,
+        client_id=_reauth_client_id,
+        redirect_uri=_reauth_redirect,
+        cache_dir="",
+        output_format=OutputFormat.TABLE,
+    )
+    account = ResolvedAccount(
+        base_url=_reauth_auth_base,
+        client_id=_reauth_client_id,
+    )
+    return client, cli_ctx, account
+
+
+def _patch_pkce() -> None:
+    mwhen(error_handler_mod).generate_code_verifier().thenReturn(
+        _reauth_verifier,
+    ).thenReturn(_reauth_state)
+    mwhen(error_handler_mod).generate_code_challenge(_reauth_verifier).thenReturn(
+        _reauth_challenge,
+    )
+
+
+def _make_token_response() -> TokenResponse:
+    return TokenResponse(
+        access_token="ACC",
+        refresh_token="REF",
+        expires_in=900,
+        token_type="Bearer",
+    )
+
+
+class TestReauthOauth:
+    """Direct unit coverage for ``_reauth_oauth`` (the load-bearing slice-c path)."""
+
+    def test_returns_silently_when_no_active_session(self) -> None:
+        mwhen(client_factory_mod).get_active_session().thenReturn(None)
+        error_handler_mod._reauth_oauth()  # must not raise
+
+    def test_drives_browser_exchange_set_credentials_and_persist(self) -> None:
+        client, cli_ctx, account = _make_reauth_session()
+        mwhen(client_factory_mod).get_active_session().thenReturn(
+            (client, cli_ctx, account),
+        )
+        _patch_pkce()
+        expected_url = build_authorize_url(
+            auth_base=_reauth_auth_base,
+            client_id=_reauth_client_id,
+            redirect_uri=_reauth_redirect,
+            code_challenge=_reauth_challenge,
+            state=_reauth_state,
+        )
+        mwhen(error_handler_mod).wait_for_authorization_code(
+            redirect_uri=_reauth_redirect,
+            state=_reauth_state,
+            auth_url=expected_url,
+        ).thenReturn(_reauth_code)
+        mwhen(client).exchange_authorization_code(
+            code=_reauth_code,
+            redirect_uri=_reauth_redirect,
+            code_verifier=_reauth_verifier,
+        ).thenReturn(_make_token_response())
+        mwhen(client).set_credentials(
+            access_token="ACC",
+            refresh_token="REF",
+            expires_in=900,
+        ).thenReturn(None)
+        mwhen(client_factory_mod).persist_tokens(client, cli_ctx, account).thenReturn(
+            None
+        )
+
+        error_handler_mod._reauth_oauth()
+
+        mv(client, times=1).exchange_authorization_code(
+            code=_reauth_code,
+            redirect_uri=_reauth_redirect,
+            code_verifier=_reauth_verifier,
+        )
+        mv(client, times=1).set_credentials(
+            access_token="ACC",
+            refresh_token="REF",
+            expires_in=900,
+        )
+        mv(client_factory_mod, times=1).persist_tokens(client, cli_ctx, account)
+
+    def test_falls_back_to_account_base_url_when_auth_base_unset(self) -> None:
+        client, _unused, account = _make_reauth_session()
+        cli_ctx = CliContext(
+            base_url=_reauth_auth_base,
+            auth_base_url="",
+            client_id=_reauth_client_id,
+            redirect_uri=_reauth_redirect,
+            cache_dir="",
+            output_format=OutputFormat.TABLE,
+        )
+        mwhen(client_factory_mod).get_active_session().thenReturn(
+            (client, cli_ctx, account),
+        )
+        _patch_pkce()
+        expected_url = build_authorize_url(
+            auth_base=account.base_url,
+            client_id=account.client_id,
+            redirect_uri=_reauth_redirect,
+            code_challenge=_reauth_challenge,
+            state=_reauth_state,
+        )
+        mwhen(error_handler_mod).wait_for_authorization_code(
+            redirect_uri=_reauth_redirect,
+            state=_reauth_state,
+            auth_url=expected_url,
+        ).thenReturn(_reauth_code)
+        mwhen(client).exchange_authorization_code(...).thenReturn(
+            _make_token_response()
+        )
+        mwhen(client).set_credentials(...).thenReturn(None)
+        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+
+        error_handler_mod._reauth_oauth()
+
+        mv(error_handler_mod, times=1).wait_for_authorization_code(
+            redirect_uri=_reauth_redirect,
+            state=_reauth_state,
+            auth_url=expected_url,
+        )
+
+
+def _make_2fa_retry_app(guard: TwoFactorGuardedHttpTransport) -> typer.Typer:
+    app = typer.Typer()
+
+    def cmd(_: typer.Context) -> None:  # noqa: WPS441
+        guard.request_void("DELETE", "/v1/x")
+
+    app.command()(cli_error_handler(cmd))
+    return app
+
+
+class TestRetryReacquires2faToken:
+    """End-to-end contract test for the 2FA branch of ``_run_with_retry``.
+
+    Slice (c)'s 2FA branch deliberately re-runs ``func`` without an explicit
+    2FA refresh call, on the assumption that the wrapped function will
+    naturally re-acquire a 2FA token through a guarded transport. This test
+    pins that contract using a real ``TwoFactorGuardedHttpTransport``: a
+    fresh ``acquire_approved_token`` must fire on the retry call.
+    """
+
+    def test_guard_acquires_new_2fa_token_on_each_retry_call(
+        self,
+        runner: Any,
+    ) -> None:
+        http = cast(HttpTransport, mock(HttpTransport))
+        two_fa = mock(TwoFactorClient)
+        mwhen(two_fa).acquire_approved_token("bearer-tok", ...).thenReturn(
+            "tok-1",
+        ).thenReturn("tok-2")
+        mwhen(http).request_void(...).thenRaise(
+            TwoFactorTokenExpiredError("expired"),
+        ).thenReturn(None)
+        mwhen(client_factory_mod).get_active_session().thenReturn(None)
+        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+
+        guard = TwoFactorGuardedHttpTransport(
+            http=http,
+            two_factor=two_fa,
+            bearer_source=lambda: "bearer-tok",
+        )
+
+        with _fake_tty(True):
+            result = runner.invoke(_make_2fa_retry_app(guard), [])
+
+        assert result.exit_code == 0
+        mv(two_fa, times=2).acquire_approved_token("bearer-tok", ...)
 
 
 class TestTokenPersistAfterCommand:
