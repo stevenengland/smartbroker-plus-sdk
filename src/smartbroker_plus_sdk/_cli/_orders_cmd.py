@@ -1,4 +1,4 @@
-"""Orders CLI subcommands — list and get."""
+"""Orders CLI subcommands — list, get, and calculate."""
 
 from typing import Optional
 
@@ -12,14 +12,19 @@ from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
     render_detail,
+    render_json,
     render_list,
 )
 from smartbroker_plus_sdk._exceptions import NotFoundError
 from smartbroker_plus_sdk.trading import (
     Order,
+    OrderDirection,
     OrderDirectionFilter,
     OrderListFilters,
+    OrderModel,
+    OrderRequest,
     OrderStateScope,
+    ValidityType,
 )
 
 orders_app = typer.Typer(help="Order management commands.")
@@ -117,3 +122,46 @@ def show_order(
     if order is None:
         raise NotFoundError(f"Order {order_id} not found")
     render_detail(cli_ctx, order, view=ORDER_VIEW)
+
+
+@orders_app.command(name="calculate")
+@cli_error_handler
+def calculate_order(
+    ctx: typer.Context,
+    portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
+    isin: str = typer.Option(..., "--isin", help="Instrument ISIN."),
+    exchange: str = typer.Option(..., "--exchange", help="Exchange short code."),
+    direction: str = typer.Option(..., "--direction", help="BUY or SELL."),
+    units: float = typer.Option(..., "--units", help="Number of units."),
+    model: OrderModel = typer.Option(
+        OrderModel.MARKET,
+        "--model",
+        case_sensitive=False,
+        help="Order model (MARKET, LIMIT, …).",
+    ),
+    validity_type: ValidityType = typer.Option(
+        ValidityType.GOOD_FOR_THE_DAY,
+        "--validity-type",
+        case_sensitive=False,
+        help="Order validity type.",
+    ),
+    limit: Optional[float] = typer.Option(None, "--limit", help="Limit price."),
+    stop_limit: Optional[float] = typer.Option(
+        None, "--stop-limit", help="Stop-limit price."
+    ),
+) -> None:
+    """Preview order fees and buying power before placing."""
+    cli_ctx: CliContext = ctx.obj
+    client = make_client(cli_ctx)
+    request = OrderRequest(
+        direction=OrderDirection(direction.upper()),
+        isin=isin,
+        exchange=exchange,
+        model=model,
+        units=units,
+        validity_type=validity_type,
+        limit=limit,
+        stop_limit=stop_limit,
+    )
+    calculation = client.orders.calculate(portfolio, request)
+    render_json(calculation)
