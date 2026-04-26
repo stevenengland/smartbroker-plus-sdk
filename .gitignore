@@ -18,3 +18,4 @@ docker/*.tar.gz
 .env
 .coverage
 coverage.xml
+AGENTS_PRIVATE_INSTRUCTIONS.md
