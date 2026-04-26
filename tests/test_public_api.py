@@ -9,7 +9,15 @@ EXPECTED_SYMBOLS = frozenset(
         # Clients
         "SmartbrokerClient",
         "AsyncSmartbrokerClient",
-        # OAuth helpers
+        # Auth helpers
+        "CachedToken",
+        "FileTokenCache",
+        "ActiveAccount",
+        "ActiveAccountStore",
+        "resolve_cache_dir",
+        "OAuthClient",
+        "AsyncOAuthClient",
+        # OAuth PKCE helpers
         "generate_code_verifier",
         "generate_code_challenge",
         # Exceptions
@@ -28,6 +36,8 @@ EXPECTED_SYMBOLS = frozenset(
         "NumbersNotAllowedError",
         "ServerError",
         "TwoFactorError",
+        "RefreshTokenExpiredError",
+        "TwoFactorTokenExpiredError",
         "RetryExhaustedError",
         # Enums — common
         "OrderDirection",
@@ -191,6 +201,8 @@ def test_exceptions_module_all_matches_expected() -> None:
             "BuyingPowerExceededError",
             "ServerError",
             "TwoFactorError",
+            "RefreshTokenExpiredError",
+            "TwoFactorTokenExpiredError",
             "RetryExhaustedError",
             "InvalidLimitStepError",
             "StopLimitTooLowError",

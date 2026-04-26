@@ -1,7 +1,16 @@
 from ._client import AsyncSmartbrokerClient as AsyncSmartbrokerClient
 from ._client import SmartbrokerClient as SmartbrokerClient
+from ._auth._active_account._active_account import ActiveAccount as ActiveAccount
+from ._auth._active_account._active_account_store import (
+    ActiveAccountStore as ActiveAccountStore,
+)
+from ._auth._oauth import AsyncOAuthClient as AsyncOAuthClient
 from ._auth._oauth import generate_code_challenge as generate_code_challenge
 from ._auth._oauth import generate_code_verifier as generate_code_verifier
+from ._auth._oauth import OAuthClient as OAuthClient
+from ._auth._token_cache._cached_token import CachedToken as CachedToken
+from ._auth._token_cache._file_token_cache import FileTokenCache as FileTokenCache
+from ._auth._token_cache._path_resolver import resolve_cache_dir as resolve_cache_dir
 from ._exceptions import AuthenticationError as AuthenticationError
 from ._exceptions import AuthorizationError as AuthorizationError
 from ._exceptions import BuyingPowerExceededError as BuyingPowerExceededError
@@ -14,11 +23,13 @@ from ._exceptions import NotFoundError as NotFoundError
 from ._exceptions import NumbersNotAllowedError as NumbersNotAllowedError
 from ._exceptions import OrderRejectedError as OrderRejectedError
 from ._exceptions import PennyStockLimitRequiredError as PennyStockLimitRequiredError
+from ._exceptions import RefreshTokenExpiredError as RefreshTokenExpiredError
 from ._exceptions import RetryExhaustedError as RetryExhaustedError
 from ._exceptions import ServerError as ServerError
 from ._exceptions import SmartbrokerApiError as SmartbrokerApiError
 from ._exceptions import StopLimitTooLowError as StopLimitTooLowError
 from ._exceptions import TwoFactorError as TwoFactorError
+from ._exceptions import TwoFactorTokenExpiredError as TwoFactorTokenExpiredError
 from ._exceptions import ValidationError as ValidationError
 from ._models._auth import ApprovalRequiredError as ApprovalRequiredError
 from ._models._auth import Token as Token
@@ -109,7 +120,15 @@ __all__ = [
     # Clients
     "SmartbrokerClient",
     "AsyncSmartbrokerClient",
-    # OAuth helpers
+    # Auth helpers
+    "CachedToken",
+    "FileTokenCache",
+    "ActiveAccount",
+    "ActiveAccountStore",
+    "resolve_cache_dir",
+    "OAuthClient",
+    "AsyncOAuthClient",
+    # OAuth PKCE helpers
     "generate_code_verifier",
     "generate_code_challenge",
     # Exceptions
@@ -128,6 +147,8 @@ __all__ = [
     "NumbersNotAllowedError",
     "ServerError",
     "TwoFactorError",
+    "RefreshTokenExpiredError",
+    "TwoFactorTokenExpiredError",
     "RetryExhaustedError",
     # Enums — common
     "OrderDirection",

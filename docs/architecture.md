@@ -8,11 +8,11 @@ Compact module map for orientation. Deep details live in code and docstrings.
 
 | Module | Responsibility | Key exports |
 |---|---|---|
-| `smartbroker_plus_sdk` | Package root; re-exports public clients and errors | `SmartbrokerClient`, `AsyncSmartbrokerClient` |
-| `smartbroker_plus_sdk.trading` | Type-only slice: orders, modifications, positions | `Order`, `Orders`, `OrderRequest`, models and enums |
+| `smartbroker_plus_sdk` | Package root; re-exports public clients, errors, and auth helpers | `SmartbrokerClient`, `AsyncSmartbrokerClient`, `OAuthClient`, `AsyncOAuthClient`, `CachedToken`, `FileTokenCache`, `ActiveAccount`, `ActiveAccountStore`, `resolve_cache_dir` |
+| `smartbroker_plus_sdk.trading` | Type-only slice: orders, modifications, positions | `Order`, `Orders`, `OrderRequest`, `OrderListFilters`, `PositionListFilters`, models and enums |
 | `smartbroker_plus_sdk.market` | Type-only slice: market state and tradeability | `Marketstate`, `Tradeability`, models |
 | `smartbroker_plus_sdk.account` | Type-only slice: portfolios, cost reports, transactions, profile | `Portfolio`, `CostReport`, `AccountTransactions`, models |
-| `smartbroker_plus_sdk.exceptions` | Public error hierarchy | `SmartbrokerApiError` and subclasses |
+| `smartbroker_plus_sdk.exceptions` | Public error hierarchy | `SmartbrokerApiError` and subclasses, including `RefreshTokenExpiredError`, `TwoFactorTokenExpiredError` |
 
 Everything else (leading underscore) is **internal** and may change without
 notice — do not import from tests outside their own module, examples, or docs.
