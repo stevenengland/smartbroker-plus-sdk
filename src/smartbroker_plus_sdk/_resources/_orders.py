@@ -35,7 +35,6 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
     TwoFactorGuardedHttpTransport,
 )
 
-
 logger = logging.getLogger(__name__)
 
 

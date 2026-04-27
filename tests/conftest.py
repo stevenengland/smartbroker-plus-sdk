@@ -4,11 +4,14 @@ from collections.abc import Generator
 import pytest
 from mockito import unstub as mockito_unstub
 
-# ── E2E collection guard ──
-# When E2E_COLLECT is not set, ignore the e2e/ directory so pytest
-# does not try to import testcontainers at collection time.
+# ── collection guards ──
+_collect_ignore: list[str] = []
 if not os.environ.get("E2E_COLLECT"):
-    collect_ignore_glob = ["e2e/*"]
+    _collect_ignore.append("e2e/*")
+if not os.environ.get("SANDBOX_COLLECT"):
+    _collect_ignore.append("sandbox/*")
+if _collect_ignore:
+    collect_ignore_glob = _collect_ignore
 
 
 @pytest.fixture(autouse=True)
@@ -26,3 +29,13 @@ def clean_e2e_env() -> Generator[None, None, None]:
     os.environ.pop("E2E_COLLECT", None)
     if old is not None:
         os.environ["E2E_COLLECT"] = old
+
+
+@pytest.fixture(autouse=True)
+def clean_sandbox_env() -> Generator[None, None, None]:
+    """Ensure SANDBOX_COLLECT is cleared before/after each test."""
+    old = os.environ.pop("SANDBOX_COLLECT", None)
+    yield
+    os.environ.pop("SANDBOX_COLLECT", None)
+    if old is not None:
+        os.environ["SANDBOX_COLLECT"] = old

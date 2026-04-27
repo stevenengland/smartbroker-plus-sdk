@@ -56,7 +56,6 @@ from smartbroker_plus_sdk._resources._transactions import (
     TransactionsResource,
 )
 
-
 _DEFAULT_TOKEN_SERVICE_BASE = "/token-service/api/v1"
 
 

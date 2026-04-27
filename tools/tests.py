@@ -9,6 +9,10 @@ Flags (parsed and stripped from argv before pytest sees it):
 ``--all``
     Run unit + e2e tests in one pass (coverage stays on unless
     ``--no-cov`` is also passed). Mutually exclusive with ``--e2e``.
+``--sandbox[=TIER]``
+    Run only ``sandbox_<TIER>``-marked tests (coverage forced off).
+    TIER ∈ {reachability, readonly, mutating}. Bare ``--sandbox``
+    aliases ``--sandbox=readonly``.
 ``--no-cov``
     Disable coverage collection.
 
@@ -50,12 +54,26 @@ import sys
 
 from strip_ansi import strip_ansi
 
+_COLLECT_ENABLED = "1"
+
 
 def _extract_no_cov(argv: list[str]) -> bool:
     if "--no-cov" in argv:
         argv.remove("--no-cov")
         return True
     return False
+
+
+def _extract_sandbox(argv: list[str]) -> str | None:
+    for idx, arg in enumerate(argv):
+        if arg == "--sandbox":
+            argv.pop(idx)
+            return "readonly"
+        if arg.startswith("--sandbox="):
+            tier = arg[len("--sandbox=") :]
+            argv.pop(idx)
+            return tier if tier else "readonly"
+    return None
 
 
 def _looks_like_target(arg: str) -> bool:
@@ -93,17 +111,22 @@ def _build_marker_args(argv: list[str], has_targets: bool = False) -> list[str]:
         sys.exit(2)
     if want_all:
         argv.remove("--all")
-        os.environ["E2E_COLLECT"] = "1"
+        os.environ["E2E_COLLECT"] = _COLLECT_ENABLED
         extra = ["-m", "e2e or not e2e"]
         if no_cov:
             extra.append("--no-cov")
         return extra
     if want_e2e:
         argv.remove("--e2e")
-        os.environ["E2E_COLLECT"] = "1"
+        os.environ["E2E_COLLECT"] = _COLLECT_ENABLED
         return ["-m", "e2e", "--no-cov"]
+    sandbox_tier = _extract_sandbox(argv)
+    if sandbox_tier is not None:
+        os.environ["SANDBOX_COLLECT"] = _COLLECT_ENABLED
+        return ["-m", f"sandbox_{sandbox_tier}", "--no-cov"]
     if has_targets:
-        os.environ["E2E_COLLECT"] = "1"
+        os.environ["E2E_COLLECT"] = _COLLECT_ENABLED
+        os.environ["SANDBOX_COLLECT"] = _COLLECT_ENABLED
         return ["--no-cov"]
     extra = ["-m", "not e2e"]
     if no_cov:

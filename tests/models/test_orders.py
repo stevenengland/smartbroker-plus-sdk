@@ -29,7 +29,6 @@ from smartbroker_plus_sdk import RealtimeOrderRequest, TrailingStopType, Validit
 # StatusDetail has no public counterpart; retained as internal import per public-surface exception rule (see issue #45).
 from smartbroker_plus_sdk._models._common import StatusDetail
 
-
 # ---------------------------------------------------------------------------
 # JSON builders — shared by multiple test classes
 # ---------------------------------------------------------------------------

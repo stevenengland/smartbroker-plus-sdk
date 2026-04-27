@@ -4,7 +4,6 @@ from smartbroker_plus_sdk._cli._client_factory import make_client_no_auth
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._account_resolver import ResolvedAccount
 
-
 _BASE = "http://api.example.com"
 _TOKEN_URL = "http://auth.example.com/protocol/openid-connect/token"
 _CLIENT_ID = "test-client"

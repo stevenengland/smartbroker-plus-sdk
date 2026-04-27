@@ -14,7 +14,6 @@ from smartbroker_plus_sdk import (
 )
 from smartbroker_plus_sdk import ModificationValues, Order, OrderModel, ValidityType
 
-
 # ---------------------------------------------------------------------------
 # JSON builders
 # ---------------------------------------------------------------------------

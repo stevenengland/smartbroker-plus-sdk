@@ -33,6 +33,17 @@ def _clear_e2e_env() -> Iterator[None]:  # pyright: ignore[reportUnusedFunction]
             os.environ["E2E_COLLECT"] = prior
 
 
+@pytest.fixture(autouse=True)
+def _clear_sandbox_env() -> Iterator[None]:  # pyright: ignore[reportUnusedFunction]
+    prior = os.environ.pop("SANDBOX_COLLECT", None)
+    try:
+        yield
+    finally:
+        os.environ.pop("SANDBOX_COLLECT", None)
+        if prior is not None:
+            os.environ["SANDBOX_COLLECT"] = prior
+
+
 @pytest.mark.parametrize(
     "argv,expected_extra,expected_env,expected_argv",
     [
@@ -165,3 +176,60 @@ def test_compose_cmd_adds_root_when_no_targets():
     cmd = tests_runner._compose_cmd(argv, has_targets=False)
 
     assert "." in cmd
+
+
+@pytest.mark.parametrize(
+    "argv,expected_extra,expected_argv",
+    [
+        pytest.param(
+            ["--sandbox"],
+            ["-m", "sandbox_readonly", "--no-cov"],
+            [],
+            id="bare-sandbox-aliases-readonly",
+        ),
+        pytest.param(
+            ["--sandbox=readonly"],
+            ["-m", "sandbox_readonly", "--no-cov"],
+            [],
+            id="sandbox-readonly",
+        ),
+        pytest.param(
+            ["--sandbox=reachability"],
+            ["-m", "sandbox_reachability", "--no-cov"],
+            [],
+            id="sandbox-reachability",
+        ),
+        pytest.param(
+            ["--sandbox=mutating"],
+            ["-m", "sandbox_mutating", "--no-cov"],
+            [],
+            id="sandbox-mutating",
+        ),
+    ],
+)
+def test_build_marker_args_sandbox(argv, expected_extra, expected_argv):
+    extra = tests_runner._build_marker_args(argv)
+
+    assert extra == expected_extra
+    assert os.environ.get("SANDBOX_COLLECT") == "1"
+    assert argv == expected_argv
+
+
+def test_build_marker_args_sandbox_disables_coverage():
+    extra = tests_runner._build_marker_args(["--sandbox=readonly"])
+
+    assert "--no-cov" in extra
+
+
+def test_build_marker_args_targets_also_set_sandbox_collect():
+    argv = ["tests/sandbox/reachability/test_smoke.py"]
+    tests_runner._build_marker_args(argv, has_targets=True)
+
+    assert os.environ.get("SANDBOX_COLLECT") == "1"
+
+
+def test_conftest_excludes_sandbox_without_sandbox_collect():
+    import tests.conftest as conftest_mod
+
+    assert hasattr(conftest_mod, "collect_ignore_glob")
+    assert "sandbox/*" in conftest_mod.collect_ignore_glob

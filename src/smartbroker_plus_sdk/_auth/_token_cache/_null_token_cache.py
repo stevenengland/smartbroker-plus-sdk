@@ -7,7 +7,6 @@ from smartbroker_plus_sdk._auth._token_cache._cached_token import (
 )
 from smartbroker_plus_sdk._auth._token_cache._token_cache import TokenCache
 
-
 _EMPTY: tuple[str, ...] = ()
 
 
