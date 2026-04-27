@@ -140,7 +140,9 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
     Args:
         base_url: Base URL of the Smartbroker+ API (required, no default).
         token_url: Full URL of the OAuth2 token endpoint.
-        api_key: API key for X-API-KEY header authentication.
+        api_key: API key for X-API-KEY header authentication. When ``None``
+            no ``X-API-KEY`` header is sent; useful for sandbox environments
+            that do not enforce the gateway key.
         client_id: OAuth2 client identifier.
         client_secret: OAuth2 client secret (optional for public clients).
         httpx_client: Pre-configured httpx.Client (created internally
@@ -152,8 +154,8 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         self,
         base_url: str,
         token_url: str,
-        api_key: str,
-        client_id: str,
+        api_key: str | None = None,
+        client_id: str = "",
         client_secret: str = "",
         httpx_client: Optional[httpx.Client] = None,
         token_service_base: str = _DEFAULT_TOKEN_SERVICE_BASE,
@@ -357,7 +359,9 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
     Args:
         base_url: Base URL of the Smartbroker+ API (required, no default).
         token_url: Full URL of the OAuth2 token endpoint.
-        api_key: API key for X-API-KEY header authentication.
+        api_key: API key for X-API-KEY header authentication. When ``None``
+            no ``X-API-KEY`` header is sent; useful for sandbox environments
+            that do not enforce the gateway key.
         client_id: OAuth2 client identifier.
         client_secret: OAuth2 client secret (optional for public clients).
         httpx_client: Pre-configured httpx.AsyncClient (created internally
@@ -369,8 +373,8 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         self,
         base_url: str,
         token_url: str,
-        api_key: str,
-        client_id: str,
+        api_key: str | None = None,
+        client_id: str = "",
         client_secret: str = "",
         httpx_client: Optional[httpx.AsyncClient] = None,
         token_service_base: str = _DEFAULT_TOKEN_SERVICE_BASE,

@@ -66,17 +66,19 @@ class AsyncAuthPolicy(Protocol):
 
 
 class ApiKeyBearerPolicy:
-    """Adds Authorization (Bearer) and X-API-KEY headers.
+    """Adds Authorization (Bearer) and optionally X-API-KEY headers.
 
-    Used for the main B2B API which requires both headers.
+    Used for the main B2B API. When ``api_key`` is ``None`` the
+    ``X-API-KEY`` header is omitted; when it is a string the header is
+    injected as normal.
     """
 
-    def __init__(self, api_key: str, bearer_source: BearerTokenSource) -> None:
+    def __init__(self, api_key: str | None, bearer_source: BearerTokenSource) -> None:
         self._api_key = api_key
         self._bearer_source = bearer_source
 
     def apply(self, headers: MutableMapping[str, str]) -> None:
-        """Inject Authorization and X-API-KEY headers.
+        """Inject Authorization and (when api_key is set) X-API-KEY headers.
 
         Skips setting Authorization if it is already present so that a
         caller (e.g. TwoFactorGuardedHttpTransport) can pre-resolve and
@@ -89,7 +91,8 @@ class ApiKeyBearerPolicy:
         if _AUTH_HEADER not in headers:
             token = _resolve_token(self._bearer_source)
             headers[_AUTH_HEADER] = f"Bearer {token}"
-        headers["X-API-KEY"] = self._api_key
+        if self._api_key is not None:
+            headers["X-API-KEY"] = self._api_key
 
 
 class BearerOnlyPolicy:
@@ -112,14 +115,19 @@ class BearerOnlyPolicy:
 
 
 class AsyncApiKeyBearerPolicy:
-    """Async variant of ApiKeyBearerPolicy."""
+    """Async variant of ApiKeyBearerPolicy.
 
-    def __init__(self, api_key: str, bearer_source: AsyncBearerTokenSource) -> None:
+    When ``api_key`` is ``None`` the ``X-API-KEY`` header is omitted.
+    """
+
+    def __init__(
+        self, api_key: str | None, bearer_source: AsyncBearerTokenSource
+    ) -> None:
         self._api_key = api_key
         self._bearer_source = bearer_source
 
     async def apply(self, headers: MutableMapping[str, str]) -> None:
-        """Inject Authorization and X-API-KEY headers asynchronously.
+        """Inject Authorization and (when api_key is set) X-API-KEY headers asynchronously.
 
         Skips setting Authorization if it is already present so that a
         caller (e.g. AsyncTwoFactorGuardedHttpTransport) can pre-resolve
@@ -132,7 +140,8 @@ class AsyncApiKeyBearerPolicy:
         if _AUTH_HEADER not in headers:
             token = await _resolve_token_async(self._bearer_source)
             headers[_AUTH_HEADER] = f"Bearer {token}"
-        headers["X-API-KEY"] = self._api_key
+        if self._api_key is not None:
+            headers["X-API-KEY"] = self._api_key
 
 
 class AsyncBearerOnlyPolicy:

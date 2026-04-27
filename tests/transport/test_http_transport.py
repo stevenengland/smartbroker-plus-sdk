@@ -157,6 +157,29 @@ class TestAuthHeaders:
             "GET", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
         )
 
+    def test_b2b_policy_none_key_omits_x_api_key_header(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_sync_ok())
+        HttpTransport(
+            client=raw,
+            auth=ApiKeyBearerPolicy(None, _BEARER),
+        ).request("GET", _URL, response_model=SampleModel)
+        verify(raw).request(
+            "GET", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
+        )
+
+    @pytest.mark.asyncio()
+    async def test_async_b2b_policy_none_key_omits_x_api_key_header(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(async_future(_make_sync_ok()))
+        await AsyncHttpTransport(
+            client=raw,
+            auth=AsyncApiKeyBearerPolicy(None, _BEARER),
+        ).request("GET", _URL, response_model=SampleModel)
+        verify(raw).request(
+            "GET", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
+        )
+
 
 # ── NoAuthPolicy ──────────────────────────────────────────────────────────────
 

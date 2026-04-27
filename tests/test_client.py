@@ -4,7 +4,7 @@ from typing import Any, cast
 
 import httpx
 import pytest
-from mockito import mock, when
+from mockito import mock, verify, when
 
 from smartbroker_plus_sdk._client import AsyncSmartbrokerClient, SmartbrokerClient
 from smartbroker_plus_sdk._models._portfolios import Portfolio
@@ -350,3 +350,82 @@ class TestAsyncSmartbrokerClientAuth:
         )
         await client.exchange_authorization_code("code", "https://r.co", "v")
         await client.logout()
+
+
+_PORTFOLIOS_PATH = "/v1/portfolios"
+_BEARER_ONLY_HEADERS = {"Authorization": "Bearer access_abc"}
+
+
+class TestApiKeyNoneSync:
+    """SmartbrokerClient with api_key=None sends no X-API-KEY header."""
+
+    def test_api_key_none_omits_x_api_key_header(self) -> None:
+        raw_httpx = cast(httpx.Client, mock(httpx.Client))
+        when(raw_httpx).request(...).thenReturn(
+            httpx.Response(
+                200,
+                json=[_portfolio_json()],
+                request=httpx.Request("GET", f"{BASE_URL}{_PORTFOLIOS_PATH}"),
+            ),
+        )
+
+        client = SmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=None,
+            client_id=CLIENT_ID,
+            httpx_client=raw_httpx,
+        )
+        client.set_credentials(
+            access_token="access_abc",
+            refresh_token="refresh_xyz",
+            expires_in=300,
+        )
+        client.portfolios.get_portfolios()
+
+        verify(raw_httpx).request(
+            "GET",
+            _PORTFOLIOS_PATH,
+            headers=_BEARER_ONLY_HEADERS,
+            json=None,
+            params=None,
+        )
+
+
+@pytest.mark.asyncio
+class TestApiKeyNoneAsync:
+    """AsyncSmartbrokerClient with api_key=None sends no X-API-KEY header."""
+
+    async def test_api_key_none_omits_x_api_key_header(self) -> None:
+        raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw_httpx).request(...).thenReturn(
+            async_future(
+                httpx.Response(
+                    200,
+                    json=[_portfolio_json()],
+                    request=httpx.Request("GET", f"{BASE_URL}{_PORTFOLIOS_PATH}"),
+                ),
+            ),
+        )
+
+        client = AsyncSmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=None,
+            client_id=CLIENT_ID,
+            httpx_client=raw_httpx,
+        )
+        client.set_credentials(
+            access_token="access_abc",
+            refresh_token="refresh_xyz",
+            expires_in=300,
+        )
+        await client.portfolios.get_portfolios()
+
+        verify(raw_httpx).request(
+            "GET",
+            _PORTFOLIOS_PATH,
+            headers=_BEARER_ONLY_HEADERS,
+            json=None,
+            params=None,
+        )
