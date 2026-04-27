@@ -17,6 +17,8 @@ _PORTFOLIO_ID = "8904485001"
 _POSITION_ISIN = "US67066G1040"
 _ORDER_ID = 7588880
 _EXANTE_REQUEST_ID = "req-e2e-001"
+_TRADEABILITY_ISIN = "DE0007100000"
+_TRANSACTION_ID = "txn-e2e-001"
 
 
 def stub_portfolios(base_url: str) -> None:
@@ -206,6 +208,87 @@ def stub_cost_report(base_url: str, portfolio_id: str) -> None:
                 ],
                 "costsOnReturnData": [],
             },
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
+
+
+def stub_check_tradeability(base_url: str, portfolio_id: str) -> None:
+    """Register GET /v2/portfolios/{id}/tradeability/{isin} with a fake tradeability result."""
+    # docs/api_official/sb_brunocollection/v2 Check Tradeability.bru
+    mapping = {
+        "request": {
+            "method": "GET",
+            "urlPathPattern": (
+                f"/v2/portfolios/{portfolio_id}/tradeability/{_TRADEABILITY_ISIN}"
+            ),
+        },
+        "response": {
+            "status": 200,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": {
+                "tradeable": True,
+                "buy": {
+                    "authorized": True,
+                    "tradeable": True,
+                    "assetDetails": {
+                        "name": "Mercedes-Benz Group AG",
+                        "isin": _TRADEABILITY_ISIN,
+                        "quotation": "UNIT",
+                        "instrumentType": "SHARE",
+                        "isPriipNecessary": False,
+                        "isKidAvailable": True,
+                    },
+                    "exchanges": [
+                        {
+                            "shortCode": "XET",
+                            "displayName": "Xetra",
+                            "currencyShortCode": "EUR",
+                            "models": ["MARKET", "LIMIT"],
+                            "validityTypes": ["GOOD_FOR_THE_DAY"],
+                        }
+                    ],
+                    "riskHints": [],
+                    "authorizedReasons": [],
+                    "tradeableReasons": [],
+                },
+                "sell": {
+                    "authorized": True,
+                    "tradeable": True,
+                    "exchanges": [],
+                    "riskHints": [],
+                    "authorizedReasons": [],
+                    "tradeableReasons": [],
+                },
+            },
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
+
+
+def stub_list_pending_transactions(base_url: str) -> None:
+    """Register GET /transaction-service/api/v1/transactions/me with fake transactions."""
+    # docs/api_official/sb_brunocollection/2FA_Auth/Get Pending Transactions.bru
+    mapping = {
+        "request": {
+            "method": "GET",
+            "urlPath": "/transaction-service/api/v1/transactions/me",
+        },
+        "response": {
+            "status": 200,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": [
+                {
+                    "id": _TRANSACTION_ID,
+                    "profileId": "profile-e2e-001",
+                    "title": "Test Transaction",
+                    "calculatedTan": "123456",
+                    "details": [],
+                    "status": "PENDING",
+                    "mode": "VERIFICATION_CODE",
+                    "createdAt": "2024-01-01T10:00:00",
+                }
+            ],
         },
     }
     httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
