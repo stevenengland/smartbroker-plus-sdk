@@ -19,6 +19,7 @@ _ORDER_ID = 7588880
 _EXANTE_REQUEST_ID = "req-e2e-001"
 _TRADEABILITY_ISIN = "DE0007100000"
 _TRANSACTION_ID = "txn-e2e-001"
+_MODIFICATION_HISTORY_ENTRY_ID = 1001
 
 
 def stub_portfolios(base_url: str) -> None:
@@ -289,6 +290,108 @@ def stub_list_pending_transactions(base_url: str) -> None:
                     "createdAt": "2024-01-01T10:00:00",
                 }
             ],
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
+
+
+def stub_modification_properties(
+    base_url: str, portfolio_id: str, order_number: str
+) -> None:
+    """Register GET /v1/portfolios/{id}/orders/{num}/modification-properties."""
+    # No Bruno entry — shaped from Swagger and _models/_modifications.py
+    mapping = {
+        "request": {
+            "method": "GET",
+            "urlPathPattern": (
+                f"/v1/portfolios/{portfolio_id}/orders/{order_number}"
+                "/modification-properties"
+            ),
+        },
+        "response": {
+            "status": 200,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": {
+                "orderData": {
+                    "id": _ORDER_ID,
+                    "number": str(_ORDER_ID),
+                    "isin": _POSITION_ISIN,
+                    "assetName": "NVIDIA Corp.",
+                    "assetQuotation": "UNIT",
+                    "instrumentType": "SHARE",
+                    "direction": "BUY",
+                    "exchange": "NAD",
+                    "units": 1.0,
+                    "model": "MARKET",
+                    "status": "OPEN",
+                    "validityType": "GOOD_FOR_THE_DAY",
+                    "isCancellable": True,
+                    "isModifiable": True,
+                    "creationDateTime": "2024-01-01T10:00:00",
+                    "tradeCurrency": "EUR",
+                },
+                "currentValues": {"model": "MARKET"},
+                "capabilities": {
+                    "canChangeModel": False,
+                    "canChangeLimit": True,
+                    "canChangeStopLimit": False,
+                    "canChangeTrailingStop": False,
+                    "canChangeValidityDateTime": False,
+                    "allowedOrderModels": [],
+                    "allowedValidityTypes": [],
+                    "allowedTrailingStopTypes": [],
+                },
+            },
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
+
+
+def stub_modification_history(
+    base_url: str, portfolio_id: str, order_number: str
+) -> None:
+    """Register GET /v1/portfolios/{id}/orders/{num}/modification-history."""
+    # No Bruno entry — shaped from Swagger and _models/_modifications.py
+    mapping = {
+        "request": {
+            "method": "GET",
+            "urlPathPattern": (
+                f"/v1/portfolios/{portfolio_id}/orders/{order_number}"
+                "/modification-history"
+            ),
+        },
+        "response": {
+            "status": 200,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": {
+                "orderData": {
+                    "id": _ORDER_ID,
+                    "number": str(_ORDER_ID),
+                    "isin": _POSITION_ISIN,
+                    "assetName": "NVIDIA Corp.",
+                    "assetQuotation": "UNIT",
+                    "instrumentType": "SHARE",
+                    "direction": "BUY",
+                    "exchange": "NAD",
+                    "units": 1.0,
+                    "model": "MARKET",
+                    "status": "OPEN",
+                    "validityType": "GOOD_FOR_THE_DAY",
+                    "isCancellable": True,
+                    "isModifiable": True,
+                    "creationDateTime": "2024-01-01T10:00:00",
+                    "tradeCurrency": "EUR",
+                },
+                "modificationHistory": [
+                    {
+                        "id": _MODIFICATION_HISTORY_ENTRY_ID,
+                        "requestNumber": "req-mod-001",
+                        "createdOn": "2024-01-01T10:00:00",
+                        "modifiedOn": "2024-01-01T10:05:00",
+                        "status": "OPEN",
+                    }
+                ],
+            },
         },
     }
     httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
