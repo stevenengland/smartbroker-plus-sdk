@@ -18,7 +18,6 @@ from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from tests.transport.conftest import async_future
 
 
 class TestHealthSync:
@@ -39,7 +38,7 @@ class TestHealthAsync:
 
     async def test_check_forwards_to_transport(self) -> None:
         http = mock(AsyncHttpTransport)
-        when(http).request_void("GET", "/v1/health").thenReturn(async_future(None))
+        when(http).request_void("GET", "/v1/health").thenReturn(None)
 
         await AsyncHealth(cast(AsyncHttpTransport, http)).check()
 

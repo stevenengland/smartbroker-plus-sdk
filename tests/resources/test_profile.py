@@ -19,7 +19,6 @@ from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from tests.transport.conftest import async_future
 
 
 def _profile_model() -> CustomerProfileAccountNumbers:
@@ -65,7 +64,7 @@ class TestProfileAsync:
             "GET",
             "/v1/profiles/me/account-numbers",
             response_model=CustomerProfileAccountNumbers,
-        ).thenReturn(async_future(expected))
+        ).thenReturn(expected)
 
         result = await AsyncProfile(
             cast(AsyncHttpTransport, http)

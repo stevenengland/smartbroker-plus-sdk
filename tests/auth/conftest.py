@@ -2,8 +2,7 @@
 
 # Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
 
-import asyncio
-from typing import TypeVar, cast
+from typing import cast
 
 import httpx
 from mockito import mock, when
@@ -15,8 +14,6 @@ LOGOUT_URL = "https://auth.example.com/realms/test/protocol/openid-connect/logou
 CLIENT_ID = "test_client"
 CLIENT_SECRET = "test_secret"
 
-ResultT = TypeVar("ResultT")
-
 
 def token_json() -> dict[str, object]:
     """Standard successful token endpoint response."""
@@ -26,13 +23,6 @@ def token_json() -> dict[str, object]:
         "expires_in": 300,
         "token_type": "Bearer",
     }
-
-
-def async_future(value: ResultT) -> "asyncio.Future[ResultT]":
-    """Wrap a value in a resolved asyncio.Future."""
-    future: asyncio.Future[ResultT] = asyncio.Future()
-    future.set_result(value)
-    return future
 
 
 def make_oauth_client(
@@ -76,7 +66,7 @@ async def authenticated_async_client(
 ) -> AsyncOAuthClient:
     """Create an async OAuthClient with tokens already exchanged."""
     when(raw_client).post(...).thenReturn(
-        async_future(httpx.Response(200, json=token_json())),
+        httpx.Response(200, json=token_json()),
     )
     oauth = make_async_oauth_client(raw_client)
     await oauth.exchange_authorization_code("code", "https://r.co", "v")
@@ -86,5 +76,5 @@ async def authenticated_async_client(
 def mock_async_client(response: httpx.Response) -> httpx.AsyncClient:
     """Create a mocked AsyncClient returning the given response."""
     raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-    when(raw_client).post(...).thenReturn(async_future(response))
+    when(raw_client).post(...).thenReturn(response)
     return raw_client

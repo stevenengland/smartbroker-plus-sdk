@@ -27,7 +27,7 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
     _TWO_FA_TOKEN_HEADER,
 )
 from smartbroker_plus_sdk.exceptions import TwoFactorError
-from tests.transport.conftest import SampleModel, async_future
+from tests.transport.conftest import SampleModel
 
 _BEARER = "bearer-tok"
 _TOKEN_ID = "2fa-token-id"
@@ -53,6 +53,10 @@ def _make_guard(
     )
 
 
+async def _async_bearer_source() -> str:
+    return _BEARER
+
+
 def _make_async_guard(
     http: AsyncHttpTransport,
     two_fa: AsyncTwoFactorClient,
@@ -60,7 +64,7 @@ def _make_async_guard(
     return AsyncTwoFactorGuardedHttpTransport(
         http=http,
         two_factor=two_fa,
-        bearer_source=lambda: async_future(_BEARER),
+        bearer_source=_async_bearer_source,
         poll_interval=_POLL,
         timeout=_TIMEOUT,
     )
@@ -240,9 +244,9 @@ class TestAsyncTwoFactorGuardedHttpTransport:
         http = mock(AsyncHttpTransport)
         two_fa = mock(AsyncTwoFactorClient)
         when(two_fa).acquire_approved_token(_BEARER, _POLL, _TIMEOUT).thenReturn(
-            async_future(_TOKEN_ID)
+            _TOKEN_ID
         )
-        when(http).request(...).thenReturn(async_future(SampleModel(name="x", value=1)))
+        when(http).request(...).thenReturn(SampleModel(name="x", value=1))
 
         await _make_async_guard(http, two_fa).request(
             "POST", _PATH, response_model=SampleModel, json_body=_BODY
@@ -264,8 +268,8 @@ class TestAsyncTwoFactorGuardedHttpTransport:
     async def test_request_extra_headers_merged_token_wins(self, unstub):
         http = mock(AsyncHttpTransport)
         two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(...).thenReturn(async_future(_TOKEN_ID))
-        when(http).request(...).thenReturn(async_future(SampleModel(name="x", value=1)))
+        when(two_fa).acquire_approved_token(...).thenReturn(_TOKEN_ID)
+        when(http).request(...).thenReturn(SampleModel(name="x", value=1))
         extra = {_EXTRA_HEADER_KEY: _EXTRA_HEADER_VAL, _TWO_FA_TOKEN_HEADER: "stale"}
 
         await _make_async_guard(http, two_fa).request(
@@ -290,9 +294,9 @@ class TestAsyncTwoFactorGuardedHttpTransport:
         http = mock(AsyncHttpTransport)
         two_fa = mock(AsyncTwoFactorClient)
         when(two_fa).acquire_approved_token(_BEARER, _POLL, _TIMEOUT).thenReturn(
-            async_future(_TOKEN_ID)
+            _TOKEN_ID
         )
-        when(http).request_void(...).thenReturn(async_future(None))
+        when(http).request_void(...).thenReturn(None)
 
         await _make_async_guard(http, two_fa).request_void("DELETE", _PATH)
 
@@ -309,8 +313,8 @@ class TestAsyncTwoFactorGuardedHttpTransport:
     async def test_request_void_extra_headers_merged_token_wins(self, unstub):
         http = mock(AsyncHttpTransport)
         two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(...).thenReturn(async_future(_TOKEN_ID))
-        when(http).request_void(...).thenReturn(async_future(None))
+        when(two_fa).acquire_approved_token(...).thenReturn(_TOKEN_ID)
+        when(http).request_void(...).thenReturn(None)
         extra = {_EXTRA_HEADER_KEY: _EXTRA_HEADER_VAL, _TWO_FA_TOKEN_HEADER: "stale"}
 
         await _make_async_guard(http, two_fa).request_void(
@@ -358,8 +362,8 @@ class TestAsyncTwoFactorGuardedHttpTransport:
 
         http = mock(AsyncHttpTransport)
         two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(...).thenReturn(async_future(_TOKEN_ID))
-        when(http).request(...).thenReturn(async_future(SampleModel(name="x", value=1)))
+        when(two_fa).acquire_approved_token(...).thenReturn(_TOKEN_ID)
+        when(http).request(...).thenReturn(SampleModel(name="x", value=1))
         guard = AsyncTwoFactorGuardedHttpTransport(
             http=http, two_factor=two_fa, bearer_source=_source
         )
@@ -383,9 +387,9 @@ class TestAsyncTwoFactorGuardedHttpTransport:
             200, json=_SAMPLE_DATA, request=httpx.Request("POST", _PATH)
         )
         raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw_client).request(...).thenReturn(async_future(ok))
+        when(raw_client).request(...).thenReturn(ok)
         two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(...).thenReturn(async_future(_TOKEN_ID))
+        when(two_fa).acquire_approved_token(...).thenReturn(_TOKEN_ID)
 
         policy = AsyncApiKeyBearerPolicy(api_key="k", bearer_source=rotating_bearer)
         real_http = AsyncHttpTransport(client=raw_client, auth=policy)

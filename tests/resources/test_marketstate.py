@@ -22,7 +22,6 @@ from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from tests.transport.conftest import async_future
 
 
 def _marketstate_model() -> MarketstateModel:
@@ -85,7 +84,7 @@ class TestMarketstateAsync:
             "/v1/marketstate",
             response_model=MarketstateModel,
             query_params={"isin": "DE000A0KRJS4"},
-        ).thenReturn(async_future(expected))
+        ).thenReturn(expected)
 
         result = await AsyncMarketstate(
             cast(AsyncHttpTransport, http)

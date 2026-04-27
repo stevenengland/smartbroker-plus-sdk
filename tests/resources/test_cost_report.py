@@ -19,7 +19,6 @@ from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )
-from tests.transport.conftest import async_future
 
 _API_KEY = "key"
 _BEARER = "tok"
@@ -87,7 +86,7 @@ class _AsyncAdapter:
     def __init__(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenReturn(
-            async_future(_make_response(_cost_report_json())),
+            _make_response(_cost_report_json()),
         )
         self.resource = AsyncCostReports(
             AsyncHttpTransport(

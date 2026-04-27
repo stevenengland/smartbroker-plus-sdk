@@ -22,7 +22,6 @@ from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from tests.transport.conftest import async_future
 
 
 class TestPortfoliosSync:
@@ -48,7 +47,7 @@ class TestPortfoliosAsync:
         http = mock(AsyncHttpTransport)
         when(http).request_list(
             "GET", "/v1/portfolios", response_model=Portfolio
-        ).thenReturn(async_future([]))
+        ).thenReturn([])
 
         result = await AsyncPortfolios(cast(AsyncHttpTransport, http)).get_portfolios()
 

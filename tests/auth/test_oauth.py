@@ -17,7 +17,6 @@ from smartbroker_plus_sdk.exceptions import (
     RefreshTokenExpiredError,
 )
 from .conftest import (
-    async_future,
     authenticated_async_client,
     authenticated_sync_client,
     make_async_oauth_client,
@@ -286,7 +285,7 @@ class TestOAuthRefreshToken:
             "error_description": "Token expired",
         }
         when(raw_client).post(...).thenReturn(
-            async_future(httpx.Response(400, json=error_json)),
+            httpx.Response(400, json=error_json),
         )
 
         with pytest.raises(RefreshTokenExpiredError, match="invalid_grant"):
@@ -505,7 +504,7 @@ class TestAsyncOAuthRefresh:
             "token_type": "Bearer",
         }
         when(raw_client).post(...).thenReturn(
-            async_future(httpx.Response(200, json=refreshed)),
+            httpx.Response(200, json=refreshed),
         )
 
         result = await oauth.refresh_access_token()
@@ -534,7 +533,7 @@ class TestAsyncOAuthLogout:
         oauth = await authenticated_async_client(raw_client)
 
         when(raw_client).post(...).thenReturn(
-            async_future(httpx.Response(204)),
+            httpx.Response(204),
         )
         await oauth.logout()
 
@@ -555,8 +554,9 @@ class TestAsyncOAuthLogout:
         oauth = await authenticated_async_client(raw_client)
 
         when(raw_client).post(...).thenReturn(
-            async_future(
-                httpx.Response(400, json={"error": "invalid_token"}),
+            httpx.Response(
+                400,
+                json={"error": "invalid_token"},
             ),
         )
 
@@ -575,12 +575,12 @@ class TestAsyncOAuthLogout:
             logout_url=custom_logout,
         )
         when(raw_client).post(...).thenReturn(
-            async_future(httpx.Response(200, json=token_json())),
+            httpx.Response(200, json=token_json()),
         )
         await oauth.exchange_authorization_code("code", "https://r.co", "v")
 
         when(raw_client).post(...).thenReturn(
-            async_future(httpx.Response(204)),
+            httpx.Response(204),
         )
         await oauth.logout()
 
@@ -631,7 +631,7 @@ class TestAsyncOAuthAutoRefresh:
             "token_type": "Bearer",
         }
         when(raw_client).post(...).thenReturn(
-            async_future(httpx.Response(200, json=refreshed)),
+            httpx.Response(200, json=refreshed),
         )
 
         result = await oauth.get_valid_access_token()

@@ -30,7 +30,7 @@ from smartbroker_plus_sdk._transport._http_transport import (
     _SAFE_METHODS,
 )
 from smartbroker_plus_sdk._transport._retry import RetryPolicy
-from tests.transport.conftest import SampleModel, async_future
+from tests.transport.conftest import SampleModel
 
 _API_KEY = "test-api-key"
 _BEARER = "test-bearer-token"
@@ -140,7 +140,7 @@ class TestAuthHeaders:
     @pytest.mark.asyncio()
     async def test_async_b2b_policy_injects_both_headers(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(async_future(_make_sync_ok()))
+        when(raw).request(...).thenReturn(_make_sync_ok())
         await _async_b2b_transport(raw).request("GET", _URL, response_model=SampleModel)
         verify(raw).request(
             "GET", _URL, headers=_EXPECTED_B2B_HEADERS, json=None, params=None
@@ -149,7 +149,7 @@ class TestAuthHeaders:
     @pytest.mark.asyncio()
     async def test_async_bearer_only_policy_injects_one_header(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(async_future(_make_sync_ok()))
+        when(raw).request(...).thenReturn(_make_sync_ok())
         await _async_bearer_transport(raw).request(
             "GET", _URL, response_model=SampleModel
         )
@@ -171,7 +171,7 @@ class TestAuthHeaders:
     @pytest.mark.asyncio()
     async def test_async_b2b_policy_none_key_omits_x_api_key_header(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(async_future(_make_sync_ok()))
+        when(raw).request(...).thenReturn(_make_sync_ok())
         await AsyncHttpTransport(
             client=raw,
             auth=AsyncApiKeyBearerPolicy(None, _BEARER),
@@ -196,7 +196,7 @@ class TestNoAuthPolicy:
     @pytest.mark.asyncio()
     async def test_async_no_auth_policy_sends_empty_headers(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(async_future(_make_sync_ok()))
+        when(raw).request(...).thenReturn(_make_sync_ok())
         await AsyncHttpTransport(client=raw, auth=AsyncNoAuthPolicy()).request(
             "GET", _URL, response_model=SampleModel
         )
@@ -229,7 +229,7 @@ class TestCallableTokenSource:
             return "async-tok"
 
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(async_future(_make_sync_ok()))
+        when(raw).request(...).thenReturn(_make_sync_ok())
         transport = AsyncHttpTransport(
             client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, async_token)
         )
@@ -285,9 +285,7 @@ class TestRequestDeserialization:
     @pytest.mark.asyncio()
     async def test_async_returns_deserialized_model(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(
-            async_future(_make_sync_ok({"name": "async", "value": 3}))
-        )
+        when(raw).request(...).thenReturn(_make_sync_ok({"name": "async", "value": 3}))
         result = await _async_b2b_transport(raw).request(
             "GET", _URL, response_model=SampleModel
         )
@@ -305,7 +303,7 @@ class TestRequestDeserialization:
     @pytest.mark.asyncio()
     async def test_async_absolute_url_passthrough(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(async_future(_make_sync_ok()))
+        when(raw).request(...).thenReturn(_make_sync_ok())
         await _async_b2b_transport(raw).request(
             "GET", _ABSOLUTE_URL, response_model=SampleModel
         )
@@ -335,9 +333,7 @@ class TestRequestList:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         data = [{"name": "x", "value": 9}]
         when(raw).request(...).thenReturn(
-            async_future(
-                httpx.Response(200, json=data, request=httpx.Request("GET", _URL))
-            )
+            httpx.Response(200, json=data, request=httpx.Request("GET", _URL))
         )
         result = await _async_b2b_transport(raw).request_list(
             "GET", _URL, response_model=SampleModel
@@ -370,14 +366,14 @@ class TestRequestVoid:
     async def test_async_succeeds_on_2xx(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenReturn(
-            async_future(httpx.Response(204, request=httpx.Request("DELETE", _URL)))
+            httpx.Response(204, request=httpx.Request("DELETE", _URL))
         )
         await _async_b2b_transport(raw).request_void("DELETE", _URL)
 
     @pytest.mark.asyncio()
     async def test_async_raises_on_error(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(async_future(_make_error(401)))
+        when(raw).request(...).thenReturn(_make_error(401))
         with pytest.raises(AuthenticationError):
             await _async_b2b_transport(raw).request_void("DELETE", _URL)
 
@@ -394,8 +390,8 @@ class TestRequestVoid:
     async def test_async_void_retries_get_on_server_error(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenReturn(
-            async_future(_make_error(503)),
-            async_future(httpx.Response(204, request=httpx.Request("GET", _URL))),
+            _make_error(503),
+            httpx.Response(204, request=httpx.Request("GET", _URL)),
         )
         policy = _no_delay_policy(2)
         await _async_b2b_transport(raw, retry=policy).request_void("GET", _URL)
@@ -421,7 +417,7 @@ class TestErrorMapping:
         self, status_code: int, exc_class: type[Exception]
     ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(async_future(_make_error(status_code)))
+        when(raw).request(...).thenReturn(_make_error(status_code))
         with pytest.raises(exc_class):
             # Use POST to bypass retry logic
             await _async_b2b_transport(raw).request(
@@ -470,13 +466,13 @@ class TestRetrySafeMethods:
     @pytest.mark.asyncio()
     async def test_async_retries_get_on_connect_error(self) -> None:
         call_count = [0]
-        ok = async_future(_make_sync_ok())
+        ok = _make_sync_ok()
 
         async def fake_request(*args, **kwargs):  # noqa: WPS110
             call_count[0] += 1
             if call_count[0] < 3:
                 raise httpx.ConnectError("connect failed")
-            return await ok
+            return ok
 
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenAnswer(fake_request)
@@ -489,7 +485,7 @@ class TestRetrySafeMethods:
     @pytest.mark.asyncio()
     async def test_async_post_does_not_retry(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(async_future(_make_error(500)))
+        when(raw).request(...).thenReturn(_make_error(500))
         policy = _no_delay_policy(3)
         with pytest.raises(ServerError):
             await _async_b2b_transport(raw, retry=policy).request(
@@ -522,7 +518,7 @@ class TestRetrySafeMethods:
     @pytest.mark.asyncio()
     async def test_async_retry_exhausted_error_has_cause(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(async_future(_make_error(500)))
+        when(raw).request(...).thenReturn(_make_error(500))
         policy = _no_delay_policy(1)
         with pytest.raises(RetryExhaustedError) as exc_info:
             await _async_b2b_transport(raw, retry=policy).request(
@@ -534,8 +530,8 @@ class TestRetrySafeMethods:
     async def test_async_retry_uses_backoff_delay(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenReturn(
-            async_future(_make_error(500)),
-            async_future(_make_sync_ok()),
+            _make_error(500),
+            _make_sync_ok(),
         )
         policy = RetryPolicy(max_retries=2, base_delay=1.0, max_delay=60.0)
         slept: list[float] = []

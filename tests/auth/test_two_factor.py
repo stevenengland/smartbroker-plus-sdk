@@ -2,9 +2,8 @@
 
 # Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
 
-import asyncio
 import time
-from typing import TypeVar, Union, cast
+from typing import Union, cast
 
 import httpx
 import pytest
@@ -28,8 +27,6 @@ from smartbroker_plus_sdk.exceptions import (
     TwoFactorError,
     TwoFactorTokenExpiredError,
 )
-
-ResultT = TypeVar("ResultT")
 
 TOKEN_SERVICE_BASE = "/token-service/api/v1"
 
@@ -64,13 +61,6 @@ def _approval_required_json() -> dict[str, object]:
         "token": {**_sample_token_json()},
         "transactionId": "txn-uuid-123",
     }
-
-
-def _async_future(value: ResultT) -> "asyncio.Future[ResultT]":
-    """Wrap a value in a resolved asyncio.Future."""
-    future: asyncio.Future[ResultT] = asyncio.Future()
-    future.set_result(value)
-    return future
 
 
 def _make_sync_client(http: HttpTransport, base_url: str = "") -> TwoFactorClient:
@@ -115,7 +105,7 @@ class TestCreateToken:
     async def test_async_returns_token_model(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         when(http).request_raw("POST", ...).thenReturn(
-            _async_future(httpx.Response(200, json=_sample_token_json())),
+            httpx.Response(200, json=_sample_token_json()),
         )
         client = _make_async_client(http)
         token = await client.create_token(bearer_token="access_123")
@@ -152,7 +142,7 @@ class TestCreateToken:
     async def test_async_returns_approval_required_on_418(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         when(http).request_raw("POST", ...).thenReturn(
-            _async_future(httpx.Response(418, json=_approval_required_json())),
+            httpx.Response(418, json=_approval_required_json()),
         )
         client = _make_async_client(http)
         result = await client.create_token(
@@ -198,7 +188,7 @@ class TestCreateToken:
     ) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         when(http).request_raw("POST", ...).thenReturn(
-            _async_future(httpx.Response(status_code)),
+            httpx.Response(status_code),
         )
         client = _make_async_client(http)
         with pytest.raises(exc_class):
@@ -228,7 +218,7 @@ class TestCreateToken:
             "properties": {"messageKey": "UNKNOWN_TOKEN_ERROR"},
         }
         when(http).request_raw("POST", ...).thenReturn(
-            _async_future(httpx.Response(400, json=problem_body)),
+            httpx.Response(400, json=problem_body),
         )
         client = _make_async_client(http)
         with pytest.raises(SmartbrokerApiError) as exc_info:
@@ -263,7 +253,7 @@ class TestGetTokenStatus:
     async def test_async_returns_status(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         when(http).request_raw("GET", ...).thenReturn(
-            _async_future(httpx.Response(200, json={"status": "APPROVED"})),
+            httpx.Response(200, json={"status": "APPROVED"}),
         )
         client = _make_async_client(http)
         status = await client.get_token_status(
@@ -299,7 +289,7 @@ class TestGetTokenStatus:
     async def test_async_raises_on_http_401(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         when(http).request_raw("GET", ...).thenReturn(
-            _async_future(httpx.Response(401)),
+            httpx.Response(401),
         )
         client = _make_async_client(http)
         with pytest.raises(TwoFactorTokenExpiredError):
@@ -333,7 +323,7 @@ class TestRefreshToken:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         new_token_json = {**_approved_token_json(), "id": "tok-new"}
         when(http).request_raw("PATCH", ...).thenReturn(
-            _async_future(httpx.Response(200, json=new_token_json)),
+            httpx.Response(200, json=new_token_json),
         )
         client = _make_async_client(http)
         token = await client.refresh_token(
@@ -400,7 +390,7 @@ class TestInvalidateToken:
     async def test_async_returns_none(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         when(http).request_raw("DELETE", ...).thenReturn(
-            _async_future(httpx.Response(202)),
+            httpx.Response(202),
         )
         client = _make_async_client(http)
         await client.invalidate_token(
@@ -463,12 +453,12 @@ class TestAcquireApprovedToken:
     async def test_async_driver_dispatches_pending_then_approved(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         when(http).request_raw("POST", ...).thenReturn(
-            _async_future(httpx.Response(200, json=_future_pending_json())),
+            httpx.Response(200, json=_future_pending_json()),
         )
         when(http).request_raw("GET", ...).thenReturn(
-            _async_future(httpx.Response(200, json={"status": "PENDING"})),
+            httpx.Response(200, json={"status": "PENDING"}),
         ).thenReturn(
-            _async_future(httpx.Response(200, json={"status": "APPROVED"})),
+            httpx.Response(200, json={"status": "APPROVED"}),
         )
         client = _make_async_client(http)
         assert (
@@ -491,7 +481,7 @@ class TestAcquireApprovedToken:
     async def test_async_raises_on_418_during_acquire(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         when(http).request_raw("POST", ...).thenReturn(
-            _async_future(httpx.Response(418, json=_approval_required_json())),
+            httpx.Response(418, json=_approval_required_json()),
         )
         client = _make_async_client(http)
         with pytest.raises(TwoFactorError, match="requires approval"):
@@ -561,7 +551,7 @@ class TestGetToken:
     async def test_async_returns_token_on_200(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         when(http).request(...).thenReturn(
-            _async_future(Token.model_validate(_sample_token_json())),
+            Token.model_validate(_sample_token_json()),
         )
         client = _make_async_client(http, base_url=_BASE_URL)
         token = await client.get_token(token_id=_SAMPLE_TOKEN_ID, bearer_token="tok")
@@ -592,7 +582,7 @@ class TestGetToken:
     async def test_async_calls_correct_url_and_headers(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         when(http).request(...).thenReturn(
-            _async_future(Token.model_validate(_sample_token_json())),
+            Token.model_validate(_sample_token_json()),
         )
         client = _make_async_client(http, base_url=_BASE_URL)
         await client.get_token(token_id=_SAMPLE_TOKEN_ID, bearer_token="tok")
@@ -655,9 +645,7 @@ class TestIsTokenValid:
     @pytest.mark.asyncio()
     async def test_async_bool_response(self, status_code: int, expected: bool) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        when(http).request_raw("GET", ...).thenReturn(
-            _async_future(httpx.Response(status_code))
-        )
+        when(http).request_raw("GET", ...).thenReturn(httpx.Response(status_code))
         client = _make_async_client(http, base_url=_BASE_URL)
         assert await client.is_token_valid("2fa-tok", "bearer-tok") is expected
 
@@ -678,9 +666,7 @@ class TestIsTokenValid:
     @pytest.mark.asyncio()
     async def test_async_calls_correct_url_and_headers(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        when(http).request_raw("GET", ...).thenReturn(
-            _async_future(httpx.Response(200))
-        )
+        when(http).request_raw("GET", ...).thenReturn(httpx.Response(200))
         client = _make_async_client(http, base_url=_BASE_URL)
         await client.is_token_valid("2fa-tok", "bearer-tok")
         verify(http).request_raw(

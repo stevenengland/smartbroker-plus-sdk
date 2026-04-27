@@ -14,7 +14,6 @@ from smartbroker_plus_sdk import (
     OrderStateScope,
     SmartbrokerClient,
 )
-from tests.transport.conftest import async_future
 
 _BASE_URL = "https://api.example.com"
 _TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
@@ -106,10 +105,8 @@ def _make_sync(raw: httpx.Client, body: object) -> SmartbrokerClient:
 
 
 async def _make_async(raw: httpx.AsyncClient, body: object) -> AsyncSmartbrokerClient:
-    when(raw).post(...).thenReturn(
-        async_future(httpx.Response(200, json=_token_json()))
-    )
-    when(raw).request(...).thenReturn(async_future(_api_resp(body)))
+    when(raw).post(...).thenReturn(httpx.Response(200, json=_token_json()))
+    when(raw).request(...).thenReturn(_api_resp(body))
     client = AsyncSmartbrokerClient(
         base_url=_BASE_URL,
         token_url=_TOKEN_URL,

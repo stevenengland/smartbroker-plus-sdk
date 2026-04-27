@@ -23,7 +23,6 @@ from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from tests.transport.conftest import async_future
 
 
 def _tradeability_model() -> TradeabilityModel:
@@ -100,7 +99,7 @@ class TestTradeabilityAsync:
             _PATH,
             response_model=TradeabilityModel,
             query_params=None,
-        ).thenReturn(async_future(expected))
+        ).thenReturn(expected)
 
         result = await AsyncTradeability(
             cast(AsyncHttpTransport, http)

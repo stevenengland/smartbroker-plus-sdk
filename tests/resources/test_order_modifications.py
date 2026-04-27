@@ -36,7 +36,6 @@ from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )
-from tests.transport.conftest import async_future
 
 _API_KEY = "key"
 _BEARER = "tok"
@@ -170,7 +169,7 @@ def _async_resource(
             AsyncTwoFactorGuardedHttpTransport,
             mock(AsyncTwoFactorGuardedHttpTransport),
         )
-        when(guard).request(...).thenReturn(async_future(None))
+        when(guard).request(...).thenReturn(None)
     return AsyncOrderModifications(
         AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)),
         http_guard=guard,
@@ -330,7 +329,7 @@ class TestAsyncGetModificationProperties:
             headers=_default_headers(),
             json=None,
             params=None,
-        ).thenReturn(async_future(response))
+        ).thenReturn(response)
 
         result = await _async_resource(raw).get_modification_properties(
             _PORTFOLIO, _ORDER_NUMBER
@@ -353,7 +352,7 @@ class TestAsyncCalculateModification:
             headers=_default_headers(),
             json=request.model_dump(by_alias=True, exclude_none=True),
             params=None,
-        ).thenReturn(async_future(response))
+        ).thenReturn(response)
 
         result = await _async_resource(raw).calculate_modification(
             _PORTFOLIO, _ORDER_NUMBER, request
@@ -370,9 +369,7 @@ class TestAsyncModifyOrder:
         guard = mock(AsyncTwoFactorGuardedHttpTransport)
         order = Order.model_validate(_order_json())
         request = _make_modification_request(order)
-        when(guard).request(...).thenReturn(
-            async_future(Order.model_validate(_order_json()))
-        )
+        when(guard).request(...).thenReturn(Order.model_validate(_order_json()))
 
         result = await _async_resource(raw, guard).modify_order(
             _PORTFOLIO, _ORDER_NUMBER, request
@@ -393,7 +390,7 @@ class TestAsyncGetModificationHistory:
             headers=_default_headers(),
             json=None,
             params=None,
-        ).thenReturn(async_future(response))
+        ).thenReturn(response)
 
         result = await _async_resource(raw).get_modification_history(
             _PORTFOLIO, _ORDER_NUMBER

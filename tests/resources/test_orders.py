@@ -49,7 +49,6 @@ from smartbroker_plus_sdk._models._common import (
     ValidityType,
 )
 from smartbroker_plus_sdk._models._orders import Orders as OrdersModel
-from tests.transport.conftest import async_future
 
 _API_KEY = "key"
 _BEARER = "tok"
@@ -282,7 +281,7 @@ class TestOrdersGetFacade:
             headers=_default_headers(),
             json=None,
             params=None,
-        ).thenReturn(async_future(_make_response(_orders_response_json())))
+        ).thenReturn(_make_response(_orders_response_json()))
 
         result = await _async_resource(raw).get("P-1", "ORD-001")
         assert isinstance(result, Orders)
@@ -336,7 +335,7 @@ class TestOrdersListFacade:
             headers=_default_headers(),
             json=None,
             params={"orderDirection": "ALL"},
-        ).thenReturn(async_future(_make_response(_orders_response_json())))
+        ).thenReturn(_make_response(_orders_response_json()))
 
         result = await _async_resource(raw).list(
             "P-1",
@@ -395,7 +394,7 @@ class TestOrdersCalculateFacade:
             headers=_default_headers(),
             json=_order_request_payload(),
             params=None,
-        ).thenReturn(async_future(_make_response(_calculation_response_json())))
+        ).thenReturn(_make_response(_calculation_response_json()))
 
         result = await _async_resource(raw).calculate("P-1", _basic_order_request())
         assert isinstance(result, CalculationResponse)
@@ -409,9 +408,7 @@ class TestOrdersCalculateFacade:
             headers=_default_headers(),
             json=_realtime_request_payload(),
             params=None,
-        ).thenReturn(
-            async_future(_make_response(_calculation_realtime_response_json()))
-        )
+        ).thenReturn(_make_response(_calculation_realtime_response_json()))
 
         result = await _async_resource(raw).calculate_realtime(
             "P-1", _realtime_order_request()
@@ -470,7 +467,7 @@ class TestOrdersPlaceFacade:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         guard = mock(AsyncTwoFactorGuardedHttpTransport)
         expected = Order.model_validate(_order_response_json())
-        when(guard).request(...).thenReturn(async_future(expected))
+        when(guard).request(...).thenReturn(expected)
 
         resource = _async_create_resource(raw, guard)
         result = await resource.place(_PORTFOLIO, _calculated_order())
@@ -487,7 +484,7 @@ class TestOrdersPlaceFacade:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         guard = mock(AsyncTwoFactorGuardedHttpTransport)
         when(guard).request(...).thenReturn(
-            async_future(Order.model_validate(_order_response_json()))
+            Order.model_validate(_order_response_json())
         )
 
         resource = _async_create_resource(raw, guard)
@@ -527,7 +524,7 @@ class TestOrdersCancelFacade:
     async def test_cancel_dispatches_via_guard_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         guard = mock(AsyncTwoFactorGuardedHttpTransport)
-        when(guard).request_void(...).thenReturn(async_future(None))
+        when(guard).request_void(...).thenReturn(None)
 
         resource = _async_create_resource(raw, guard)
         await resource.cancel(_PORTFOLIO, _ORDER_NUMBER)
@@ -623,9 +620,7 @@ class TestOrdersIterAllFacade:
         page2 = OrdersModel.model_validate(
             {"items": [_order_json(3)], "total": 3, "size": 1},
         )
-        when(http).request(...).thenReturn(async_future(page1)).thenReturn(
-            async_future(page2)
-        )
+        when(http).request(...).thenReturn(page1).thenReturn(page2)
         resource = AsyncOrders(http, guard)
 
         collected = []
@@ -677,7 +672,7 @@ class TestOrdersFindByIdFacade:
         page = OrdersModel.model_validate(
             {"items": [_order_json(1), _order_json(2)], "total": 2, "size": 2},
         )
-        when(http).request(...).thenReturn(async_future(page))
+        when(http).request(...).thenReturn(page)
         resource = AsyncOrders(http, guard)
 
         found = await resource.find_by_id(_PORTFOLIO, "2")

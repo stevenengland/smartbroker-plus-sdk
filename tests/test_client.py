@@ -40,7 +40,6 @@ from smartbroker_plus_sdk._resources._transactions import (
     AsyncTransactionsResource,
     TransactionsResource,
 )
-from tests.transport.conftest import async_future
 
 BASE_URL = "https://api.example.com"
 TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
@@ -261,15 +260,13 @@ class TestAsyncSmartbrokerClientAuth:
     async def test_exchange_authorization_code_enables_api_calls(self) -> None:
         raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw_httpx).post(...).thenReturn(
-            async_future(httpx.Response(200, json=_token_json())),
+            httpx.Response(200, json=_token_json()),
         )
         when(raw_httpx).request(...).thenReturn(
-            async_future(
-                httpx.Response(
-                    200,
-                    json=[_portfolio_json()],
-                    request=httpx.Request("GET", f"{BASE_URL}/v1/portfolios"),
-                ),
+            httpx.Response(
+                200,
+                json=[_portfolio_json()],
+                request=httpx.Request("GET", f"{BASE_URL}/v1/portfolios"),
             ),
         )
 
@@ -294,7 +291,7 @@ class TestAsyncSmartbrokerClientAuth:
     async def test_refresh_access_token(self) -> None:
         raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw_httpx).post(...).thenReturn(
-            async_future(httpx.Response(200, json=_token_json())),
+            httpx.Response(200, json=_token_json()),
         )
 
         client = AsyncSmartbrokerClient(
@@ -313,7 +310,7 @@ class TestAsyncSmartbrokerClientAuth:
     async def test_get_valid_access_token_returns_token(self) -> None:
         raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw_httpx).post(...).thenReturn(
-            async_future(httpx.Response(200, json=_token_json())),
+            httpx.Response(200, json=_token_json()),
         )
 
         client = AsyncSmartbrokerClient(
@@ -332,13 +329,13 @@ class TestAsyncSmartbrokerClientAuth:
     async def test_logout_clears_tokens(self) -> None:
         raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw_httpx).post(...).thenReturn(
-            async_future(httpx.Response(200, json=_token_json())),
+            httpx.Response(200, json=_token_json()),
         )
         when(raw_httpx).post(
             f"{TOKEN_URL.rsplit('/', 1)[0]}/logout",
             headers=...,
             data=...,
-        ).thenReturn(async_future(httpx.Response(204)))
+        ).thenReturn(httpx.Response(204))
 
         client = AsyncSmartbrokerClient(
             base_url=BASE_URL,
@@ -399,12 +396,10 @@ class TestApiKeyNoneAsync:
     async def test_api_key_none_omits_x_api_key_header(self) -> None:
         raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw_httpx).request(...).thenReturn(
-            async_future(
-                httpx.Response(
-                    200,
-                    json=[_portfolio_json()],
-                    request=httpx.Request("GET", f"{BASE_URL}{_PORTFOLIOS_PATH}"),
-                ),
+            httpx.Response(
+                200,
+                json=[_portfolio_json()],
+                request=httpx.Request("GET", f"{BASE_URL}{_PORTFOLIOS_PATH}"),
             ),
         )
 

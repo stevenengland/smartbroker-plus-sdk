@@ -27,7 +27,6 @@ from smartbroker_plus_sdk._transport._auth_policy import (
     AsyncBearerOnlyPolicy,
     BearerOnlyPolicy,
 )
-from tests.transport.conftest import async_future
 
 _PENDING_PATH = "/transaction-service/api/v1/transactions/me"
 _TXN_ID = "abc12345-0000-0000-0000-000000000000"
@@ -111,9 +110,7 @@ class TestListPending:
         if isinstance(adapter, _SyncAdapter):
             when(adapter.raw).request(...).thenReturn(_make_list_response())
         else:
-            when(adapter.raw).request(...).thenReturn(
-                async_future(_make_list_response())
-            )
+            when(adapter.raw).request(...).thenReturn(_make_list_response())
 
         await adapter.list_pending()
 
@@ -133,9 +130,7 @@ class TestListPending:
         if isinstance(adapter, _SyncAdapter):
             when(adapter.raw).request(...).thenReturn(_make_list_response())
         else:
-            when(adapter.raw).request(...).thenReturn(
-                async_future(_make_list_response())
-            )
+            when(adapter.raw).request(...).thenReturn(_make_list_response())
 
         result = await adapter.list_pending()
 
@@ -156,7 +151,7 @@ class TestListPending:
         if isinstance(adapter, _SyncAdapter):
             when(adapter.raw).request(...).thenReturn(empty_response)
         else:
-            when(adapter.raw).request(...).thenReturn(async_future(empty_response))
+            when(adapter.raw).request(...).thenReturn(empty_response)
 
         result = await adapter.list_pending()
         assert result == []
@@ -184,7 +179,7 @@ class TestListPending:
         if isinstance(adapter, _SyncAdapter):
             when(adapter.raw).request(...).thenReturn(error_response)
         else:
-            when(adapter.raw).request(...).thenReturn(async_future(error_response))
+            when(adapter.raw).request(...).thenReturn(error_response)
 
         with pytest.raises(exc_class):
             await adapter.list_pending()
@@ -205,9 +200,7 @@ class TestGetStatus:
         if isinstance(adapter, _SyncAdapter):
             when(adapter.raw).request(...).thenReturn(_make_status_response())
         else:
-            when(adapter.raw).request(...).thenReturn(
-                async_future(_make_status_response())
-            )
+            when(adapter.raw).request(...).thenReturn(_make_status_response())
 
         await adapter.get_status(_TXN_ID)
 
@@ -227,9 +220,7 @@ class TestGetStatus:
         if isinstance(adapter, _SyncAdapter):
             when(adapter.raw).request(...).thenReturn(_make_status_response("APPROVED"))
         else:
-            when(adapter.raw).request(...).thenReturn(
-                async_future(_make_status_response("APPROVED"))
-            )
+            when(adapter.raw).request(...).thenReturn(_make_status_response("APPROVED"))
 
         result = await adapter.get_status(_TXN_ID)
 
@@ -249,7 +240,7 @@ class TestGetStatus:
         if isinstance(adapter, _SyncAdapter):
             when(adapter.raw).request(...).thenReturn(not_found)
         else:
-            when(adapter.raw).request(...).thenReturn(async_future(not_found))
+            when(adapter.raw).request(...).thenReturn(not_found)
 
         with pytest.raises(NotFoundError):
             await adapter.get_status(_TXN_ID)
@@ -277,7 +268,7 @@ class TestGetStatus:
         if isinstance(adapter, _SyncAdapter):
             when(adapter.raw).request(...).thenReturn(error_response)
         else:
-            when(adapter.raw).request(...).thenReturn(async_future(error_response))
+            when(adapter.raw).request(...).thenReturn(error_response)
 
         with pytest.raises(exc_class):
             await adapter.get_status(_TXN_ID)

@@ -26,7 +26,6 @@ from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )
-from tests.transport.conftest import async_future
 
 _PORTFOLIO = "P-1"
 
@@ -103,7 +102,7 @@ class _AsyncAdapter:
     def __init__(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenReturn(
-            async_future(_make_response(_positions_json())),
+            _make_response(_positions_json()),
         )
         self.resource = AsyncPositions(
             AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")),
@@ -299,9 +298,7 @@ class TestPositionsIterAllFacade:
         page2 = PositionsResponseModel.model_validate(
             {"items": [_pos_json("ISIN3")], "total": 3, "size": 1},
         )
-        when(http).request(...).thenReturn(async_future(page1)).thenReturn(
-            async_future(page2)
-        )
+        when(http).request(...).thenReturn(page1).thenReturn(page2)
         resource = AsyncPositions(http)
 
         collected = []
@@ -345,7 +342,7 @@ class TestPositionsFindByIdFacade:
         page = PositionsResponseModel.model_validate(
             {"items": [_pos_json("ISIN1"), _pos_json("ISIN2")], "total": 2, "size": 2},
         )
-        when(http).request(...).thenReturn(async_future(page))
+        when(http).request(...).thenReturn(page)
         resource = AsyncPositions(http)
 
         found = await resource.find_by_id(_PORTFOLIO, "ISIN2")
