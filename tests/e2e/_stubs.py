@@ -15,6 +15,8 @@ import httpx
 
 _PORTFOLIO_ID = "8904485001"
 _POSITION_ISIN = "US67066G1040"
+_ORDER_ID = 7588880
+_EXANTE_REQUEST_ID = "req-e2e-001"
 
 
 def stub_portfolios(base_url: str) -> None:
@@ -128,6 +130,81 @@ def stub_calculate_basic_order(base_url: str) -> None:
                     "tradeAmount": "195.00",
                 },
                 "fees": [],
+            },
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
+
+
+def stub_orders_list_all(base_url: str, portfolio_id: str) -> None:
+    """Register GET /v1/portfolios/{id}/orders/all with a single fake order."""
+    # docs/api_official/sb_brunocollection/Get All Open Orders.bru
+    mapping = {
+        "request": {
+            "method": "GET",
+            "urlPathPattern": f"/v1/portfolios/{portfolio_id}/orders/all",
+        },
+        "response": {
+            "status": 200,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": {
+                "items": [
+                    {
+                        "id": _ORDER_ID,
+                        "number": str(_ORDER_ID),
+                        "isin": _POSITION_ISIN,
+                        "assetName": "NVIDIA Corp.",
+                        "assetQuotation": "UNIT",
+                        "instrumentType": "SHARE",
+                        "direction": "BUY",
+                        "exchange": "NAD",
+                        "units": 1.0,
+                        "model": "MARKET",
+                        "status": "OPEN",
+                        "validityType": "GOOD_FOR_THE_DAY",
+                        "isCancellable": True,
+                        "isModifiable": False,
+                        "creationDateTime": "2024-01-01T10:00:00",
+                        "tradeCurrency": "EUR",
+                    }
+                ],
+                "size": 1,
+                "total": 1,
+            },
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
+
+
+def stub_cost_report(base_url: str, portfolio_id: str) -> None:
+    """Register GET /v1/portfolios/{id}/orders/costreport/{exante_id} with a fake cost report."""
+    # docs/api_official/sb_brunocollection/Get Costreport.bru
+    mapping = {
+        "request": {
+            "method": "GET",
+            "urlPathPattern": (
+                f"/v1/portfolios/{portfolio_id}/orders/costreport/{_EXANTE_REQUEST_ID}"
+            ),
+        },
+        "response": {
+            "status": 200,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": {
+                "orderData": {
+                    "isin": _POSITION_ISIN,
+                    "exchange": "NAD",
+                    "numbers": "1.0",
+                    "price": "195.00",
+                    "tradeCurrency": "EUR",
+                },
+                "costsData": [
+                    {
+                        "positionType": "SUM_ALLCOSTS",
+                        "amount": "5.90",
+                        "percentage": "3.02",
+                    }
+                ],
+                "costsOnReturnData": [],
             },
         },
     }
