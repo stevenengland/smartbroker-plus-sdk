@@ -14,6 +14,7 @@ from __future__ import annotations
 import httpx
 
 _PORTFOLIO_ID = "8904485001"
+_POSITION_ISIN = "US67066G1040"
 
 
 def stub_portfolios(base_url: str) -> None:
@@ -37,6 +38,37 @@ def stub_portfolios(base_url: str) -> None:
                     "securityAccounts": [],
                 }
             ],
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
+
+
+def stub_positions(base_url: str, portfolio_id: str) -> None:
+    """Register GET /v1/portfolios/{id}/positions with a single fake position."""
+    # docs/api_official/sb_brunocollection/Get Positions.bru
+    mapping = {
+        "request": {
+            "method": "GET",
+            "urlPathPattern": f"/v1/portfolios/{portfolio_id}/positions",
+        },
+        "response": {
+            "status": 200,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": {
+                "items": [
+                    {
+                        "isin": _POSITION_ISIN,
+                        "assetName": "NVIDIA Corp.",
+                        "assetQuotation": "UNIT",
+                        "instrumentType": "SHARE",
+                        "custodyCountry": "DE",
+                        "currency": "USD",
+                        "units": 10.0,
+                    }
+                ],
+                "size": 1,
+                "total": 1,
+            },
         },
     }
     httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
