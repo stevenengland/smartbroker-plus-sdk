@@ -11,15 +11,17 @@ Usage::
 Required env vars (loaded from .env.sandbox or the environment):
     SB_SANDBOX_BASE_URL       — sandbox API base URL (must contain `.sand.`)
     SB_SANDBOX_CLIENT_ID      — OAuth2 client ID
-    SB_SANDBOX_CLIENT_SECRET  — OAuth2 client secret
 
 Optional env vars:
-    SB_SANDBOX_AUTH_BASE_URL  — auth server base URL; defaults to SB_SANDBOX_BASE_URL
+    SB_SANDBOX_ENV            — environment name; defaults to 'sand'
+    SB_SANDBOX_AUTH_BASE_URL  — auth base URL override (escape hatch)
+    SB_SANDBOX_CLIENT_SECRET  — OAuth2 client secret; prompts if absent
     SB_SANDBOX_REDIRECT_URI   — OAuth2 redirect URI; defaults to http://127.0.0.1:8765/callback
 """
 
 from __future__ import annotations
 
+import getpass
 import os
 import sys
 import time
@@ -34,13 +36,13 @@ from smartbroker_plus_sdk._auth._oauth import (
     generate_code_challenge,
     generate_code_verifier,
 )
+from smartbroker_plus_sdk._cli._environments import Environment, resolve
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._client import SmartbrokerClient
 
 _SANDBOX_CACHE_DIR = Path(__file__).parent / ".cache"
 _DEFAULT_REDIRECT_URI = "http://127.0.0.1:8765/callback"
-_TOKEN_URL_SUFFIX = "/protocol/openid-connect/token"
-_REQUIRED_ENV_VARS = ("SB_SANDBOX_CLIENT_ID", "SB_SANDBOX_CLIENT_SECRET")
+_REQUIRED_ENV_VARS = ("SB_SANDBOX_CLIENT_ID",)
 
 
 def validate_env_vars(env: Optional[dict[str, str]] = None) -> None:
@@ -79,7 +81,8 @@ def bootstrap(
     base_url: str,
     client_id: str,
     client_secret: str,
-    auth_base_url: str,
+    auth_url: str,
+    token_url: str,
     redirect_uri: str,
     cache_dir: Path,
 ) -> None:
@@ -89,19 +92,19 @@ def bootstrap(
         base_url: Sandbox API base URL.
         client_id: OAuth2 client ID.
         client_secret: OAuth2 client secret.
-        auth_base_url: Auth server base URL for building token/authorize URLs.
+        auth_url: Realm URL used as the auth base for building the authorize URL.
+        token_url: Full token endpoint URL.
         redirect_uri: OAuth2 redirect URI (must match the registered callback).
         cache_dir: Directory for the FileTokenCache (sandbox-scoped).
     """
-    token_url = f"{auth_base_url}{_TOKEN_URL_SUFFIX}"
     cache_key = f"{base_url}|{client_id}"
 
     verifier = generate_code_verifier()
     challenge = generate_code_challenge(verifier)
     state = generate_code_verifier()
 
-    auth_url = build_authorize_url(
-        auth_base=auth_base_url,
+    auth_full_url = build_authorize_url(
+        auth_base=auth_url,
         client_id=client_id,
         redirect_uri=redirect_uri,
         code_challenge=challenge,
@@ -112,7 +115,7 @@ def bootstrap(
     code = wait_for_authorization_code(
         redirect_uri=redirect_uri,
         state=state,
-        auth_url=auth_url,
+        auth_url=auth_full_url,
     )
 
     httpx_client = httpx.Client(base_url=base_url)
@@ -140,6 +143,21 @@ def bootstrap(
     print(f"Bootstrap complete. Tokens cached at {cache_dir / 'tokens.json'}")
 
 
+def _read_client_secret(env: dict[str, str]) -> str:
+    """Return SB_SANDBOX_CLIENT_SECRET from env or prompt interactively.
+
+    Args:
+        env: Environment mapping to read from.
+
+    Returns:
+        The client secret string.
+    """
+    secret = env.get("SB_SANDBOX_CLIENT_SECRET", "")
+    if secret:
+        return secret
+    return getpass.getpass("Client secret: ")
+
+
 def _load_env_file(env_file: Path, env: dict[str, str]) -> None:
     for line in env_file.read_text().splitlines():
         stripped = line.strip()
@@ -149,26 +167,36 @@ def _load_env_file(env_file: Path, env: dict[str, str]) -> None:
         env.setdefault(key.strip(), val.strip())
 
 
-def _run_from_env() -> None:
+def _run_from_env(
+    env: Optional[dict[str, str]] = None,
+    cache_dir: Optional[Path] = None,
+) -> None:
     """Entry point: read config from environment and run bootstrap."""
-    env = dict(os.environ)
-
-    env_file = Path(__file__).parent.parent.parent / ".env.sandbox"
-    if env_file.exists():
-        _load_env_file(env_file, env)
+    if env is None:
+        env = dict(os.environ)
+        env_file = Path(__file__).parent.parent.parent / ".env.sandbox"
+        if env_file.exists():
+            _load_env_file(env_file, env)
 
     validate_env_vars(env)
 
     base_url = env.get("SB_SANDBOX_BASE_URL", "")
     check_sand_guard(base_url)
 
+    env_name = env.get("SB_SANDBOX_ENV", "sand")
+    override_auth_base = env.get("SB_SANDBOX_AUTH_BASE_URL") or None
+    endpoints = resolve(Environment(env_name), override_auth_base=override_auth_base)
+
+    client_secret = _read_client_secret(env)
+
     bootstrap(
         base_url=base_url,
         client_id=env["SB_SANDBOX_CLIENT_ID"],
-        client_secret=env["SB_SANDBOX_CLIENT_SECRET"],
-        auth_base_url=env.get("SB_SANDBOX_AUTH_BASE_URL") or base_url,
+        client_secret=client_secret,
+        auth_url=endpoints.auth_url,
+        token_url=endpoints.token_url,
         redirect_uri=env.get("SB_SANDBOX_REDIRECT_URI", _DEFAULT_REDIRECT_URI),
-        cache_dir=_SANDBOX_CACHE_DIR,
+        cache_dir=_SANDBOX_CACHE_DIR if cache_dir is None else cache_dir,
     )
 
 

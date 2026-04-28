@@ -21,6 +21,7 @@ from smartbroker_plus_sdk._cli._account_resolver import (
 )
 from smartbroker_plus_sdk._cli._client_factory import make_client, make_client_no_auth
 from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._environments import Environment, resolve
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._cli._output import print_error, print_success
@@ -38,19 +39,36 @@ def login(ctx: typer.Context) -> None:
     """Log in via OAuth2 PKCE browser flow."""
     cli_ctx: CliContext = ctx.obj
 
+    valid_envs = {env_val.value for env_val in Environment}
+    if cli_ctx.environment not in valid_envs:
+        raise typer.BadParameter(
+            f"Invalid environment {cli_ctx.environment!r}. Valid values: sand, prod",
+            param_hint="--env",
+        )
+
+    endpoints = resolve(
+        Environment(cli_ctx.environment),
+        override_auth_base=cli_ctx.auth_base_override or None,
+    )
+
     base_url = prompt_if_missing(cli_ctx.base_url or None, "Base URL")
     client_id = prompt_if_missing(cli_ctx.client_id or None, "Client ID")
+    client_secret = prompt_if_missing(
+        cli_ctx.client_secret or None, "Client secret", secret=True
+    )
     account = ResolvedAccount(base_url=base_url, client_id=client_id)
 
-    client = make_client_no_auth(cli_ctx, account)
+    import dataclasses
+
+    resolved_ctx = dataclasses.replace(cli_ctx, client_secret=client_secret)
+    client = make_client_no_auth(resolved_ctx, account)
 
     verifier = generate_code_verifier()
     challenge = generate_code_challenge(verifier)
     state = generate_code_verifier()
 
-    auth_base = cli_ctx.auth_base_url or base_url
     auth_url = build_authorize_url(
-        auth_base=auth_base,
+        auth_base=endpoints.auth_url,
         client_id=client_id,
         redirect_uri=cli_ctx.redirect_uri,
         code_challenge=challenge,

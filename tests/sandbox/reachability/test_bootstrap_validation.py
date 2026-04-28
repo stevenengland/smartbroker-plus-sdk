@@ -21,28 +21,26 @@ from smartbroker_plus_sdk import (
 )
 from tests.sandbox.bootstrap_token import check_sand_guard, validate_env_vars
 
+_SAND_AUTH_URL = "https://auth.sand.paas.winning.wocio.de/realms/smartbroker"
+_SAND_TOKEN_URL = (
+    "https://auth.sand.paas.winning.wocio.de/realms/smartbroker"
+    "/protocol/openid-connect/token"
+)
+
 
 class TestValidateEnvVars:
     def test_raises_when_client_id_missing(self) -> None:
-        env = {"SB_SANDBOX_CLIENT_SECRET": "secret"}
+        env: dict[str, str] = {}
         with pytest.raises(SystemExit, match="SB_SANDBOX_CLIENT_ID"):
             validate_env_vars(env)
 
-    def test_raises_when_client_secret_missing(self) -> None:
+    def test_passes_when_client_id_present(self) -> None:
         env = {"SB_SANDBOX_CLIENT_ID": "client-id"}
-        with pytest.raises(SystemExit, match="SB_SANDBOX_CLIENT_SECRET"):
-            validate_env_vars(env)
+        validate_env_vars(env)  # should not raise
 
     def test_raises_when_both_missing(self) -> None:
         with pytest.raises(SystemExit):
             validate_env_vars({})
-
-    def test_passes_when_both_present(self) -> None:
-        env = {
-            "SB_SANDBOX_CLIENT_ID": "client-id",
-            "SB_SANDBOX_CLIENT_SECRET": "secret",
-        }
-        validate_env_vars(env)  # should not raise
 
 
 class TestCheckSandGuard:
@@ -86,7 +84,8 @@ class TestBootstrapFunction:
             base_url=_BASE_URL,
             client_id=_CLIENT_ID,
             client_secret=_CLIENT_SECRET,
-            auth_base_url=_BASE_URL,
+            auth_url=_SAND_AUTH_URL,
+            token_url=_SAND_TOKEN_URL,
             redirect_uri="http://127.0.0.1:8765/callback",
             cache_dir=cache_dir,
         )

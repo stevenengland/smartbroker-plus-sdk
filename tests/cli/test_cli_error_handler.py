@@ -24,6 +24,7 @@ from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenC
 from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
 from smartbroker_plus_sdk._cli._account_resolver import ResolvedAccount
 from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._environments import Environment, resolve
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk._models._auth import TokenResponse
@@ -102,7 +103,7 @@ _persist_app = typer.Typer()
 def setup_persist_app(ctx: typer.Context) -> None:
     ctx.obj = CliContext(
         base_url=_BASE_URL,
-        auth_base_url=_BASE_URL,
+        environment="sand",
         client_id=_CLIENT_ID,
         cache_dir=_persist_state.cache_dir,
         output_format=OutputFormat.TABLE,
@@ -218,7 +219,7 @@ def _make_reauth_session() -> tuple[Any, CliContext, ResolvedAccount]:
     client = mock(SmartbrokerClient)
     cli_ctx = CliContext(
         base_url=_reauth_auth_base,
-        auth_base_url=_reauth_auth_base,
+        environment="sand",
         client_id=_reauth_client_id,
         redirect_uri=_reauth_redirect,
         cache_dir="",
@@ -263,7 +264,7 @@ class TestReauthOauth:
         )
         _patch_pkce()
         expected_url = build_authorize_url(
-            auth_base=_reauth_auth_base,
+            auth_base=resolve(Environment.SAND).auth_url,
             client_id=_reauth_client_id,
             redirect_uri=_reauth_redirect,
             code_challenge=_reauth_challenge,
@@ -301,46 +302,6 @@ class TestReauthOauth:
             expires_in=900,
         )
         mv(client_factory_mod, times=1).persist_tokens(client, cli_ctx, account)
-
-    def test_falls_back_to_account_base_url_when_auth_base_unset(self) -> None:
-        client, _unused, account = _make_reauth_session()
-        cli_ctx = CliContext(
-            base_url=_reauth_auth_base,
-            auth_base_url="",
-            client_id=_reauth_client_id,
-            redirect_uri=_reauth_redirect,
-            cache_dir="",
-            output_format=OutputFormat.TABLE,
-        )
-        mwhen(client_factory_mod).get_active_session().thenReturn(
-            (client, cli_ctx, account),
-        )
-        _patch_pkce()
-        expected_url = build_authorize_url(
-            auth_base=account.base_url,
-            client_id=account.client_id,
-            redirect_uri=_reauth_redirect,
-            code_challenge=_reauth_challenge,
-            state=_reauth_state,
-        )
-        mwhen(error_handler_mod).wait_for_authorization_code(
-            redirect_uri=_reauth_redirect,
-            state=_reauth_state,
-            auth_url=expected_url,
-        ).thenReturn(_reauth_code)
-        mwhen(client).exchange_authorization_code(...).thenReturn(
-            _make_token_response()
-        )
-        mwhen(client).set_credentials(...).thenReturn(None)
-        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
-
-        error_handler_mod._reauth_oauth()
-
-        mv(error_handler_mod, times=1).wait_for_authorization_code(
-            redirect_uri=_reauth_redirect,
-            state=_reauth_state,
-            auth_url=expected_url,
-        )
 
 
 def _make_2fa_retry_app(guard: TwoFactorGuardedHttpTransport) -> typer.Typer:

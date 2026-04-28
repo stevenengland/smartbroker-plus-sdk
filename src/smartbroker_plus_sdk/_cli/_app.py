@@ -61,10 +61,16 @@ def main(
         help="API base URL.",
         envvar="SMARTBROKER_BASE_URL",
     ),
-    auth_base_url: str = typer.Option(
+    environment: str = typer.Option(
+        "",
+        "--env",
+        help="Deployment environment (sand or prod).",
+        envvar="SMARTBROKER_ENV",
+    ),
+    auth_base_override: str = typer.Option(
         "",
         "--auth-base-url",
-        help="Auth base URL (defaults to base-url).",
+        help="Auth base URL override — normally derived from --env.",
         envvar="SMARTBROKER_AUTH_BASE_URL",
     ),
     api_key: str = typer.Option(
@@ -102,7 +108,8 @@ def main(
     configure_cli_logging(verbose)
     ctx.obj = CliContext(
         base_url=base_url,
-        auth_base_url=auth_base_url,
+        environment=environment,
+        auth_base_override=auth_base_override,
         api_key=api_key,
         client_id=client_id,
         client_secret=client_secret,

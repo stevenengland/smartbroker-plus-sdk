@@ -14,10 +14,9 @@ from smartbroker_plus_sdk._cli._account_resolver import (
     resolve_account,
 )
 from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._environments import Environment, resolve
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import AuthenticationError
-
-_TOKEN_URL_SUFFIX = "/protocol/openid-connect/token"
 
 _ActiveSession = Optional[tuple[SmartbrokerClient, CliContext, ResolvedAccount]]
 _active_session: ContextVar[_ActiveSession] = ContextVar(
@@ -28,11 +27,6 @@ _active_session: ContextVar[_ActiveSession] = ContextVar(
 def get_active_session() -> _ActiveSession:
     """Return the client session set by the most recent make_client call."""
     return _active_session.get()
-
-
-def _build_token_url(ctx: CliContext, base_url: str) -> str:
-    auth_base = ctx.auth_base_url or base_url
-    return f"{auth_base}{_TOKEN_URL_SUFFIX}"
 
 
 def make_client(ctx: CliContext) -> SmartbrokerClient:
@@ -57,10 +51,14 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
     if cached is None:
         raise AuthenticationError("Run 'smartbroker auth login' first")
 
+    endpoints = resolve(
+        Environment(ctx.environment),
+        override_auth_base=ctx.auth_base_override or None,
+    )
     httpx_client = httpx.Client(base_url=account.base_url, timeout=ctx.timeout)
     client = SmartbrokerClient(
         base_url=account.base_url,
-        token_url=_build_token_url(ctx, account.base_url),
+        token_url=endpoints.token_url,
         api_key=ctx.api_key,
         client_id=account.client_id,
         client_secret=ctx.client_secret,
@@ -86,10 +84,14 @@ def make_client_no_auth(ctx: CliContext, account: ResolvedAccount) -> Smartbroke
     Returns:
         A SmartbrokerClient without seeded tokens.
     """
+    endpoints = resolve(
+        Environment(ctx.environment),
+        override_auth_base=ctx.auth_base_override or None,
+    )
     httpx_client = httpx.Client(base_url=account.base_url, timeout=ctx.timeout)
     return SmartbrokerClient(
         base_url=account.base_url,
-        token_url=_build_token_url(ctx, account.base_url),
+        token_url=endpoints.token_url,
         api_key=ctx.api_key,
         client_id=account.client_id,
         client_secret=ctx.client_secret,

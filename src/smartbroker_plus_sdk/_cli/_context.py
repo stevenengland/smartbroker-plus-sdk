@@ -11,7 +11,8 @@ class CliContext:
     """Global CLI options resolved from flags, env vars, and defaults."""
 
     base_url: str = ""
-    auth_base_url: str = ""
+    environment: str = ""
+    auth_base_override: str = ""
     api_key: str = ""
     client_id: str = ""
     client_secret: str = ""

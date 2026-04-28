@@ -149,6 +149,8 @@ def cli_runner(
             env.pop(proxy_var, None)
         env["NO_COLOR"] = "1"
         env["SMARTBROKER_BASE_URL"] = seeded_wiremock
+        env["SMARTBROKER_ENV"] = "sand"
+        env["SMARTBROKER_AUTH_BASE_URL"] = seeded_wiremock
         env["SMARTBROKER_CLIENT_ID"] = FAKE_CLIENT_ID
         env["SMARTBROKER_CLIENT_SECRET"] = "e2e-secret"
         env["SMARTBROKER_API_KEY"] = "e2e-api-key"

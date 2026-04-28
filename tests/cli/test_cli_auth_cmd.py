@@ -20,7 +20,13 @@ from smartbroker_plus_sdk._models._auth import TokenResponse
 
 _BASE_URL = "http://api.example.com"
 _CLIENT_ID = "test-client"
+_CLIENT_SECRET = "test-secret"
 _ACCOUNT_KEY = f"{_BASE_URL}|{_CLIENT_ID}"
+
+_SAND_AUTH_PREFIX = (
+    "https://auth.sand.paas.winning.wocio.de/realms/smartbroker"
+    "/protocol/openid-connect/auth?"
+)
 
 
 def _fresh_token() -> CachedToken:
@@ -36,6 +42,15 @@ def _setup_cache(cache_dir: Path) -> None:
     cache.save(_ACCOUNT_KEY, _fresh_token())
     store = ActiveAccountStore(cache_dir)
     store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+
+
+def _fake_token() -> TokenResponse:
+    return TokenResponse(
+        access_token="new_access",
+        refresh_token="new_refresh",
+        expires_in=3600,
+        token_type="Bearer",
+    )
 
 
 class TestAuthStatusHelp:
@@ -201,35 +216,33 @@ class TestAuthLogout:
 
 
 class TestAuthLogin:
+    def _base_args(self, tmp_path: Path) -> list[str]:
+        return [
+            "--cache-dir",
+            str(tmp_path),
+            "--base-url",
+            _BASE_URL,
+            "--client-id",
+            _CLIENT_ID,
+            "--client-secret",
+            _CLIENT_SECRET,
+            "--env",
+            "sand",
+            "auth",
+            "login",
+        ]
+
     def test_login_saves_token_and_prints_success(
         self,
         runner: Any,
         tmp_path: Path,
     ) -> None:
         fake_client = mock(SmartbrokerClient)
-        fake_token = TokenResponse(
-            access_token="new_access",
-            refresh_token="new_refresh",
-            expires_in=3600,
-            token_type="Bearer",
-        )
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
-        when(fake_client).exchange_authorization_code(...).thenReturn(fake_token)
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
-        result = runner.invoke(
-            app,
-            [
-                "--cache-dir",
-                str(tmp_path),
-                "--base-url",
-                _BASE_URL,
-                "--client-id",
-                _CLIENT_ID,
-                "auth",
-                "login",
-            ],
-        )
+        result = runner.invoke(app, self._base_args(tmp_path))
 
         assert result.exit_code == 0
         assert "Logged in" in result.output
@@ -246,6 +259,37 @@ class TestAuthLogin:
             Exception("browser closed")
         )
 
+        result = runner.invoke(app, self._base_args(tmp_path))
+
+        assert result.exit_code != 0
+
+    def test_login_hands_sand_auth_url_to_browser_opener(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        fake_client = mock(SmartbrokerClient)
+        captured: list[str] = []
+
+        def capture_url(redirect_uri: str, state: str, auth_url: str) -> str:
+            captured.append(auth_url)
+            return "test-code"
+
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenAnswer(capture_url)
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(app, self._base_args(tmp_path))
+
+        assert result.exit_code == 0
+        assert len(captured) == 1
+        assert captured[0].startswith(_SAND_AUTH_PREFIX)
+
+    def test_login_invalid_env_raises_bad_parameter(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
         result = runner.invoke(
             app,
             [
@@ -255,9 +299,31 @@ class TestAuthLogin:
                 _BASE_URL,
                 "--client-id",
                 _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "--env",
+                "xxx",
                 "auth",
                 "login",
             ],
         )
 
         assert result.exit_code != 0
+        assert "sand" in result.output
+        assert "prod" in result.output
+
+    def test_login_client_secret_from_env_skips_prompt(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(app, self._base_args(tmp_path))
+
+        assert result.exit_code == 0
+        cache = FileTokenCache(tmp_path)
+        assert cache.load(_ACCOUNT_KEY) is not None
