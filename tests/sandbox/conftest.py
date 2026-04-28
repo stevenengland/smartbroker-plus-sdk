@@ -17,6 +17,8 @@ _TIERS = frozenset({"reachability", "readonly", "mutating"})
 _SANDBOX_CACHE_DIR = Path(__file__).parent / ".cache"
 _TOKEN_URL_SUFFIX = "/protocol/openid-connect/token"
 
+_reachability_failure: dict[str, str | None] = {"cause": None}
+
 _env_absent = not _ENV_FILE.exists()
 _sandbox_env: dict[str, str] = {}
 
@@ -83,15 +85,56 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         _apply_sandbox_markers(item, _sandbox_tier(rel.parts))
 
 
+def pytest_runtest_makereport(item: pytest.Item, call: "pytest.CallInfo[None]") -> None:
+    """Record a reachability failure so downstream tiers can skip instead of fail."""
+    if call.when != "call" or call.excinfo is None:
+        return
+    if item.get_closest_marker("sandbox_reachability"):
+        _reachability_failure["cause"] = item.name
+
+
+def _reachability_skip_reason(request: pytest.FixtureRequest) -> str | None:
+    """Return a skip reason when this test should propagate a reachability failure."""
+    cause = _reachability_failure["cause"]
+    if cause is None:
+        return None
+    if request.node.get_closest_marker(
+        "sandbox_readonly"
+    ) or request.node.get_closest_marker("sandbox_mutating"):
+        return f"reachability failed: {cause}"
+    return None
+
+
+@pytest.fixture(autouse=True)
+def skip_if_reachability_failed(request: pytest.FixtureRequest) -> None:
+    """Skip sandbox_readonly / sandbox_mutating tests when reachability has failed."""
+    reason = _reachability_skip_reason(request)
+    if reason:
+        pytest.skip(reason)
+
+
+def _check_sandbox_credentials() -> tuple[str, str]:
+    """Return (client_id, client_secret) or skip with a bootstrap hint if either is unset."""
+    client_id = os.environ.get("SB_SANDBOX_CLIENT_ID", "")
+    client_secret = os.environ.get("SB_SANDBOX_CLIENT_SECRET", "")
+    if not client_id or not client_secret:
+        pytest.skip(
+            "SB_SANDBOX_CLIENT_ID or SB_SANDBOX_CLIENT_SECRET not set. "
+            "Run 'python tests/sandbox/bootstrap_token.py' to bootstrap."
+        )
+    return client_id, client_secret
+
+
 @pytest.fixture(scope="session")
 def sandbox_client() -> Generator[SmartbrokerClient, None, None]:
     """Session-scoped SmartbrokerClient seeded from the sandbox token cache.
 
-    Skips with a clear message when the cache file is absent — run
-    ``python tests/sandbox/bootstrap_token.py`` first to populate it.
+    Skips with a clear message when required env vars are absent or the
+    cache file is empty — run ``python tests/sandbox/bootstrap_token.py``
+    first to bootstrap credentials.
     """
     base_url = os.environ.get("SB_SANDBOX_BASE_URL", "")
-    client_id = os.environ.get("SB_SANDBOX_CLIENT_ID", "")
+    client_id, client_secret = _check_sandbox_credentials()
     auth_base_url = os.environ.get("SB_SANDBOX_AUTH_BASE_URL") or base_url
 
     cache = FileTokenCache(_SANDBOX_CACHE_DIR)
@@ -104,8 +147,6 @@ def sandbox_client() -> Generator[SmartbrokerClient, None, None]:
         )
 
     token_url = f"{auth_base_url}{_TOKEN_URL_SUFFIX}"
-    client_secret = os.environ.get("SB_SANDBOX_CLIENT_SECRET", "")
-
     httpx_client = httpx.Client(base_url=base_url)
     client = SmartbrokerClient(
         base_url=base_url,
