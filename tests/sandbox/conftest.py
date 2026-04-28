@@ -1,14 +1,21 @@
 from __future__ import annotations
 
+import time
 from pathlib import Path
 import os
+from typing import Generator
 
+import httpx
 import pytest
+
+from smartbroker_plus_sdk import FileTokenCache, SmartbrokerClient
 
 _ENV_FILE = Path(__file__).parent.parent.parent / ".env.sandbox"
 _ALLOW_NON_SAND_KEY = "SB_SANDBOX_ALLOW_NON_SAND"
 _ALLOW_NON_SAND_VALUE = "yes-i-know"
 _TIERS = frozenset({"reachability", "readonly", "mutating"})
+_SANDBOX_CACHE_DIR = Path(__file__).parent / ".cache"
+_TOKEN_URL_SUFFIX = "/protocol/openid-connect/token"
 
 _env_absent = not _ENV_FILE.exists()
 _sandbox_env: dict[str, str] = {}
@@ -74,3 +81,44 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         except ValueError:
             continue
         _apply_sandbox_markers(item, _sandbox_tier(rel.parts))
+
+
+@pytest.fixture(scope="session")
+def sandbox_client() -> Generator[SmartbrokerClient, None, None]:
+    """Session-scoped SmartbrokerClient seeded from the sandbox token cache.
+
+    Skips with a clear message when the cache file is absent — run
+    ``python tests/sandbox/bootstrap_token.py`` first to populate it.
+    """
+    base_url = os.environ.get("SB_SANDBOX_BASE_URL", "")
+    client_id = os.environ.get("SB_SANDBOX_CLIENT_ID", "")
+    auth_base_url = os.environ.get("SB_SANDBOX_AUTH_BASE_URL") or base_url
+
+    cache = FileTokenCache(_SANDBOX_CACHE_DIR)
+    cache_key = f"{base_url}|{client_id}"
+    cached = cache.load(cache_key)
+    if cached is None:
+        pytest.skip(
+            "Sandbox token cache is empty. "
+            "Run 'python tests/sandbox/bootstrap_token.py' to bootstrap."
+        )
+
+    token_url = f"{auth_base_url}{_TOKEN_URL_SUFFIX}"
+    client_secret = os.environ.get("SB_SANDBOX_CLIENT_SECRET", "")
+
+    httpx_client = httpx.Client(base_url=base_url)
+    client = SmartbrokerClient(
+        base_url=base_url,
+        token_url=token_url,
+        client_id=client_id,
+        client_secret=client_secret,
+        httpx_client=httpx_client,
+    )
+    expires_in = max(cached.expires_at - time.time(), 0)
+    client.set_credentials(
+        access_token=cached.access_token,
+        refresh_token=cached.refresh_token,
+        expires_in=expires_in,
+    )
+    yield client
+    httpx_client.close()

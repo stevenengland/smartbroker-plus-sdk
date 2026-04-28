@@ -1,0 +1,176 @@
+"""Sandbox PKCE bootstrap helper.
+
+One-shot interactive script that runs the OAuth2 PKCE browser flow scoped
+to the sandbox cache directory and persists the resulting refresh token via
+FileTokenCache. Subsequent sandbox runs reuse the cached token.
+
+Usage::
+
+    python tests/sandbox/bootstrap_token.py
+
+Required env vars (loaded from .env.sandbox or the environment):
+    SB_SANDBOX_BASE_URL       — sandbox API base URL (must contain `.sand.`)
+    SB_SANDBOX_CLIENT_ID      — OAuth2 client ID
+    SB_SANDBOX_CLIENT_SECRET  — OAuth2 client secret
+
+Optional env vars:
+    SB_SANDBOX_AUTH_BASE_URL  — auth server base URL; defaults to SB_SANDBOX_BASE_URL
+    SB_SANDBOX_REDIRECT_URI   — OAuth2 redirect URI; defaults to http://127.0.0.1:8765/callback
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import time
+from pathlib import Path
+from typing import Optional
+
+import httpx
+
+from smartbroker_plus_sdk import CachedToken, FileTokenCache, SmartbrokerClient
+from smartbroker_plus_sdk._auth._oauth import (
+    build_authorize_url,
+    generate_code_challenge,
+    generate_code_verifier,
+)
+from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
+from smartbroker_plus_sdk._client import SmartbrokerClient
+
+_SANDBOX_CACHE_DIR = Path(__file__).parent / ".cache"
+_DEFAULT_REDIRECT_URI = "http://127.0.0.1:8765/callback"
+_TOKEN_URL_SUFFIX = "/protocol/openid-connect/token"
+_REQUIRED_ENV_VARS = ("SB_SANDBOX_CLIENT_ID", "SB_SANDBOX_CLIENT_SECRET")
+
+
+def validate_env_vars(env: Optional[dict[str, str]] = None) -> None:
+    """Abort if required sandbox env vars are unset.
+
+    Args:
+        env: Environment mapping to check; defaults to os.environ.
+
+    Raises:
+        SystemExit: With a clear message naming the missing variable.
+    """
+    if env is None:
+        env = dict(os.environ)
+    for var in _REQUIRED_ENV_VARS:
+        if not env.get(var):
+            sys.exit(f"Error: {var} is not set. Export it or add it to .env.sandbox.")
+
+
+def check_sand_guard(base_url: str) -> None:
+    """Abort if the base URL does not contain the '.sand.' safety marker.
+
+    Args:
+        base_url: The sandbox base URL to validate.
+
+    Raises:
+        SystemExit: With a clear message when the guard fails.
+    """
+    if ".sand." not in base_url:
+        sys.exit(
+            f"Error: SB_SANDBOX_BASE_URL {base_url!r} does not contain '.sand.'. "
+            "Refusing to run PKCE flow against a non-sandbox environment."
+        )
+
+
+def bootstrap(
+    base_url: str,
+    client_id: str,
+    client_secret: str,
+    auth_base_url: str,
+    redirect_uri: str,
+    cache_dir: Path,
+) -> None:
+    """Run the PKCE browser flow and persist tokens to the sandbox cache.
+
+    Args:
+        base_url: Sandbox API base URL.
+        client_id: OAuth2 client ID.
+        client_secret: OAuth2 client secret.
+        auth_base_url: Auth server base URL for building token/authorize URLs.
+        redirect_uri: OAuth2 redirect URI (must match the registered callback).
+        cache_dir: Directory for the FileTokenCache (sandbox-scoped).
+    """
+    token_url = f"{auth_base_url}{_TOKEN_URL_SUFFIX}"
+    cache_key = f"{base_url}|{client_id}"
+
+    verifier = generate_code_verifier()
+    challenge = generate_code_challenge(verifier)
+    state = generate_code_verifier()
+
+    auth_url = build_authorize_url(
+        auth_base=auth_base_url,
+        client_id=client_id,
+        redirect_uri=redirect_uri,
+        code_challenge=challenge,
+        state=state,
+    )
+
+    print("Opening browser for sandbox authentication...")
+    code = wait_for_authorization_code(
+        redirect_uri=redirect_uri,
+        state=state,
+        auth_url=auth_url,
+    )
+
+    httpx_client = httpx.Client(base_url=base_url)
+    client = SmartbrokerClient(
+        base_url=base_url,
+        token_url=token_url,
+        client_id=client_id,
+        client_secret=client_secret,
+        httpx_client=httpx_client,
+    )
+    token_response = client.exchange_authorization_code(
+        code=code,
+        redirect_uri=redirect_uri,
+        code_verifier=verifier,
+    )
+
+    cached_token = CachedToken(
+        access_token=token_response.access_token,
+        refresh_token=token_response.refresh_token or "",
+        expires_at=time.time() + token_response.expires_in,
+    )
+    cache = FileTokenCache(cache_dir)
+    cache.save(cache_key, cached_token)
+
+    print(f"Bootstrap complete. Tokens cached at {cache_dir / 'tokens.json'}")
+
+
+def _load_env_file(env_file: Path, env: dict[str, str]) -> None:
+    for line in env_file.read_text().splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        key, _, val = stripped.partition("=")
+        env.setdefault(key.strip(), val.strip())
+
+
+def _run_from_env() -> None:
+    """Entry point: read config from environment and run bootstrap."""
+    env = dict(os.environ)
+
+    env_file = Path(__file__).parent.parent.parent / ".env.sandbox"
+    if env_file.exists():
+        _load_env_file(env_file, env)
+
+    validate_env_vars(env)
+
+    base_url = env.get("SB_SANDBOX_BASE_URL", "")
+    check_sand_guard(base_url)
+
+    bootstrap(
+        base_url=base_url,
+        client_id=env["SB_SANDBOX_CLIENT_ID"],
+        client_secret=env["SB_SANDBOX_CLIENT_SECRET"],
+        auth_base_url=env.get("SB_SANDBOX_AUTH_BASE_URL") or base_url,
+        redirect_uri=env.get("SB_SANDBOX_REDIRECT_URI", _DEFAULT_REDIRECT_URI),
+        cache_dir=_SANDBOX_CACHE_DIR,
+    )
+
+
+if __name__ == "__main__":
+    _run_from_env()
