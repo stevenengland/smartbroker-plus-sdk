@@ -163,3 +163,27 @@ def sandbox_client() -> Generator[SmartbrokerClient, None, None]:
     )
     yield client
     httpx_client.close()
+
+
+@pytest.fixture(scope="session")
+def sandbox_portfolio_id(sandbox_client: SmartbrokerClient) -> str:
+    """Session-scoped portfolio_id: env-override first, else first from portfolios list."""
+    env_val = os.environ.get("SB_SANDBOX_PORTFOLIO_ID", "")
+    if env_val:
+        return env_val
+    portfolios = sandbox_client.portfolios.get_portfolios()
+    if not portfolios:
+        pytest.skip("No portfolios found in sandbox account")
+    return portfolios[0].id
+
+
+@pytest.fixture(scope="session")
+def sandbox_account_number(sandbox_client: SmartbrokerClient) -> str:
+    """Session-scoped account_number: env-override first, else from profile."""
+    env_val = os.environ.get("SB_SANDBOX_ACCOUNT_NUMBER", "")
+    if env_val:
+        return env_val
+    profile = sandbox_client.profile.get_account_numbers()
+    if not profile.account_number:
+        pytest.skip("No account number found in sandbox profile")
+    return profile.account_number
