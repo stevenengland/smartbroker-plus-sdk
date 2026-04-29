@@ -5,6 +5,7 @@ from contextvars import ContextVar
 from typing import Optional
 
 import httpx
+import typer
 
 from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk._cli._account_resolver import (
@@ -14,7 +15,7 @@ from smartbroker_plus_sdk._cli._account_resolver import (
     resolve_account,
 )
 from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._environments import Environment, resolve
+from smartbroker_plus_sdk._cli._environments import AuthEndpoints, Environment, resolve
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import AuthenticationError
 
@@ -22,6 +23,20 @@ _ActiveSession = Optional[tuple[SmartbrokerClient, CliContext, ResolvedAccount]]
 _active_session: ContextVar[_ActiveSession] = ContextVar(
     "_active_session", default=None
 )
+
+
+def _resolve_endpoints_or_raise(ctx: CliContext) -> AuthEndpoints:
+    try:
+        return resolve(
+            Environment(ctx.environment),
+            override_auth_base=ctx.auth_base_override or None,
+        )
+    except ValueError:
+        valid = ", ".join(env_item.value for env_item in Environment)
+        raise typer.BadParameter(
+            f"'{ctx.environment}' is not a valid environment. Choose from: {valid}",
+            param_hint="'--env'",
+        )
 
 
 def get_active_session() -> _ActiveSession:
@@ -51,10 +66,7 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
     if cached is None:
         raise AuthenticationError("Run 'smartbroker auth login' first")
 
-    endpoints = resolve(
-        Environment(ctx.environment),
-        override_auth_base=ctx.auth_base_override or None,
-    )
+    endpoints = _resolve_endpoints_or_raise(ctx)
     httpx_client = httpx.Client(base_url=account.base_url, timeout=ctx.timeout)
     client = SmartbrokerClient(
         base_url=account.base_url,
@@ -84,10 +96,7 @@ def make_client_no_auth(ctx: CliContext, account: ResolvedAccount) -> Smartbroke
     Returns:
         A SmartbrokerClient without seeded tokens.
     """
-    endpoints = resolve(
-        Environment(ctx.environment),
-        override_auth_base=ctx.auth_base_override or None,
-    )
+    endpoints = _resolve_endpoints_or_raise(ctx)
     httpx_client = httpx.Client(base_url=account.base_url, timeout=ctx.timeout)
     return SmartbrokerClient(
         base_url=account.base_url,

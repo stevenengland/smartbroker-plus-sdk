@@ -1,6 +1,6 @@
 """Tests for _environments — Environment enum, AuthEndpoints, resolve()."""
 
-from smartbroker_plus_sdk._cli._environments import AuthEndpoints, Environment, resolve
+from smartbroker_plus_sdk._auth._environments import AuthEndpoints, Environment, resolve
 
 _SAND_API = "https://api.sand.paas.winning.wocio.de"
 _SAND_AUTH = "https://auth.sand.paas.winning.wocio.de/realms/smartbroker"

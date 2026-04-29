@@ -36,7 +36,7 @@ from smartbroker_plus_sdk._auth._oauth import (
     generate_code_challenge,
     generate_code_verifier,
 )
-from smartbroker_plus_sdk._cli._environments import Environment, resolve
+from smartbroker_plus_sdk._auth._environments import Environment, resolve
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._client import SmartbrokerClient
 

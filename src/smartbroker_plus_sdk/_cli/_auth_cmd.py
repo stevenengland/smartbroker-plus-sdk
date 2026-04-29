@@ -1,6 +1,8 @@
 """Auth CLI subcommands — login, logout, status, use, list."""
 
+import dataclasses
 import time
+from typing import Optional
 
 import typer
 from rich.console import Console
@@ -35,15 +37,23 @@ _err = Console(stderr=True)
 
 @auth_app.command()
 @cli_error_handler
-def login(ctx: typer.Context) -> None:
+def login(
+    ctx: typer.Context,
+    env: Optional[Environment] = typer.Option(
+        None,
+        "--env",
+        help="Deployment environment (sand or prod). Overrides the global --env option.",
+    ),
+) -> None:
     """Log in via OAuth2 PKCE browser flow."""
     cli_ctx: CliContext = ctx.obj
+    if env is not None:
+        cli_ctx = dataclasses.replace(cli_ctx, environment=env.value)
 
-    valid_envs = {env_val.value for env_val in Environment}
-    if cli_ctx.environment not in valid_envs:
+    if not cli_ctx.environment:
         raise typer.BadParameter(
-            f"Invalid environment {cli_ctx.environment!r}. Valid values: sand, prod",
-            param_hint="--env",
+            "environment is required. Use --env sand or --env prod",
+            param_hint="'--env'",
         )
 
     endpoints = resolve(
@@ -57,8 +67,6 @@ def login(ctx: typer.Context) -> None:
         cli_ctx.client_secret or None, "Client secret", secret=True
     )
     account = ResolvedAccount(base_url=base_url, client_id=client_id)
-
-    import dataclasses
 
     resolved_ctx = dataclasses.replace(cli_ctx, client_secret=client_secret)
     client = make_client_no_auth(resolved_ctx, account)

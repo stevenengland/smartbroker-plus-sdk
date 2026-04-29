@@ -2,9 +2,11 @@
 
 from typing import Optional
 
+import click
 import typer
 
 from smartbroker_plus_sdk._cli._auth_cmd import auth_app
+from smartbroker_plus_sdk._cli._environments import Environment
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._cost_report_cmd import cost_report_app
 from smartbroker_plus_sdk._cli._logging_setup import configure_cli_logging
@@ -15,6 +17,26 @@ from smartbroker_plus_sdk._cli._portfolios_cmd import portfolios_app
 from smartbroker_plus_sdk._cli._positions_cmd import positions_app
 from smartbroker_plus_sdk._cli._tradeability_cmd import tradeability_app
 from smartbroker_plus_sdk._cli._transactions_cmd import transactions_app
+
+
+def _validate_environment_option(
+    ctx: click.Context,
+    cli_param: click.Parameter,
+    raw_value: str,
+) -> str:
+    """Validate --env at parse time; empty string is accepted (means 'not set')."""
+    if not raw_value:
+        return raw_value
+    try:
+        Environment(raw_value)
+    except ValueError:
+        valid = ", ".join(env_item.value for env_item in Environment)
+        raise typer.BadParameter(
+            f"'{raw_value}' is not a valid environment. Choose from: {valid}",
+            param_hint="'--env'",
+        )
+    return raw_value
+
 
 app = typer.Typer(
     name="sbplus",
@@ -66,6 +88,8 @@ def main(
         "--env",
         help="Deployment environment (sand or prod).",
         envvar="SMARTBROKER_ENV",
+        callback=_validate_environment_option,
+        is_eager=False,
     ),
     auth_base_override: str = typer.Option(
         "",

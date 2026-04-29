@@ -34,7 +34,7 @@ from smartbroker_plus_sdk._auth._oauth import (
     generate_code_challenge,
     generate_code_verifier,
 )
-from smartbroker_plus_sdk._cli._environments import AuthEndpoints, Environment, resolve
+from smartbroker_plus_sdk._auth._environments import AuthEndpoints, Environment, resolve
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 
 _SAND_AUTH_PREFIX = (
@@ -108,7 +108,7 @@ class TestRunFromEnvSecretFromEnv:
         bootstrap_mod._run_from_env(env=dict(_COMMON_ENV), cache_dir=tmp_path)
 
 
-@pytest.mark.sandbox_reachability
+@pytest.mark.sandbox_pkce_roundtrip
 @_skip_no_creds
 class TestPkceRoundtrip:
     """Live PKCE round-trip against Keycloak SAND.
@@ -122,6 +122,7 @@ class TestPkceRoundtrip:
         client_id = os.environ["SB_SANDBOX_CLIENT_ID"]
         client_secret = os.environ["SB_SANDBOX_CLIENT_SECRET"]
         endpoints = resolve(Environment.SAND)
+        # Both values point at api.sand…; the fallback is intentionally benign.
         base_url = os.environ.get("SB_SANDBOX_BASE_URL") or endpoints.api_base_url
 
         code, verifier = _authorize(client_id, endpoints)

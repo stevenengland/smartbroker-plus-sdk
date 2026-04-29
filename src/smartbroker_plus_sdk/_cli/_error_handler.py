@@ -14,7 +14,6 @@ from smartbroker_plus_sdk._auth._oauth import (
     generate_code_verifier,
 )
 from smartbroker_plus_sdk._cli import _client_factory as _factory
-from smartbroker_plus_sdk._cli._environments import Environment, resolve
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._exceptions import AuthenticationError, AuthorizationError
 from smartbroker_plus_sdk._exceptions import NotFoundError, RefreshTokenExpiredError
@@ -102,10 +101,7 @@ def _reauth_oauth() -> None:
     challenge = generate_code_challenge(verifier)
     state = generate_code_verifier()
 
-    endpoints = resolve(
-        Environment(cli_ctx.environment),
-        override_auth_base=cli_ctx.auth_base_override or None,
-    )
+    endpoints = _factory._resolve_endpoints_or_raise(cli_ctx)
     auth_url = build_authorize_url(
         auth_base=endpoints.auth_url,
         client_id=account.client_id,

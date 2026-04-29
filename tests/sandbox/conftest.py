@@ -9,13 +9,16 @@ import httpx
 import pytest
 
 from smartbroker_plus_sdk import FileTokenCache, SmartbrokerClient
+from smartbroker_plus_sdk._auth._environments import (
+    Environment,
+    resolve as _resolve_endpoints,
+)
 
 _ENV_FILE = Path(__file__).parent.parent.parent / ".env.sandbox"
 _ALLOW_NON_SAND_KEY = "SB_SANDBOX_ALLOW_NON_SAND"
 _ALLOW_NON_SAND_VALUE = "yes-i-know"
 _TIERS = frozenset({"reachability", "readonly", "mutating"})
 _SANDBOX_CACHE_DIR = Path(__file__).parent / ".cache"
-_TOKEN_URL_SUFFIX = "/protocol/openid-connect/token"
 
 _reachability_failure: dict[str, str | None] = {"cause": None}
 
@@ -135,7 +138,12 @@ def sandbox_client() -> Generator[SmartbrokerClient, None, None]:
     """
     base_url = os.environ.get("SB_SANDBOX_BASE_URL", "")
     client_id, client_secret = _check_sandbox_credentials()
-    auth_base_url = os.environ.get("SB_SANDBOX_AUTH_BASE_URL") or base_url
+
+    sandbox_env = Environment(os.environ.get("SB_SANDBOX_ENV") or "sand")
+    endpoints = _resolve_endpoints(
+        sandbox_env,
+        override_auth_base=os.environ.get("SB_SANDBOX_AUTH_BASE_URL") or None,
+    )
 
     cache = FileTokenCache(_SANDBOX_CACHE_DIR)
     cache_key = f"{base_url}|{client_id}"
@@ -146,11 +154,10 @@ def sandbox_client() -> Generator[SmartbrokerClient, None, None]:
             "Run 'python tests/sandbox/bootstrap_token.py' to bootstrap."
         )
 
-    token_url = f"{auth_base_url}{_TOKEN_URL_SUFFIX}"
     httpx_client = httpx.Client(base_url=base_url)
     client = SmartbrokerClient(
         base_url=base_url,
-        token_url=token_url,
+        token_url=endpoints.token_url,
         client_id=client_id,
         client_secret=client_secret,
         httpx_client=httpx_client,

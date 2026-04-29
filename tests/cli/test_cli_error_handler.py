@@ -24,7 +24,7 @@ from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenC
 from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
 from smartbroker_plus_sdk._cli._account_resolver import ResolvedAccount
 from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._environments import Environment, resolve
+from smartbroker_plus_sdk._auth._environments import AuthEndpoints, Environment, resolve
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk._models._auth import TokenResponse
@@ -213,6 +213,12 @@ _reauth_verifier = "verifier_fixed_value"
 _reauth_state = "state_fixed_value"
 _reauth_challenge = "challenge_fixed_value"
 _reauth_code = "auth_code_returned"
+_sentinel_endpoints = AuthEndpoints(
+    token_url="https://sentinel.example/token",
+    auth_url="https://sentinel.example/auth",
+    logout_url="https://sentinel.example/logout",
+    api_base_url="https://sentinel.example",
+)
 
 
 def _make_reauth_session() -> tuple[Any, CliContext, ResolvedAccount]:
@@ -302,6 +308,45 @@ class TestReauthOauth:
             expires_in=900,
         )
         mv(client_factory_mod, times=1).persist_tokens(client, cli_ctx, account)
+
+    def test_auth_url_derived_from_resolve_sentinel(self) -> None:
+        client, cli_ctx, account = _make_reauth_session()
+        mwhen(client_factory_mod).get_active_session().thenReturn(
+            (client, cli_ctx, account),
+        )
+        mwhen(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
+            _sentinel_endpoints,
+        )
+        _patch_pkce()
+        sentinel_expected_url = build_authorize_url(
+            auth_base=_sentinel_endpoints.auth_url,
+            client_id=_reauth_client_id,
+            redirect_uri=_reauth_redirect,
+            code_challenge=_reauth_challenge,
+            state=_reauth_state,
+        )
+        mwhen(error_handler_mod).wait_for_authorization_code(
+            redirect_uri=_reauth_redirect,
+            state=_reauth_state,
+            auth_url=sentinel_expected_url,
+        ).thenReturn(_reauth_code)
+        mwhen(client).exchange_authorization_code(
+            code=_reauth_code,
+            redirect_uri=_reauth_redirect,
+            code_verifier=_reauth_verifier,
+        ).thenReturn(_make_token_response())
+        mwhen(client).set_credentials(...).thenReturn(None)
+        mwhen(client_factory_mod).persist_tokens(client, cli_ctx, account).thenReturn(
+            None,
+        )
+
+        error_handler_mod._reauth_oauth()
+
+        mv(error_handler_mod, times=1).wait_for_authorization_code(
+            redirect_uri=_reauth_redirect,
+            state=_reauth_state,
+            auth_url=sentinel_expected_url,
+        )
 
 
 def _make_2fa_retry_app(guard: TwoFactorGuardedHttpTransport) -> typer.Typer:

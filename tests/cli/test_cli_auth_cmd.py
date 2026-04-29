@@ -226,10 +226,10 @@ class TestAuthLogin:
             _CLIENT_ID,
             "--client-secret",
             _CLIENT_SECRET,
-            "--env",
-            "sand",
             "auth",
             "login",
+            "--env",
+            "sand",
         ]
 
     def test_login_saves_token_and_prints_success(
@@ -284,6 +284,130 @@ class TestAuthLogin:
         assert result.exit_code == 0
         assert len(captured) == 1
         assert captured[0].startswith(_SAND_AUTH_PREFIX)
+
+    def test_login_env_before_subcommand_also_works(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """Root-level --env also reaches the login command."""
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--base-url",
+                _BASE_URL,
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "--env",
+                "sand",
+                "auth",
+                "login",
+            ],
+        )
+
+        assert result.exit_code == 0
+
+    def test_login_subcommand_env_overrides_root_env(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """Subcommand --env prod overrides root --env sand."""
+        fake_client = mock(SmartbrokerClient)
+        captured: list[str] = []
+
+        def capture_url(redirect_uri: str, state: str, auth_url: str) -> str:
+            captured.append(auth_url)
+            return "test-code"
+
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenAnswer(capture_url)
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--base-url",
+                _BASE_URL,
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "--env",
+                "sand",
+                "auth",
+                "login",
+                "--env",
+                "prod",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert len(captured) == 1
+        assert "prod" in captured[0]
+
+    def test_login_missing_env_raises_bad_parameter(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """No --env at all produces a clear error."""
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--base-url",
+                _BASE_URL,
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+            ],
+        )
+
+        assert result.exit_code != 0
+        assert "--env" in result.output
+
+    def test_login_invalid_env_on_subcommand_raises_bad_parameter(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--base-url",
+                _BASE_URL,
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+                "--env",
+                "xxx",
+            ],
+        )
+
+        assert result.exit_code != 0
+        assert "sand" in result.output
+        assert "prod" in result.output
 
     def test_login_invalid_env_raises_bad_parameter(
         self,

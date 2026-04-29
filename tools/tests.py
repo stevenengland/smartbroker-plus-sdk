@@ -11,7 +11,7 @@ Flags (parsed and stripped from argv before pytest sees it):
     ``--no-cov`` is also passed). Mutually exclusive with ``--e2e``.
 ``--sandbox[=TIER]``
     Run only ``sandbox_<TIER>``-marked tests (coverage forced off).
-    TIER ∈ {reachability, readonly, mutating}. Bare ``--sandbox``
+    TIER ∈ {reachability, readonly, mutating, pkce_roundtrip}. Bare ``--sandbox``
     aliases ``--sandbox=readonly``.
 ``--no-cov``
     Disable coverage collection.
