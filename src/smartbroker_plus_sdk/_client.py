@@ -22,6 +22,7 @@ from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
+from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
 from smartbroker_plus_sdk._transport._two_factor_guard import (
     AsyncTwoFactorGuardedHttpTransport,
     TwoFactorGuardedHttpTransport,
@@ -162,7 +163,10 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         if not base_url:
             raise TypeError("base_url must not be empty")
         self._owns_client = httpx_client is None
-        self._httpx = httpx_client or httpx.Client(base_url=base_url)
+        self._httpx = httpx_client or httpx.Client(
+            base_url=base_url,
+            transport=LoggingTransport(httpx.HTTPTransport()),
+        )
         self._oauth = OAuthClient(
             client=self._httpx,
             token_url=token_url,

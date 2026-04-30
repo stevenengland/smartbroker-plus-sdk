@@ -18,6 +18,22 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._environments import AuthEndpoints, Environment, resolve
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import AuthenticationError
+from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
+
+
+def _build_cli_httpx_client(base_url: str, timeout: float) -> httpx.Client:
+    """Build the CLI-owned httpx.Client wrapped with LoggingTransport.
+
+    Wire-dump output is emitted only when the appropriate logger level
+    is active (configured by ``configure_cli_logging`` at ``-vv``+); the
+    transport is otherwise a transparent pass-through.
+    """
+    return httpx.Client(
+        base_url=base_url,
+        timeout=timeout,
+        transport=LoggingTransport(httpx.HTTPTransport()),
+    )
+
 
 _ActiveSession = Optional[tuple[SmartbrokerClient, CliContext, ResolvedAccount]]
 _active_session: ContextVar[_ActiveSession] = ContextVar(
@@ -67,7 +83,7 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
         raise AuthenticationError("Run 'smartbroker auth login' first")
 
     endpoints = _resolve_endpoints_or_raise(ctx)
-    httpx_client = httpx.Client(base_url=account.base_url, timeout=ctx.timeout)
+    httpx_client = _build_cli_httpx_client(account.base_url, ctx.timeout)
     client = SmartbrokerClient(
         base_url=account.base_url,
         token_url=endpoints.token_url,
@@ -97,7 +113,7 @@ def make_client_no_auth(ctx: CliContext, account: ResolvedAccount) -> Smartbroke
         A SmartbrokerClient without seeded tokens.
     """
     endpoints = _resolve_endpoints_or_raise(ctx)
-    httpx_client = httpx.Client(base_url=account.base_url, timeout=ctx.timeout)
+    httpx_client = _build_cli_httpx_client(account.base_url, ctx.timeout)
     return SmartbrokerClient(
         base_url=account.base_url,
         token_url=endpoints.token_url,

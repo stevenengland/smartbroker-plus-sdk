@@ -1,58 +1,141 @@
 """Unit tests for the _logging_setup helper module (not CLI-surface tests)."""
 
+from __future__ import annotations
+
 import logging
+from typing import Generator
+
+import pytest
 
 from smartbroker_plus_sdk._cli._logging_setup import (
-    configure_cli_logging,
     _HANDLER_NAME,
+    configure_cli_logging,
 )
+from smartbroker_plus_sdk._transport import _log_formatting as lf
+
+_PARENT_LOGGER = "smartbroker_plus_sdk"
+_TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._http_transport"
+_LOGGING_TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._logging_transport"
 
 
-def test_verbose_0_attaches_nothing() -> None:
-    logger = logging.getLogger("smartbroker_plus_sdk")
-    before = len(logger.handlers)
-    configure_cli_logging(0)
-    after = len(logger.handlers)
-    assert after == before
+@pytest.fixture(autouse=True)
+def reset_loggers_and_body_limit() -> Generator[None, None, None]:
+    """Reset loggers and body-limit module default between tests."""
+    parent = logging.getLogger(_PARENT_LOGGER)
+    transport = logging.getLogger(_TRANSPORT_LOGGER)
+    saved_parent_level = parent.level
+    saved_transport_level = transport.level
+    for handler in list(parent.handlers):
+        if getattr(handler, "name", None) == _HANDLER_NAME:
+            parent.removeHandler(handler)
+    yield
+    for handler in list(parent.handlers):
+        if getattr(handler, "name", None) == _HANDLER_NAME:
+            parent.removeHandler(handler)
+    parent.setLevel(saved_parent_level)
+    transport.setLevel(saved_transport_level)
+    lf.set_default_body_limit(lf.INTRINSIC_DEFAULT_BODY_LIMIT)
 
 
-def test_verbose_1_attaches_nothing() -> None:
-    logger = logging.getLogger("smartbroker_plus_sdk")
-    before = len(logger.handlers)
-    configure_cli_logging(1)
-    after = len(logger.handlers)
-    assert after == before
+def _handler_count(logger: logging.Logger) -> int:
+    return sum(1 for h in logger.handlers if getattr(h, "name", None) == _HANDLER_NAME)
 
 
-def test_verbose_2_attaches_handler() -> None:
-    logger = logging.getLogger("smartbroker_plus_sdk")
-    for h in list(logger.handlers):
-        if getattr(h, "name", None) == _HANDLER_NAME:
-            logger.removeHandler(h)
-    before = len(logger.handlers)
-    configure_cli_logging(2)
-    after = len(logger.handlers)
-    assert after == before + 1
-    for h in list(logger.handlers):
-        if getattr(h, "name", None) == _HANDLER_NAME:
-            logger.removeHandler(h)
+class TestVerboseZero:
+    def test_attaches_nothing(self) -> None:
+        parent = logging.getLogger(_PARENT_LOGGER)
+        before = len(parent.handlers)
+        configure_cli_logging(0)
+        assert len(parent.handlers) == before
 
 
-def test_repeated_calls_no_duplicate() -> None:
-    logger = logging.getLogger("smartbroker_plus_sdk")
-    for h in list(logger.handlers):
-        if getattr(h, "name", None) == _HANDLER_NAME:
-            logger.removeHandler(h)
-    configure_cli_logging(2)
-    count1 = sum(
-        1 for h in logger.handlers if getattr(h, "name", None) == _HANDLER_NAME
-    )
-    configure_cli_logging(2)
-    count2 = sum(
-        1 for h in logger.handlers if getattr(h, "name", None) == _HANDLER_NAME
-    )
-    assert count1 == 1
-    assert count2 == 1
-    for h in list(logger.handlers):
-        if getattr(h, "name", None) == _HANDLER_NAME:
-            logger.removeHandler(h)
+class TestVerboseOne:
+    def test_attaches_handler_at_verbose_1(self) -> None:
+        parent = logging.getLogger(_PARENT_LOGGER)
+        configure_cli_logging(1)
+        assert _handler_count(parent) == 1
+
+    def test_sets_transport_logger_to_debug(self) -> None:
+        configure_cli_logging(1)
+        assert logging.getLogger(_TRANSPORT_LOGGER).level == logging.DEBUG
+
+    def test_does_not_set_parent_logger_to_debug(self) -> None:
+        configure_cli_logging(1)
+        # Parent stays at WARNING (default) — only the transport child is DEBUG.
+        assert logging.getLogger(_PARENT_LOGGER).level != logging.DEBUG
+
+
+class TestVerboseTwo:
+    def test_sets_parent_logger_to_debug(self) -> None:
+        configure_cli_logging(2)
+        assert logging.getLogger(_PARENT_LOGGER).level == logging.DEBUG
+
+    def test_logging_transport_inherits_debug_via_parent(self) -> None:
+        configure_cli_logging(2)
+        log_xport = logging.getLogger(_LOGGING_TRANSPORT_LOGGER)
+        # Effective level resolved via parent hierarchy.
+        assert log_xport.getEffectiveLevel() == logging.DEBUG
+
+
+class TestVerboseThree:
+    def test_calls_set_default_body_limit_to_none(self) -> None:
+        # Seed a non-None default so we can detect the override.
+        lf.set_default_body_limit(2000)
+        configure_cli_logging(3)
+        # Resolve with no env var to read the module default directly.
+        import os
+
+        os.environ.pop("SMARTBROKER_LOG_BODY_LIMIT", None)
+        assert lf.resolve_body_limit() is None
+
+    def test_verbose_two_does_not_unlimit_bodies(self) -> None:
+        lf.set_default_body_limit(2000)
+        configure_cli_logging(2)
+        import os
+
+        os.environ.pop("SMARTBROKER_LOG_BODY_LIMIT", None)
+        assert lf.resolve_body_limit() == 2000
+
+
+class TestHandlerFormat:
+    def test_handler_uses_message_only_format(self) -> None:
+        configure_cli_logging(1)
+        parent = logging.getLogger(_PARENT_LOGGER)
+        handlers = [
+            h for h in parent.handlers if getattr(h, "name", None) == _HANDLER_NAME
+        ]
+        assert len(handlers) == 1
+        formatter = handlers[0].formatter
+        assert formatter is not None
+        record = logging.LogRecord(
+            name="x",
+            level=logging.DEBUG,
+            pathname="",
+            lineno=0,
+            msg="hello",
+            args=(),
+            exc_info=None,
+        )
+        assert formatter.format(record) == "hello"
+
+
+class TestIdempotent:
+    def test_repeated_calls_do_not_duplicate_handler(self) -> None:
+        parent = logging.getLogger(_PARENT_LOGGER)
+        configure_cli_logging(2)
+        assert _handler_count(parent) == 1
+        configure_cli_logging(2)
+        assert _handler_count(parent) == 1
+
+
+class TestLibraryConsumerParity:
+    def test_setting_parent_logger_debug_directly_works_without_cli(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # When a library consumer enables DEBUG on the SDK parent, the
+        # logging-transport child propagates and emits records, even
+        # when configure_cli_logging is never called.
+        log_xport = logging.getLogger(_LOGGING_TRANSPORT_LOGGER)
+        with caplog.at_level(logging.DEBUG, logger=_LOGGING_TRANSPORT_LOGGER):
+            log_xport.debug("library-mode-marker")
+        assert any("library-mode-marker" in r.message for r in caplog.records)
