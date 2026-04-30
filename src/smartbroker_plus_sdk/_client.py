@@ -1,7 +1,5 @@
 """Sync and async entry-point clients for the Smartbroker+ API."""
 
-from typing import Optional
-
 import httpx
 
 from smartbroker_plus_sdk._auth._oauth import (
@@ -23,6 +21,9 @@ from smartbroker_plus_sdk._transport._http_transport import (
     HttpTransport,
 )
 from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
+from smartbroker_plus_sdk._transport._logging_transport_async import (
+    AsyncLoggingTransport,
+)
 from smartbroker_plus_sdk._transport._two_factor_guard import (
     AsyncTwoFactorGuardedHttpTransport,
     TwoFactorGuardedHttpTransport,
@@ -157,7 +158,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         api_key: str | None = None,
         client_id: str = "",
         client_secret: str = "",
-        httpx_client: Optional[httpx.Client] = None,
+        httpx_client: httpx.Client | None = None,
         token_service_base: str = _DEFAULT_TOKEN_SERVICE_BASE,
     ) -> None:
         if not base_url:
@@ -379,13 +380,16 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         api_key: str | None = None,
         client_id: str = "",
         client_secret: str = "",
-        httpx_client: Optional[httpx.AsyncClient] = None,
+        httpx_client: httpx.AsyncClient | None = None,
         token_service_base: str = _DEFAULT_TOKEN_SERVICE_BASE,
     ) -> None:
         if not base_url:
             raise TypeError("base_url must not be empty")
         self._owns_client = httpx_client is None
-        self._httpx = httpx_client or httpx.AsyncClient(base_url=base_url)
+        self._httpx = httpx_client or httpx.AsyncClient(
+            base_url=base_url,
+            transport=AsyncLoggingTransport(httpx.AsyncHTTPTransport()),
+        )
         self._oauth = AsyncOAuthClient(
             client=self._httpx,
             token_url=token_url,
