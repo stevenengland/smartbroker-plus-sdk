@@ -126,15 +126,11 @@ def _build_exchange_form(
 
 
 def _build_refresh_form(
-    client_id: str,
-    client_secret: str,
     refresh_token: str,
 ) -> dict[str, str]:
     return {
         _KEY_GRANT_TYPE: "refresh_token",
         _KEY_REFRESH_TOKEN: refresh_token,
-        _KEY_CLIENT_ID: client_id,
-        _KEY_CLIENT_SECRET: client_secret,
     }
 
 
@@ -261,11 +257,7 @@ class OAuthClient:
             raise AuthenticationError("No refresh token available")
         response = self._client.post(
             self._token_url,
-            data=_build_refresh_form(
-                self._client_id,
-                self._client_secret,
-                self._refresh_token,
-            ),
+            data=_build_refresh_form(self._refresh_token),
         )
         return self._store_tokens(_parse_token_response(response))
 
@@ -439,11 +431,7 @@ class AsyncOAuthClient:
             raise AuthenticationError("No refresh token available")
         response = await self._client.post(
             self._token_url,
-            data=_build_refresh_form(
-                self._client_id,
-                self._client_secret,
-                self._refresh_token,
-            ),
+            data=_build_refresh_form(self._refresh_token),
         )
         return self._store_tokens(_parse_token_response(response))
 
