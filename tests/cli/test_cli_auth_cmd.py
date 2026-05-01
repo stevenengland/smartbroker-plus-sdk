@@ -242,7 +242,7 @@ class TestAuthLogin:
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
-        result = runner.invoke(app, self._base_args(tmp_path))
+        result = runner.invoke(app, self._base_args(tmp_path), input="y\n")
 
         assert result.exit_code == 0
         assert "Logged in" in result.output
@@ -259,7 +259,7 @@ class TestAuthLogin:
             Exception("browser closed")
         )
 
-        result = runner.invoke(app, self._base_args(tmp_path))
+        result = runner.invoke(app, self._base_args(tmp_path), input="y\n")
 
         assert result.exit_code != 0
 
@@ -279,7 +279,7 @@ class TestAuthLogin:
         when(auth_cmd_mod).wait_for_authorization_code(...).thenAnswer(capture_url)
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
-        result = runner.invoke(app, self._base_args(tmp_path))
+        result = runner.invoke(app, self._base_args(tmp_path), input="y\n")
 
         assert result.exit_code == 0
         assert len(captured) == 1
@@ -312,6 +312,7 @@ class TestAuthLogin:
                 "auth",
                 "login",
             ],
+            input="y\n",
         )
 
         assert result.exit_code == 0
@@ -351,18 +352,94 @@ class TestAuthLogin:
                 "--env",
                 "prod",
             ],
+            input="y\n",
         )
 
         assert result.exit_code == 0
         assert len(captured) == 1
         assert "prod" in captured[0]
 
-    def test_login_missing_env_raises_bad_parameter(
+    def test_standard_mode_prompts_for_env_and_defaults_to_prod(
         self,
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """No --env at all produces a clear error."""
+        """Standard mode (no --base-url, no --auth-base-url) prompts for env; empty input uses prod default."""
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+            ],
+            input="\ny\n",
+        )
+
+        assert result.exit_code == 0
+
+    def test_standard_mode_saves_pref_with_environment(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """Standard mode saves account_prefs.json with environment set."""
+        from smartbroker_plus_sdk._auth._account_prefs import AccountPreferencesStore
+
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+            ],
+            input="prod\ny\n",
+        )
+
+        assert result.exit_code == 0
+        prefs_store = AccountPreferencesStore(tmp_path)
+        # base_url comes from resolve(prod).api_base_url in standard mode
+        loaded_keys = list(prefs_store._read_store().keys())
+        assert len(loaded_keys) == 1
+        key = loaded_keys[0]
+        pref = prefs_store.load(key)
+        assert pref is not None
+        assert pref.environment == "prod"
+        assert pref.auth_base_override is None
+
+    def test_custom_mode_skips_env_prompt_and_saves_pref(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """Custom mode (--auth-base-url given) skips env prompt; saves pref with auth_base_override."""
+        from smartbroker_plus_sdk._auth._account_prefs import AccountPreferencesStore
+
+        auth_base = "https://sso.example.com/realms/myapp"
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
         result = runner.invoke(
             app,
             [
@@ -374,13 +451,82 @@ class TestAuthLogin:
                 _CLIENT_ID,
                 "--client-secret",
                 _CLIENT_SECRET,
+                "--auth-base-url",
+                auth_base,
                 "auth",
                 "login",
             ],
+            input="y\n",
+        )
+
+        assert result.exit_code == 0
+        prefs_store = AccountPreferencesStore(tmp_path)
+        key = f"{_BASE_URL}|{_CLIENT_ID}"
+        pref = prefs_store.load(key)
+        assert pref is not None
+        assert pref.environment is None
+        assert pref.auth_base_override == auth_base
+
+    def test_consent_prompt_shown_on_first_login(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """Consent prompt appears on first login (cache empty) and includes tokens.json path."""
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            self._base_args(tmp_path),
+            input="y\n",
+        )
+
+        assert result.exit_code == 0
+        assert "tokens.json" in result.output
+
+    def test_login_aborts_when_consent_declined(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """Login exits 1 and writes nothing when consent is declined."""
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            self._base_args(tmp_path),
+            input="n\n",
         )
 
         assert result.exit_code != 0
-        assert "--env" in result.output
+        cache = FileTokenCache(tmp_path)
+        assert cache.load(_ACCOUNT_KEY) is None
+
+    def test_relogin_skips_consent_prompt(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """Re-login (cache already present) does not show consent prompt."""
+        _setup_cache(tmp_path)
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            self._base_args(tmp_path),
+        )
+
+        assert result.exit_code == 0
+        assert "tokens.json" not in result.output
 
     def test_login_invalid_env_on_subcommand_raises_bad_parameter(
         self,
@@ -446,8 +592,62 @@ class TestAuthLogin:
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
-        result = runner.invoke(app, self._base_args(tmp_path))
+        result = runner.invoke(app, self._base_args(tmp_path), input="y\n")
 
         assert result.exit_code == 0
         cache = FileTokenCache(tmp_path)
         assert cache.load(_ACCOUNT_KEY) is not None
+
+
+class TestAuthList:
+    def test_list_shows_star_prefix_for_active_account(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """Active account is prefixed with '* '; others with '  '."""
+        from smartbroker_plus_sdk._auth._active_account._active_account import (
+            ActiveAccount,
+        )
+        from smartbroker_plus_sdk._auth._active_account._active_account_store import (
+            ActiveAccountStore,
+        )
+
+        second_key = "http://other.example.com|other-client"
+        cache = FileTokenCache(tmp_path)
+        cache.save(_ACCOUNT_KEY, _fresh_token())
+        cache.save(second_key, _fresh_token())
+
+        store = ActiveAccountStore(tmp_path)
+        store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "list"],
+        )
+
+        assert result.exit_code == 0
+        lines = [line for line in result.output.splitlines() if line.strip()]
+        active_lines = [l for l in lines if l.startswith("* ")]
+        inactive_lines = [l for l in lines if l.startswith("  ")]
+        assert len(active_lines) == 1
+        assert _ACCOUNT_KEY in active_lines[0]
+        assert len(inactive_lines) == 1
+        assert second_key in inactive_lines[0]
+
+    def test_list_no_active_account_all_get_space_prefix(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        cache = FileTokenCache(tmp_path)
+        cache.save(_ACCOUNT_KEY, _fresh_token())
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "list"],
+        )
+
+        assert result.exit_code == 0
+        lines = [line for line in result.output.splitlines() if line.strip()]
+        assert all(l.startswith("  ") for l in lines)

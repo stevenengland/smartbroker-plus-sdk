@@ -33,6 +33,29 @@ class AuthEndpoints:
     logout_url: str
 
 
+def resolve_custom(auth_base: str) -> AuthEndpoints:
+    """Resolve OAuth endpoint URLs for a fully custom auth base URL.
+
+    Used when neither the sand nor prod environment is appropriate and the
+    caller supplies an explicit auth server base (e.g. a self-hosted Keycloak
+    realm URL).  The API base URL is set to ``auth_base`` because no
+    environment-derived API URL is available in this mode.
+
+    Args:
+        auth_base: The auth server base URL ending in the realm path segment
+            (e.g. ``https://sso.example.com/realms/myapp``).
+
+    Returns:
+        A fully populated AuthEndpoints value object.
+    """
+    return AuthEndpoints(
+        api_base_url=auth_base,
+        auth_url=auth_base,
+        token_url=f"{auth_base}{_TOKEN_SUFFIX}",
+        logout_url=f"{auth_base}{_LOGOUT_SUFFIX}",
+    )
+
+
 def resolve(
     env: Environment,
     override_auth_base: Optional[str] = None,

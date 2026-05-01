@@ -3,14 +3,23 @@
 import time
 from pathlib import Path
 
+import pytest
+import typer
 from mockito import when
 
 import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
+from smartbroker_plus_sdk._auth._account_prefs import (
+    AccountPreferences,
+    AccountPreferencesStore,
+)
 from smartbroker_plus_sdk._auth._environments import AuthEndpoints
+from smartbroker_plus_sdk._cli._account_resolver import (
+    ResolvedAccount,
+    build_prefs_store,
+)
 from smartbroker_plus_sdk._cli._client_factory import make_client_no_auth
 from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._account_resolver import ResolvedAccount
 
 _BASE = "http://api.example.com"
 _CLIENT_ID = "test-client"
@@ -54,6 +63,80 @@ class TestMakeClientNoAuthTimeout:
         ctx = _make_ctx()
         client = make_client_no_auth(ctx, _make_account())
         assert client._oauth._token_url == _SAND_TOKEN_URL
+
+
+class TestBuildPrefsStore:
+    def test_returns_account_preferences_store(self, tmp_path: Path) -> None:
+        ctx = CliContext(cache_dir=str(tmp_path))
+        store = build_prefs_store(ctx)
+        assert isinstance(store, AccountPreferencesStore)
+
+    def test_store_path_is_under_cache_dir(self, tmp_path: Path) -> None:
+        ctx = CliContext(cache_dir=str(tmp_path))
+        store = build_prefs_store(ctx)
+        assert store._path == tmp_path / "account_prefs.json"
+
+
+class TestResolveEndpointsPrefFallback:
+    def _ctx_no_env(self, tmp_path: Path) -> CliContext:
+        return CliContext(
+            base_url=_BASE,
+            client_id=_CLIENT_ID,
+            cache_dir=str(tmp_path),
+        )
+
+    def test_falls_back_to_standard_pref(self, tmp_path: Path) -> None:
+        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store.save(
+            f"{_BASE}|{_CLIENT_ID}",
+            AccountPreferences(
+                schema_version=1, environment="sand", auth_base_override=None
+            ),
+        )
+        ctx = self._ctx_no_env(tmp_path)
+        account = ResolvedAccount(base_url=_BASE, client_id=_CLIENT_ID)
+        endpoints = client_factory_mod._resolve_endpoints_or_raise(ctx, account=account)
+        assert "sand" in endpoints.token_url
+
+    def test_falls_back_to_custom_pref(self, tmp_path: Path) -> None:
+        custom_base = "https://sso.example.com/realms/myapp"
+        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store.save(
+            f"{_BASE}|{_CLIENT_ID}",
+            AccountPreferences(
+                schema_version=1,
+                environment=None,
+                auth_base_override=custom_base,
+            ),
+        )
+        ctx = self._ctx_no_env(tmp_path)
+        account = ResolvedAccount(base_url=_BASE, client_id=_CLIENT_ID)
+        endpoints = client_factory_mod._resolve_endpoints_or_raise(ctx, account=account)
+        assert endpoints.token_url.startswith(custom_base)
+
+    def test_raises_bad_parameter_when_no_env_and_no_pref(self, tmp_path: Path) -> None:
+        ctx = self._ctx_no_env(tmp_path)
+        account = ResolvedAccount(base_url=_BASE, client_id=_CLIENT_ID)
+        with pytest.raises(typer.BadParameter):
+            client_factory_mod._resolve_endpoints_or_raise(ctx, account=account)
+
+    def test_explicit_env_overrides_pref(self, tmp_path: Path) -> None:
+        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store.save(
+            f"{_BASE}|{_CLIENT_ID}",
+            AccountPreferences(
+                schema_version=1, environment="sand", auth_base_override=None
+            ),
+        )
+        ctx = CliContext(
+            base_url=_BASE,
+            client_id=_CLIENT_ID,
+            environment="prod",
+            cache_dir=str(tmp_path),
+        )
+        account = ResolvedAccount(base_url=_BASE, client_id=_CLIENT_ID)
+        endpoints = client_factory_mod._resolve_endpoints_or_raise(ctx, account=account)
+        assert "prod" in endpoints.token_url
 
 
 class TestMakeClientTokenUrl:

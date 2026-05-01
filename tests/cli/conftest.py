@@ -28,8 +28,9 @@ class _UnstylingRunner:
         self,
         app: typer.Typer,
         args: Sequence[str] | None = None,
+        input: str | None = None,
     ) -> CliResult:
-        raw = self._runner.invoke(app, args)
+        raw = self._runner.invoke(app, args, input=input)
         return CliResult(raw.exit_code, click.unstyle(raw.output))
 
 

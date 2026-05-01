@@ -11,11 +11,17 @@ from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk._cli._account_resolver import (
     ResolvedAccount,
     build_file_cache,
+    build_prefs_store,
     cache_key_for,
     resolve_account,
 )
 from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._environments import AuthEndpoints, Environment, resolve
+from smartbroker_plus_sdk._cli._environments import (
+    AuthEndpoints,
+    Environment,
+    resolve,
+    resolve_custom,
+)
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import AuthenticationError
 from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
@@ -41,18 +47,37 @@ _active_session: ContextVar[_ActiveSession] = ContextVar(
 )
 
 
-def _resolve_endpoints_or_raise(ctx: CliContext) -> AuthEndpoints:
-    try:
-        return resolve(
-            Environment(ctx.environment),
-            override_auth_base=ctx.auth_base_override or None,
-        )
-    except ValueError:
-        valid = ", ".join(env_item.value for env_item in Environment)
-        raise typer.BadParameter(
-            f"'{ctx.environment}' is not a valid environment. Choose from: {valid}",
-            param_hint="'--env'",
-        )
+def _resolve_endpoints_or_raise(
+    ctx: CliContext,
+    account: Optional[ResolvedAccount] = None,
+) -> AuthEndpoints:
+    if ctx.environment:
+        try:
+            return resolve(
+                Environment(ctx.environment),
+                override_auth_base=ctx.auth_base_override or None,
+            )
+        except ValueError:
+            valid = ", ".join(env_item.value for env_item in Environment)
+            raise typer.BadParameter(
+                f"'{ctx.environment}' is not a valid environment. Choose from: {valid}",
+                param_hint="'--env'",
+            )
+    if ctx.auth_base_override:
+        return resolve_custom(ctx.auth_base_override)
+    if account is not None:
+        prefs_store = build_prefs_store(ctx)
+        key = cache_key_for(account)
+        pref = prefs_store.load(key)
+        if pref is not None:
+            if pref.environment is not None:
+                return resolve(Environment(pref.environment))
+            if pref.auth_base_override is not None:
+                return resolve_custom(pref.auth_base_override)
+    raise typer.BadParameter(
+        "No environment configured. Run 'sbplus auth login' first.",
+        param_hint="'--env'",
+    )
 
 
 def get_active_session() -> _ActiveSession:
@@ -82,7 +107,7 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
     if cached is None:
         raise AuthenticationError("Run 'smartbroker auth login' first")
 
-    endpoints = _resolve_endpoints_or_raise(ctx)
+    endpoints = _resolve_endpoints_or_raise(ctx, account=account)
     httpx_client = _build_cli_httpx_client(account.base_url, ctx.timeout)
     client = SmartbrokerClient(
         base_url=account.base_url,
@@ -112,7 +137,7 @@ def make_client_no_auth(ctx: CliContext, account: ResolvedAccount) -> Smartbroke
     Returns:
         A SmartbrokerClient without seeded tokens.
     """
-    endpoints = _resolve_endpoints_or_raise(ctx)
+    endpoints = _resolve_endpoints_or_raise(ctx, account=account)
     httpx_client = _build_cli_httpx_client(account.base_url, ctx.timeout)
     return SmartbrokerClient(
         base_url=account.base_url,

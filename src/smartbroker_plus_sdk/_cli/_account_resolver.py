@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from smartbroker_plus_sdk import ActiveAccountStore, FileTokenCache, resolve_cache_dir
+from smartbroker_plus_sdk._auth._account_prefs import AccountPreferencesStore
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._prompts import prompt_if_missing
 
@@ -25,6 +26,12 @@ def build_file_cache(ctx: CliContext) -> FileTokenCache:
     """Build a FileTokenCache from the CLI context."""
     cache_dir = resolve_cache_dir(flag_value=ctx.cache_dir)
     return FileTokenCache(cache_dir)
+
+
+def build_prefs_store(ctx: CliContext) -> AccountPreferencesStore:
+    """Build an AccountPreferencesStore from the CLI context."""
+    cache_dir = resolve_cache_dir(flag_value=ctx.cache_dir)
+    return AccountPreferencesStore(cache_dir)
 
 
 def build_active_store(ctx: CliContext) -> ActiveAccountStore:
