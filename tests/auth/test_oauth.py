@@ -246,8 +246,6 @@ class TestOAuthRefreshToken:
             data={
                 "grant_type": "refresh_token",
                 "refresh_token": "new_refresh",
-                "client_id": CLIENT_ID,
-                "client_secret": CLIENT_SECRET,
             },
         )
 
@@ -511,6 +509,24 @@ class TestAsyncOAuthRefresh:
 
         assert result.access_token == "refreshed_access"
         assert oauth.access_token == "refreshed_access"
+
+    @pytest.mark.asyncio()
+    async def test_async_refresh_sends_correct_form_data(self) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw_client)
+
+        when(raw_client).post(...).thenReturn(
+            httpx.Response(200, json=token_json()),
+        )
+        await oauth.refresh_access_token()
+
+        verify(raw_client).post(
+            TOKEN_URL,
+            data={
+                "grant_type": "refresh_token",
+                "refresh_token": "new_refresh",
+            },
+        )
 
     @pytest.mark.asyncio()
     async def test_refresh_raises_without_stored_token(self) -> None:
