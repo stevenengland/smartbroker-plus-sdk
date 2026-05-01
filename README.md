@@ -116,13 +116,14 @@ except SmartbrokerApiError as e:
 Install the package and run the CLI with `sbplus`:
 
 ```bash
-# 1. Set up the connection (or use env vars — see table below)
-export SMARTBROKER_BASE_URL=https://api.smartbroker.de
-export SMARTBROKER_AUTH_BASE_URL=https://auth.smartbroker.de/realms/myrealm
+# 1. Set credentials (or use env vars — see table below)
 export SMARTBROKER_CLIENT_ID=my-client-id
+export SMARTBROKER_CLIENT_SECRET=my-client-secret  # or enter at the prompt
 
-# 2. Log in (opens the browser for PKCE flow)
+# 2. Log in — prompts for environment (sand/prod), then opens browser for PKCE flow
 sbplus auth login
+# > Environment [sand/prod] (prod): prod
+# > Credentials will be stored at ~/.cache/smartbroker-plus-sdk/tokens.json. Continue? [Y/n]:
 
 # 3. Check status and browse data
 sbplus auth status
@@ -142,6 +143,7 @@ For terminal demo recordings see [docs/cast/](docs/cast/).
 | Variable | Flag | Description |
 |---|---|---|
 | `SMARTBROKER_BASE_URL` | `--base-url` | API base URL |
+| `SMARTBROKER_ENV` | `--env` | Deployment environment (`sand` or `prod`) |
 | `SMARTBROKER_AUTH_BASE_URL` | `--auth-base-url` | Auth/IdP base URL (defaults to `--base-url`) |
 | `SMARTBROKER_API_KEY` | `--api-key` | API key |
 | `SMARTBROKER_CLIENT_ID` | `--client-id` | OAuth2 client ID |

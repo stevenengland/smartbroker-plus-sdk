@@ -7,6 +7,10 @@ Set Theme "Dracula"
 
 # Authenticate
 Type "sbplus auth login" Sleep 500ms Enter
+Sleep 1s
+Type "prod" Sleep 200ms Enter
+Sleep 500ms
+Type "y" Sleep 200ms Enter
 Sleep 5s
 
 # Verify status

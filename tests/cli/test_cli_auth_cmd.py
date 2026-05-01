@@ -493,6 +493,8 @@ class TestAuthLogin:
         tmp_path: Path,
     ) -> None:
         """Login exits 1 and writes nothing when consent is declined."""
+        from smartbroker_plus_sdk._auth._account_prefs import AccountPreferencesStore
+
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
@@ -507,6 +509,8 @@ class TestAuthLogin:
         assert result.exit_code != 0
         cache = FileTokenCache(tmp_path)
         assert cache.load(_ACCOUNT_KEY) is None
+        assert ActiveAccountStore(tmp_path).load() is None
+        assert AccountPreferencesStore(tmp_path).load(_ACCOUNT_KEY) is None
 
     def test_relogin_skips_consent_prompt(
         self,
