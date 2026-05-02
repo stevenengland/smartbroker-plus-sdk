@@ -40,6 +40,24 @@ class TestRoundTrip:
         assert restored == original
         assert restored.refresh_expires_at is None
 
+    def test_round_trip_preserves_client_secret(self) -> None:
+        original = CachedToken(
+            access_token="a",
+            refresh_token="r",
+            expires_at=1_700_000_000.0,
+            client_secret="secret_value",
+        )
+        restored = CachedToken.from_dict(original.to_dict())
+        assert restored.client_secret == "secret_value"
+
+    def test_client_secret_defaults_to_none(self) -> None:
+        token = CachedToken(
+            access_token="a",
+            refresh_token="r",
+            expires_at=1_700_000_000.0,
+        )
+        assert token.client_secret is None
+
 
 class TestIsExpired:
     def test_fresh_token_is_not_expired(self) -> None:

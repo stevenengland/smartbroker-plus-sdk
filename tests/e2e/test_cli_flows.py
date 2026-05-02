@@ -73,7 +73,7 @@ def test_portfolios_list_invalid_grant_non_tty_exits_cleanly(
     already-expired one and stub the token endpoint to reject the refresh
     with ``invalid_grant``. Running under subprocess (no TTY) the auto-
     relogin browser path is intentionally skipped, so the CLI exits with
-    code 2 and a recognizable error label on stderr.
+    code 2 and renders an actionable session-expired message on stderr.
     """
     seed_token_cache(tmp_path, seeded_wiremock, TEST_TOKEN, ttl_seconds=-1.0)
     stub_invalid_grant_on_refresh(seeded_wiremock)
@@ -81,4 +81,5 @@ def test_portfolios_list_invalid_grant_non_tty_exits_cleanly(
     result = cli_runner("-o", "json", "portfolios", "list")
 
     assert result.returncode == 2, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
-    assert "invalid_grant" in result.stderr
+    assert "Session Expired" in result.stderr
+    assert "sbplus auth login" in result.stderr

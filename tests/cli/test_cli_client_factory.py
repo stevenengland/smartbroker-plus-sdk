@@ -139,6 +139,95 @@ class TestResolveEndpointsPrefFallback:
         assert "prod" in endpoints.token_url
 
 
+class TestPersistTokens:
+    def test_persists_client_secret_from_oauth(self, tmp_path: Path) -> None:
+        ctx = CliContext(
+            base_url=_BASE,
+            environment="sand",
+            client_id=_CLIENT_ID,
+            client_secret="my-secret",
+            cache_dir=str(tmp_path),
+        )
+        account = _make_account()
+        client = make_client_no_auth(ctx, account)
+        client._oauth.seed_tokens("acc", "ref", expires_in=300)
+
+        client_factory_mod.persist_tokens(client, ctx, account)
+
+        cached = FileTokenCache(tmp_path).load(f"{_BASE}|{_CLIENT_ID}")
+        assert cached is not None
+        assert cached.client_secret == "my-secret"
+
+    def test_does_not_persist_empty_client_secret(self, tmp_path: Path) -> None:
+        ctx = CliContext(
+            base_url=_BASE,
+            environment="sand",
+            client_id=_CLIENT_ID,
+            client_secret="",
+            cache_dir=str(tmp_path),
+        )
+        account = _make_account()
+        client = make_client_no_auth(ctx, account)
+        client._oauth.seed_tokens("acc", "ref", expires_in=300)
+
+        client_factory_mod.persist_tokens(client, ctx, account)
+
+        cached = FileTokenCache(tmp_path).load(f"{_BASE}|{_CLIENT_ID}")
+        assert cached is not None
+        assert cached.client_secret is None
+
+
+class TestMakeClientClientSecretFallback:
+    def _seed_cache_with_secret(
+        self,
+        tmp_path: Path,
+        cached_secret: str,
+    ) -> None:
+        cache = FileTokenCache(tmp_path)
+        cache.save(
+            f"{_BASE}|{_CLIENT_ID}",
+            CachedToken(
+                access_token="acc",
+                refresh_token="ref",
+                expires_at=time.time() + 3600,
+                client_secret=cached_secret,
+            ),
+        )
+        when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
+            _SENTINEL_ENDPOINTS,
+        )
+        when(client_factory_mod).resolve_account(...).thenReturn(_make_account())
+        when(client_factory_mod).build_file_cache(...).thenReturn(cache)
+
+    def test_uses_cached_secret_when_ctx_secret_empty(self, tmp_path: Path) -> None:
+        self._seed_cache_with_secret(tmp_path, "cached-secret")
+        ctx = CliContext(
+            base_url=_BASE,
+            environment="sand",
+            client_id=_CLIENT_ID,
+            client_secret="",
+            cache_dir=str(tmp_path),
+        )
+
+        client = client_factory_mod.make_client(ctx)
+
+        assert client._oauth._client_secret == "cached-secret"
+
+    def test_ctx_secret_overrides_cached_secret(self, tmp_path: Path) -> None:
+        self._seed_cache_with_secret(tmp_path, "cached-secret")
+        ctx = CliContext(
+            base_url=_BASE,
+            environment="sand",
+            client_id=_CLIENT_ID,
+            client_secret="from-env",
+            cache_dir=str(tmp_path),
+        )
+
+        client = client_factory_mod.make_client(ctx)
+
+        assert client._oauth._client_secret == "from-env"
+
+
 class TestMakeClientTokenUrl:
     def test_token_url_comes_from_resolve(self, tmp_path: Path) -> None:
         when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(

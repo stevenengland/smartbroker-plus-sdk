@@ -6,7 +6,7 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Optional
 
-_CURRENT_SCHEMA_VERSION = 1
+_CURRENT_SCHEMA_VERSION = 2
 
 
 @dataclass(frozen=True)
@@ -17,6 +17,7 @@ class CachedToken:
     refresh_token: str
     expires_at: float
     refresh_expires_at: Optional[float] = None
+    client_secret: Optional[str] = None
     schema_version: int = _CURRENT_SCHEMA_VERSION
 
     def is_expired(
@@ -79,6 +80,9 @@ class CachedToken:
                 refresh_expires_at=_parse_optional_float(
                     payload.get("refresh_expires_at"),
                 ),
+                client_secret=_parse_optional_str(
+                    payload.get("client_secret"),
+                ),
                 schema_version=int(str(version)),
             )
         except KeyError as exc:
@@ -91,3 +95,9 @@ def _parse_optional_float(raw: object) -> Optional[float]:
     if raw is None:
         return None
     return float(str(raw))
+
+
+def _parse_optional_str(raw: object) -> Optional[str]:
+    if raw is None:
+        return None
+    return str(raw)

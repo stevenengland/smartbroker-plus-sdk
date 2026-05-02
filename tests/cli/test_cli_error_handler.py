@@ -180,6 +180,21 @@ class TestAutoReloginRetry:
 
         assert result.exit_code == 2
 
+    def test_refresh_expiry_non_tty_renders_actionable_message(
+        self, runner: Any
+    ) -> None:
+        mwhen(client_factory_mod).get_active_session().thenReturn(None)
+        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+
+        app = self._make_retry_app(
+            RefreshTokenExpiredError("invalid_grant: Session not active"),
+        )
+        with _fake_tty(False):
+            result = runner.invoke(app, [])
+
+        assert "Session Expired" in result.output
+        assert "sbplus auth login" in result.output
+
     def test_2fa_expiry_retries_and_succeeds(self, runner: Any) -> None:
         mwhen(client_factory_mod).get_active_session().thenReturn(None)
         mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)

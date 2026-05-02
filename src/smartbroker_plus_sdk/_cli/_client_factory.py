@@ -109,12 +109,13 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
 
     endpoints = _resolve_endpoints_or_raise(ctx, account=account)
     httpx_client = _build_cli_httpx_client(account.base_url, ctx.timeout)
+    client_secret = ctx.client_secret or cached.client_secret or ""
     client = SmartbrokerClient(
         base_url=account.base_url,
         token_url=endpoints.token_url,
         api_key=ctx.api_key,
         client_id=account.client_id,
-        client_secret=ctx.client_secret,
+        client_secret=client_secret,
         httpx_client=httpx_client,
     )
     remaining = cached.expires_at - time.time()
@@ -175,5 +176,6 @@ def persist_tokens(
         access_token=access_token,
         refresh_token=refresh_token,
         expires_at=wall_clock_expires,
+        client_secret=client._oauth._client_secret or None,
     )
     cache.save(key, token)

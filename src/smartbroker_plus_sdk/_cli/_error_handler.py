@@ -37,6 +37,7 @@ _EXIT_CODES: dict[type, int] = {
 }
 
 _LABELS: dict[type, str] = {
+    RefreshTokenExpiredError: "Session Expired",
     AuthenticationError: "Authentication Error",
     AuthorizationError: "Authorization Error",
     NotFoundError: "Not Found",
@@ -45,6 +46,10 @@ _LABELS: dict[type, str] = {
     TwoFactorError: "2FA Error",
     RetryExhaustedError: "Retry Exhausted",
 }
+
+_REFRESH_EXPIRED_MESSAGE = (
+    "Your session has expired. Run 'sbplus auth login' to sign in again."
+)
 
 
 def _exit_code_for(exc: BaseException) -> int:
@@ -65,7 +70,10 @@ def _label_for(exc: BaseException) -> str:
 
 def _render_error(exc: BaseException, verbose: int = 0) -> None:
     label = _label_for(exc)
-    message = str(exc) or repr(exc)
+    if isinstance(exc, RefreshTokenExpiredError):
+        message = _REFRESH_EXPIRED_MESSAGE
+    else:
+        message = str(exc) or repr(exc)
     _err.print(f"\n[bold red]{label}:[/bold red] {message}")
     if verbose >= 1 and isinstance(exc, SmartbrokerApiError) and exc.problem_detail:
         pd = exc.problem_detail
