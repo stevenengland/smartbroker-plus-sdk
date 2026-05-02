@@ -3,14 +3,25 @@
 from typing import Any
 
 import pytest
+from pydantic import BaseModel
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
+    print_info,
     render_detail,
+    render_json,
     render_list,
 )
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
+
+
+class _PydanticModel(BaseModel):
+    name: str
+
+
+class _PydanticValueModel(BaseModel):
+    value: str
 
 
 def _make_cli_ctx(output_format: OutputFormat = OutputFormat.TABLE) -> CliContext:
@@ -91,3 +102,50 @@ def test_render_detail_invokes_detail_callable(
     render_detail(cli_ctx, {"id": 9}, view)
 
     assert called == [9]
+
+
+def test_render_json_pydantic_model(capsys: pytest.CaptureFixture[str]) -> None:
+    render_json(_PydanticModel(name="alice"))
+
+    captured = capsys.readouterr()
+    assert "alice" in captured.out
+
+
+def test_render_json_primitive_fallback(capsys: pytest.CaptureFixture[str]) -> None:
+    render_json(42)
+
+    captured = capsys.readouterr()
+    assert "42" in captured.out
+
+
+def test_render_detail_pydantic_model_no_renderer(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cli_ctx = _make_cli_ctx(output_format=OutputFormat.DETAIL)
+    view: ListView[Any] = ListView(
+        title="X", standard=(ColumnDef("V", lambda r: r.value),)
+    )
+
+    render_detail(cli_ctx, _PydanticValueModel(value="hello"), view)
+
+    captured = capsys.readouterr()
+    assert "hello" in captured.out
+
+
+def test_render_detail_dict_no_renderer(capsys: pytest.CaptureFixture[str]) -> None:
+    cli_ctx = _make_cli_ctx(output_format=OutputFormat.DETAIL)
+    view: ListView[Any] = ListView(
+        title="X", standard=(ColumnDef("K", lambda r: r["k"]),)
+    )
+
+    render_detail(cli_ctx, {"k": "v"}, view)
+
+    captured = capsys.readouterr()
+    assert "v" in captured.out
+
+
+def test_print_info(capsys: pytest.CaptureFixture[str]) -> None:
+    print_info("status update")
+
+    captured = capsys.readouterr()
+    assert "status update" in captured.err

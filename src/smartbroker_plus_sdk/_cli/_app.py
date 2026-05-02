@@ -5,6 +5,7 @@ from typing import Optional
 import click
 import typer
 
+from smartbroker_plus_sdk._cli._account_transactions_cmd import account_transactions_app
 from smartbroker_plus_sdk._cli._auth_cmd import auth_app
 from smartbroker_plus_sdk._cli._environments import Environment
 from smartbroker_plus_sdk._cli._context import CliContext
@@ -47,6 +48,7 @@ app = typer.Typer(
     no_args_is_help=True,
 )
 
+app.add_typer(account_transactions_app, name="account-transactions")
 app.add_typer(auth_app, name="auth")
 app.add_typer(orders_app, name="orders")
 app.add_typer(portfolios_app, name="portfolios")
