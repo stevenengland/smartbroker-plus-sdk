@@ -246,6 +246,8 @@ class TestOAuthRefreshToken:
             data={
                 "grant_type": "refresh_token",
                 "refresh_token": "new_refresh",
+                "client_id": CLIENT_ID,
+                "client_secret": CLIENT_SECRET,
             },
         )
 
@@ -525,6 +527,8 @@ class TestAsyncOAuthRefresh:
             data={
                 "grant_type": "refresh_token",
                 "refresh_token": "new_refresh",
+                "client_id": CLIENT_ID,
+                "client_secret": CLIENT_SECRET,
             },
         )
 
