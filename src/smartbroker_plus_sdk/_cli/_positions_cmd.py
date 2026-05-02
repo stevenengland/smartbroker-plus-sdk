@@ -1,4 +1,4 @@
-"""Positions CLI subcommands — list and get."""
+"""Positions CLI subcommands — list, get, and for-account."""
 
 from typing import Optional
 
@@ -14,6 +14,7 @@ from smartbroker_plus_sdk._cli._output import (
     render_detail,
     render_list,
 )
+from smartbroker_plus_sdk._cli._prompts import prompt_if_missing
 from smartbroker_plus_sdk.trading import Position, PositionListFilters
 
 positions_app = typer.Typer(help="Position commands.")
@@ -102,3 +103,25 @@ def show_position(
 
         raise NotFoundError(f"Position {isin} not found")
     render_detail(cli_ctx, match, view=POSITION_VIEW)
+
+
+@positions_app.command(name="for-account")
+@cli_error_handler
+def list_positions_for_account(
+    ctx: typer.Context,
+    account_number: str = typer.Argument(help="Account number."),
+    portfolio_id: Optional[str] = typer.Option(
+        None, "--portfolio-id", help="Portfolio ID."
+    ),
+    page_offset: int = typer.Option(0, "--page-offset", help="Pagination offset."),
+    page_size: int = typer.Option(20, "--page-size", help="Page size."),
+) -> None:
+    """List positions scoped to a specific account within a portfolio."""
+    cli_ctx: CliContext = ctx.obj
+    resolved_portfolio_id = prompt_if_missing(portfolio_id, "Portfolio ID")
+    client = make_client(cli_ctx)
+    filters = PositionListFilters(page_offset=page_offset, page_size=page_size)
+    positions = client.positions.get_positions_for_account(
+        resolved_portfolio_id, account_number, filters=filters
+    )
+    render_list(cli_ctx, positions.items, total=positions.total, view=POSITION_VIEW)

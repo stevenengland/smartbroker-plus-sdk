@@ -2,6 +2,9 @@
 
 Covers:
 - ``sbplus -o json positions list --portfolio <id>`` → exit 0 and JSON matching stub
+- ``sbplus positions for-account <acct> --portfolio-id <pid>`` → exit 0, positions rendered
+- ``sbplus positions for-account <acct>`` without ``--portfolio-id`` in non-TTY → non-zero
+- ``sbplus positions for-account <acct> --portfolio-id <pid>`` against 500 stub → non-zero
 """
 
 from __future__ import annotations
@@ -10,11 +13,64 @@ import json
 import subprocess
 from collections.abc import Callable
 
+import httpx
 import pytest
 
 from tests.e2e._stubs import _PORTFOLIO_ID, _POSITION_ISIN, stub_positions
 
 CliRunner = Callable[..., subprocess.CompletedProcess[str]]
+
+_ACCOUNT_NUMBER = "DE0099999999"
+
+
+def _stub_positions_for_account_ok(base_url: str) -> None:
+    mapping = {
+        "request": {
+            "method": "GET",
+            "urlPath": (
+                f"/b2b/api/v1/portfolios/{_PORTFOLIO_ID}"
+                f"/account/{_ACCOUNT_NUMBER}/positions"
+            ),
+        },
+        "response": {
+            "status": 200,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": {
+                "items": [
+                    {
+                        "isin": _POSITION_ISIN,
+                        "assetName": "NVIDIA Corp.",
+                        "assetQuotation": "UNIT",
+                        "instrumentType": "SHARE",
+                        "custodyCountry": "DE",
+                        "currency": "USD",
+                        "units": 10.0,
+                    }
+                ],
+                "size": 1,
+                "total": 1,
+            },
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
+
+
+def _stub_positions_for_account_server_error(base_url: str) -> None:
+    mapping = {
+        "request": {
+            "method": "GET",
+            "urlPath": (
+                f"/b2b/api/v1/portfolios/{_PORTFOLIO_ID}"
+                f"/account/{_ACCOUNT_NUMBER}/positions"
+            ),
+        },
+        "response": {
+            "status": 500,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": {"title": "boom", "status": 500, "detail": "boom"},
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
 
 
 @pytest.mark.e2e
@@ -25,3 +81,35 @@ def test_positions_list_json(cli_runner: CliRunner, seeded_wiremock: str) -> Non
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     data = json.loads(result.stdout)
     assert data[0]["isin"] == _POSITION_ISIN
+
+
+@pytest.mark.e2e
+def test_positions_for_account_ok(cli_runner: CliRunner, seeded_wiremock: str) -> None:
+    """``sbplus positions for-account <acct> --portfolio-id <pid>`` renders positions."""
+    _stub_positions_for_account_ok(seeded_wiremock)
+    result = cli_runner(
+        "positions", "for-account", _ACCOUNT_NUMBER, "--portfolio-id", _PORTFOLIO_ID
+    )
+    assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+    assert _POSITION_ISIN in result.stdout
+
+
+@pytest.mark.e2e
+def test_positions_for_account_missing_portfolio_id_exits_nonzero(
+    cli_runner: CliRunner, seeded_wiremock: str
+) -> None:
+    """Omitting --portfolio-id in non-TTY exits non-zero via prompt_if_missing."""
+    result = cli_runner("positions", "for-account", _ACCOUNT_NUMBER)
+    assert result.returncode != 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+
+
+@pytest.mark.e2e
+def test_positions_for_account_server_error_exits_nonzero(
+    cli_runner: CliRunner, seeded_wiremock: str
+) -> None:
+    """SDK ServerError surfaces via cli_error_handler with a non-zero exit."""
+    _stub_positions_for_account_server_error(seeded_wiremock)
+    result = cli_runner(
+        "positions", "for-account", _ACCOUNT_NUMBER, "--portfolio-id", _PORTFOLIO_ID
+    )
+    assert result.returncode != 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
