@@ -15,6 +15,7 @@ from smartbroker_plus_sdk._cli._modifications_cmd import modifications_app
 from smartbroker_plus_sdk._cli._orders_cmd import orders_app
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk._cli._portfolios_cmd import portfolios_app
+from smartbroker_plus_sdk._cli._profile_cmd import profile_app
 from smartbroker_plus_sdk._cli._positions_cmd import positions_app
 from smartbroker_plus_sdk._cli._tradeability_cmd import tradeability_app
 from smartbroker_plus_sdk._cli._transactions_cmd import transactions_app
@@ -54,6 +55,7 @@ app.add_typer(tradeability_app, name="tradeability")
 app.add_typer(cost_report_app, name="cost-report")
 app.add_typer(health_app, name="health")
 app.add_typer(modifications_app, name="modifications")
+app.add_typer(profile_app, name="profile")
 
 
 @app.callback()
