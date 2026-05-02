@@ -30,7 +30,7 @@ from smartbroker_plus_sdk._transport._auth_policy import (
 
 _PORTFOLIO = "P-1"
 _ACCOUNT = "ACC-42"
-_PATH = f"/v1/portfolios/{_PORTFOLIO}/accounttransactions/{_ACCOUNT}"
+_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/accounttransactions/{_ACCOUNT}"
 
 
 def _transaction_json() -> dict[str, object]:

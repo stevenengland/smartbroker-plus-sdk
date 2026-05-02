@@ -25,11 +25,11 @@ class TestHealthSync:
 
     def test_check_forwards_to_transport(self) -> None:
         http = mock(HttpTransport)
-        when(http).request_void("GET", "/v1/health").thenReturn(None)
+        when(http).request_void("GET", "/b2b/api/v1/health").thenReturn(None)
 
         Health(cast(HttpTransport, http)).check()
 
-        verify(http).request_void("GET", "/v1/health")
+        verify(http).request_void("GET", "/b2b/api/v1/health")
 
 
 @pytest.mark.asyncio
@@ -38,8 +38,8 @@ class TestHealthAsync:
 
     async def test_check_forwards_to_transport(self) -> None:
         http = mock(AsyncHttpTransport)
-        when(http).request_void("GET", "/v1/health").thenReturn(None)
+        when(http).request_void("GET", "/b2b/api/v1/health").thenReturn(None)
 
         await AsyncHealth(cast(AsyncHttpTransport, http)).check()
 
-        verify(http).request_void("GET", "/v1/health")
+        verify(http).request_void("GET", "/b2b/api/v1/health")

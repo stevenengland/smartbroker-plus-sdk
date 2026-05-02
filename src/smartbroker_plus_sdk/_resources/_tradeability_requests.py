@@ -11,6 +11,7 @@ See ``_portfolios_requests.py`` for the full pattern-setter conventions
 from typing import Optional
 
 from smartbroker_plus_sdk._models._common import ApiVersion
+from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH, _B2B_V2_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._resources._validation import validate_path_segment
 
@@ -24,14 +25,14 @@ def _tradeability_path(
     validate_path_segment(portfolio_id, "portfolio_id")
     validate_path_segment(isin, "isin")
     if version == ApiVersion.V1:
-        return f"/v1/portfolios/{portfolio_id}/orders/tradeability"
+        return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/tradeability"
     if account_id is not None:
         validate_path_segment(account_id, "account_id")
         return (
-            f"/v2/portfolios/{portfolio_id}"
+            f"{_B2B_V2_BASE_PATH}/portfolios/{portfolio_id}"
             f"/account/{account_id}/tradeability/{isin}"
         )
-    return f"/v2/portfolios/{portfolio_id}/tradeability/{isin}"
+    return f"{_B2B_V2_BASE_PATH}/portfolios/{portfolio_id}/tradeability/{isin}"
 
 
 def _tradeability_params(

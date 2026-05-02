@@ -22,7 +22,7 @@ class TestBuildGetCryptoPricesRequest:
     def test_builds_expected_descriptor(self) -> None:
         assert build_get_crypto_prices_request("DE000A0KRJS4") == ResourceRequest(
             method="GET",
-            path="/v1/marketstate",
+            path="/b2b/api/v1/marketstate",
             query_params={"isin": "DE000A0KRJS4"},
         )
 

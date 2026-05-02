@@ -22,6 +22,7 @@ from smartbroker_plus_sdk._models._orders import (
     OrderRequest,
     RealtimeOrderRequest,
 )
+from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH, _B2B_V2_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._resources._validation import (
     validate_pagination,
@@ -35,25 +36,25 @@ _POST = "POST"
 def calculate_basic_path(portfolio_id: str) -> str:
     """Build the calculate-basic endpoint path."""
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    return f"/v1/portfolios/{portfolio_id}/orders/calculate/basic"
+    return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/calculate/basic"
 
 
 def calculate_realtime_path(portfolio_id: str) -> str:
     """Build the calculate-realtime endpoint path."""
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    return f"/v1/portfolios/{portfolio_id}/orders/calculate/realtime"
+    return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/calculate/realtime"
 
 
 def create_basic_path(portfolio_id: str) -> str:
     """Build the create-basic endpoint path."""
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    return f"/v1/portfolios/{portfolio_id}/orders/create/basic"
+    return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/create/basic"
 
 
 def create_realtime_path(portfolio_id: str) -> str:
     """Build the create-realtime endpoint path."""
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    return f"/v1/portfolios/{portfolio_id}/orders/create/realtime"
+    return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/create/realtime"
 
 
 def get_order_path(
@@ -67,10 +68,10 @@ def get_order_path(
     if account_id is not None:
         validate_path_segment(account_id, "account_id")
         return (
-            f"/v1/portfolios/{portfolio_id}"
+            f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}"
             f"/account/{account_id}/orders/{order_number}"
         )
-    return f"/v1/portfolios/{portfolio_id}/orders/{order_number}"
+    return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/{order_number}"
 
 
 def list_orders_path(
@@ -89,11 +90,14 @@ def list_orders_path(
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     segment = scope.value
     if include_partial_executions:
-        return f"/v2/portfolios/{portfolio_id}/orders/{segment}"
+        return f"{_B2B_V2_BASE_PATH}/portfolios/{portfolio_id}/orders/{segment}"
     if account_id is not None:
         validate_path_segment(account_id, "account_id")
-        return f"/v1/portfolios/{portfolio_id}/account/{account_id}/orders/{segment}"
-    return f"/v1/portfolios/{portfolio_id}/orders/{segment}"
+        return (
+            f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}"
+            f"/account/{account_id}/orders/{segment}"
+        )
+    return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/{segment}"
 
 
 def serialize_order_request(request: OrderRequest) -> dict[str, object]:
@@ -182,7 +186,7 @@ def build_list_orders_request(
     account_id: Optional[str] = None,
     include_partial_executions: bool = False,
 ) -> ResourceRequest:
-    """Describe GET /v1(v2)/portfolios/{id}/(account/{aid}/)?orders/{scope}."""
+    """Describe GET /b2b/api/v1(v2)/portfolios/{id}/(account/{aid}/)?orders/{scope}."""
     return ResourceRequest(
         method="GET",
         path=list_orders_path(
@@ -201,7 +205,7 @@ def build_get_order_request(
     *,
     account_id: Optional[str] = None,
 ) -> ResourceRequest:
-    """Describe GET /v1/portfolios/{id}/(account/{aid}/)?orders/{num}."""
+    """Describe GET /b2b/api/v1/portfolios/{id}/(account/{aid}/)?orders/{num}."""
     return ResourceRequest(
         method="GET",
         path=get_order_path(portfolio_id, order_number, account_id),
@@ -212,7 +216,7 @@ def build_calculate_request(
     portfolio_id: str,
     request: OrderRequest,
 ) -> ResourceRequest:
-    """Describe POST /v1/portfolios/{id}/orders/calculate/basic."""
+    """Describe POST /b2b/api/v1/portfolios/{id}/orders/calculate/basic."""
     return ResourceRequest(
         method=_POST,
         path=calculate_basic_path(portfolio_id),
@@ -224,7 +228,7 @@ def build_calculate_realtime_request(
     portfolio_id: str,
     request: RealtimeOrderRequest,
 ) -> ResourceRequest:
-    """Describe POST /v1/portfolios/{id}/orders/calculate/realtime."""
+    """Describe POST /b2b/api/v1/portfolios/{id}/orders/calculate/realtime."""
     return ResourceRequest(
         method=_POST,
         path=calculate_realtime_path(portfolio_id),
@@ -236,7 +240,7 @@ def build_place_request(
     portfolio_id: str,
     order_data: CalculatedOrder,
 ) -> ResourceRequest:
-    """Describe POST /v1/portfolios/{id}/orders/create/basic."""
+    """Describe POST /b2b/api/v1/portfolios/{id}/orders/create/basic."""
     return ResourceRequest(
         method=_POST,
         path=create_basic_path(portfolio_id),
@@ -249,7 +253,7 @@ def build_place_realtime_request(
     order_data: CalculatedRealtimeOrder,
     customer_id: Optional[str] = None,
 ) -> ResourceRequest:
-    """Describe POST /v1/portfolios/{id}/orders/create/realtime."""
+    """Describe POST /b2b/api/v1/portfolios/{id}/orders/create/realtime."""
     return ResourceRequest(
         method=_POST,
         path=create_realtime_path(portfolio_id),
@@ -261,7 +265,7 @@ def build_cancel_request(
     portfolio_id: str,
     order_number: str,
 ) -> ResourceRequest:
-    """Describe DELETE /v1/portfolios/{id}/orders/{num}."""
+    """Describe DELETE /b2b/api/v1/portfolios/{id}/orders/{num}."""
     return ResourceRequest(
         method="DELETE",
         path=get_order_path(portfolio_id, order_number),

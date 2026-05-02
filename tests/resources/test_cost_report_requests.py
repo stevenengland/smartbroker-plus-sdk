@@ -18,7 +18,7 @@ from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 _PORTFOLIO = "P-1"
 _EXANTE_ID = "exante-abc-123"
-_EXPECTED_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/costreport/{_EXANTE_ID}"
+_EXPECTED_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/costreport/{_EXANTE_ID}"
 
 _INVALID_PATH_CASES = (
     ("", _EXANTE_ID, "portfolio_id.*invalid characters"),

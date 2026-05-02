@@ -54,7 +54,7 @@ class TestMarketstateSync:
         expected = _marketstate_model()
         when(http).request(
             "GET",
-            "/v1/marketstate",
+            "/b2b/api/v1/marketstate",
             response_model=MarketstateModel,
             query_params={"isin": "DE000A0KRJS4"},
         ).thenReturn(expected)
@@ -66,7 +66,7 @@ class TestMarketstateSync:
         assert result is expected
         verify(http).request(
             "GET",
-            "/v1/marketstate",
+            "/b2b/api/v1/marketstate",
             response_model=MarketstateModel,
             query_params={"isin": "DE000A0KRJS4"},
         )
@@ -81,7 +81,7 @@ class TestMarketstateAsync:
         expected = _marketstate_model()
         when(http).request(
             "GET",
-            "/v1/marketstate",
+            "/b2b/api/v1/marketstate",
             response_model=MarketstateModel,
             query_params={"isin": "DE000A0KRJS4"},
         ).thenReturn(expected)
@@ -93,7 +93,7 @@ class TestMarketstateAsync:
         assert result is expected
         verify(http).request(
             "GET",
-            "/v1/marketstate",
+            "/b2b/api/v1/marketstate",
             response_model=MarketstateModel,
             query_params={"isin": "DE000A0KRJS4"},
         )

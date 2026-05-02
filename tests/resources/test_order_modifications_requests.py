@@ -37,15 +37,13 @@ from smartbroker_plus_sdk import (
 _PORTFOLIO = "P-1"
 _ORDER_NUMBER = "ORD-001"
 
-_PROPS_PATH = (
-    f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-properties"
-)
+_PROPS_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-properties"
 _CALC_PATH = (
-    f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/calculate-modification"
+    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/calculate-modification"
 )
-_MODIFY_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modify"
+_MODIFY_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modify"
 _HISTORY_PATH = (
-    f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-history"
+    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-history"
 )
 
 _INVALID_SEGMENT_CASES = (

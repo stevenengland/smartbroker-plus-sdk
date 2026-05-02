@@ -147,7 +147,7 @@ class TestPositionsResource:
 
         verify(adapter.raw_client).request(
             "GET",
-            "/v1/portfolios/P-1/positions",
+            "/b2b/api/v1/portfolios/P-1/positions",
             headers=_default_headers(),
             json=None,
             params=None,
@@ -181,7 +181,7 @@ class TestPositionsResource:
 
         verify(adapter.raw_client).request(
             "GET",
-            "/v1/portfolios/P-1/positions",
+            "/b2b/api/v1/portfolios/P-1/positions",
             headers=_default_headers(),
             json=None,
             params={
@@ -201,7 +201,7 @@ class TestPositionsResource:
 
         verify(adapter.raw_client).request(
             "GET",
-            "/v1/portfolios/P-1/account/ACC-99/positions",
+            "/b2b/api/v1/portfolios/P-1/account/ACC-99/positions",
             headers=_default_headers(),
             json=None,
             params=None,
@@ -235,7 +235,7 @@ class TestPositionsResource:
 
         verify(adapter.raw_client).request(
             "GET",
-            "/v1/portfolios/P-1/account/ACC-99/positions",
+            "/b2b/api/v1/portfolios/P-1/account/ACC-99/positions",
             headers=_default_headers(),
             json=None,
             params={

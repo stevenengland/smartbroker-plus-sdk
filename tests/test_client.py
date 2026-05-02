@@ -349,7 +349,7 @@ class TestAsyncSmartbrokerClientAuth:
         await client.logout()
 
 
-_PORTFOLIOS_PATH = "/v1/portfolios"
+_PORTFOLIOS_PATH = "/b2b/api/v1/portfolios"
 _BEARER_ONLY_HEADERS = {"Authorization": "Bearer access_abc"}
 
 

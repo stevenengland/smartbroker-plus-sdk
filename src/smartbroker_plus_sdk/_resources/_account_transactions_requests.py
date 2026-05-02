@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from smartbroker_plus_sdk._models._common import SortDirection
+from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._resources._validation import (
     validate_pagination,
@@ -37,7 +38,7 @@ def account_transactions_path(portfolio_id: str, account_number: str) -> str:
     """Build the URL path for the account transactions endpoint."""
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     validate_path_segment(account_number, _ACCOUNT_NUMBER_LABEL)
-    return f"/v1/portfolios/{portfolio_id}/accounttransactions/{account_number}"
+    return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/accounttransactions/{account_number}"
 
 
 def build_get_account_transactions_request(
@@ -45,7 +46,7 @@ def build_get_account_transactions_request(
     account_number: str,
     filters: Optional[AccountTransactionListFilters] = None,
 ) -> ResourceRequest:
-    """Describe ``GET /v1/portfolios/{id}/accounttransactions/{id}``."""
+    """Describe ``GET /b2b/api/v1/portfolios/{id}/accounttransactions/{id}``."""
     return ResourceRequest(
         method="GET",
         path=account_transactions_path(portfolio_id, account_number),

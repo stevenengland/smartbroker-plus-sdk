@@ -18,9 +18,10 @@ resource slice follows this shape:
   (one sync + one async per method) and mock the transport directly.
 """
 
+from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 
 def build_get_portfolios_request() -> ResourceRequest:
-    """Describe ``GET /v1/portfolios`` — list all customer portfolios."""
-    return ResourceRequest(method="GET", path="/v1/portfolios")
+    """Describe ``GET /b2b/api/v1/portfolios`` — list all customer portfolios."""
+    return ResourceRequest(method="GET", path=f"{_B2B_BASE_PATH}/portfolios")

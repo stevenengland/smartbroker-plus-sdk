@@ -21,7 +21,7 @@ class TestBuildGetAccountNumbersRequest:
 
     def test_builds_expected_descriptor(self) -> None:
         assert build_get_account_numbers_request() == ResourceRequest(
-            method="GET", path="/v1/profiles/me/account-numbers"
+            method="GET", path="/b2b/api/v1/profiles/me/account-numbers"
         )
 
     def test_descriptor_is_frozen(self) -> None:

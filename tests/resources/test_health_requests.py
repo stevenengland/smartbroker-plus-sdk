@@ -17,11 +17,11 @@ from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 
 class TestBuildCheckHealthRequest:
-    """``build_check_health_request`` describes ``GET /v1/health``."""
+    """``build_check_health_request`` describes ``GET /b2b/api/v1/health``."""
 
     def test_builds_expected_descriptor(self) -> None:
         assert build_check_health_request() == ResourceRequest(
-            method="GET", path="/v1/health"
+            method="GET", path="/b2b/api/v1/health"
         )
 
     def test_descriptor_is_frozen(self) -> None:

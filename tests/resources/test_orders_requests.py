@@ -11,24 +11,28 @@ from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 def test_calculate_basic_path_includes_portfolio_id() -> None:
     assert (
-        req.calculate_basic_path("P-1") == "/v1/portfolios/P-1/orders/calculate/basic"
+        req.calculate_basic_path("P-1")
+        == "/b2b/api/v1/portfolios/P-1/orders/calculate/basic"
     )
 
 
 def test_calculate_realtime_path_includes_portfolio_id() -> None:
     assert (
         req.calculate_realtime_path("P-1")
-        == "/v1/portfolios/P-1/orders/calculate/realtime"
+        == "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime"
     )
 
 
 def test_create_basic_path_includes_portfolio_id() -> None:
-    assert req.create_basic_path("P-1") == "/v1/portfolios/P-1/orders/create/basic"
+    assert (
+        req.create_basic_path("P-1") == "/b2b/api/v1/portfolios/P-1/orders/create/basic"
+    )
 
 
 def test_create_realtime_path_includes_portfolio_id() -> None:
     assert (
-        req.create_realtime_path("P-1") == "/v1/portfolios/P-1/orders/create/realtime"
+        req.create_realtime_path("P-1")
+        == "/b2b/api/v1/portfolios/P-1/orders/create/realtime"
     )
 
 
@@ -38,13 +42,15 @@ def test_calculate_basic_path_rejects_malicious_portfolio_id() -> None:
 
 
 def test_get_order_path_portfolio_only() -> None:
-    assert req.get_order_path("P-1", "ORD-1") == "/v1/portfolios/P-1/orders/ORD-1"
+    assert (
+        req.get_order_path("P-1", "ORD-1") == "/b2b/api/v1/portfolios/P-1/orders/ORD-1"
+    )
 
 
 def test_get_order_path_with_account() -> None:
     assert (
         req.get_order_path("P-1", "ORD-1", account_id="ACC-9")
-        == "/v1/portfolios/P-1/account/ACC-9/orders/ORD-1"
+        == "/b2b/api/v1/portfolios/P-1/account/ACC-9/orders/ORD-1"
     )
 
 
@@ -60,21 +66,21 @@ def test_get_order_path_validates_account_id() -> None:
 
 def test_list_orders_path_v1_portfolio_scope() -> None:
     path = req.list_orders_path("P-1", scope=OrderStateScope.OPEN)
-    assert path == "/v1/portfolios/P-1/orders/open"
+    assert path == "/b2b/api/v1/portfolios/P-1/orders/open"
 
 
 def test_list_orders_path_v1_account_scope() -> None:
     path = req.list_orders_path(
         "P-1", scope=OrderStateScope.EXECUTED, account_id="ACC-9"
     )
-    assert path == "/v1/portfolios/P-1/account/ACC-9/orders/executed"
+    assert path == "/b2b/api/v1/portfolios/P-1/account/ACC-9/orders/executed"
 
 
 def test_list_orders_path_v2_when_partial_executions_requested() -> None:
     path = req.list_orders_path(
         "P-1", scope=OrderStateScope.ALL, include_partial_executions=True
     )
-    assert path == "/v2/portfolios/P-1/orders/all"
+    assert path == "/b2b/api/v2/portfolios/P-1/orders/all"
 
 
 def test_list_orders_path_rejects_partial_executions_with_account() -> None:
@@ -221,7 +227,7 @@ class TestBuildListOrdersRequest:
         )
         assert r == ResourceRequest(
             method="GET",
-            path="/v1/portfolios/P-1/orders/open",
+            path="/b2b/api/v1/portfolios/P-1/orders/open",
             query_params={"orderDirection": "ALL"},
         )
 
@@ -232,7 +238,7 @@ class TestBuildListOrdersRequest:
             filters=req.OrderListFilters(order_direction=OrderDirectionFilter.ALL),
             include_partial_executions=True,
         )
-        assert r.path == "/v2/portfolios/P-1/orders/all"
+        assert r.path == "/b2b/api/v2/portfolios/P-1/orders/all"
         assert r.method == "GET"
 
     def test_builds_v1_account_scope(self) -> None:
@@ -242,7 +248,7 @@ class TestBuildListOrdersRequest:
             filters=req.OrderListFilters(order_direction=OrderDirectionFilter.ALL),
             account_id="ACC-9",
         )
-        assert r.path == "/v1/portfolios/P-1/account/ACC-9/orders/executed"
+        assert r.path == "/b2b/api/v1/portfolios/P-1/account/ACC-9/orders/executed"
 
     def test_rejects_partial_executions_with_account(self) -> None:
         with pytest.raises(ValueError, match="not supported with account_id"):
@@ -268,12 +274,12 @@ class TestBuildGetOrderRequest:
     def test_builds_portfolio_scope(self) -> None:
         r = req.build_get_order_request("P-1", "ORD-1")
         assert r == ResourceRequest(
-            method="GET", path="/v1/portfolios/P-1/orders/ORD-1"
+            method="GET", path="/b2b/api/v1/portfolios/P-1/orders/ORD-1"
         )
 
     def test_builds_account_scope(self) -> None:
         r = req.build_get_order_request("P-1", "ORD-1", account_id="ACC-9")
-        assert r.path == "/v1/portfolios/P-1/account/ACC-9/orders/ORD-1"
+        assert r.path == "/b2b/api/v1/portfolios/P-1/account/ACC-9/orders/ORD-1"
 
     def test_validates_order_number(self) -> None:
         with pytest.raises(ValueError, match="invalid characters"):
@@ -289,7 +295,7 @@ class TestBuildCalculateRequest:
     def test_builds_descriptor(self) -> None:
         r = req.build_calculate_request("P-1", _basic_order_request())
         assert r.method == "POST"
-        assert r.path == "/v1/portfolios/P-1/orders/calculate/basic"
+        assert r.path == "/b2b/api/v1/portfolios/P-1/orders/calculate/basic"
         assert r.json_body == {
             "direction": "BUY",
             "isin": "US67066G1040",
@@ -320,7 +326,7 @@ class TestBuildCalculateRealtimeRequest:
             ),
         )
         assert r.method == "POST"
-        assert r.path == "/v1/portfolios/P-1/orders/calculate/realtime"
+        assert r.path == "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime"
         assert r.json_body == {
             "direction": "BUY",
             "isin": "US67066G1040",
@@ -344,7 +350,7 @@ class TestBuildPlaceRequest:
         calc = CalculatedOrder.model_validate(_calc_order_data())
         r = req.build_place_request("P-1", calc)
         assert r.method == "POST"
-        assert r.path == "/v1/portfolios/P-1/orders/create/basic"
+        assert r.path == "/b2b/api/v1/portfolios/P-1/orders/create/basic"
         assert r.json_body == {"orderData": _calc_order_data()}
 
     def test_validates_portfolio_id(self) -> None:
@@ -364,7 +370,7 @@ class TestBuildPlaceRealtimeRequest:
         calc = CalculatedRealtimeOrder.model_validate(_realtime_order_data())
         r = req.build_place_realtime_request("P-1", calc)
         assert r.method == "POST"
-        assert r.path == "/v1/portfolios/P-1/orders/create/realtime"
+        assert r.path == "/b2b/api/v1/portfolios/P-1/orders/create/realtime"
         assert r.json_body == {"orderData": _realtime_order_data()}
 
     def test_builds_descriptor_with_customer_id(self) -> None:
@@ -386,7 +392,7 @@ class TestBuildCancelRequest:
     def test_builds_descriptor(self) -> None:
         r = req.build_cancel_request("P-1", "ORD-1")
         assert r == ResourceRequest(
-            method="DELETE", path="/v1/portfolios/P-1/orders/ORD-1"
+            method="DELETE", path="/b2b/api/v1/portfolios/P-1/orders/ORD-1"
         )
 
     def test_validates_order_number(self) -> None:

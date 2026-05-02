@@ -24,7 +24,9 @@ _API_KEY = "key"
 _BEARER = "tok"
 _PORTFOLIO = "P-1"
 _EXANTE_ID = "exante-abc-123"
-_COST_REPORT_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/costreport/{_EXANTE_ID}"
+_COST_REPORT_PATH = (
+    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/costreport/{_EXANTE_ID}"
+)
 
 
 def _cost_report_json() -> dict[str, object]:

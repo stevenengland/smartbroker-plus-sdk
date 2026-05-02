@@ -29,7 +29,7 @@ class TestBuildCheckTradeabilityRequestV2:
             _PID, _ISIN, api_version=ApiVersion.V2
         ) == ResourceRequest(
             method="GET",
-            path=f"/v2/portfolios/{_PID}/tradeability/{_ISIN}",
+            path=f"/b2b/api/v2/portfolios/{_PID}/tradeability/{_ISIN}",
             query_params=None,
         )
 
@@ -41,14 +41,17 @@ class TestBuildCheckTradeabilityRequestV2:
         req = build_check_tradeability_request(
             _PID, _ISIN, api_version=ApiVersion.V2, check_portfolio=check_portfolio
         )
-        assert req.path == f"/v2/portfolios/{_PID}/tradeability/{_ISIN}"
+        assert req.path == f"/b2b/api/v2/portfolios/{_PID}/tradeability/{_ISIN}"
         assert req.query_params == {"checkPortfolio": expected}
 
     def test_account_scoped_path(self) -> None:
         req = build_check_tradeability_request(
             _PID, _ISIN, api_version=ApiVersion.V2, account_id="ACC-99"
         )
-        assert req.path == f"/v2/portfolios/{_PID}/account/ACC-99/tradeability/{_ISIN}"
+        assert (
+            req.path
+            == f"/b2b/api/v2/portfolios/{_PID}/account/ACC-99/tradeability/{_ISIN}"
+        )
         assert req.query_params is None
 
     def test_account_scoped_with_check_portfolio(self) -> None:
@@ -59,7 +62,10 @@ class TestBuildCheckTradeabilityRequestV2:
             account_id="ACC-99",
             check_portfolio=True,
         )
-        assert req.path == f"/v2/portfolios/{_PID}/account/ACC-99/tradeability/{_ISIN}"
+        assert (
+            req.path
+            == f"/b2b/api/v2/portfolios/{_PID}/account/ACC-99/tradeability/{_ISIN}"
+        )
         assert req.query_params == {"checkPortfolio": "true"}
 
 
@@ -71,7 +77,7 @@ class TestBuildCheckTradeabilityRequestV1:
             _PID, _ISIN, api_version=ApiVersion.V1
         ) == ResourceRequest(
             method="GET",
-            path=f"/v1/portfolios/{_PID}/orders/tradeability",
+            path=f"/b2b/api/v1/portfolios/{_PID}/orders/tradeability",
             query_params={"isin": _ISIN},
         )
 

@@ -23,9 +23,9 @@ _MODIFICATION_HISTORY_ENTRY_ID = 1001
 
 
 def stub_portfolios(base_url: str) -> None:
-    """Register GET /v1/portfolios with a single fake portfolio."""
+    """Register GET /b2b/api/v1/portfolios with a single fake portfolio."""
     mapping = {
-        "request": {"method": "GET", "urlPath": "/v1/portfolios"},
+        "request": {"method": "GET", "urlPath": "/b2b/api/v1/portfolios"},
         "response": {
             "status": 200,
             "headers": {"Content-Type": "application/json"},
@@ -49,12 +49,12 @@ def stub_portfolios(base_url: str) -> None:
 
 
 def stub_positions(base_url: str, portfolio_id: str) -> None:
-    """Register GET /v1/portfolios/{id}/positions with a single fake position."""
+    """Register GET /b2b/api/v1/portfolios/{id}/positions with a single fake position."""
     # docs/api_official/sb_brunocollection/Get Positions.bru
     mapping = {
         "request": {
             "method": "GET",
-            "urlPathPattern": f"/v1/portfolios/{portfolio_id}/positions",
+            "urlPathPattern": f"/b2b/api/v1/portfolios/{portfolio_id}/positions",
         },
         "response": {
             "status": 200,
@@ -104,11 +104,11 @@ def stub_invalid_grant_on_refresh(base_url: str) -> None:
 
 
 def stub_calculate_basic_order(base_url: str) -> None:
-    """Register POST /v1/portfolios/{id}/orders/calculate/basic with a fake response."""
+    """Register POST /b2b/api/v1/portfolios/{id}/orders/calculate/basic with a fake response."""
     mapping = {
         "request": {
             "method": "POST",
-            "urlPathPattern": f"/v1/portfolios/{_PORTFOLIO_ID}/orders/calculate/basic",
+            "urlPathPattern": f"/b2b/api/v1/portfolios/{_PORTFOLIO_ID}/orders/calculate/basic",
         },
         "response": {
             "status": 200,
@@ -140,12 +140,12 @@ def stub_calculate_basic_order(base_url: str) -> None:
 
 
 def stub_orders_list_all(base_url: str, portfolio_id: str) -> None:
-    """Register GET /v1/portfolios/{id}/orders/all with a single fake order."""
+    """Register GET /b2b/api/v1/portfolios/{id}/orders/all with a single fake order."""
     # docs/api_official/sb_brunocollection/Get All Open Orders.bru
     mapping = {
         "request": {
             "method": "GET",
-            "urlPathPattern": f"/v1/portfolios/{portfolio_id}/orders/all",
+            "urlPathPattern": f"/b2b/api/v1/portfolios/{portfolio_id}/orders/all",
         },
         "response": {
             "status": 200,
@@ -180,13 +180,13 @@ def stub_orders_list_all(base_url: str, portfolio_id: str) -> None:
 
 
 def stub_cost_report(base_url: str, portfolio_id: str) -> None:
-    """Register GET /v1/portfolios/{id}/orders/costreport/{exante_id} with a fake cost report."""
+    """Register GET /b2b/api/v1/portfolios/{id}/orders/costreport/{exante_id} with a fake cost report."""
     # docs/api_official/sb_brunocollection/Get Costreport.bru
     mapping = {
         "request": {
             "method": "GET",
             "urlPathPattern": (
-                f"/v1/portfolios/{portfolio_id}/orders/costreport/{_EXANTE_REQUEST_ID}"
+                f"/b2b/api/v1/portfolios/{portfolio_id}/orders/costreport/{_EXANTE_REQUEST_ID}"
             ),
         },
         "response": {
@@ -215,13 +215,13 @@ def stub_cost_report(base_url: str, portfolio_id: str) -> None:
 
 
 def stub_check_tradeability(base_url: str, portfolio_id: str) -> None:
-    """Register GET /v2/portfolios/{id}/tradeability/{isin} with a fake tradeability result."""
+    """Register GET /b2b/api/v2/portfolios/{id}/tradeability/{isin} with a fake tradeability result."""
     # docs/api_official/sb_brunocollection/v2 Check Tradeability.bru
     mapping = {
         "request": {
             "method": "GET",
             "urlPathPattern": (
-                f"/v2/portfolios/{portfolio_id}/tradeability/{_TRADEABILITY_ISIN}"
+                f"/b2b/api/v2/portfolios/{portfolio_id}/tradeability/{_TRADEABILITY_ISIN}"
             ),
         },
         "response": {
@@ -298,13 +298,13 @@ def stub_list_pending_transactions(base_url: str) -> None:
 def stub_modification_properties(
     base_url: str, portfolio_id: str, order_number: str
 ) -> None:
-    """Register GET /v1/portfolios/{id}/orders/{num}/modification-properties."""
+    """Register GET /b2b/api/v1/portfolios/{id}/orders/{num}/modification-properties."""
     # No Bruno entry — shaped from Swagger and _models/_modifications.py
     mapping = {
         "request": {
             "method": "GET",
             "urlPathPattern": (
-                f"/v1/portfolios/{portfolio_id}/orders/{order_number}"
+                f"/b2b/api/v1/portfolios/{portfolio_id}/orders/{order_number}"
                 "/modification-properties"
             ),
         },
@@ -350,13 +350,13 @@ def stub_modification_properties(
 def stub_modification_history(
     base_url: str, portfolio_id: str, order_number: str
 ) -> None:
-    """Register GET /v1/portfolios/{id}/orders/{num}/modification-history."""
+    """Register GET /b2b/api/v1/portfolios/{id}/orders/{num}/modification-history."""
     # No Bruno entry — shaped from Swagger and _models/_modifications.py
     mapping = {
         "request": {
             "method": "GET",
             "urlPathPattern": (
-                f"/v1/portfolios/{portfolio_id}/orders/{order_number}"
+                f"/b2b/api/v1/portfolios/{portfolio_id}/orders/{order_number}"
                 "/modification-history"
             ),
         },

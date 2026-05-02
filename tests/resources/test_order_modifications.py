@@ -42,14 +42,12 @@ _BEARER = "tok"
 _PORTFOLIO = "P-1"
 _ORDER_NUMBER = "ORD-001"
 
-_MOD_PROPS_PATH = (
-    f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-properties"
-)
+_MOD_PROPS_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-properties"
 _CALC_MOD_PATH = (
-    f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/calculate-modification"
+    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/calculate-modification"
 )
 _MOD_HISTORY_PATH = (
-    f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-history"
+    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-history"
 )
 
 

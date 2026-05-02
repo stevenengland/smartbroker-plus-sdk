@@ -39,7 +39,7 @@ class TestProfileSync:
         expected = _profile_model()
         when(http).request(
             "GET",
-            "/v1/profiles/me/account-numbers",
+            "/b2b/api/v1/profiles/me/account-numbers",
             response_model=CustomerProfileAccountNumbers,
         ).thenReturn(expected)
 
@@ -48,7 +48,7 @@ class TestProfileSync:
         assert result is expected
         verify(http).request(
             "GET",
-            "/v1/profiles/me/account-numbers",
+            "/b2b/api/v1/profiles/me/account-numbers",
             response_model=CustomerProfileAccountNumbers,
         )
 
@@ -62,7 +62,7 @@ class TestProfileAsync:
         expected = _profile_model()
         when(http).request(
             "GET",
-            "/v1/profiles/me/account-numbers",
+            "/b2b/api/v1/profiles/me/account-numbers",
             response_model=CustomerProfileAccountNumbers,
         ).thenReturn(expected)
 
@@ -73,6 +73,6 @@ class TestProfileAsync:
         assert result is expected
         verify(http).request(
             "GET",
-            "/v1/profiles/me/account-numbers",
+            "/b2b/api/v1/profiles/me/account-numbers",
             response_model=CustomerProfileAccountNumbers,
         )

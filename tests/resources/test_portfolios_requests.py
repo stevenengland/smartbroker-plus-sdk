@@ -15,11 +15,11 @@ from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 
 class TestBuildGetPortfoliosRequest:
-    """``build_get_portfolios_request`` describes ``GET /v1/portfolios``."""
+    """``build_get_portfolios_request`` describes ``GET /b2b/api/v1/portfolios``."""
 
     def test_builds_expected_descriptor(self) -> None:
         assert build_get_portfolios_request() == ResourceRequest(
-            method="GET", path="/v1/portfolios"
+            method="GET", path="/b2b/api/v1/portfolios"
         )
 
     def test_descriptor_is_frozen(self) -> None:

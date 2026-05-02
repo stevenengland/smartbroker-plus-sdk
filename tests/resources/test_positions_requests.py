@@ -21,8 +21,8 @@ from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 _PORTFOLIO = "P-1"
 _ACCOUNT = "ACC-99"
-_DEFAULT_PATH = f"/v1/portfolios/{_PORTFOLIO}/positions"
-_ACCOUNT_PATH = f"/v1/portfolios/{_PORTFOLIO}/account/{_ACCOUNT}/positions"
+_DEFAULT_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/positions"
+_ACCOUNT_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/account/{_ACCOUNT}/positions"
 
 _INVALID_PORTFOLIO_CASES = (
     ("", "portfolio_id.*invalid characters"),

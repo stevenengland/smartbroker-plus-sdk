@@ -54,9 +54,9 @@ _API_KEY = "key"
 _BEARER = "tok"
 _PORTFOLIO = "P-1"
 _ORDER_NUMBER = "ORD-001"
-_CREATE_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/create/basic"
-_CREATE_REALTIME_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/create/realtime"
-_CANCEL_PATH = f"/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}"
+_CREATE_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/create/basic"
+_CREATE_REALTIME_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/create/realtime"
+_CANCEL_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}"
 
 
 def _make_response(json_body: object) -> httpx.Response:
@@ -255,7 +255,7 @@ class TestOrdersGetFacade:
         raw = mock(httpx.Client)
         when(raw).request(
             "GET",
-            "/v1/portfolios/P-1/orders/ORD-001",
+            "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
             headers=_default_headers(),
             json=None,
             params=None,
@@ -266,7 +266,7 @@ class TestOrdersGetFacade:
         assert isinstance(result, Orders)
         verify(raw).request(
             "GET",
-            "/v1/portfolios/P-1/orders/ORD-001",
+            "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
             headers=_default_headers(),
             json=None,
             params=None,
@@ -277,7 +277,7 @@ class TestOrdersGetFacade:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
             "GET",
-            "/v1/portfolios/P-1/orders/ORD-001",
+            "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
             headers=_default_headers(),
             json=None,
             params=None,
@@ -294,7 +294,7 @@ class TestOrdersListFacade:
         raw = mock(httpx.Client)
         when(raw).request(
             "GET",
-            "/v1/portfolios/P-1/orders/open",
+            "/b2b/api/v1/portfolios/P-1/orders/open",
             headers=_default_headers(),
             json=None,
             params={"orderDirection": "ALL"},
@@ -309,7 +309,7 @@ class TestOrdersListFacade:
         assert isinstance(result, Orders)
         verify(raw).request(
             "GET",
-            "/v1/portfolios/P-1/orders/open",
+            "/b2b/api/v1/portfolios/P-1/orders/open",
             headers=_default_headers(),
             json=None,
             params={"orderDirection": "ALL"},
@@ -331,7 +331,7 @@ class TestOrdersListFacade:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
             "GET",
-            "/v1/portfolios/P-1/orders/open",
+            "/b2b/api/v1/portfolios/P-1/orders/open",
             headers=_default_headers(),
             json=None,
             params={"orderDirection": "ALL"},
@@ -353,7 +353,7 @@ class TestOrdersCalculateFacade:
         raw = mock(httpx.Client)
         when(raw).request(
             "POST",
-            "/v1/portfolios/P-1/orders/calculate/basic",
+            "/b2b/api/v1/portfolios/P-1/orders/calculate/basic",
             headers=_default_headers(),
             json=_order_request_payload(),
             params=None,
@@ -364,7 +364,7 @@ class TestOrdersCalculateFacade:
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
             "POST",
-            "/v1/portfolios/P-1/orders/calculate/basic",
+            "/b2b/api/v1/portfolios/P-1/orders/calculate/basic",
             headers=_default_headers(),
             json=_order_request_payload(),
             params=None,
@@ -374,7 +374,7 @@ class TestOrdersCalculateFacade:
         raw = mock(httpx.Client)
         when(raw).request(
             "POST",
-            "/v1/portfolios/P-1/orders/calculate/realtime",
+            "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
             headers=_default_headers(),
             json=_realtime_request_payload(),
             params=None,
@@ -390,7 +390,7 @@ class TestOrdersCalculateFacade:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
             "POST",
-            "/v1/portfolios/P-1/orders/calculate/basic",
+            "/b2b/api/v1/portfolios/P-1/orders/calculate/basic",
             headers=_default_headers(),
             json=_order_request_payload(),
             params=None,
@@ -404,7 +404,7 @@ class TestOrdersCalculateFacade:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(
             "POST",
-            "/v1/portfolios/P-1/orders/calculate/realtime",
+            "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
             headers=_default_headers(),
             json=_realtime_request_payload(),
             params=None,

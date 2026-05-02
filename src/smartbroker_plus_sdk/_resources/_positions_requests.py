@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from smartbroker_plus_sdk._models._common import SortDirection
+from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._resources._validation import (
     validate_pagination,
@@ -40,15 +41,17 @@ def positions_path(
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     if account_id is not None:
         validate_path_segment(account_id, "account_id")
-        return f"/v1/portfolios/{portfolio_id}/account/{account_id}/positions"
-    return f"/v1/portfolios/{portfolio_id}/positions"
+        return (
+            f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/account/{account_id}/positions"
+        )
+    return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/positions"
 
 
 def build_list_positions_request(
     portfolio_id: str,
     filters: Optional[PositionListFilters] = None,
 ) -> ResourceRequest:
-    """Describe ``GET /v1/portfolios/{id}/positions``."""
+    """Describe ``GET /b2b/api/v1/portfolios/{id}/positions``."""
     return ResourceRequest(
         method="GET",
         path=positions_path(portfolio_id),
@@ -61,7 +64,7 @@ def build_list_positions_for_account_request(
     account_id: str,
     filters: Optional[PositionListFilters] = None,
 ) -> ResourceRequest:
-    """Describe ``GET /v1/portfolios/{id}/account/{id}/positions``."""
+    """Describe ``GET /b2b/api/v1/portfolios/{id}/account/{id}/positions``."""
     return ResourceRequest(
         method="GET",
         path=positions_path(portfolio_id, account_id),

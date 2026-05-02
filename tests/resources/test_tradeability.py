@@ -58,7 +58,7 @@ def _tradeability_model() -> TradeabilityModel:
     )
 
 
-_PATH = "/v2/portfolios/P-1/tradeability/US67066G1040"
+_PATH = "/b2b/api/v2/portfolios/P-1/tradeability/US67066G1040"
 
 
 class TestTradeabilitySync:

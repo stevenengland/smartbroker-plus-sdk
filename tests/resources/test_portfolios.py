@@ -30,13 +30,15 @@ class TestPortfoliosSync:
     def test_get_portfolios_forwards_to_transport(self) -> None:
         http = mock(HttpTransport)
         when(http).request_list(
-            "GET", "/v1/portfolios", response_model=Portfolio
+            "GET", "/b2b/api/v1/portfolios", response_model=Portfolio
         ).thenReturn([])
 
         result = Portfolios(cast(HttpTransport, http)).get_portfolios()
 
         assert result == []
-        verify(http).request_list("GET", "/v1/portfolios", response_model=Portfolio)
+        verify(http).request_list(
+            "GET", "/b2b/api/v1/portfolios", response_model=Portfolio
+        )
 
 
 @pytest.mark.asyncio
@@ -46,10 +48,12 @@ class TestPortfoliosAsync:
     async def test_get_portfolios_forwards_to_transport(self) -> None:
         http = mock(AsyncHttpTransport)
         when(http).request_list(
-            "GET", "/v1/portfolios", response_model=Portfolio
+            "GET", "/b2b/api/v1/portfolios", response_model=Portfolio
         ).thenReturn([])
 
         result = await AsyncPortfolios(cast(AsyncHttpTransport, http)).get_portfolios()
 
         assert result == []
-        verify(http).request_list("GET", "/v1/portfolios", response_model=Portfolio)
+        verify(http).request_list(
+            "GET", "/b2b/api/v1/portfolios", response_model=Portfolio
+        )

@@ -31,7 +31,7 @@ from tests.transport.conftest import SampleModel
 
 _BEARER = "bearer-tok"
 _TOKEN_ID = "2fa-token-id"
-_PATH = "/v1/portfolios/P1/orders/create/basic"
+_PATH = "/b2b/api/v1/portfolios/P1/orders/create/basic"
 _BODY = {"isin": "DE0001234567"}
 _EXTRA_HEADER_KEY = "X-Custom"
 _EXTRA_HEADER_VAL = "custom-value"
