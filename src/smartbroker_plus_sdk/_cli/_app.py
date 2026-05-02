@@ -11,6 +11,7 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._cost_report_cmd import cost_report_app
 from smartbroker_plus_sdk._cli._health_cmd import health_app
 from smartbroker_plus_sdk._cli._logging_setup import configure_cli_logging
+from smartbroker_plus_sdk._cli._marketstate_cmd import marketstate_app
 from smartbroker_plus_sdk._cli._modifications_cmd import modifications_app
 from smartbroker_plus_sdk._cli._orders_cmd import orders_app
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
@@ -54,6 +55,7 @@ app.add_typer(transactions_app, name="transactions")
 app.add_typer(tradeability_app, name="tradeability")
 app.add_typer(cost_report_app, name="cost-report")
 app.add_typer(health_app, name="health")
+app.add_typer(marketstate_app, name="marketstate")
 app.add_typer(modifications_app, name="modifications")
 app.add_typer(profile_app, name="profile")
 

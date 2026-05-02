@@ -1,0 +1,78 @@
+"""Tests for the marketstate CLI command."""
+
+from typing import Any
+
+import smartbroker_plus_sdk._cli._marketstate_cmd as marketstate_cmd_mod
+from mockito import when
+from smartbroker_plus_sdk._cli._app import app
+from smartbroker_plus_sdk._models._marketstate import Marketstate
+
+
+class _FakeMarketstateResource:
+    def __init__(self, record: Marketstate) -> None:
+        self._record = record
+
+    def get_crypto_prices(self, isin: str) -> Marketstate:
+        return self._record
+
+
+class _FakeClient:
+    def __init__(self, record: Marketstate) -> None:
+        self.marketstate = _FakeMarketstateResource(record)
+
+
+def _marketstate(isin: str = "XC000A2YY6Q6", currency: str = "EUR") -> Marketstate:
+    return Marketstate.model_validate(
+        {
+            "isin": isin,
+            "currency": currency,
+            "bid": {"value": 85000.0},
+            "ask": {"value": 85050.0},
+        }
+    )
+
+
+def test_marketstate_help(runner: Any) -> None:
+    result = runner.invoke(app, ["marketstate", "--help"])
+    assert result.exit_code == 0
+    assert "crypto-prices" in result.output
+
+
+def test_marketstate_crypto_prices_subcommand_exists(runner: Any) -> None:
+    result = runner.invoke(app, ["marketstate", "crypto-prices", "--help"])
+    assert result.exit_code == 0
+    assert "ISIN" in result.output
+
+
+def test_marketstate_crypto_prices_renders_isin(runner: Any) -> None:
+    isin = "XC000A2YY6Q6"
+    when(marketstate_cmd_mod).make_client(...).thenReturn(
+        _FakeClient(_marketstate(isin=isin))
+    )
+
+    result = runner.invoke(app, ["marketstate", "crypto-prices", isin])
+
+    assert result.exit_code == 0
+    assert isin in result.output
+
+
+def test_marketstate_crypto_prices_renders_currency(runner: Any) -> None:
+    isin = "XC000A2YY6Q6"
+    when(marketstate_cmd_mod).make_client(...).thenReturn(
+        _FakeClient(_marketstate(isin=isin))
+    )
+
+    result = runner.invoke(app, ["marketstate", "crypto-prices", isin])
+
+    assert result.exit_code == 0
+    assert "EUR" in result.output
+
+
+def test_marketstate_crypto_prices_bid_none_renders_empty(runner: Any) -> None:
+    isin = "XC000A2YY6Q6"
+    record = Marketstate.model_validate({"isin": isin, "currency": "EUR"})
+    when(marketstate_cmd_mod).make_client(...).thenReturn(_FakeClient(record))
+
+    result = runner.invoke(app, ["marketstate", "crypto-prices", isin])
+
+    assert result.exit_code == 0
