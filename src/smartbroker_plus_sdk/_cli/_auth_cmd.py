@@ -41,6 +41,7 @@ from smartbroker_plus_sdk._cli._environments import (
     resolve_custom,
 )
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
+from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._cli._output import print_error, print_success
 from smartbroker_plus_sdk._cli._prompts import (
@@ -49,7 +50,7 @@ from smartbroker_plus_sdk._cli._prompts import (
     select_account,
 )
 
-auth_app = typer.Typer(help="Authentication commands.")
+auth_app = make_group(help="Authentication commands.")
 
 _console = Console()
 _err = Console(stderr=True)

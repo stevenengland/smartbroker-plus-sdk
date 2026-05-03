@@ -8,6 +8,7 @@ from rich.console import Console
 from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
+from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
@@ -27,7 +28,7 @@ from smartbroker_plus_sdk.trading import (
     ValidityType,
 )
 
-orders_app = typer.Typer(help="Order management commands.")
+orders_app = make_group(help="Order management commands.")
 
 _EMPTY_MARKER = "-"
 

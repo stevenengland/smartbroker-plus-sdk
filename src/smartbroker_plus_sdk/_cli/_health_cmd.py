@@ -5,9 +5,10 @@ import typer
 from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
+from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._output import print_success
 
-health_app = typer.Typer(help="Health commands.")
+health_app = make_group(help="Health commands.")
 
 
 @health_app.command(name="check")

@@ -5,10 +5,11 @@ import typer
 from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
+from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._output import ColumnDef, ListView, render_detail
 from smartbroker_plus_sdk._models._marketstate import Marketstate
 
-marketstate_app = typer.Typer(help="Marketstate commands.")
+marketstate_app = make_group(help="Marketstate commands.")
 
 
 def _bid_value(row: Marketstate) -> str:

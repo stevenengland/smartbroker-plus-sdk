@@ -6,10 +6,11 @@ from rich.console import Console
 from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
+from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._output import ColumnDef, ListView, render_list
 from smartbroker_plus_sdk._models._profile import CustomerProfileAccountNumbers
 
-profile_app = typer.Typer(help="Profile commands.")
+profile_app = make_group(help="Profile commands.")
 
 
 def _render_account_numbers_detail(record: CustomerProfileAccountNumbers) -> None:

@@ -8,6 +8,7 @@ from rich.console import Console
 from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
+from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
@@ -17,7 +18,7 @@ from smartbroker_plus_sdk._cli._output import (
 from smartbroker_plus_sdk._cli._prompts import prompt_if_missing
 from smartbroker_plus_sdk.trading import Position, PositionListFilters
 
-positions_app = typer.Typer(help="Position commands.")
+positions_app = make_group(help="Position commands.")
 
 _EMPTY_MARKER = "-"
 

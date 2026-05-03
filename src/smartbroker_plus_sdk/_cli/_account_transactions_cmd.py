@@ -7,11 +7,12 @@ import typer
 from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
+from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._output import ColumnDef, ListView, render_list
 from smartbroker_plus_sdk._cli._prompts import prompt_if_missing
 from smartbroker_plus_sdk._models._account_transactions import RestAccountTransaction
 
-account_transactions_app = typer.Typer(help="Account transaction commands.")
+account_transactions_app = make_group(help="Account transaction commands.")
 
 _ACCOUNT_TRANSACTIONS_VIEW: ListView[RestAccountTransaction] = ListView(
     title="Account Transactions",
