@@ -179,3 +179,96 @@ class TestAccountPreferencesStoreSave:
         store.save("key-b", prefs_b)
         assert store.load("key-a") == prefs_a
         assert store.load("key-b") == prefs_b
+
+
+class TestAccountPreferencesAlias:
+    def test_alias_defaults_to_none(self) -> None:
+        prefs = AccountPreferences(
+            schema_version=1, environment="sand", auth_base_override=None
+        )
+        assert prefs.alias is None
+
+    def test_from_dict_without_alias_field_gives_none(self) -> None:
+        prefs = AccountPreferences.from_dict(
+            {"schema_version": 1, "environment": "sand", "auth_base_override": None}
+        )
+        assert prefs.alias is None
+
+    def test_from_dict_with_alias_field_sets_it(self) -> None:
+        prefs = AccountPreferences.from_dict(
+            {
+                "schema_version": 1,
+                "environment": "sand",
+                "auth_base_override": None,
+                "alias": "my-label",
+            }
+        )
+        assert prefs.alias == "my-label"
+
+    def test_round_trip_preserves_alias(self) -> None:
+        original = AccountPreferences(
+            schema_version=1, environment="sand", auth_base_override=None, alias="dev"
+        )
+        restored = AccountPreferences.from_dict(original.to_dict())
+        assert restored == original
+
+
+class TestAccountPreferencesStoreSingletonGuard:
+    def test_raises_when_second_sand_key_saved(self, tmp_path: Path) -> None:
+        store = AccountPreferencesStore(tmp_path)
+        store.save(
+            "base-a|cid-a",
+            AccountPreferences(
+                schema_version=1, environment="sand", auth_base_override=None
+            ),
+        )
+        with pytest.raises(ValueError):
+            store.save(
+                "base-b|cid-b",
+                AccountPreferences(
+                    schema_version=1, environment="sand", auth_base_override=None
+                ),
+            )
+
+    def test_raises_when_second_prod_key_saved(self, tmp_path: Path) -> None:
+        store = AccountPreferencesStore(tmp_path)
+        store.save(
+            "base-a|cid-a",
+            AccountPreferences(
+                schema_version=1, environment="prod", auth_base_override=None
+            ),
+        )
+        with pytest.raises(ValueError):
+            store.save(
+                "base-b|cid-b",
+                AccountPreferences(
+                    schema_version=1, environment="prod", auth_base_override=None
+                ),
+            )
+
+    def test_no_raise_when_overwriting_same_key(self, tmp_path: Path) -> None:
+        store = AccountPreferencesStore(tmp_path)
+        prefs = AccountPreferences(
+            schema_version=1, environment="sand", auth_base_override=None
+        )
+        store.save("base-a|cid-a", prefs)
+        store.save("base-a|cid-a", prefs)
+
+    def test_no_raise_for_second_custom_account(self, tmp_path: Path) -> None:
+        store = AccountPreferencesStore(tmp_path)
+        store.save(
+            "base-a|cid-a",
+            AccountPreferences(
+                schema_version=1,
+                environment=None,
+                auth_base_override="https://sso-a.example.com/realms/x",
+            ),
+        )
+        store.save(
+            "base-b|cid-b",
+            AccountPreferences(
+                schema_version=1,
+                environment=None,
+                auth_base_override="https://sso-b.example.com/realms/y",
+            ),
+        )

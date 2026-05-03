@@ -64,10 +64,33 @@ class AccountPreferencesStore:
         Args:
             key: Cache key (``base_url|client_id``).
             prefs: Preferences to store.
+
+        Raises:
+            ValueError: When adding a new named-environment key (sand or prod)
+                while a different key for the same environment already exists.
         """
         store = self._read_store()
+        self._assert_singleton(key, prefs, store)
         store[key] = prefs.to_dict()
         self._write_store(store)
+
+    def _assert_singleton(
+        self,
+        key: str,
+        prefs: AccountPreferences,
+        store: dict[str, object],
+    ) -> None:
+        if prefs.environment is None or key in store:
+            return
+        for existing_key, existing_raw in store.items():
+            if not isinstance(existing_raw, dict):
+                continue
+            if existing_raw.get("environment") == prefs.environment:
+                raise ValueError(
+                    f"A {prefs.environment!r} account already exists "
+                    f"(key {existing_key!r}). Only one account per "
+                    "environment is allowed."
+                )
 
     # ------------------------------------------------------------------
     # Internal helpers

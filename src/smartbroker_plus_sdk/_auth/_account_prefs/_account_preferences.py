@@ -19,6 +19,7 @@ class AccountPreferences:
     schema_version: int
     environment: Optional[str]
     auth_base_override: Optional[str]
+    alias: Optional[str] = None
 
     def to_dict(self) -> dict[str, object]:
         """Serialize to a plain dict for JSON storage.
@@ -30,6 +31,7 @@ class AccountPreferences:
             "schema_version": self.schema_version,
             "environment": self.environment,
             "auth_base_override": self.auth_base_override,
+            "alias": self.alias,
         }
 
     @classmethod
@@ -53,9 +55,11 @@ class AccountPreferences:
             )
         environment = source.get("environment")
         auth_base_override = source.get("auth_base_override")
+        alias = source.get("alias")
         # Normalise absent keys to None
         env_val = environment if isinstance(environment, str) else None
         auth_val = auth_base_override if isinstance(auth_base_override, str) else None
+        alias_val = alias if isinstance(alias, str) else None
         if (env_val is None) == (auth_val is None):
             raise ValueError(
                 "Exactly one of environment or auth_base_override must be set; "
@@ -65,4 +69,5 @@ class AccountPreferences:
             schema_version=1,
             environment=env_val,
             auth_base_override=auth_val,
+            alias=alias_val,
         )
