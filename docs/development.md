@@ -25,6 +25,68 @@ python ./tools/tests.py --short --e2e # E2E tests (requires Docker)
 python ./tools/tests.py               # Full pytest output
 ```
 
+## Sandbox Tests
+
+A separate tier of tests runs against the live Smartbroker+ sandbox.
+They are opt-in, never collected by the unit or E2E presets, and require
+OAuth credentials. CI does not run them.
+
+### Tiers
+
+| Tier              | Browser? | Network? | Mutates state? | What it validates                                                                  |
+| ----------------- | -------- | -------- | -------------- | ---------------------------------------------------------------------------------- |
+| `reachability`    | no       | yes      | no             | Token mint, basic API connectivity, fixture wiring.                                |
+| `readonly`        | no       | yes      | no             | Read-only SDK and `sbplus` CLI calls (portfolios, positions, profile, …).          |
+| `mutating`        | no       | yes      | yes            | Order create/modify/delete. **Currently unimplemented** — blocked on machine 2FA.  |
+| `pkce_roundtrip`  | yes      | yes      | no             | Live PKCE browser flow round-trip; never reuses cached tokens.                     |
+
+```bash
+python ./tools/tests.py --short --sandbox=reachability
+python ./tools/tests.py --short --sandbox=readonly       # bare --sandbox aliases this
+python ./tools/tests.py --short --sandbox=pkce_roundtrip # interactive
+```
+
+### Token resolution
+
+The `sandbox_client` fixture resolves credentials in this order:
+
+1. `SB_SANDBOX_ACCESS_TOKEN` + `SB_SANDBOX_REFRESH_TOKEN` env vars
+   (CI-friendly; both must be set; refreshes stay in-process).
+2. The unified SDK token cache resolved by the same path the
+   `sbplus auth login` CLI writes to (default: `~/.cache/smartbroker-plus/`,
+   overridable via `SMARTBROKER_CACHE_DIR` or `XDG_CACHE_HOME`).
+3. Skip with a hint to bootstrap.
+
+When tokens come from the file cache and are within 30 seconds of
+expiry, the fixture refreshes them before yielding the client and
+writes the new pair back to the same cache file.
+
+### One-time setup
+
+1. Copy and fill in `.env.sandbox` (sandbox base URL, client id, etc.).
+2. Mint tokens once. Either path writes to the same cache:
+
+   ```bash
+   sbplus auth login --env=sand            # preferred
+   python tests/sandbox/bootstrap_token.py # sandbox-guarded wrapper
+   ```
+
+### CI
+
+Set `SB_SANDBOX_ACCESS_TOKEN` and `SB_SANDBOX_REFRESH_TOKEN` from
+GitHub Secrets. The env-var path is read-only and supports
+in-process tests; `*_cli.py` subprocess tests still need a populated
+file cache.
+
+### Troubleshooting
+
+- *"Sandbox tokens unavailable"* — run `sbplus auth login --env=sand`
+  or the bootstrap script.
+- *"Sandbox token refresh failed"* — the refresh token has expired;
+  re-run the login command.
+- A `reachability` failure auto-skips downstream `readonly` and
+  `mutating` tests in the same run.
+
 ## Pre-commit Hooks
 
 Pre-commit hooks run automatically on `git commit`. They execute:

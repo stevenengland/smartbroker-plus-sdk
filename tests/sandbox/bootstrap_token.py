@@ -1,8 +1,11 @@
 """Sandbox PKCE bootstrap helper.
 
-One-shot interactive script that runs the OAuth2 PKCE browser flow scoped
-to the sandbox cache directory and persists the resulting refresh token via
-FileTokenCache. Subsequent sandbox runs reuse the cached token.
+Thin sandbox-guarded wrapper around the same auth flow as ``sbplus auth
+login``. Enforces the ``.sand.`` URL safety check and the
+``SB_SANDBOX_*`` env-var contract, then writes tokens to the unified
+SDK cache (the same path the CLI uses). Subsequent sandbox test runs
+read from that cache; running the CLI ``sbplus auth login --env=sand``
+satisfies the same need.
 
 Usage::
 
@@ -37,10 +40,10 @@ from smartbroker_plus_sdk._auth._oauth import (
     generate_code_verifier,
 )
 from smartbroker_plus_sdk._auth._environments import Environment, resolve
+from smartbroker_plus_sdk._auth._token_cache._path_resolver import resolve_cache_dir
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._client import SmartbrokerClient
 
-_SANDBOX_CACHE_DIR = Path(__file__).parent / ".cache"
 _DEFAULT_REDIRECT_URI = "http://127.0.0.1:8765/callback"
 _REQUIRED_ENV_VARS = ("SB_SANDBOX_CLIENT_ID",)
 
@@ -196,7 +199,7 @@ def _run_from_env(
         auth_url=endpoints.auth_url,
         token_url=endpoints.token_url,
         redirect_uri=env.get("SB_SANDBOX_REDIRECT_URI", _DEFAULT_REDIRECT_URI),
-        cache_dir=_SANDBOX_CACHE_DIR if cache_dir is None else cache_dir,
+        cache_dir=resolve_cache_dir() if cache_dir is None else cache_dir,
     )
 
 

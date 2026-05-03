@@ -8,9 +8,7 @@ from __future__ import annotations
 
 import os
 import subprocess
-from pathlib import Path
 
-_SANDBOX_CACHE_DIR = Path(__file__).parent.parent / ".cache"
 _BTC_ISIN = "XC000A2YY6Q6"
 
 
@@ -22,7 +20,6 @@ def test_marketstate_crypto_prices_cli() -> None:
     env["SMARTBROKER_CLIENT_ID"] = os.environ["SB_SANDBOX_CLIENT_ID"]
     env["SMARTBROKER_CLIENT_SECRET"] = os.environ["SB_SANDBOX_CLIENT_SECRET"]
     env["SMARTBROKER_API_KEY"] = os.environ.get("SB_SANDBOX_API_KEY", "")
-    env["SMARTBROKER_CACHE_DIR"] = str(_SANDBOX_CACHE_DIR)
     auth_override = os.environ.get("SB_SANDBOX_AUTH_BASE_URL", "")
     if auth_override:
         env["SMARTBROKER_AUTH_BASE_URL"] = auth_override

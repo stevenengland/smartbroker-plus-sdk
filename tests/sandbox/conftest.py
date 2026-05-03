@@ -8,17 +8,26 @@ from typing import Generator
 import httpx
 import pytest
 
-from smartbroker_plus_sdk import FileTokenCache, SmartbrokerClient
+from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk._auth._environments import (
     Environment,
     resolve as _resolve_endpoints,
+)
+from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
+from tests.sandbox._token_source import (
+    REFRESH_SKEW_SECONDS,
+    load_sandbox_tokens,
+    persist_refreshed,
 )
 
 _ENV_FILE = Path(__file__).parent.parent.parent / ".env.sandbox"
 _ALLOW_NON_SAND_KEY = "SB_SANDBOX_ALLOW_NON_SAND"
 _ALLOW_NON_SAND_VALUE = "yes-i-know"
 _TIERS = frozenset({"reachability", "readonly", "mutating"})
-_SANDBOX_CACHE_DIR = Path(__file__).parent / ".cache"
+_BOOTSTRAP_HINT = (
+    "Run 'sbplus auth login --env=sand' or "
+    "'python tests/sandbox/bootstrap_token.py' to bootstrap."
+)
 
 _reachability_failure: dict[str, str | None] = {"cause": None}
 
@@ -123,18 +132,20 @@ def _check_sandbox_credentials() -> tuple[str, str]:
     if not client_id or not client_secret:
         pytest.skip(
             "SB_SANDBOX_CLIENT_ID or SB_SANDBOX_CLIENT_SECRET not set. "
-            "Run 'python tests/sandbox/bootstrap_token.py' to bootstrap."
+            + _BOOTSTRAP_HINT
         )
     return client_id, client_secret
 
 
 @pytest.fixture(scope="session")
 def sandbox_client() -> Generator[SmartbrokerClient, None, None]:
-    """Session-scoped SmartbrokerClient seeded from the sandbox token cache.
+    """Session-scoped ``SmartbrokerClient`` seeded from the token cascade.
 
-    Skips with a clear message when required env vars are absent or the
-    cache file is empty — run ``python tests/sandbox/bootstrap_token.py``
-    first to bootstrap credentials.
+    Resolution order: ``SB_SANDBOX_ACCESS_TOKEN`` /
+    ``SB_SANDBOX_REFRESH_TOKEN`` env vars → unified CLI cache (the same
+    location ``sbplus auth login`` writes to) → skip. Tokens approaching
+    expiry are refreshed before the client is yielded; refreshed values
+    are written back to the source cache when one is present.
     """
     base_url = os.environ.get("SB_SANDBOX_BASE_URL", "")
     client_id, client_secret = _check_sandbox_credentials()
@@ -145,14 +156,9 @@ def sandbox_client() -> Generator[SmartbrokerClient, None, None]:
         override_auth_base=os.environ.get("SB_SANDBOX_AUTH_BASE_URL") or None,
     )
 
-    cache = FileTokenCache(_SANDBOX_CACHE_DIR)
-    cache_key = f"{base_url}|{client_id}"
-    cached = cache.load(cache_key)
-    if cached is None:
-        pytest.skip(
-            "Sandbox token cache is empty. "
-            "Run 'python tests/sandbox/bootstrap_token.py' to bootstrap."
-        )
+    source = load_sandbox_tokens(base_url, client_id)
+    if source is None:
+        pytest.skip(f"Sandbox tokens unavailable. {_BOOTSTRAP_HINT}")
 
     httpx_client = httpx.Client(base_url=base_url)
     client = SmartbrokerClient(
@@ -162,12 +168,28 @@ def sandbox_client() -> Generator[SmartbrokerClient, None, None]:
         client_secret=client_secret,
         httpx_client=httpx_client,
     )
-    expires_in = max(cached.expires_at - time.time(), 0)
+    expires_in = max(source.cached.expires_at - time.time(), 0)
     client.set_credentials(
-        access_token=cached.access_token,
-        refresh_token=cached.refresh_token,
+        access_token=source.cached.access_token,
+        refresh_token=source.cached.refresh_token,
         expires_in=expires_in,
     )
+
+    if source.cache is not None and source.cached.is_expired(
+        safety_margin=REFRESH_SKEW_SECONDS,
+    ):
+        try:
+            refreshed = client.refresh_access_token()
+        except (SmartbrokerApiError, httpx.HTTPError) as exc:
+            httpx_client.close()
+            pytest.skip(f"Sandbox token refresh failed: {exc}. {_BOOTSTRAP_HINT}")
+        persist_refreshed(
+            source,
+            access_token=refreshed.access_token,
+            refresh_token=refreshed.refresh_token or source.cached.refresh_token,
+            expires_in=refreshed.expires_in,
+        )
+
     yield client
     httpx_client.close()
 
