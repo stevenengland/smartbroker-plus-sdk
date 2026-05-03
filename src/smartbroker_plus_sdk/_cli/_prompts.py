@@ -49,7 +49,7 @@ def select_account(accounts: list[AccountEntry]) -> AccountEntry | Literal["new"
     typer.echo("Accounts:")
     for pos, entry in enumerate(accounts, 1):
         prefix = "* " if entry.is_active else "  "
-        typer.echo(f"  [{pos}] {prefix}{entry.display_label()}")
+        typer.echo(f"{prefix}[{pos}] {entry.display_label()}")
     count = len(accounts)
     typer.echo(f"  [{count + 1}] Add new")
     raw = typer.prompt("Select", default=str(count + 1))

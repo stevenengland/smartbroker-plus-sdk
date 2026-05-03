@@ -861,6 +861,53 @@ class TestAuthLoginPicker:
         assert active is not None
         assert active.client_id == _CLIENT_ID
 
+    def test_picker_activates_silently_when_token_stale_but_refresh_succeeds(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """US8: expired token + successful refresh → silent activation, no PKCE."""
+        from smartbroker_plus_sdk._auth._account_prefs import (
+            AccountPreferences,
+            AccountPreferencesStore,
+        )
+
+        expired_token = CachedToken(
+            access_token="old",
+            refresh_token="old-refresh",
+            expires_at=time.time() - 3600,
+            client_secret=_CLIENT_SECRET,
+        )
+        cache = FileTokenCache(tmp_path)
+        cache.save(_ACCOUNT_KEY, expired_token)
+        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store.save(
+            _ACCOUNT_KEY,
+            AccountPreferences(
+                schema_version=1,
+                environment=None,
+                auth_base_override="https://auth.example.com/realms/myapp",
+                alias=None,
+            ),
+        )
+
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(fake_client).set_credentials(...).thenReturn(None)
+        when(fake_client).refresh_access_token().thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "login"],
+            input="1\n",
+        )
+
+        assert result.exit_code == 0
+        active = ActiveAccountStore(tmp_path).load()
+        assert active is not None
+        assert active.client_id == _CLIENT_ID
+        verify(auth_cmd_mod, times=0).wait_for_authorization_code(...)
+
     def test_picker_triggers_pkce_silently_when_refresh_fails(
         self,
         runner: Any,
@@ -905,6 +952,26 @@ class TestAuthLoginPicker:
         )
 
         assert result.exit_code == 0
+
+    def test_add_new_then_sand_redirects_to_existing_sand_account(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """US3: interactive 'Add new → sand' redirects to the existing sand entry."""
+        self._setup_sand_account(tmp_path)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "login"],
+            input="2\nsand\n",  # Add new, then choose sand env
+        )
+
+        assert result.exit_code == 0
+        assert "sand already configured" in result.output
+        active = ActiveAccountStore(tmp_path).load()
+        assert active is not None
+        assert active.client_id == "sand-client"
 
     def test_env_sand_with_existing_sand_account_activates_and_prints_message(
         self,
@@ -954,6 +1021,7 @@ class TestAuthLoginPicker:
 
         assert result.exit_code != 0
         assert "Replace credentials" in result.output
+        assert "Aborted" in result.output
 
     def test_env_flag_with_new_client_id_replace_yes_proceeds(
         self,

@@ -1,6 +1,7 @@
 """Auth CLI subcommands — login, logout, status, use, list."""
 
 import dataclasses
+import logging
 import time
 from typing import Optional
 
@@ -52,6 +53,7 @@ auth_app = typer.Typer(help="Authentication commands.")
 
 _console = Console()
 _err = Console(stderr=True)
+_logger = logging.getLogger(__name__)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -101,13 +103,15 @@ def _entry_for_key(
     if len(parts) != 2:
         return None
     pref = stores.prefs.load(key)
+    if pref is None:
+        return None
     return AccountEntry(
         cache_key=key,
         base_url=parts[0],
         client_id=parts[1],
-        alias=pref.alias if pref else None,
-        environment=pref.environment if pref else None,
-        auth_base_override=pref.auth_base_override if pref else None,
+        alias=pref.alias,
+        environment=pref.environment,
+        auth_base_override=pref.auth_base_override,
         is_active=key == active_key,
     )
 
@@ -155,6 +159,7 @@ def _maybe_replace_env_account(
         default=False,
     )
     if not confirmed:
+        print_error("Aborted.")
         raise typer.Exit(1)
     stores.cache.delete(existing_entry.cache_key)
     stores.prefs.delete(existing_entry.cache_key)
@@ -353,7 +358,8 @@ def _try_refresh(
     )
     try:
         new_token_resp = client.refresh_access_token()
-    except Exception:
+    except Exception as exc:
+        _logger.info("token refresh failed; falling back to PKCE: %s", exc)
         return False
 
     new_cached = CachedToken(
@@ -372,7 +378,9 @@ def _resolve_entry_endpoints(entry: AccountEntry) -> AuthEndpoints:
     if entry.auth_base_override:
         return resolve_custom(entry.auth_base_override)
     raise typer.BadParameter(
-        "No environment configured for this account.", param_hint="'--env'"
+        "No environment configured for this account."
+        " Re-authenticate via 'auth login --env …' or 'auth login --auth-base-url …'.",
+        param_hint="'--env'",
     )
 
 
@@ -552,14 +560,9 @@ def list_accounts(ctx: typer.Context) -> None:
         return
     active_key = _active_key(stores)
     for key in keys:
+        entry = _entry_for_key(key, stores, active_key)
+        label = key if entry is None else entry.display_label()
         prefix = "* " if key == active_key else "  "
-        pref = stores.prefs.load(key)
-        if pref is not None and pref.auth_base_override is not None:
-            from smartbroker_plus_sdk._cli._prompts import _hostname_from_url
-
-            label = pref.alias or _hostname_from_url(pref.auth_base_override)
-        else:
-            label = key
         _console.print(f"{prefix}{label}")
 
 
