@@ -72,6 +72,21 @@ ORDER_VIEW: ListView[Order] = ListView(
         ColumnDef("Limit", lambda row: row.limit or _EMPTY_MARKER),
         ColumnDef("Created", lambda row: row.creation_date_time),
         ColumnDef("Currency", lambda row: row.trade_currency),
+        ColumnDef(
+            "Asset Short Code", lambda row: row.asset_short_code or _EMPTY_MARKER
+        ),
+        ColumnDef("Execution Price", lambda row: row.execution_price or _EMPTY_MARKER),
+        ColumnDef(
+            "Execution Datetime", lambda row: row.execution_date_time or _EMPTY_MARKER
+        ),
+        ColumnDef("Fee", lambda row: row.fee or _EMPTY_MARKER),
+        ColumnDef(
+            "Validity Datetime", lambda row: row.validity_date_time or _EMPTY_MARKER
+        ),
+        ColumnDef(
+            "Status Detail",
+            lambda row: row.status_detail.value if row.status_detail else _EMPTY_MARKER,
+        ),
     ),
     detail=_render_order_detail,
 )

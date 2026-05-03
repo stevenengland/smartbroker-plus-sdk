@@ -47,18 +47,24 @@ POSITION_VIEW: ListView[Position] = ListView(
         ColumnDef("Name", lambda row: row.asset_name),
         ColumnDef("Units", lambda row: row.units),
         ColumnDef(
-            "PurchasePrice",
+            "Purchase Price",
             lambda row: row.purchase_price_trade_currency or _EMPTY_MARKER,
         ),
         ColumnDef(
-            "CurrentPrice",
+            "Current Price",
             lambda row: row.current_price_trade_currency or _EMPTY_MARKER,
         ),
     ),
     wide=(
-        ColumnDef("PurchaseValue", lambda row: row.purchase_value or _EMPTY_MARKER),
+        ColumnDef("Purchase Value", lambda row: row.purchase_value or _EMPTY_MARKER),
         ColumnDef("Currency", lambda row: row.currency),
         ColumnDef("Type", lambda row: row.instrument_type.value),
+        ColumnDef(
+            "Asset Short Code", lambda row: row.asset_short_code or _EMPTY_MARKER
+        ),
+        ColumnDef("Market Value", lambda row: row.market_value or _EMPTY_MARKER),
+        ColumnDef("Profit/Loss Abs", lambda row: row.profit_loss_abs or _EMPTY_MARKER),
+        ColumnDef("Profit/Loss Rel", lambda row: row.profit_loss_rel or _EMPTY_MARKER),
     ),
     detail=_render_position_detail,
 )

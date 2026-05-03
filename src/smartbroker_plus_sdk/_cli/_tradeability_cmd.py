@@ -39,11 +39,11 @@ TRADEABILITY_VIEW: ListView[Tradeability] = ListView(
     standard=(ColumnDef("Tradeable", lambda row: row.tradeable),),
     wide=(
         ColumnDef(
-            "BuyAuth",
+            "Buy Auth",
             lambda row: row.buy.authorized if row.buy else _EMPTY_MARKER,
         ),
         ColumnDef(
-            "SellAuth",
+            "Sell Auth",
             lambda row: row.sell.authorized if row.sell else _EMPTY_MARKER,
         ),
     ),

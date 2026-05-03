@@ -62,16 +62,24 @@ def _render_history_detail(entry: ModificationHistoryEntry) -> None:
 PROPS_VIEW: ListView[ModificationProperties] = ListView(
     title="Modification Properties",
     standard=(
-        ColumnDef("OrderID", lambda row: row.order_data.id),
+        ColumnDef("Order ID", lambda row: row.order_data.id),
         ColumnDef("Modifiable", lambda row: row.order_data.is_modifiable),
     ),
     wide=(
-        ColumnDef("CanChangeLimit", lambda row: row.capabilities.can_change_limit),
+        ColumnDef("Can Change Limit", lambda row: row.capabilities.can_change_limit),
         ColumnDef(
-            "CanChangeStopLimit",
+            "Can Change Stop Limit",
             lambda row: row.capabilities.can_change_stop_limit,
         ),
-        ColumnDef("CanChangeModel", lambda row: row.capabilities.can_change_model),
+        ColumnDef("Can Change Model", lambda row: row.capabilities.can_change_model),
+        ColumnDef(
+            "Can Change Trailing Stop",
+            lambda row: row.capabilities.can_change_trailing_stop,
+        ),
+        ColumnDef(
+            "Can Change Validity Datetime",
+            lambda row: row.capabilities.can_change_validity_date_time,
+        ),
     ),
     detail=_render_props_detail,
 )
@@ -88,7 +96,17 @@ HISTORY_VIEW: ListView[ModificationHistoryEntry] = ListView(
     ),
     wide=(
         ColumnDef("Modified", lambda row: row.modified_on or _EMPTY_MARKER),
-        ColumnDef("RequestNumber", lambda row: row.request_number or _EMPTY_MARKER),
+        ColumnDef("Request Number", lambda row: row.request_number or _EMPTY_MARKER),
+        ColumnDef(
+            "Model",
+            lambda row: row.model.value if row.model else _EMPTY_MARKER,
+        ),
+        ColumnDef("Limit", lambda row: row.limit or _EMPTY_MARKER),
+        ColumnDef("Stop Limit", lambda row: row.stop_limit or _EMPTY_MARKER),
+        ColumnDef(
+            "Validity Type",
+            lambda row: row.validity_type.value if row.validity_type else _EMPTY_MARKER,
+        ),
     ),
     detail=_render_history_detail,
 )

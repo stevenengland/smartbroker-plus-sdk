@@ -5,6 +5,10 @@ from typing import Any, Optional
 import smartbroker_plus_sdk._cli._orders_cmd as orders_cmd_mod
 from mockito import when
 from smartbroker_plus_sdk._cli._app import app
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._orders_cmd import ORDER_VIEW
+from smartbroker_plus_sdk._cli._output import render_list
+from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk._models._common import (
     AssetQuotation,
     InstrumentType,
@@ -12,6 +16,7 @@ from smartbroker_plus_sdk._models._common import (
     OrderModel,
     OrderState,
     OrderStateScope,
+    StatusDetail,
     ValidityType,
 )
 from smartbroker_plus_sdk._models._orders import Order, Orders
@@ -179,3 +184,59 @@ class TestListOrders:
             )
 
             assert result.exit_code == 0
+
+
+def _make_order_wide() -> Order:
+    return Order.model_validate(
+        {
+            "id": 99,
+            "number": "ORD0099",
+            "isin": "DE0001234567",
+            "assetName": "Test Asset",
+            "assetShortCode": "TSTSH",
+            "assetQuotation": AssetQuotation.UNIT,
+            "instrumentType": InstrumentType.SHARE,
+            "direction": OrderDirection.BUY,
+            "exchange": "XETRA",
+            "units": 5.0,
+            "model": OrderModel.LIMIT,
+            "status": OrderState.OPEN,
+            "statusDetail": StatusDetail.CANCELLATION_REQUESTED,
+            "validityType": ValidityType.GOOD_FOR_THE_DAY,
+            "validityDateTime": "2024-12-31T23:59:00Z",
+            "isCancellable": True,
+            "isModifiable": True,
+            "creationDateTime": "2024-01-01T10:00:00Z",
+            "tradeCurrency": "EUR",
+            "executionPrice": 42.5,
+            "executionDateTime": "2024-01-02T09:30:00Z",
+            "fee": 3.99,
+        }
+    )
+
+
+def test_orders_list_wide_columns() -> None:
+    import smartbroker_plus_sdk._cli._output as _output_mod
+    from io import StringIO
+
+    from rich.console import Console
+
+    buf = StringIO()
+    orig = _output_mod._console
+    _output_mod._console = Console(file=buf, width=300, no_color=True)
+    try:
+        cli_ctx = CliContext(output_format=OutputFormat.WIDE)
+        render_list(cli_ctx, [_make_order_wide()], total=1, view=ORDER_VIEW)
+        output = buf.getvalue()
+    finally:
+        _output_mod._console = orig
+
+    for header in (
+        "Asset Short Code",
+        "Execution Price",
+        "Execution Datetime",
+        "Fee",
+        "Validity Datetime",
+        "Status Detail",
+    ):
+        assert header in output, f"Missing wide column header: {header!r}"

@@ -5,6 +5,10 @@ from typing import Any, Optional
 import smartbroker_plus_sdk._cli._positions_cmd as pos_cmd_mod
 from mockito import when
 from smartbroker_plus_sdk._cli._app import app
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._output import render_list
+from smartbroker_plus_sdk._cli._output_format import OutputFormat
+from smartbroker_plus_sdk._cli._positions_cmd import POSITION_VIEW
 from smartbroker_plus_sdk._exceptions import ServerError
 from smartbroker_plus_sdk.trading import Position, Positions
 
@@ -128,3 +132,57 @@ def test_positions_for_account_sdk_error_propagates_via_error_handler(
     )
 
     assert result.exit_code != 0
+
+
+def _make_position_wide() -> Position:
+    return Position.model_validate(
+        {
+            "isin": "US0231351067",
+            "assetName": "Amazon.com Inc.",
+            "assetShortCode": "AMZN",
+            "assetQuotation": "UNIT",
+            "instrumentType": "SHARE",
+            "custodyCountry": "DE",
+            "currency": "USD",
+            "units": 3.0,
+            "marketValue": 550.25,
+            "profitLossAbs": 45.1,
+            "profitLossRel": 0.089,
+        }
+    )
+
+
+def _wide_positions_output() -> str:
+    import smartbroker_plus_sdk._cli._output as _output_mod
+    from io import StringIO
+
+    from rich.console import Console
+
+    buf = StringIO()
+    orig = _output_mod._console
+    _output_mod._console = Console(file=buf, width=300, no_color=True)
+    try:
+        cli_ctx = CliContext(output_format=OutputFormat.WIDE)
+        render_list(cli_ctx, [_make_position_wide()], total=1, view=POSITION_VIEW)
+        return buf.getvalue()
+    finally:
+        _output_mod._console = orig
+
+
+def test_positions_list_wide_columns() -> None:
+    output = _wide_positions_output()
+    for header in (
+        "Asset Short Code",
+        "Market Value",
+        "Profit/Loss Abs",
+        "Profit/Loss Rel",
+    ):
+        assert header in output, f"Missing wide column header: {header!r}"
+
+
+def test_positions_renamed_standard_headers() -> None:
+    output = _wide_positions_output()
+    for header in ("Purchase Price", "Current Price", "Purchase Value"):
+        assert header in output, f"Missing renamed header: {header!r}"
+    for old_header in ("PurchasePrice", "CurrentPrice", "PurchaseValue"):
+        assert old_header not in output, f"Old header still present: {old_header!r}"
