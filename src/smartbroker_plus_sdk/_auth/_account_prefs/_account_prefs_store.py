@@ -74,6 +74,18 @@ class AccountPreferencesStore:
         store[key] = prefs.to_dict()
         self._write_store(store)
 
+    def delete(self, key: str) -> None:
+        """Remove preferences for the given account key, if present.
+
+        Args:
+            key: Cache key (``base_url|client_id``).
+        """
+        store = self._read_store()
+        if key not in store:
+            return
+        store.pop(key)
+        self._write_store(store)
+
     def _assert_singleton(
         self,
         key: str,

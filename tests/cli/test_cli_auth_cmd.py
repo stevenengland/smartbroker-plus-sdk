@@ -456,7 +456,7 @@ class TestAuthLogin:
                 "auth",
                 "login",
             ],
-            input="y\n",
+            input="y\n\n",  # consent, then skip alias (empty Enter)
         )
 
         assert result.exit_code == 0
@@ -655,3 +655,385 @@ class TestAuthList:
         assert result.exit_code == 0
         lines = [line for line in result.output.splitlines() if line.strip()]
         assert all(l.startswith("  ") for l in lines)
+
+    def test_list_shows_alias_for_custom_account(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """AC8: auth list shows alias when set for custom account."""
+        from smartbroker_plus_sdk._auth._account_prefs import (
+            AccountPreferences,
+            AccountPreferencesStore,
+        )
+
+        auth_base = "https://sso.example.com/realms/myapp"
+        cache = FileTokenCache(tmp_path)
+        cache.save(_ACCOUNT_KEY, _fresh_token())
+        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store.save(
+            _ACCOUNT_KEY,
+            AccountPreferences(
+                schema_version=1,
+                environment=None,
+                auth_base_override=auth_base,
+                alias="My Broker",
+            ),
+        )
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "list"],
+        )
+
+        assert result.exit_code == 0
+        assert "My Broker" in result.output
+
+    def test_list_shows_hostname_fallback_for_custom_account_without_alias(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """AC8: auth list shows hostname when no alias set for custom account."""
+        from smartbroker_plus_sdk._auth._account_prefs import (
+            AccountPreferences,
+            AccountPreferencesStore,
+        )
+
+        auth_base = "https://sso.example.com/realms/myapp"
+        cache = FileTokenCache(tmp_path)
+        cache.save(_ACCOUNT_KEY, _fresh_token())
+        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store.save(
+            _ACCOUNT_KEY,
+            AccountPreferences(
+                schema_version=1,
+                environment=None,
+                auth_base_override=auth_base,
+                alias=None,
+            ),
+        )
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "list"],
+        )
+
+        assert result.exit_code == 0
+        assert "sso.example.com" in result.output
+
+
+class TestAuthLoginPicker:
+    def _setup_one_account(self, tmp_path: Path, *, active: bool = True) -> None:
+        from smartbroker_plus_sdk._auth._account_prefs import (
+            AccountPreferences,
+            AccountPreferencesStore,
+        )
+
+        cache = FileTokenCache(tmp_path)
+        cache.save(_ACCOUNT_KEY, _fresh_token())
+        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store.save(
+            _ACCOUNT_KEY,
+            AccountPreferences(
+                schema_version=1,
+                environment=None,
+                auth_base_override="https://auth.example.com/realms/myapp",
+                alias=None,
+            ),
+        )
+        if active:
+            store = ActiveAccountStore(tmp_path)
+            store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+
+    def _setup_sand_account(self, tmp_path: Path) -> str:
+        from smartbroker_plus_sdk._auth._account_prefs import (
+            AccountPreferences,
+            AccountPreferencesStore,
+        )
+        from smartbroker_plus_sdk._auth._environments import Environment, resolve
+
+        sand_base = resolve(Environment.SAND).api_base_url
+        sand_client = "sand-client"
+        key = f"{sand_base}|{sand_client}"
+        cache = FileTokenCache(tmp_path)
+        cache.save(key, _fresh_token())
+        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store.save(
+            key,
+            AccountPreferences(
+                schema_version=1, environment="sand", auth_base_override=None
+            ),
+        )
+        store = ActiveAccountStore(tmp_path)
+        store.save(ActiveAccount(base_url=sand_base, client_id=sand_client))
+        return key
+
+    def test_picker_shown_with_heading_and_add_new_when_accounts_cached(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """AC1: ≥1 cached accounts → displays 'Accounts:' heading, numbered entries, 'Add new'."""
+        self._setup_one_account(tmp_path)
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "login"],
+            # pick Add new (entry 2), then consent to store
+            input="2\ny\n",
+        )
+
+        assert "Accounts:" in result.output
+        assert "[1]" in result.output
+        assert "[2] Add new" in result.output
+
+    def test_picker_shows_active_marker_on_active_account(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """AC1: Active account is prefixed with * in picker."""
+        self._setup_one_account(tmp_path, active=True)
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "login"],
+            input="2\ny\n",
+        )
+
+        assert "* " in result.output
+
+    def test_zero_cached_accounts_skips_picker_enters_onboarding(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """AC4: 0 cached accounts → no picker, goes to standard onboarding."""
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+            ],
+            # no accounts cached → onboarding: env prompt, consent
+            input="prod\ny\n",
+        )
+
+        assert result.exit_code == 0
+        assert "Accounts:" not in result.output
+
+    def test_picker_activates_existing_account_without_pkce_when_tokens_valid(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """AC2: Selecting existing account activates without PKCE when tokens valid."""
+        self._setup_one_account(tmp_path, active=False)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "login"],
+            input="1\n",  # select account 1
+        )
+
+        assert result.exit_code == 0
+        active = ActiveAccountStore(tmp_path).load()
+        assert active is not None
+        assert active.client_id == _CLIENT_ID
+
+    def test_picker_triggers_pkce_silently_when_refresh_fails(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """AC3: Selecting existing account triggers PKCE when token refresh fails."""
+        from smartbroker_plus_sdk._auth._account_prefs import (
+            AccountPreferences,
+            AccountPreferencesStore,
+        )
+
+        expired_token = CachedToken(
+            access_token="old",
+            refresh_token="old-refresh",
+            expires_at=time.time() - 3600,
+            client_secret=_CLIENT_SECRET,
+        )
+        cache = FileTokenCache(tmp_path)
+        cache.save(_ACCOUNT_KEY, expired_token)
+        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store.save(
+            _ACCOUNT_KEY,
+            AccountPreferences(
+                schema_version=1,
+                environment=None,
+                auth_base_override="https://auth.example.com/realms/myapp",
+                alias=None,
+            ),
+        )
+
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(fake_client).set_credentials(...).thenReturn(None)
+        when(fake_client).refresh_access_token().thenRaise(Exception("refresh failed"))
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "login"],
+            input="1\n",
+        )
+
+        assert result.exit_code == 0
+
+    def test_env_sand_with_existing_sand_account_activates_and_prints_message(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """AC5: auth login --env sand with existing sand account activates and prints redirect message."""
+        self._setup_sand_account(tmp_path)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "login", "--env", "sand"],
+        )
+
+        assert result.exit_code == 0
+        assert "sand already configured" in result.output
+
+    def test_env_flag_with_new_client_id_for_existing_env_prompts_replace(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """AC6: flags with new client_id for existing env → replace prompt; default N aborts."""
+        from smartbroker_plus_sdk._auth._environments import Environment, resolve
+
+        self._setup_sand_account(tmp_path)
+        sand_base = resolve(Environment.SAND).api_base_url
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--base-url",
+                sand_base,
+                "--client-id",
+                "different-client",
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+                "--env",
+                "sand",
+            ],
+            input="N\n",  # decline replace
+        )
+
+        assert result.exit_code != 0
+        assert "Replace credentials" in result.output
+
+    def test_env_flag_with_new_client_id_replace_yes_proceeds(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """AC6: replace Y → proceeds with PKCE for the new account."""
+        from smartbroker_plus_sdk._auth._environments import Environment, resolve
+
+        self._setup_sand_account(tmp_path)
+        sand_base = resolve(Environment.SAND).api_base_url
+
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--base-url",
+                sand_base,
+                "--client-id",
+                "different-client",
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+                "--env",
+                "sand",
+            ],
+            input="y\ny\n",  # confirm replace, then consent to store
+        )
+
+        assert result.exit_code == 0
+
+    def test_add_new_custom_account_prompts_alias_and_stores_it(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """AC7: Add new + custom account creation prompts alias; stores it in prefs."""
+        from smartbroker_plus_sdk._auth._account_prefs import AccountPreferencesStore
+
+        auth_base = "https://sso.example.com/realms/myapp"
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--auth-base-url",
+                auth_base,
+                "--base-url",
+                _BASE_URL,
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+            ],
+            input="y\nMy Label\n",  # consent first, then alias label
+        )
+
+        assert result.exit_code == 0
+        assert "Label" in result.output
+        prefs_store = AccountPreferencesStore(tmp_path)
+        pref = prefs_store.load(_ACCOUNT_KEY)
+        assert pref is not None
+        assert pref.alias == "My Label"
+
+    def test_account_entry_not_exported_from_public_surface(self) -> None:
+        """AC9 (structural): AccountEntry not in smartbroker_plus_sdk public namespace."""
+        import smartbroker_plus_sdk
+
+        assert not hasattr(smartbroker_plus_sdk, "AccountEntry")
