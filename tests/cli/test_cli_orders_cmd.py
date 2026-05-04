@@ -59,7 +59,7 @@ class _FakeOrdersFind:
         portfolio_id: str,
         order_id: str,
         *,
-        account_id: Optional[str] = None,
+        account_number: Optional[str] = None,
     ) -> Order | None:
         return self._found
 
@@ -74,7 +74,7 @@ class _FakeOrdersList:
         *,
         scope: OrderStateScope,
         filters: OrderListFilters,
-        account_id: str | None = None,
+        account_number: str | None = None,
         include_partial_executions: bool = False,
     ) -> Orders:
         return next(self._pages)

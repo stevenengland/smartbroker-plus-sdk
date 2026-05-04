@@ -84,6 +84,21 @@ def test_positions_list_subcommand_exists(runner: Any) -> None:
     assert "--account" in result.output
 
 
+def test_positions_list_account_option_cites_model_fields() -> None:
+    from typing import cast
+    import click
+    import typer
+
+    click_app = cast(click.Group, typer.main.get_command(app))
+    positions_group = cast(click.Group, click_app.commands["positions"])
+    list_cmd = positions_group.commands["list"]
+    account_opt = cast(
+        click.Option, next(p for p in list_cmd.params if p.name == "account_number")
+    )
+    assert "Portfolio.security_accounts[].accountNumber" in (account_opt.help or "")
+    assert "Portfolio.crypto_accounts[].accountNumber" in (account_opt.help or "")
+
+
 def test_positions_get_subcommand_exists(runner: Any) -> None:
     result = runner.invoke(app, ["positions", "get", "--help"])
     assert result.exit_code == 0

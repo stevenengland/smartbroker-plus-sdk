@@ -75,7 +75,11 @@ POSITION_VIEW: ListView[Position] = ListView(
 def list_positions(
     ctx: typer.Context,
     portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
-    account: Optional[str] = typer.Option(None, "--account", help="Account number."),
+    account_number: Optional[str] = typer.Option(
+        None,
+        "--account",
+        help="Account number. Use Portfolio.security_accounts[].accountNumber or Portfolio.crypto_accounts[].accountNumber.",
+    ),
     page_offset: int = typer.Option(0, "--page-offset", help="Pagination offset."),
     page_size: int = typer.Option(20, "--page-size", help="Page size."),
 ) -> None:
@@ -84,9 +88,9 @@ def list_positions(
     client = make_client(cli_ctx)
     filters = PositionListFilters(page_offset=page_offset, page_size=page_size)
 
-    if account:
+    if account_number:
         positions = client.positions.get_positions_for_account(
-            portfolio, account, filters=filters
+            portfolio, account_number, filters=filters
         )
     else:
         positions = client.positions.get_positions(portfolio, filters=filters)
