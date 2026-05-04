@@ -91,7 +91,7 @@ file cache.
 
 See [docs/dev/wide-column-audit.md](dev/wide-column-audit.md) for the
 swagger→model→CLI inclusion rule, the scalar-leaf definition, and the header
-convention used for `--wide` output.
+convention used for `-o wide` output.
 
 ## Pre-commit Hooks
 

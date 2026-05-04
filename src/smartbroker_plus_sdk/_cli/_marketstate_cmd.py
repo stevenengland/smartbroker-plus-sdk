@@ -42,6 +42,12 @@ def _bid_datetime(row: Marketstate) -> str:
     return str(row.bid.datetime)
 
 
+def _ask_datetime(row: Marketstate) -> str:
+    if row.ask is None or row.ask.datetime is None:
+        return ""
+    return str(row.ask.datetime)
+
+
 _MARKETSTATE_VIEW: ListView[Marketstate] = ListView(
     title="Crypto Prices",
     standard=(
@@ -54,6 +60,7 @@ _MARKETSTATE_VIEW: ListView[Marketstate] = ListView(
         ColumnDef("Bid Quantity", _bid_quantity),
         ColumnDef("Ask Quantity", _ask_quantity),
         ColumnDef("Bid Datetime", _bid_datetime),
+        ColumnDef("Ask Datetime", _ask_datetime),
         ColumnDef("Quality", lambda row: row.quality or ""),
     ),
 )

@@ -94,7 +94,11 @@ def _make_marketstate_wide() -> Marketstate:
                 "quantity": 1.5,
                 "datetime": "2024-01-01T12:00:00",
             },
-            "ask": {"value": 85050.0, "quantity": 2.0},
+            "ask": {
+                "value": 85050.0,
+                "quantity": 2.0,
+                "datetime": "2024-01-01T12:00:01",
+            },
             "quality": "REALTIME",
         }
     )
@@ -116,5 +120,11 @@ def _wide_marketstate_output() -> str:
 
 def test_marketstate_crypto_prices_wide_new_columns() -> None:
     output = _wide_marketstate_output()
-    for header in ("Bid Quantity", "Ask Quantity", "Bid Datetime", "Quality"):
+    for header in (
+        "Bid Quantity",
+        "Ask Quantity",
+        "Bid Datetime",
+        "Ask Datetime",
+        "Quality",
+    ):
         assert header in output, f"Missing wide column header: {header!r}"
