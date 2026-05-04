@@ -234,8 +234,8 @@ class TestGetTokenStatus:
 
     @pytest.mark.parametrize(
         "status_value",
-        ["APPROVED", "PENDING"],
-        ids=["approved", "pending"],
+        ["APPROVED", "PENDING", "INVALIDATED", "GRACE_PERIOD"],
+        ids=["approved", "pending", "invalidated", "grace-period"],
     )
     def test_returns_status(self, status_value: str) -> None:
         http = cast(HttpTransport, mock(HttpTransport))
@@ -249,18 +249,23 @@ class TestGetTokenStatus:
         )
         assert status == TokenStatus(status_value)
 
+    @pytest.mark.parametrize(
+        "status_value",
+        ["APPROVED", "PENDING", "INVALIDATED", "GRACE_PERIOD"],
+        ids=["approved", "pending", "invalidated", "grace-period"],
+    )
     @pytest.mark.asyncio()
-    async def test_async_returns_status(self) -> None:
+    async def test_async_returns_status(self, status_value: str) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
         when(http).request_raw("GET", ...).thenReturn(
-            httpx.Response(200, json={"status": "APPROVED"}),
+            httpx.Response(200, json={"status": status_value}),
         )
         client = _make_async_client(http)
         status = await client.get_token_status(
             token_id="tok-1",
             bearer_token="access_123",
         )
-        assert status == TokenStatus.APPROVED
+        assert status == TokenStatus(status_value)
 
     @pytest.mark.parametrize(
         ("status_code", "exc_class"),
