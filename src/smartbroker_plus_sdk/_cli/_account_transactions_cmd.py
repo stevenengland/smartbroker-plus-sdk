@@ -17,14 +17,19 @@ account_transactions_app = make_group(help="Account transaction commands.")
 _ACCOUNT_TRANSACTIONS_VIEW: ListView[RestAccountTransaction] = ListView(
     title="Account Transactions",
     standard=(
-        ColumnDef("TransactionId", lambda row: row.transaction_id or ""),
+        ColumnDef("Transaction ID", lambda row: row.transaction_id or ""),
         ColumnDef("Amount", lambda row: row.amount or ""),
-        ColumnDef("ValueDate", lambda row: row.value_date or ""),
-        ColumnDef("BookingDate", lambda row: row.booking_date or ""),
+        ColumnDef("Value Date", lambda row: row.value_date or ""),
+        ColumnDef("Booking Date", lambda row: row.booking_date or ""),
         ColumnDef(
-            "TransactionType",
+            "Transaction Type",
             lambda row: row.transaction_type.value if row.transaction_type else "",
         ),
+    ),
+    wide=(
+        ColumnDef("Counterparty Name", lambda row: row.counter_party_name or ""),
+        ColumnDef("Booking Text", lambda row: row.booking_text or ""),
+        ColumnDef("Account Number", lambda row: row.account_number or ""),
     ),
 )
 

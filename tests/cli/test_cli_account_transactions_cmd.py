@@ -1,12 +1,23 @@
 """Tests for the account-transactions CLI command."""
 
+from io import StringIO
 from typing import Any, Optional
 
 import pytest
 import smartbroker_plus_sdk._cli._account_transactions_cmd as at_cmd_mod
 from mockito import when
+from rich.console import Console
+from smartbroker_plus_sdk._cli._account_transactions_cmd import (
+    _ACCOUNT_TRANSACTIONS_VIEW,
+)
 from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._models._account_transactions import AccountTransactions
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._output import render_list
+from smartbroker_plus_sdk._cli._output_format import OutputFormat
+from smartbroker_plus_sdk._models._account_transactions import (
+    AccountTransactions,
+    RestAccountTransaction,
+)
 
 
 def _make_transactions(
@@ -175,3 +186,47 @@ def test_account_transactions_list_none_fields_render_empty(runner: Any) -> None
     )
 
     assert result.exit_code == 0
+
+
+def _make_account_transaction_wide() -> RestAccountTransaction:
+    return RestAccountTransaction.model_validate(
+        {
+            "transactionId": "txn-wide-001",
+            "counterPartyName": "Some Bank GmbH",
+            "bookingText": "Monthly fee",
+            "accountNumber": "DE0099999999",
+        }
+    )
+
+
+def _wide_account_transactions_output() -> str:
+    import smartbroker_plus_sdk._cli._output as _output_mod
+
+    buf = StringIO()
+    orig = _output_mod._console
+    _output_mod._console = Console(file=buf, width=300, no_color=True)
+    try:
+        cli_ctx = CliContext(output_format=OutputFormat.WIDE)
+        render_list(
+            cli_ctx,
+            [_make_account_transaction_wide()],
+            total=1,
+            view=_ACCOUNT_TRANSACTIONS_VIEW,
+        )
+        return buf.getvalue()
+    finally:
+        _output_mod._console = orig
+
+
+def test_account_transactions_list_wide_new_columns() -> None:
+    output = _wide_account_transactions_output()
+    for header in ("Counterparty Name", "Booking Text", "Account Number"):
+        assert header in output, f"Missing wide column header: {header!r}"
+
+
+def test_account_transactions_renamed_standard_headers() -> None:
+    output = _wide_account_transactions_output()
+    for header in ("Transaction ID", "Value Date", "Booking Date", "Transaction Type"):
+        assert header in output, f"Missing renamed header: {header!r}"
+    for old_header in ("TransactionId", "ValueDate", "BookingDate", "TransactionType"):
+        assert old_header not in output, f"Old header still present: {old_header!r}"

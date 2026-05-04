@@ -1,10 +1,16 @@
 """Tests for the marketstate CLI command."""
 
+from io import StringIO
 from typing import Any
 
 import smartbroker_plus_sdk._cli._marketstate_cmd as marketstate_cmd_mod
 from mockito import when
+from rich.console import Console
 from smartbroker_plus_sdk._cli._app import app
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._marketstate_cmd import _MARKETSTATE_VIEW
+from smartbroker_plus_sdk._cli._output import render_detail
+from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk._models._marketstate import Marketstate
 
 
@@ -76,3 +82,39 @@ def test_marketstate_crypto_prices_bid_none_renders_empty(runner: Any) -> None:
     result = runner.invoke(app, ["marketstate", "crypto-prices", isin])
 
     assert result.exit_code == 0
+
+
+def _make_marketstate_wide() -> Marketstate:
+    return Marketstate.model_validate(
+        {
+            "isin": "XC000A2YY6Q6",
+            "currency": "EUR",
+            "bid": {
+                "value": 85000.0,
+                "quantity": 1.5,
+                "datetime": "2024-01-01T12:00:00",
+            },
+            "ask": {"value": 85050.0, "quantity": 2.0},
+            "quality": "REALTIME",
+        }
+    )
+
+
+def _wide_marketstate_output() -> str:
+    import smartbroker_plus_sdk._cli._output as _output_mod
+
+    buf = StringIO()
+    orig = _output_mod._console
+    _output_mod._console = Console(file=buf, width=300, no_color=True)
+    try:
+        cli_ctx = CliContext(output_format=OutputFormat.WIDE)
+        render_detail(cli_ctx, _make_marketstate_wide(), view=_MARKETSTATE_VIEW)
+        return buf.getvalue()
+    finally:
+        _output_mod._console = orig
+
+
+def test_marketstate_crypto_prices_wide_new_columns() -> None:
+    output = _wide_marketstate_output()
+    for header in ("Bid Quantity", "Ask Quantity", "Bid Datetime", "Quality"):
+        assert header in output, f"Missing wide column header: {header!r}"

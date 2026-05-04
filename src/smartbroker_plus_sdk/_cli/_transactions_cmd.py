@@ -43,8 +43,8 @@ TRANSACTION_VIEW: ListView[Transaction] = ListView(
         ColumnDef("Created", lambda row: str(row.created_at)),
     ),
     wide=(
-        ColumnDef("ProfileID", lambda row: row.profile_id),
-        ColumnDef("CorrelationID", lambda row: row.correlation_id or _EMPTY_MARKER),
+        ColumnDef("Profile ID", lambda row: row.profile_id),
+        ColumnDef("Correlation ID", lambda row: row.correlation_id or _EMPTY_MARKER),
     ),
     detail=_render_transaction_detail,
 )

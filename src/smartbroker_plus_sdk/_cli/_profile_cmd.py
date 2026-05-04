@@ -23,9 +23,9 @@ def _render_account_numbers_detail(record: CustomerProfileAccountNumbers) -> Non
 _PROFILE_VIEW: ListView[CustomerProfileAccountNumbers] = ListView(
     title="Account Numbers",
     standard=(
-        ColumnDef("AccountNumber", lambda row: row.account_number),
-        ColumnDef("CustodyAccountNumber", lambda row: row.custody_account_number),
-        ColumnDef("CustomerNumber", lambda row: row.customer_number),
+        ColumnDef("Account Number", lambda row: row.account_number),
+        ColumnDef("Custody Account Number", lambda row: row.custody_account_number),
+        ColumnDef("Customer Number", lambda row: row.customer_number),
     ),
     detail=_render_account_numbers_detail,
 )

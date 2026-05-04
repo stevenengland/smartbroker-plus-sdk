@@ -44,7 +44,12 @@ PORTFOLIO_VIEW: ListView[Portfolio] = ListView(
     wide=(
         ColumnDef("Currency", lambda row: row.currency),
         ColumnDef("Value", lambda row: row.total_value or _EMPTY_MARKER),
-        ColumnDef("BuyingPower", lambda row: row.total_buying_power or _EMPTY_MARKER),
+        ColumnDef("Buying Power", lambda row: row.total_buying_power or _EMPTY_MARKER),
+        ColumnDef("Owner", lambda row: f"{row.first_name} {row.last_name}"),
+        ColumnDef("Abs Change", lambda row: row.abs_change or _EMPTY_MARKER),
+        ColumnDef("Rel Change", lambda row: row.rel_change or _EMPTY_MARKER),
+        ColumnDef("Abs Change Day", lambda row: row.abs_change_day or _EMPTY_MARKER),
+        ColumnDef("Rel Change Day", lambda row: row.rel_change_day or _EMPTY_MARKER),
     ),
     detail=_render_portfolio_detail,
 )

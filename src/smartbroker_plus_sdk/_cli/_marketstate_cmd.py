@@ -24,6 +24,24 @@ def _ask_value(row: Marketstate) -> str:
     return str(row.ask.value)
 
 
+def _bid_quantity(row: Marketstate) -> str:
+    if row.bid is None or row.bid.quantity is None:
+        return ""
+    return str(row.bid.quantity)
+
+
+def _ask_quantity(row: Marketstate) -> str:
+    if row.ask is None or row.ask.quantity is None:
+        return ""
+    return str(row.ask.quantity)
+
+
+def _bid_datetime(row: Marketstate) -> str:
+    if row.bid is None or row.bid.datetime is None:
+        return ""
+    return str(row.bid.datetime)
+
+
 _MARKETSTATE_VIEW: ListView[Marketstate] = ListView(
     title="Crypto Prices",
     standard=(
@@ -31,6 +49,12 @@ _MARKETSTATE_VIEW: ListView[Marketstate] = ListView(
         ColumnDef("Currency", lambda row: row.currency or ""),
         ColumnDef("Bid", _bid_value),
         ColumnDef("Ask", _ask_value),
+    ),
+    wide=(
+        ColumnDef("Bid Quantity", _bid_quantity),
+        ColumnDef("Ask Quantity", _ask_quantity),
+        ColumnDef("Bid Datetime", _bid_datetime),
+        ColumnDef("Quality", lambda row: row.quality or ""),
     ),
 )
 

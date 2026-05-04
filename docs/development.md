@@ -87,6 +87,12 @@ file cache.
 - A `reachability` failure auto-skips downstream `readonly` and
   `mutating` tests in the same run.
 
+## CLI Output Columns
+
+See [docs/dev/wide-column-audit.md](dev/wide-column-audit.md) for the
+swagger→model→CLI inclusion rule, the scalar-leaf definition, and the header
+convention used for `--wide` output.
+
 ## Pre-commit Hooks
 
 Pre-commit hooks run automatically on `git commit`. They execute:

@@ -33,4 +33,4 @@ def test_profile_account_numbers_cli() -> None:
 
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     assert result.stdout.strip(), "expected non-empty output"
-    assert "AccountNumber" in result.stdout
+    assert "Account Number" in result.stdout
