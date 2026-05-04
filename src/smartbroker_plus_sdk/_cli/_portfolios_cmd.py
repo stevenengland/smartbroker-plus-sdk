@@ -28,9 +28,18 @@ def _render_portfolio_detail(portfolio: Portfolio) -> None:
     console.print(f"  Type: {portfolio.portfolio_type.value}")
     console.print("[bold]─── Accounts ───[/bold]")
     for acct in portfolio.accounts:
-        console.print(f"  IBAN: {acct.iban or _EMPTY_MARKER}")
+        console.print(f"  AccountId: {acct.account_id or _EMPTY_MARKER}")
+        console.print(f"    IBAN: {acct.iban or _EMPTY_MARKER}")
         console.print(f"    Currency: {acct.account_currency or _EMPTY_MARKER}")
         console.print(f"    BuyingPower: {acct.buying_power or _EMPTY_MARKER}")
+    if portfolio.security_accounts:
+        console.print("[bold]─── Security Accounts ───[/bold]")
+        for sec in portfolio.security_accounts:
+            console.print(f"  AccountNumber: {sec.account_number or _EMPTY_MARKER}")
+    if portfolio.crypto_accounts:
+        console.print("[bold]─── Crypto Accounts ───[/bold]")
+        for cry in portfolio.crypto_accounts:
+            console.print(f"  AccountNumber: {cry.account_number or _EMPTY_MARKER}")
 
 
 PORTFOLIO_VIEW: ListView[Portfolio] = ListView(

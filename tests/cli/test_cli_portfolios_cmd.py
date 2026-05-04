@@ -3,13 +3,57 @@
 from io import StringIO
 from typing import Any
 
+from mockito import mock as mockito_mock
+from mockito import when
 from rich.console import Console
 from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._output import render_list
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
+import smartbroker_plus_sdk._cli._portfolios_cmd as portfolios_cmd_mod
 from smartbroker_plus_sdk._cli._portfolios_cmd import PORTFOLIO_VIEW
 from smartbroker_plus_sdk._models._portfolios import Portfolio
+
+
+class _FakeClient:
+    def __init__(self, portfolios: Any) -> None:
+        self.portfolios = portfolios
+
+
+def _make_portfolio_with_accounts() -> Portfolio:
+    return Portfolio.model_validate(
+        {
+            "id": "PF001",
+            "firstName": "Max",
+            "lastName": "Mustermann",
+            "portfolioName": "Test Portfolio",
+            "currency": "EUR",
+            "portfolioType": "TRADING",
+            "tradingAllowed": True,
+            "accounts": [
+                {"accountId": "CASH001", "iban": "DE00123", "accountCurrency": "EUR"}
+            ],
+            "securityAccounts": [{"accountNumber": "SEC001"}],
+            "cryptoAccounts": [{"accountNumber": "CRY001"}],
+        }
+    )
+
+
+def _make_portfolio_no_security_no_crypto() -> Portfolio:
+    return Portfolio.model_validate(
+        {
+            "id": "PF002",
+            "firstName": "Max",
+            "lastName": "Mustermann",
+            "portfolioName": "Cash Only Portfolio",
+            "currency": "EUR",
+            "portfolioType": "TRADING",
+            "tradingAllowed": True,
+            "accounts": [
+                {"accountId": "CASH002", "iban": "DE00456", "accountCurrency": "EUR"}
+            ],
+        }
+    )
 
 
 def test_portfolios_help(runner: Any) -> None:
@@ -86,3 +130,66 @@ def test_portfolios_renamed_buying_power_header() -> None:
     output = _wide_portfolios_output()
     assert "Buying Power" in output, "Missing renamed header: 'Buying Power'"
     assert "BuyingPower" not in output, "Old header 'BuyingPower' still present"
+
+
+def _fake_client_for(portfolios: list[Portfolio]) -> _FakeClient:
+    fake_portfolios = mockito_mock()
+    when(fake_portfolios).get_portfolios().thenReturn(portfolios)
+    return _FakeClient(fake_portfolios)
+
+
+class TestPortfolioDetailView:
+    def test_cash_account_id_printed_in_accounts_section(self, runner: Any) -> None:
+        portfolio = _make_portfolio_with_accounts()
+        when(portfolios_cmd_mod).make_client(...).thenReturn(
+            _fake_client_for([portfolio])
+        )
+
+        result = runner.invoke(
+            app, ["--output", "detail", "portfolios", "get", "PF001"]
+        )
+
+        assert result.exit_code == 0
+        assert "CASH001" in result.output
+
+    def test_security_accounts_section_with_account_number(self, runner: Any) -> None:
+        portfolio = _make_portfolio_with_accounts()
+        when(portfolios_cmd_mod).make_client(...).thenReturn(
+            _fake_client_for([portfolio])
+        )
+
+        result = runner.invoke(
+            app, ["--output", "detail", "portfolios", "get", "PF001"]
+        )
+
+        assert result.exit_code == 0
+        assert "Security Accounts" in result.output
+        assert "SEC001" in result.output
+
+    def test_crypto_accounts_section_with_account_number(self, runner: Any) -> None:
+        portfolio = _make_portfolio_with_accounts()
+        when(portfolios_cmd_mod).make_client(...).thenReturn(
+            _fake_client_for([portfolio])
+        )
+
+        result = runner.invoke(
+            app, ["--output", "detail", "portfolios", "get", "PF001"]
+        )
+
+        assert result.exit_code == 0
+        assert "Crypto Accounts" in result.output
+        assert "CRY001" in result.output
+
+    def test_no_security_accounts_heading_when_empty(self, runner: Any) -> None:
+        portfolio = _make_portfolio_no_security_no_crypto()
+        when(portfolios_cmd_mod).make_client(...).thenReturn(
+            _fake_client_for([portfolio])
+        )
+
+        result = runner.invoke(
+            app, ["--output", "detail", "portfolios", "get", "PF002"]
+        )
+
+        assert result.exit_code == 0
+        assert "Security Accounts" not in result.output
+        assert "Crypto Accounts" not in result.output
