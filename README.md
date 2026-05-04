@@ -167,20 +167,6 @@ For terminal demo recordings see [docs/cast/](docs/cast/).
 | `7` | Retry limit exhausted |
 | `130` | Interrupted (Ctrl-C) |
 
-## Migration from pre-0.2 (`#41` rename)
-
-The `smartbroker_plus_sdk.auth` sub-package was removed in 0.2.0. Update your imports:
-
-```python
-# Before (≤0.1.x)
-from smartbroker_plus_sdk.auth import generate_code_verifier, generate_code_challenge
-from smartbroker_plus_sdk.auth.exceptions import AuthenticationError
-
-# After (≥0.2.0)
-from smartbroker_plus_sdk import generate_code_verifier, generate_code_challenge
-from smartbroker_plus_sdk.exceptions import AuthenticationError
-```
-
 ## Troubleshooting
 
 See [docs/troubleshooting.md](docs/troubleshooting.md) for common gotchas.
