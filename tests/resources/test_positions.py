@@ -86,12 +86,12 @@ class _SyncAdapter:
     async def get_positions_for_account(
         self,
         portfolio_id: str,
-        account_id: str,
+        account_number: str,
         filters: Optional[PositionListFilters] = None,
     ) -> PositionsModel:
         return self.resource.get_positions_for_account(
             portfolio_id,
-            account_id,
+            account_number=account_number,
             filters=filters,
         )
 
@@ -119,12 +119,12 @@ class _AsyncAdapter:
     async def get_positions_for_account(
         self,
         portfolio_id: str,
-        account_id: str,
+        account_number: str,
         filters: Optional[PositionListFilters] = None,
     ) -> PositionsModel:
         return await self.resource.get_positions_for_account(
             portfolio_id,
-            account_id,
+            account_number=account_number,
             filters=filters,
         )
 
@@ -289,6 +289,22 @@ class TestPositionsIterAllFacade:
                 )
             )
 
+    def test_iter_all_account_scoped_passes_account_number(self) -> None:
+        http = cast(HttpTransport, mock(HttpTransport))
+        page = PositionsResponseModel.model_validate(
+            {"items": [_pos_json("ISIN1")], "total": 1, "size": 1},
+        )
+        when(http).request(...).thenReturn(page)
+        resource = Positions(http)
+
+        list(resource.iter_all(_PORTFOLIO, account_number="ACC-99", page_size=1))
+
+        verify(http).request(
+            "GET",
+            f"/b2b/api/v1/portfolios/{_PORTFOLIO}/account/ACC-99/positions",
+            ...,
+        )
+
     @pytest.mark.asyncio
     async def test_async_iter_all_walks_all_pages(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
@@ -306,6 +322,27 @@ class TestPositionsIterAllFacade:
             collected.append(pos)
 
         assert [p.isin for p in collected] == ["ISIN1", "ISIN2", "ISIN3"]
+
+    @pytest.mark.asyncio
+    async def test_async_iter_all_account_scoped_passes_account_number(self) -> None:
+        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
+        page = PositionsResponseModel.model_validate(
+            {"items": [_pos_json("ISIN1")], "total": 1, "size": 1},
+        )
+        when(http).request(...).thenReturn(page)
+        resource = AsyncPositions(http)
+
+        collected = []
+        async for pos in resource.iter_all(
+            _PORTFOLIO, account_number="ACC-99", page_size=1
+        ):
+            collected.append(pos)
+
+        verify(http).request(
+            "GET",
+            f"/b2b/api/v1/portfolios/{_PORTFOLIO}/account/ACC-99/positions",
+            ...,
+        )
 
 
 class TestPositionsFindByIdFacade:

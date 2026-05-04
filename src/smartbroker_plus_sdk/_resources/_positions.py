@@ -55,7 +55,7 @@ class Positions:
     def get_positions_for_account(
         self,
         portfolio_id: str,
-        account_id: str,
+        account_number: str,
         *,
         filters: Optional[PositionListFilters] = None,
     ) -> PositionsModel:
@@ -63,7 +63,7 @@ class Positions:
 
         Args:
             portfolio_id: The portfolio identifier.
-            account_id: The account identifier (e.g. crypto account).
+            account_number: The account number (e.g. from ``SecurityAccount`` or ``CryptoAccount``).
             filters: Optional pagination and sorting parameters.
 
         Returns:
@@ -72,10 +72,10 @@ class Positions:
         logger.debug(
             "Listing positions for portfolio %s, account %s",
             portfolio_id,
-            account_id,
+            account_number,
         )
         req = build_list_positions_for_account_request(
-            portfolio_id, account_id, filters
+            portfolio_id, account_number, filters
         )
         return self._http.request(
             req.method,
@@ -89,7 +89,7 @@ class Positions:
         portfolio_id: str,
         *,
         filters: Optional[PositionListFilters] = None,
-        account_id: Optional[str] = None,
+        account_number: Optional[str] = None,
         page_size: int = 100,
     ) -> Iterator[Position]:
         """Yield every Position across all pages.
@@ -97,7 +97,7 @@ class Positions:
         Args:
             portfolio_id: The portfolio identifier.
             filters: Base query filters; must not have page_offset/page_size set.
-            account_id: Optional account identifier for account-scoped listing.
+            account_number: Optional account number for account-scoped listing.
             page_size: Number of items to fetch per page.
 
         Raises:
@@ -112,7 +112,7 @@ class Positions:
         while True:
             page = self._fetch_page(
                 portfolio_id,
-                account_id,
+                account_number,
                 replace(base, page_offset=offset, page_size=page_size),
             )
             yield from page.items
@@ -125,19 +125,19 @@ class Positions:
         portfolio_id: str,
         isin: str,
         *,
-        account_id: Optional[str] = None,
+        account_number: Optional[str] = None,
     ) -> Optional[Position]:
         """Fetch every page until the matching position is found, or None.
 
         Args:
             portfolio_id: The portfolio identifier.
             isin: The position ISIN to search for.
-            account_id: Optional account identifier for account-scoped listing.
+            account_number: Optional account number for account-scoped listing.
 
         Returns:
             The matching Position, or None if not found.
         """
-        for position in self.iter_all(portfolio_id, account_id=account_id):
+        for position in self.iter_all(portfolio_id, account_number=account_number):
             if position.isin == isin:
                 return position
         return None
@@ -145,13 +145,13 @@ class Positions:
     def _fetch_page(
         self,
         portfolio_id: str,
-        account_id: Optional[str],
+        account_number: Optional[str],
         page_filters: PositionListFilters,
     ) -> PositionsModel:
-        if account_id is None:
+        if account_number is None:
             return self.get_positions(portfolio_id, filters=page_filters)
         return self.get_positions_for_account(
-            portfolio_id, account_id, filters=page_filters
+            portfolio_id, account_number, filters=page_filters
         )
 
 
@@ -188,7 +188,7 @@ class AsyncPositions:
     async def get_positions_for_account(
         self,
         portfolio_id: str,
-        account_id: str,
+        account_number: str,
         *,
         filters: Optional[PositionListFilters] = None,
     ) -> PositionsModel:
@@ -196,7 +196,7 @@ class AsyncPositions:
 
         Args:
             portfolio_id: The portfolio identifier.
-            account_id: The account identifier (e.g. crypto account).
+            account_number: The account number (e.g. from ``SecurityAccount`` or ``CryptoAccount``).
             filters: Optional pagination and sorting parameters.
 
         Returns:
@@ -205,10 +205,10 @@ class AsyncPositions:
         logger.debug(
             "Listing positions for portfolio %s, account %s",
             portfolio_id,
-            account_id,
+            account_number,
         )
         req = build_list_positions_for_account_request(
-            portfolio_id, account_id, filters
+            portfolio_id, account_number, filters
         )
         return await self._http.request(
             req.method,
@@ -222,7 +222,7 @@ class AsyncPositions:
         portfolio_id: str,
         *,
         filters: Optional[PositionListFilters] = None,
-        account_id: Optional[str] = None,
+        account_number: Optional[str] = None,
         page_size: int = 100,
     ) -> AsyncIterator[Position]:
         """Yield every Position across all pages.
@@ -230,7 +230,7 @@ class AsyncPositions:
         Args:
             portfolio_id: The portfolio identifier.
             filters: Base query filters; must not have page_offset/page_size set.
-            account_id: Optional account identifier for account-scoped listing.
+            account_number: Optional account number for account-scoped listing.
             page_size: Number of items to fetch per page.
 
         Raises:
@@ -245,7 +245,7 @@ class AsyncPositions:
         while True:
             page = await self._fetch_page(
                 portfolio_id,
-                account_id,
+                account_number,
                 replace(base, page_offset=offset, page_size=page_size),
             )
             for position in page.items:
@@ -259,19 +259,21 @@ class AsyncPositions:
         portfolio_id: str,
         isin: str,
         *,
-        account_id: Optional[str] = None,
+        account_number: Optional[str] = None,
     ) -> Optional[Position]:
         """Fetch every page until the matching position is found, or None.
 
         Args:
             portfolio_id: The portfolio identifier.
             isin: The position ISIN to search for.
-            account_id: Optional account identifier for account-scoped listing.
+            account_number: Optional account number for account-scoped listing.
 
         Returns:
             The matching Position, or None if not found.
         """
-        async for position in self.iter_all(portfolio_id, account_id=account_id):
+        async for position in self.iter_all(
+            portfolio_id, account_number=account_number
+        ):
             if position.isin == isin:
                 return position
         return None
@@ -279,11 +281,11 @@ class AsyncPositions:
     async def _fetch_page(
         self,
         portfolio_id: str,
-        account_id: Optional[str],
+        account_number: Optional[str],
         page_filters: PositionListFilters,
     ) -> PositionsModel:
-        if account_id is None:
+        if account_number is None:
             return await self.get_positions(portfolio_id, filters=page_filters)
         return await self.get_positions_for_account(
-            portfolio_id, account_id, filters=page_filters
+            portfolio_id, account_number, filters=page_filters
         )

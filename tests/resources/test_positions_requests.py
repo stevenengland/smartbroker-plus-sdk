@@ -34,10 +34,10 @@ _INVALID_PORTFOLIO_CASES = (
 _INVALID_PORTFOLIO_IDS = ("empty", "slash", "space", "traversal", "deep-traversal")
 
 _INVALID_ACCOUNT_CASES = (
-    ("", "account_id.*invalid characters"),
-    ("ACC/99", "account_id.*invalid characters"),
-    ("ACC 99", "account_id.*invalid characters"),
-    ("../evil", "account_id.*invalid characters"),
+    ("", "account_number.*invalid characters"),
+    ("ACC/99", "account_number.*invalid characters"),
+    ("ACC 99", "account_number.*invalid characters"),
+    ("../evil", "account_number.*invalid characters"),
 )
 _INVALID_ACCOUNT_IDS = ("empty", "slash", "space", "traversal")
 
@@ -63,15 +63,15 @@ class TestPositionsPath:
             positions_path(portfolio_id)
 
     @pytest.mark.parametrize(
-        ("account_id", "match_pattern"),
+        ("account_number", "match_pattern"),
         _INVALID_ACCOUNT_CASES,
         ids=_INVALID_ACCOUNT_IDS,
     )
-    def test_rejects_invalid_account_id(
-        self, account_id: str, match_pattern: str
+    def test_rejects_invalid_account_number(
+        self, account_number: str, match_pattern: str
     ) -> None:
         with pytest.raises(ValueError, match=match_pattern):
-            positions_path(_PORTFOLIO, account_id)
+            positions_path(_PORTFOLIO, account_number=account_number)
 
 
 class TestBuildListPositionsRequest:

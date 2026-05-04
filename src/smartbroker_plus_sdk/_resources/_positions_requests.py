@@ -35,15 +35,13 @@ class PositionListFilters:
 
 def positions_path(
     portfolio_id: str,
-    account_id: Optional[str] = None,
+    account_number: Optional[str] = None,
 ) -> str:
     """Build the URL path for the positions endpoint."""
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    if account_id is not None:
-        validate_path_segment(account_id, "account_id")
-        return (
-            f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/account/{account_id}/positions"
-        )
+    if account_number is not None:
+        validate_path_segment(account_number, "account_number")
+        return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/account/{account_number}/positions"
     return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/positions"
 
 
@@ -61,13 +59,13 @@ def build_list_positions_request(
 
 def build_list_positions_for_account_request(
     portfolio_id: str,
-    account_id: str,
+    account_number: str,
     filters: Optional[PositionListFilters] = None,
 ) -> ResourceRequest:
     """Describe ``GET /b2b/api/v1/portfolios/{id}/account/{id}/positions``."""
     return ResourceRequest(
         method="GET",
-        path=positions_path(portfolio_id, account_id),
+        path=positions_path(portfolio_id, account_number),
         query_params=_build_query_params(filters),
     )
 

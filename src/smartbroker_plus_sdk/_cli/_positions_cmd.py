@@ -116,7 +116,9 @@ def show_position(
 @cli_error_handler
 def list_positions_for_account(
     ctx: typer.Context,
-    account_number: str = typer.Argument(help="Account number."),
+    account_number: str = typer.Argument(
+        help="Account number. Use Portfolio.security_accounts[].accountNumber or Portfolio.crypto_accounts[].accountNumber."
+    ),
     portfolio_id: Optional[str] = typer.Option(
         None, "--portfolio-id", help="Portfolio ID."
     ),

@@ -97,6 +97,13 @@ def test_positions_for_account_subcommand_exists(runner: Any) -> None:
     assert "--portfolio-id" in result.output
 
 
+def test_positions_for_account_help_cites_model_fields(runner: Any) -> None:
+    result = runner.invoke(app, ["positions", "for-account", "--help"])
+    assert result.exit_code == 0
+    assert "Portfolio.security_accounts[].accountNumber" in result.output
+    assert "Portfolio.crypto_accounts[].accountNumber" in result.output
+
+
 def test_positions_for_account_renders_isin(runner: Any) -> None:
     positions = _make_positions(isin="DE0007100000")
     when(pos_cmd_mod).make_client(...).thenReturn(_FakeClient(positions))
