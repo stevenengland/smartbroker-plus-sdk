@@ -49,7 +49,7 @@ def test_get_order_path_portfolio_only() -> None:
 
 def test_get_order_path_with_account() -> None:
     assert (
-        req.get_order_path("P-1", "ORD-1", account_id="ACC-9")
+        req.get_order_path("P-1", "ORD-1", account_number="ACC-9")
         == "/b2b/api/v1/portfolios/P-1/account/ACC-9/orders/ORD-1"
     )
 
@@ -59,9 +59,9 @@ def test_get_order_path_validates_order_number() -> None:
         req.get_order_path("P-1", "../evil")
 
 
-def test_get_order_path_validates_account_id() -> None:
+def test_get_order_path_validates_account_number() -> None:
     with pytest.raises(ValueError, match="invalid characters"):
-        req.get_order_path("P-1", "ORD-1", account_id="../evil")
+        req.get_order_path("P-1", "ORD-1", account_number="../evil")
 
 
 def test_list_orders_path_v1_portfolio_scope() -> None:
@@ -71,7 +71,7 @@ def test_list_orders_path_v1_portfolio_scope() -> None:
 
 def test_list_orders_path_v1_account_scope() -> None:
     path = req.list_orders_path(
-        "P-1", scope=OrderStateScope.EXECUTED, account_id="ACC-9"
+        "P-1", scope=OrderStateScope.EXECUTED, account_number="ACC-9"
     )
     assert path == "/b2b/api/v1/portfolios/P-1/account/ACC-9/orders/executed"
 
@@ -86,12 +86,12 @@ def test_list_orders_path_v2_when_partial_executions_requested() -> None:
 def test_list_orders_path_rejects_partial_executions_with_account() -> None:
     with pytest.raises(
         ValueError,
-        match="include_partial_executions=True is not supported with account_id",
+        match="include_partial_executions=True is not supported with account_number",
     ):
         req.list_orders_path(
             "P-1",
             scope=OrderStateScope.OPEN,
-            account_id="ACC-9",
+            account_number="ACC-9",
             include_partial_executions=True,
         )
 
@@ -246,17 +246,17 @@ class TestBuildListOrdersRequest:
             "P-1",
             scope=OrderStateScope.EXECUTED,
             filters=req.OrderListFilters(order_direction=OrderDirectionFilter.ALL),
-            account_id="ACC-9",
+            account_number="ACC-9",
         )
         assert r.path == "/b2b/api/v1/portfolios/P-1/account/ACC-9/orders/executed"
 
     def test_rejects_partial_executions_with_account(self) -> None:
-        with pytest.raises(ValueError, match="not supported with account_id"):
+        with pytest.raises(ValueError, match="not supported with account_number"):
             req.build_list_orders_request(
                 "P-1",
                 scope=OrderStateScope.OPEN,
                 filters=req.OrderListFilters(order_direction=OrderDirectionFilter.ALL),
-                account_id="ACC-9",
+                account_number="ACC-9",
                 include_partial_executions=True,
             )
 
@@ -278,7 +278,7 @@ class TestBuildGetOrderRequest:
         )
 
     def test_builds_account_scope(self) -> None:
-        r = req.build_get_order_request("P-1", "ORD-1", account_id="ACC-9")
+        r = req.build_get_order_request("P-1", "ORD-1", account_number="ACC-9")
         assert r.path == "/b2b/api/v1/portfolios/P-1/account/ACC-9/orders/ORD-1"
 
     def test_validates_order_number(self) -> None:

@@ -60,16 +60,16 @@ def create_realtime_path(portfolio_id: str) -> str:
 def get_order_path(
     portfolio_id: str,
     order_number: str,
-    account_id: Optional[str] = None,
+    account_number: Optional[str] = None,
 ) -> str:
     """Build the get-order endpoint path."""
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     validate_path_segment(order_number, "order_number")
-    if account_id is not None:
-        validate_path_segment(account_id, "account_id")
+    if account_number is not None:
+        validate_path_segment(account_number, "account_number")
         return (
             f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}"
-            f"/account/{account_id}/orders/{order_number}"
+            f"/account/{account_number}/orders/{order_number}"
         )
     return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/{order_number}"
 
@@ -78,24 +78,24 @@ def list_orders_path(
     portfolio_id: str,
     *,
     scope: OrderStateScope,
-    account_id: Optional[str] = None,
+    account_number: Optional[str] = None,
     include_partial_executions: bool = False,
 ) -> str:
     """Build the list-orders endpoint path, routing v1/v2 based on parameters."""
-    if include_partial_executions and account_id is not None:
+    if include_partial_executions and account_number is not None:
         raise ValueError(
-            "include_partial_executions=True is not supported with account_id"
+            "include_partial_executions=True is not supported with account_number"
             " (no V2 account-scoped endpoint)"
         )
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     segment = scope.value
     if include_partial_executions:
         return f"{_B2B_V2_BASE_PATH}/portfolios/{portfolio_id}/orders/{segment}"
-    if account_id is not None:
-        validate_path_segment(account_id, "account_id")
+    if account_number is not None:
+        validate_path_segment(account_number, "account_number")
         return (
             f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}"
-            f"/account/{account_id}/orders/{segment}"
+            f"/account/{account_number}/orders/{segment}"
         )
     return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/{segment}"
 
@@ -183,7 +183,7 @@ def build_list_orders_request(
     *,
     scope: OrderStateScope,
     filters: OrderListFilters,
-    account_id: Optional[str] = None,
+    account_number: Optional[str] = None,
     include_partial_executions: bool = False,
 ) -> ResourceRequest:
     """Describe GET /b2b/api/v1(v2)/portfolios/{id}/(account/{aid}/)?orders/{scope}."""
@@ -192,7 +192,7 @@ def build_list_orders_request(
         path=list_orders_path(
             portfolio_id,
             scope=scope,
-            account_id=account_id,
+            account_number=account_number,
             include_partial_executions=include_partial_executions,
         ),
         query_params=build_list_params(filters),
@@ -203,12 +203,12 @@ def build_get_order_request(
     portfolio_id: str,
     order_number: str,
     *,
-    account_id: Optional[str] = None,
+    account_number: Optional[str] = None,
 ) -> ResourceRequest:
     """Describe GET /b2b/api/v1/portfolios/{id}/(account/{aid}/)?orders/{num}."""
     return ResourceRequest(
         method="GET",
-        path=get_order_path(portfolio_id, order_number, account_id),
+        path=get_order_path(portfolio_id, order_number, account_number),
     )
 
 

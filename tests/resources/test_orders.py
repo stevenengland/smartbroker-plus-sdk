@@ -317,12 +317,12 @@ class TestOrdersListFacade:
 
     def test_list_rejects_partial_executions_with_account(self) -> None:
         raw = mock(httpx.Client)
-        with pytest.raises(ValueError, match="not supported with account_id"):
+        with pytest.raises(ValueError, match="not supported with account_number"):
             _sync_resource(raw).list(
                 "P-1",
                 scope=OrderStateScope.OPEN,
                 filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
-                account_id="ACC-9",
+                account_number="ACC-9",
                 include_partial_executions=True,
             )
 

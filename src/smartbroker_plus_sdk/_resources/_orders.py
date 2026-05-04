@@ -55,7 +55,7 @@ class Orders:
         *,
         scope: OrderStateScope,
         filters: OrderListFilters,
-        account_id: Optional[str] = None,
+        account_number: Optional[str] = None,
         include_partial_executions: bool = False,
     ) -> OrdersModel:
         """List orders by scope, optionally for a specific account or with partial-execution summaries.
@@ -64,21 +64,21 @@ class Orders:
             portfolio_id: The portfolio identifier.
             scope: Filter for open, executed, or all orders.
             filters: Query filters (direction, states, pagination, etc.).
-            account_id: Optional account identifier for account-scoped listing.
+            account_number: Optional account number for account-scoped listing.
             include_partial_executions: When True, routes to v2 for richer response.
 
         Returns:
             Paginated orders response.
 
         Raises:
-            ValueError: When include_partial_executions=True and account_id is set.
+            ValueError: When include_partial_executions=True and account_number is set.
         """
         logger.debug("Listing orders for portfolio %s", portfolio_id)
         req = build_list_orders_request(
             portfolio_id,
             scope=scope,
             filters=filters,
-            account_id=account_id,
+            account_number=account_number,
             include_partial_executions=include_partial_executions,
         )
         return self._http.request(
@@ -94,7 +94,7 @@ class Orders:
         *,
         scope: OrderStateScope,
         filters: OrderListFilters,
-        account_id: Optional[str] = None,
+        account_number: Optional[str] = None,
         page_size: int = 100,
     ) -> Iterator[Order]:
         """Yield every Order across all pages, fetching page by page.
@@ -103,7 +103,7 @@ class Orders:
             portfolio_id: The portfolio identifier.
             scope: Filter for open, executed, or all orders.
             filters: Base query filters; must not have page_offset/page_size set.
-            account_id: Optional account identifier for account-scoped listing.
+            account_number: Optional account number for account-scoped listing.
             page_size: Number of items to fetch per page.
 
         Raises:
@@ -120,7 +120,7 @@ class Orders:
                 portfolio_id,
                 scope=scope,
                 filters=page_filters,
-                account_id=account_id,
+                account_number=account_number,
             )
             yield from page.items
             offset += len(page.items)
@@ -132,14 +132,14 @@ class Orders:
         portfolio_id: str,
         order_id: str,
         *,
-        account_id: Optional[str] = None,
+        account_number: Optional[str] = None,
     ) -> Optional[Order]:
         """Fetch every page until the matching order is found, or None.
 
         Args:
             portfolio_id: The portfolio identifier.
             order_id: The order ID to search for.
-            account_id: Optional account identifier for account-scoped listing.
+            account_number: Optional account number for account-scoped listing.
 
         Returns:
             The matching Order, or None if not found.
@@ -149,7 +149,7 @@ class Orders:
             portfolio_id,
             scope=OrderStateScope.ALL,
             filters=filters,
-            account_id=account_id,
+            account_number=account_number,
         ):
             if str(order.id) == order_id:
                 return order
@@ -160,20 +160,22 @@ class Orders:
         portfolio_id: str,
         order_number: str,
         *,
-        account_id: Optional[str] = None,
+        account_number: Optional[str] = None,
     ) -> OrdersModel:
         """Retrieve an order by number, optionally for a specific account.
 
         Args:
             portfolio_id: The portfolio identifier.
             order_number: The order number to retrieve.
-            account_id: Optional account identifier for account-scoped retrieval.
+            account_number: Optional account number for account-scoped retrieval.
 
         Returns:
             Orders wrapper (may contain multiple entries for partial executions).
         """
         logger.debug("Getting order %s in portfolio %s", order_number, portfolio_id)
-        req = build_get_order_request(portfolio_id, order_number, account_id=account_id)
+        req = build_get_order_request(
+            portfolio_id, order_number, account_number=account_number
+        )
         return self._http.request(req.method, req.path, response_model=OrdersModel)
 
     def calculate(
@@ -307,7 +309,7 @@ class AsyncOrders:
         *,
         scope: OrderStateScope,
         filters: OrderListFilters,
-        account_id: Optional[str] = None,
+        account_number: Optional[str] = None,
         include_partial_executions: bool = False,
     ) -> OrdersModel:
         """List orders by scope, optionally for a specific account or with partial-execution summaries.
@@ -316,21 +318,21 @@ class AsyncOrders:
             portfolio_id: The portfolio identifier.
             scope: Filter for open, executed, or all orders.
             filters: Query filters (direction, states, pagination, etc.).
-            account_id: Optional account identifier for account-scoped listing.
+            account_number: Optional account number for account-scoped listing.
             include_partial_executions: When True, routes to v2 for richer response.
 
         Returns:
             Paginated orders response.
 
         Raises:
-            ValueError: When include_partial_executions=True and account_id is set.
+            ValueError: When include_partial_executions=True and account_number is set.
         """
         logger.debug("Listing orders for portfolio %s", portfolio_id)
         req = build_list_orders_request(
             portfolio_id,
             scope=scope,
             filters=filters,
-            account_id=account_id,
+            account_number=account_number,
             include_partial_executions=include_partial_executions,
         )
         return await self._http.request(
@@ -346,7 +348,7 @@ class AsyncOrders:
         *,
         scope: OrderStateScope,
         filters: OrderListFilters,
-        account_id: Optional[str] = None,
+        account_number: Optional[str] = None,
         page_size: int = 100,
     ) -> AsyncIterator[Order]:
         """Yield every Order across all pages, fetching page by page.
@@ -355,7 +357,7 @@ class AsyncOrders:
             portfolio_id: The portfolio identifier.
             scope: Filter for open, executed, or all orders.
             filters: Base query filters; must not have page_offset/page_size set.
-            account_id: Optional account identifier for account-scoped listing.
+            account_number: Optional account number for account-scoped listing.
             page_size: Number of items to fetch per page.
 
         Raises:
@@ -372,7 +374,7 @@ class AsyncOrders:
                 portfolio_id,
                 scope=scope,
                 filters=page_filters,
-                account_id=account_id,
+                account_number=account_number,
             )
             for order in page.items:
                 yield order
@@ -385,14 +387,14 @@ class AsyncOrders:
         portfolio_id: str,
         order_id: str,
         *,
-        account_id: Optional[str] = None,
+        account_number: Optional[str] = None,
     ) -> Optional[Order]:
         """Fetch every page until the matching order is found, or None.
 
         Args:
             portfolio_id: The portfolio identifier.
             order_id: The order ID to search for.
-            account_id: Optional account identifier for account-scoped listing.
+            account_number: Optional account number for account-scoped listing.
 
         Returns:
             The matching Order, or None if not found.
@@ -402,7 +404,7 @@ class AsyncOrders:
             portfolio_id,
             scope=OrderStateScope.ALL,
             filters=filters,
-            account_id=account_id,
+            account_number=account_number,
         ):
             if str(order.id) == order_id:
                 return order
@@ -413,20 +415,22 @@ class AsyncOrders:
         portfolio_id: str,
         order_number: str,
         *,
-        account_id: Optional[str] = None,
+        account_number: Optional[str] = None,
     ) -> OrdersModel:
         """Retrieve an order by number, optionally for a specific account.
 
         Args:
             portfolio_id: The portfolio identifier.
             order_number: The order number to retrieve.
-            account_id: Optional account identifier for account-scoped retrieval.
+            account_number: Optional account number for account-scoped retrieval.
 
         Returns:
             Orders wrapper (may contain multiple entries for partial executions).
         """
         logger.debug("Getting order %s in portfolio %s", order_number, portfolio_id)
-        req = build_get_order_request(portfolio_id, order_number, account_id=account_id)
+        req = build_get_order_request(
+            portfolio_id, order_number, account_number=account_number
+        )
         return await self._http.request(
             req.method, req.path, response_model=OrdersModel
         )
