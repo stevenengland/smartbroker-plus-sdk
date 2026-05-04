@@ -38,17 +38,19 @@ _ACCOUNT_TRANSACTIONS_VIEW: ListView[RestAccountTransaction] = ListView(
 @cli_error_handler
 def list_account_transactions(
     ctx: typer.Context,
-    account_number: str = typer.Argument(..., help="Account number."),
+    account_id: str = typer.Argument(
+        ..., help="Cash settlement account ID (Portfolio.accounts[].accountId)."
+    ),
     portfolio_id: Optional[str] = typer.Option(
         None, "--portfolio-id", help="Portfolio ID."
     ),
 ) -> None:
-    """List account transactions for a given account number."""
+    """List account transactions for a given account."""
     cli_ctx: CliContext = ctx.obj
     resolved_portfolio_id = prompt_if_missing(portfolio_id, "Portfolio ID")
     client = make_client(cli_ctx)
     response = client.account_transactions.get_account_transactions(
-        resolved_portfolio_id, account_number
+        resolved_portfolio_id, account_id=account_id
     )
     total = response.total_rows or len(response.account_transaction_list)
     render_list(

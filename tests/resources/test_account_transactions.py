@@ -78,11 +78,11 @@ class _SyncAdapter:
     async def get_account_transactions(
         self,
         portfolio_id: str,
-        account_number: str,
+        account_id: str,
         filters: AccountTransactionListFilters | None = None,
     ) -> AccountTransactions:
         return self.resource.get_account_transactions(
-            portfolio_id, account_number, filters=filters
+            portfolio_id, account_id=account_id, filters=filters
         )
 
 
@@ -100,11 +100,11 @@ class _AsyncAdapter:
     async def get_account_transactions(
         self,
         portfolio_id: str,
-        account_number: str,
+        account_id: str,
         filters: AccountTransactionListFilters | None = None,
     ) -> AccountTransactions:
         return await self.resource.get_account_transactions(
-            portfolio_id, account_number, filters=filters
+            portfolio_id, account_id=account_id, filters=filters
         )
 
 

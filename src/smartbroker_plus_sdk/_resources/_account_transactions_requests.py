@@ -18,7 +18,7 @@ from smartbroker_plus_sdk._resources._validation import (
 )
 
 _PORTFOLIO_ID_LABEL = "portfolio_id"
-_ACCOUNT_NUMBER_LABEL = "account_number"
+_ACCOUNT_ID_LABEL = "account_id"
 
 
 @dataclass(frozen=True)
@@ -34,22 +34,24 @@ class AccountTransactionListFilters:
         validate_pagination(self.page_offset, self.page_size)
 
 
-def account_transactions_path(portfolio_id: str, account_number: str) -> str:
+def account_transactions_path(portfolio_id: str, account_id: str) -> str:
     """Build the URL path for the account transactions endpoint."""
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    validate_path_segment(account_number, _ACCOUNT_NUMBER_LABEL)
-    return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/accounttransactions/{account_number}"
+    validate_path_segment(account_id, _ACCOUNT_ID_LABEL)
+    return (
+        f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/accounttransactions/{account_id}"
+    )
 
 
 def build_get_account_transactions_request(
     portfolio_id: str,
-    account_number: str,
+    account_id: str,
     filters: Optional[AccountTransactionListFilters] = None,
 ) -> ResourceRequest:
     """Describe ``GET /b2b/api/v1/portfolios/{id}/accounttransactions/{id}``."""
     return ResourceRequest(
         method="GET",
-        path=account_transactions_path(portfolio_id, account_number),
+        path=account_transactions_path(portfolio_id, account_id),
         query_params=_build_query_params(filters),
     )
 

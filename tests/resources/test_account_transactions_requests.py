@@ -27,10 +27,10 @@ _INVALID_PATH_CASES = (
     ("P/1", _ACCOUNT, "portfolio_id.*invalid characters"),
     ("P 1", _ACCOUNT, "portfolio_id.*invalid characters"),
     ("../admin", _ACCOUNT, "portfolio_id.*invalid characters"),
-    (_PORTFOLIO, "", "account_number.*invalid characters"),
-    (_PORTFOLIO, "ACC/42", "account_number.*invalid characters"),
-    (_PORTFOLIO, "ACC 42", "account_number.*invalid characters"),
-    (_PORTFOLIO, "../evil", "account_number.*invalid characters"),
+    (_PORTFOLIO, "", "account_id.*invalid characters"),
+    (_PORTFOLIO, "ACC/42", "account_id.*invalid characters"),
+    (_PORTFOLIO, "ACC 42", "account_id.*invalid characters"),
+    (_PORTFOLIO, "../evil", "account_id.*invalid characters"),
 )
 _INVALID_PATH_IDS = (
     "empty-portfolio",
@@ -48,18 +48,20 @@ class TestAccountTransactionsPath:
     """``account_transactions_path`` builds the expected path and rejects invalid segments."""
 
     def test_builds_expected_path(self) -> None:
-        assert account_transactions_path(_PORTFOLIO, _ACCOUNT) == _EXPECTED_PATH
+        assert (
+            account_transactions_path(_PORTFOLIO, account_id=_ACCOUNT) == _EXPECTED_PATH
+        )
 
     @pytest.mark.parametrize(
-        ("portfolio_id", "account_number", "match_pattern"),
+        ("portfolio_id", "account_id", "match_pattern"),
         _INVALID_PATH_CASES,
         ids=_INVALID_PATH_IDS,
     )
     def test_rejects_invalid_path_segments(
-        self, portfolio_id: str, account_number: str, match_pattern: str
+        self, portfolio_id: str, account_id: str, match_pattern: str
     ) -> None:
         with pytest.raises(ValueError, match=match_pattern):
-            account_transactions_path(portfolio_id, account_number)
+            account_transactions_path(portfolio_id, account_id=account_id)
 
 
 class TestBuildGetAccountTransactionsRequest:
@@ -67,7 +69,7 @@ class TestBuildGetAccountTransactionsRequest:
 
     def test_builds_expected_descriptor_without_filters(self) -> None:
         assert build_get_account_transactions_request(
-            _PORTFOLIO, _ACCOUNT
+            _PORTFOLIO, account_id=_ACCOUNT
         ) == ResourceRequest(method="GET", path=_EXPECTED_PATH)
 
     def test_builds_descriptor_with_all_filters(self) -> None:
@@ -77,7 +79,9 @@ class TestBuildGetAccountTransactionsRequest:
             sort_direction=SortDirection.DESC,
             sort_columns=["bookingDate"],
         )
-        req = build_get_account_transactions_request(_PORTFOLIO, _ACCOUNT, filters)
+        req = build_get_account_transactions_request(
+            _PORTFOLIO, account_id=_ACCOUNT, filters=filters
+        )
         assert req == ResourceRequest(
             method="GET",
             path=_EXPECTED_PATH,
@@ -91,11 +95,13 @@ class TestBuildGetAccountTransactionsRequest:
 
     def test_omits_none_filter_fields(self) -> None:
         filters = AccountTransactionListFilters(page_offset=5)
-        req = build_get_account_transactions_request(_PORTFOLIO, _ACCOUNT, filters)
+        req = build_get_account_transactions_request(
+            _PORTFOLIO, account_id=_ACCOUNT, filters=filters
+        )
         assert req.query_params == {"pageOffset": "5"}
 
     def test_descriptor_is_frozen(self) -> None:
-        req = build_get_account_transactions_request(_PORTFOLIO, _ACCOUNT)
+        req = build_get_account_transactions_request(_PORTFOLIO, account_id=_ACCOUNT)
         with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(req, "method", "POST")
 

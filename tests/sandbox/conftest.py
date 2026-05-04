@@ -207,9 +207,9 @@ def sandbox_portfolio_id(sandbox_client: SmartbrokerClient) -> str:
 
 
 @pytest.fixture(scope="session")
-def sandbox_account_number(sandbox_client: SmartbrokerClient) -> str:
-    """Session-scoped account_number: env-override first, else from profile."""
-    env_val = os.environ.get("SB_SANDBOX_ACCOUNT_NUMBER", "")
+def sandbox_cash_account_id(sandbox_client: SmartbrokerClient) -> str:
+    """Session-scoped cash settlement account ID from ``Portfolio.accounts[].accountId``."""
+    env_val = os.environ.get("SB_SANDBOX_CASH_ACCOUNT_ID", "")
     if env_val:
         return env_val
     profile = sandbox_client.profile.get_account_numbers()

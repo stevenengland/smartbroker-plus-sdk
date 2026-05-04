@@ -51,7 +51,7 @@ class _FakeAccountTransactionsResource:
         self._data = account_transactions
 
     def get_account_transactions(
-        self, portfolio_id: str, account_number: str, **kwargs: Any
+        self, portfolio_id: str, account_id: str, **kwargs: Any
     ) -> AccountTransactions:
         return self._data
 
@@ -73,6 +73,12 @@ def test_account_transactions_list_subcommand_exists(runner: Any) -> None:
     result = runner.invoke(app, ["account-transactions", "list", "--help"])
     assert result.exit_code == 0
     assert "--portfolio-id" in result.output
+
+
+def test_account_transactions_list_help_cites_model_source(runner: Any) -> None:
+    result = runner.invoke(app, ["account-transactions", "list", "--help"])
+    assert result.exit_code == 0
+    assert "Portfolio.accounts[].accountId" in result.output
 
 
 def test_account_transactions_list_renders_transaction_id(runner: Any) -> None:

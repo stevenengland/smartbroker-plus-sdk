@@ -27,7 +27,7 @@ class AccountTransactions:
     def get_account_transactions(
         self,
         portfolio_id: str,
-        account_number: str,
+        account_id: str,
         *,
         filters: Optional[AccountTransactionListFilters] = None,
     ) -> AccountTransactionsModel:
@@ -35,7 +35,7 @@ class AccountTransactions:
 
         Args:
             portfolio_id: The portfolio identifier.
-            account_number: The account number.
+            account_id: The cash settlement account ID (``Portfolio.accounts[].accountId``).
             filters: Optional pagination and sorting parameters.
 
         Returns:
@@ -44,11 +44,9 @@ class AccountTransactions:
         logger.debug(
             "Listing account transactions for portfolio %s, account %s",
             portfolio_id,
-            account_number,
+            account_id,
         )
-        req = build_get_account_transactions_request(
-            portfolio_id, account_number, filters
-        )
+        req = build_get_account_transactions_request(portfolio_id, account_id, filters)
         return self._http.request(
             req.method,
             req.path,
@@ -66,7 +64,7 @@ class AsyncAccountTransactions:
     async def get_account_transactions(
         self,
         portfolio_id: str,
-        account_number: str,
+        account_id: str,
         *,
         filters: Optional[AccountTransactionListFilters] = None,
     ) -> AccountTransactionsModel:
@@ -74,7 +72,7 @@ class AsyncAccountTransactions:
 
         Args:
             portfolio_id: The portfolio identifier.
-            account_number: The account number.
+            account_id: The cash settlement account ID (``Portfolio.accounts[].accountId``).
             filters: Optional pagination and sorting parameters.
 
         Returns:
@@ -83,11 +81,9 @@ class AsyncAccountTransactions:
         logger.debug(
             "Listing account transactions for portfolio %s, account %s",
             portfolio_id,
-            account_number,
+            account_id,
         )
-        req = build_get_account_transactions_request(
-            portfolio_id, account_number, filters
-        )
+        req = build_get_account_transactions_request(portfolio_id, account_id, filters)
         return await self._http.request(
             req.method,
             req.path,

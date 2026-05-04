@@ -23,14 +23,14 @@ def test_account_transactions_list_cli() -> None:
         env["SMARTBROKER_AUTH_BASE_URL"] = auth_override
 
     portfolio_id = os.environ["SB_SANDBOX_PORTFOLIO_ID"]
-    account_number = os.environ["SB_SANDBOX_ACCOUNT_NUMBER"]
+    account_id = os.environ["SB_SANDBOX_CASH_ACCOUNT_ID"]
 
     result = subprocess.run(
         [
             "sbplus",
             "account-transactions",
             "list",
-            account_number,
+            account_id,
             "--portfolio-id",
             portfolio_id,
         ],
