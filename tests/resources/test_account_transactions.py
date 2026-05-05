@@ -12,6 +12,7 @@ from mockito import mock, verify, when
 from smartbroker_plus_sdk import (
     AccountTransactionListFilters,
     AccountTransactions,
+    Paging,
     RestAccountTransaction,
     SortDirection,
 )
@@ -151,8 +152,7 @@ class TestAccountTransactions:
     ) -> None:
         adapter = make_adapter()
         filters = AccountTransactionListFilters(
-            page_offset=0,
-            page_size=10,
+            paging=Paging(page_offset=1, page_size=10),
             sort_direction=SortDirection.DESC,
             sort_columns=["bookingDate"],
         )
@@ -164,7 +164,7 @@ class TestAccountTransactions:
             headers=_default_headers(),
             json=None,
             params={
-                "pageOffset": "0",
+                "pageOffset": "1",
                 "pageSize": "10",
                 "sortDirection": "DESC",
                 "sortColumns": ["bookingDate"],

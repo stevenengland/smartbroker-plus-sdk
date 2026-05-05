@@ -11,6 +11,7 @@ import dataclasses
 import pytest
 
 from smartbroker_plus_sdk._models._common import SortDirection
+from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk._resources._account_transactions_requests import (
     AccountTransactionListFilters,
     account_transactions_path,
@@ -74,8 +75,7 @@ class TestBuildGetAccountTransactionsRequest:
 
     def test_builds_descriptor_with_all_filters(self) -> None:
         filters = AccountTransactionListFilters(
-            page_offset=0,
-            page_size=10,
+            paging=Paging(page_offset=1, page_size=10),
             sort_direction=SortDirection.DESC,
             sort_columns=["bookingDate"],
         )
@@ -86,19 +86,21 @@ class TestBuildGetAccountTransactionsRequest:
             method="GET",
             path=_EXPECTED_PATH,
             query_params={
-                "pageOffset": "0",
+                "pageOffset": "1",
                 "pageSize": "10",
                 "sortDirection": "DESC",
                 "sortColumns": ["bookingDate"],
             },
         )
 
-    def test_omits_none_filter_fields(self) -> None:
-        filters = AccountTransactionListFilters(page_offset=5)
+    def test_paging_params_always_present(self) -> None:
+        filters = AccountTransactionListFilters(paging=Paging(page_offset=5))
         req = build_get_account_transactions_request(
             _PORTFOLIO, account_id=_ACCOUNT, filters=filters
         )
-        assert req.query_params == {"pageOffset": "5"}
+        assert req.query_params is not None
+        assert req.query_params["pageOffset"] == "5"
+        assert "pageSize" in req.query_params
 
     def test_descriptor_is_frozen(self) -> None:
         req = build_get_account_transactions_request(_PORTFOLIO, account_id=_ACCOUNT)
@@ -107,30 +109,16 @@ class TestBuildGetAccountTransactionsRequest:
 
 
 class TestAccountTransactionListFilters:
-    """``AccountTransactionListFilters`` validates pagination at construction."""
+    """``AccountTransactionListFilters`` composes ``Paging`` with 1-based defaults."""
 
-    @pytest.mark.parametrize(
-        ("page_offset", "page_size", "match"),
-        [
-            (-1, None, "page_offset"),
-            (None, 0, "page_size"),
-        ],
-    )
-    def test_invalid_pagination_raises(
-        self,
-        page_offset: int | None,
-        page_size: int | None,
-        match: str,
-    ) -> None:
-        with pytest.raises(ValueError, match=match):
-            AccountTransactionListFilters(page_offset=page_offset, page_size=page_size)
+    def test_default_filters_include_pageoffset_1(self) -> None:
+        filters = AccountTransactionListFilters()
+        req = build_get_account_transactions_request(
+            _PORTFOLIO, account_id=_ACCOUNT, filters=filters
+        )
+        assert req.query_params is not None
+        assert req.query_params.get("pageOffset") == "1"
 
-    def test_valid_pagination(self) -> None:
-        f = AccountTransactionListFilters(page_offset=0, page_size=1)
-        assert f.page_offset == 0
-        assert f.page_size == 1
-
-    def test_all_none_is_valid(self) -> None:
-        f = AccountTransactionListFilters()
-        assert f.page_offset is None
-        assert f.page_size is None
+    def test_page_offset_zero_raises(self) -> None:
+        with pytest.raises(ValueError, match="page_offset"):
+            AccountTransactionListFilters(paging=Paging(page_offset=0))

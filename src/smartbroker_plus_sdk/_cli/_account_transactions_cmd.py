@@ -11,6 +11,10 @@ from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._output import ColumnDef, ListView, render_list
 from smartbroker_plus_sdk._cli._prompts import prompt_if_missing
 from smartbroker_plus_sdk._models._account_transactions import RestAccountTransaction
+from smartbroker_plus_sdk._models._paging import Paging
+from smartbroker_plus_sdk._resources._account_transactions_requests import (
+    AccountTransactionListFilters,
+)
 
 account_transactions_app = make_group(help="Account transaction commands.")
 
@@ -44,13 +48,20 @@ def list_account_transactions(
     portfolio_id: Optional[str] = typer.Option(
         None, "--portfolio-id", help="Portfolio ID."
     ),
+    page_offset: int = typer.Option(
+        1, "--page-offset", help="Pagination offset (1-based)."
+    ),
+    page_size: int = typer.Option(20, "--page-size", help="Page size."),
 ) -> None:
     """List account transactions for a given account."""
     cli_ctx: CliContext = ctx.obj
     resolved_portfolio_id = prompt_if_missing(portfolio_id, "Portfolio ID")
     client = make_client(cli_ctx)
+    filters = AccountTransactionListFilters(
+        paging=Paging(page_offset=page_offset, page_size=page_size)
+    )
     response = client.account_transactions.get_account_transactions(
-        resolved_portfolio_id, account_id=account_id
+        resolved_portfolio_id, account_id=account_id, filters=filters
     )
     total = response.total_rows or len(response.account_transaction_list)
     render_list(
