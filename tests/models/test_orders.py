@@ -640,6 +640,12 @@ class TestOrder:
         order = Order.model_validate(raw)
         assert order.trailing_stop_type == TrailingStopType.ABSOLUTE
 
+    def test_quote_order_model(self) -> None:
+        raw = _order_json()
+        raw["model"] = "QUOTE"
+        order = Order.model_validate(raw)
+        assert order.model == OrderModel.QUOTE
+
     def test_partial_execution_orders(self) -> None:
         child = _order_json()
         child["id"] = 12346

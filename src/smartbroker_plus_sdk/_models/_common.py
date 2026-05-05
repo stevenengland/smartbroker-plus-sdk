@@ -87,6 +87,7 @@ class OrderModel(str, Enum):
     STOP_LIMIT = "STOP_LIMIT"
     TRAILING_STOP_LOSS = "TRAILING_STOP_LOSS"
     ONE_CANCELS_THE_OTHER = "ONE_CANCELS_THE_OTHER"
+    QUOTE = "QUOTE"
 
 
 class ValidityType(str, Enum):

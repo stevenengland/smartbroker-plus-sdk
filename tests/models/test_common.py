@@ -98,6 +98,7 @@ _ENUM_EXPECTED_VALUES = (
             "STOP_LIMIT",
             "TRAILING_STOP_LOSS",
             "ONE_CANCELS_THE_OTHER",
+            "QUOTE",
         },
         id="OrderModel",
     ),
