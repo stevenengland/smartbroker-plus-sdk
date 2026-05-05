@@ -16,6 +16,7 @@ from smartbroker_plus_sdk._models._orders import (
     RealtimeOrderRequest,
 )
 from smartbroker_plus_sdk._models._common import OrderDirectionFilter, OrderStateScope
+from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk._resources._orders_requests import (
     OrderListFilters,
     build_calculate_realtime_request,
@@ -107,15 +108,18 @@ class Orders:
             page_size: Number of items to fetch per page.
 
         Raises:
-            ValueError: When filters.page_offset or filters.page_size is set.
+            ValueError: When filters.paging differs from the default Paging().
         """
-        if filters.page_offset is not None or filters.page_size is not None:
+        if filters.paging != Paging():
             raise ValueError(
-                "iter_all manages pagination; filters.page_offset/page_size must be None",
+                "iter_all manages pagination; filters.paging must be the default Paging()",
             )
-        offset = 0
+        page_number = 1
+        items_seen = 0
         while True:
-            page_filters = replace(filters, page_offset=offset, page_size=page_size)
+            page_filters = replace(
+                filters, paging=Paging(page_offset=page_number, page_size=page_size)
+            )
             page = self.list(
                 portfolio_id,
                 scope=scope,
@@ -123,8 +127,9 @@ class Orders:
                 account_number=account_number,
             )
             yield from page.items
-            offset += len(page.items)
-            if offset >= page.total or not page.items:
+            items_seen += len(page.items)
+            page_number += 1
+            if items_seen >= page.total or not page.items:
                 return
 
     def find_by_id(
@@ -361,15 +366,18 @@ class AsyncOrders:
             page_size: Number of items to fetch per page.
 
         Raises:
-            ValueError: When filters.page_offset or filters.page_size is set.
+            ValueError: When filters.paging differs from the default Paging().
         """
-        if filters.page_offset is not None or filters.page_size is not None:
+        if filters.paging != Paging():
             raise ValueError(
-                "iter_all manages pagination; filters.page_offset/page_size must be None",
+                "iter_all manages pagination; filters.paging must be the default Paging()",
             )
-        offset = 0
+        page_number = 1
+        items_seen = 0
         while True:
-            page_filters = replace(filters, page_offset=offset, page_size=page_size)
+            page_filters = replace(
+                filters, paging=Paging(page_offset=page_number, page_size=page_size)
+            )
             page = await self.list(
                 portfolio_id,
                 scope=scope,
@@ -378,8 +386,9 @@ class AsyncOrders:
             )
             for order in page.items:
                 yield order
-            offset += len(page.items)
-            if offset >= page.total or not page.items:
+            items_seen += len(page.items)
+            page_number += 1
+            if items_seen >= page.total or not page.items:
                 return
 
     async def find_by_id(

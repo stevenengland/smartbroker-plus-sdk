@@ -17,6 +17,7 @@ from smartbroker_plus_sdk._cli._output import (
     render_list,
 )
 from smartbroker_plus_sdk._exceptions import NotFoundError
+from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk.trading import (
     Order,
     OrderDirection,
@@ -107,7 +108,9 @@ def list_orders(
     exchange: Optional[str] = typer.Option(
         None, "--exchange", help="Filter by exchange."
     ),
-    page_offset: int = typer.Option(0, "--page-offset", help="Pagination offset."),
+    page_offset: int = typer.Option(
+        1, "--page-offset", help="Pagination offset (1-based)."
+    ),
     page_size: int = typer.Option(20, "--page-size", help="Page size."),
 ) -> None:
     """List orders for a portfolio."""
@@ -117,8 +120,7 @@ def list_orders(
         order_direction=OrderDirectionFilter.ALL,
         isin=isin,
         exchange=exchange,
-        page_offset=page_offset,
-        page_size=page_size,
+        paging=Paging(page_offset=page_offset, page_size=page_size),
     )
     orders = client.orders.list(portfolio, scope=state, filters=filters)
     render_list(cli_ctx, orders.items, total=orders.total, view=ORDER_VIEW)

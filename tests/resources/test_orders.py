@@ -49,6 +49,7 @@ from smartbroker_plus_sdk._models._common import (
     ValidityType,
 )
 from smartbroker_plus_sdk._models._orders import Orders as OrdersModel
+from smartbroker_plus_sdk._models._paging import Paging
 
 _API_KEY = "key"
 _BEARER = "tok"
@@ -297,7 +298,7 @@ class TestOrdersListFacade:
             "/b2b/api/v1/portfolios/P-1/orders/open",
             headers=_default_headers(),
             json=None,
-            params={"orderDirection": "ALL"},
+            params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         ).thenReturn(_make_response(_orders_response_json()))
 
         result = _sync_resource(raw).list(
@@ -312,7 +313,7 @@ class TestOrdersListFacade:
             "/b2b/api/v1/portfolios/P-1/orders/open",
             headers=_default_headers(),
             json=None,
-            params={"orderDirection": "ALL"},
+            params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         )
 
     def test_list_rejects_partial_executions_with_account(self) -> None:
@@ -334,7 +335,7 @@ class TestOrdersListFacade:
             "/b2b/api/v1/portfolios/P-1/orders/open",
             headers=_default_headers(),
             json=None,
-            params={"orderDirection": "ALL"},
+            params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         ).thenReturn(_make_response(_orders_response_json()))
 
         result = await _async_resource(raw).list(
@@ -578,15 +579,15 @@ class TestOrdersIterAllFacade:
         assert [o.id for o in collected] == [1, 2, 3]
         verify(http, times=2).request(...)
 
-    def test_iter_all_rejects_preset_pagination(self) -> None:
+    def test_iter_all_rejects_preset_page_offset(self) -> None:
         http = cast(HttpTransport, mock(HttpTransport))
         guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
         resource = OrdersResource(http, guard)
         filters = OrderListFilters(
-            order_direction=OrderDirectionFilter.ALL, page_offset=5
+            order_direction=OrderDirectionFilter.ALL, paging=Paging(page_offset=5)
         )
 
-        with pytest.raises(ValueError, match="page_offset"):
+        with pytest.raises(ValueError, match="paging"):
             list(
                 resource.iter_all(
                     _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters
@@ -598,10 +599,10 @@ class TestOrdersIterAllFacade:
         guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
         resource = OrdersResource(http, guard)
         filters = OrderListFilters(
-            order_direction=OrderDirectionFilter.ALL, page_size=5
+            order_direction=OrderDirectionFilter.ALL, paging=Paging(page_size=5)
         )
 
-        with pytest.raises(ValueError, match="page_size"):
+        with pytest.raises(ValueError, match="paging"):
             list(
                 resource.iter_all(
                     _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters

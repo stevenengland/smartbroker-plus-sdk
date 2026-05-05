@@ -218,6 +218,13 @@ def test_build_list_params_lives_in_requests_module() -> None:
     assert callable(req.build_list_params)
 
 
+def test_default_filters_send_page_offset_1_on_wire() -> None:
+    filters = req.OrderListFilters(order_direction=OrderDirectionFilter.ALL)
+    params = req.build_list_params(filters)
+    assert params["pageOffset"] == "1"
+    assert params["pageSize"] == "20"
+
+
 class TestBuildListOrdersRequest:
     def test_builds_v1_portfolio_scope(self) -> None:
         r = req.build_list_orders_request(
@@ -228,7 +235,7 @@ class TestBuildListOrdersRequest:
         assert r == ResourceRequest(
             method="GET",
             path="/b2b/api/v1/portfolios/P-1/orders/open",
-            query_params={"orderDirection": "ALL"},
+            query_params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         )
 
     def test_builds_v2_with_partial_executions(self) -> None:
