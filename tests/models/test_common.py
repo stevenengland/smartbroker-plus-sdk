@@ -11,7 +11,6 @@ from smartbroker_plus_sdk import (
     OrderModel,
     OrderState,
     PaginatedResponse,
-    PaginationParams,
     SortDirection,
 )
 from smartbroker_plus_sdk import TrailingStopType, TransactionType, ValidityType
@@ -239,33 +238,6 @@ class TestEnumValues:
     def test_order_direction_has_buy_and_sell(self) -> None:
         assert OrderDirection.BUY.value == "BUY"
         assert OrderDirection.SELL.value == "SELL"
-
-
-class TestPaginationParams:
-    def test_defaults_to_none(self) -> None:
-        params = PaginationParams()
-
-        assert params.page_offset is None
-        assert params.page_size is None
-
-    def test_accepts_explicit_values(self) -> None:
-        params = PaginationParams(page_offset=2, page_size=25)
-
-        assert params.page_offset == 2
-        assert params.page_size == 25
-
-    def test_round_trip_serialization(self) -> None:
-        raw = {"page_offset": 0, "page_size": 50}
-        params = PaginationParams.model_validate(raw)
-        serialized = params.model_dump(exclude_none=True)
-
-        assert serialized == raw
-
-    def test_serialization_excludes_none_fields(self) -> None:
-        params = PaginationParams()
-        serialized = params.model_dump(exclude_none=True)
-
-        assert serialized == {}
 
 
 class TestPaginatedResponse:

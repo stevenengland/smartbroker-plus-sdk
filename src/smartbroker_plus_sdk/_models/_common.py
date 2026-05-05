@@ -345,13 +345,6 @@ class ProblemDetail(BaseModel):
         return None
 
 
-class PaginationParams(BaseModel):
-    """Request-side pagination parameters for list endpoints."""
-
-    page_offset: Optional[int] = None
-    page_size: Optional[int] = None
-
-
 ItemT = TypeVar("ItemT")
 
 

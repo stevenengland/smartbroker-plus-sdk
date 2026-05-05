@@ -59,7 +59,6 @@ EXPECTED_SYMBOLS = frozenset(
         "TransactionType",
         # Models — common
         "ProblemDetail",
-        "PaginationParams",
         "PaginatedResponse",
         # Models — auth
         "TokenResponse",
