@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Iterator
 from dataclasses import replace
 from typing import Optional
 
+from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk._models._positions import (
     Position,
     Positions as PositionsModel,
@@ -104,20 +105,23 @@ class Positions:
             ValueError: When filters.page_offset or filters.page_size is set.
         """
         base = filters or PositionListFilters()
-        if base.page_offset is not None or base.page_size is not None:
+        if filters is not None and filters.paging != Paging():
             raise ValueError(
-                "iter_all manages pagination; filters.page_offset/page_size must be None",
+                "iter_all manages pagination; filters must not preset paging "
+                "(page_offset/page_size are managed automatically)",
             )
-        offset = 0
+        page_num = 1
+        total_seen = 0
         while True:
             page = self._fetch_page(
                 portfolio_id,
                 account_number,
-                replace(base, page_offset=offset, page_size=page_size),
+                replace(base, paging=Paging(page_offset=page_num, page_size=page_size)),
             )
             yield from page.items
-            offset += len(page.items)
-            if offset >= page.total or not page.items:
+            total_seen += len(page.items)
+            page_num += 1
+            if total_seen >= page.total or not page.items:
                 return
 
     def find_by_id(
@@ -237,21 +241,24 @@ class AsyncPositions:
             ValueError: When filters.page_offset or filters.page_size is set.
         """
         base = filters or PositionListFilters()
-        if base.page_offset is not None or base.page_size is not None:
+        if filters is not None and filters.paging != Paging():
             raise ValueError(
-                "iter_all manages pagination; filters.page_offset/page_size must be None",
+                "iter_all manages pagination; filters must not preset paging "
+                "(page_offset/page_size are managed automatically)",
             )
-        offset = 0
+        page_num = 1
+        total_seen = 0
         while True:
             page = await self._fetch_page(
                 portfolio_id,
                 account_number,
-                replace(base, page_offset=offset, page_size=page_size),
+                replace(base, paging=Paging(page_offset=page_num, page_size=page_size)),
             )
             for position in page.items:
                 yield position
-            offset += len(page.items)
-            if offset >= page.total or not page.items:
+            total_seen += len(page.items)
+            page_num += 1
+            if total_seen >= page.total or not page.items:
                 return
 
     async def find_by_id(

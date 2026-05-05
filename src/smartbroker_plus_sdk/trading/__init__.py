@@ -45,6 +45,7 @@ from .._models._orders import Order as Order
 from .._models._orders import OrderRequest as OrderRequest
 from .._models._orders import Orders as Orders
 from .._models._orders import RealtimeOrderRequest as RealtimeOrderRequest
+from .._models._paging import Paging as Paging
 from .._models._positions import Position as Position
 from .._models._positions import Positions as Positions
 from .._resources._orders_requests import OrderListFilters as OrderListFilters
@@ -60,6 +61,7 @@ __all__ = [
     "SortDirection",
     "ModificationRequestStatus",
     "OrderStateScope",
+    "Paging",
     "OrderListFilters",
     "PositionListFilters",
     "OrderRequest",

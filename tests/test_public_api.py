@@ -102,6 +102,8 @@ EXPECTED_SYMBOLS = frozenset(
         "Exchange",
         "TradeableExchanges",
         "Tradeability",
+        # Paging
+        "Paging",
         # Filters
         "OrderListFilters",
         "PositionListFilters",

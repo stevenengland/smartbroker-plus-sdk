@@ -9,6 +9,7 @@ import pytest
 from mockito import mock, verify, when
 
 from smartbroker_plus_sdk import (
+    Paging,
     Positions as PositionsModel,
     PositionListFilters,
     SortDirection,
@@ -172,8 +173,7 @@ class TestPositionsResource:
     ) -> None:
         adapter = make_adapter()
         filters = PositionListFilters(
-            page_offset=0,
-            page_size=20,
+            paging=Paging(page_offset=1, page_size=20),
             sort_direction=SortDirection.DESC,
             sort_columns=["units"],
         )
@@ -185,7 +185,7 @@ class TestPositionsResource:
             headers=_default_headers(),
             json=None,
             params={
-                "pageOffset": "0",
+                "pageOffset": "1",
                 "pageSize": "20",
                 "sortDirection": "DESC",
                 "sortColumns": ["units"],
@@ -223,8 +223,7 @@ class TestPositionsResource:
     ) -> None:
         adapter = make_adapter()
         filters = PositionListFilters(
-            page_offset=1,
-            page_size=10,
+            paging=Paging(page_offset=1, page_size=10),
             sort_direction=SortDirection.ASC,
         )
         await adapter.get_positions_for_account(
@@ -285,7 +284,8 @@ class TestPositionsIterAllFacade:
         with pytest.raises(ValueError, match="page_offset"):
             list(
                 resource.iter_all(
-                    _PORTFOLIO, filters=PositionListFilters(page_offset=5)
+                    _PORTFOLIO,
+                    filters=PositionListFilters(paging=Paging(page_offset=5)),
                 )
             )
 

@@ -16,6 +16,7 @@ from smartbroker_plus_sdk._cli._output import (
     render_list,
 )
 from smartbroker_plus_sdk._cli._prompts import prompt_if_missing
+from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk.trading import Position, PositionListFilters
 
 positions_app = make_group(help="Position commands.")
@@ -80,13 +81,17 @@ def list_positions(
         "--account",
         help="Account number. Use Portfolio.security_accounts[].accountNumber or Portfolio.crypto_accounts[].accountNumber.",
     ),
-    page_offset: int = typer.Option(0, "--page-offset", help="Pagination offset."),
+    page_offset: int = typer.Option(
+        1, "--page-offset", help="Pagination offset (1-based)."
+    ),
     page_size: int = typer.Option(20, "--page-size", help="Page size."),
 ) -> None:
     """List positions for a portfolio."""
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
-    filters = PositionListFilters(page_offset=page_offset, page_size=page_size)
+    filters = PositionListFilters(
+        paging=Paging(page_offset=page_offset, page_size=page_size)
+    )
 
     if account_number:
         positions = client.positions.get_positions_for_account(
@@ -126,14 +131,18 @@ def list_positions_for_account(
     portfolio_id: Optional[str] = typer.Option(
         None, "--portfolio-id", help="Portfolio ID."
     ),
-    page_offset: int = typer.Option(0, "--page-offset", help="Pagination offset."),
+    page_offset: int = typer.Option(
+        1, "--page-offset", help="Pagination offset (1-based)."
+    ),
     page_size: int = typer.Option(20, "--page-size", help="Page size."),
 ) -> None:
     """List positions scoped to a specific account within a portfolio."""
     cli_ctx: CliContext = ctx.obj
     resolved_portfolio_id = prompt_if_missing(portfolio_id, "Portfolio ID")
     client = make_client(cli_ctx)
-    filters = PositionListFilters(page_offset=page_offset, page_size=page_size)
+    filters = PositionListFilters(
+        paging=Paging(page_offset=page_offset, page_size=page_size)
+    )
     positions = client.positions.get_positions_for_account(
         resolved_portfolio_id, account_number, filters=filters
     )

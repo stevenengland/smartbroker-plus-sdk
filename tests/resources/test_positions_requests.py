@@ -11,6 +11,7 @@ import dataclasses
 import pytest
 
 from smartbroker_plus_sdk._models._common import SortDirection
+from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk._resources._positions_requests import (
     PositionListFilters,
     build_list_positions_for_account_request,
@@ -84,8 +85,7 @@ class TestBuildListPositionsRequest:
 
     def test_builds_descriptor_with_all_filters(self) -> None:
         filters = PositionListFilters(
-            page_offset=0,
-            page_size=20,
+            paging=Paging(page_offset=2, page_size=20),
             sort_direction=SortDirection.DESC,
             sort_columns=["units"],
         )
@@ -94,17 +94,17 @@ class TestBuildListPositionsRequest:
             method="GET",
             path=_DEFAULT_PATH,
             query_params={
-                "pageOffset": "0",
+                "pageOffset": "2",
                 "pageSize": "20",
                 "sortDirection": "DESC",
                 "sortColumns": ["units"],
             },
         )
 
-    def test_omits_none_filter_fields(self) -> None:
-        filters = PositionListFilters(page_offset=5)
+    def test_paging_always_included_in_query(self) -> None:
+        filters = PositionListFilters(paging=Paging(page_offset=5, page_size=10))
         req = build_list_positions_request(_PORTFOLIO, filters)
-        assert req.query_params == {"pageOffset": "5"}
+        assert req.query_params == {"pageOffset": "5", "pageSize": "10"}
 
     def test_descriptor_is_frozen(self) -> None:
         req = build_list_positions_request(_PORTFOLIO)
@@ -122,8 +122,7 @@ class TestBuildListPositionsForAccountRequest:
 
     def test_builds_descriptor_with_all_filters(self) -> None:
         filters = PositionListFilters(
-            page_offset=1,
-            page_size=10,
+            paging=Paging(page_offset=1, page_size=10),
             sort_direction=SortDirection.ASC,
         )
         req = build_list_positions_for_account_request(_PORTFOLIO, _ACCOUNT, filters)
@@ -137,10 +136,14 @@ class TestBuildListPositionsForAccountRequest:
             },
         )
 
-    def test_omits_none_filter_fields(self) -> None:
+    def test_sort_only_filter_includes_default_paging(self) -> None:
         filters = PositionListFilters(sort_direction=SortDirection.DESC)
         req = build_list_positions_for_account_request(_PORTFOLIO, _ACCOUNT, filters)
-        assert req.query_params == {"sortDirection": "DESC"}
+        assert req.query_params == {
+            "pageOffset": "1",
+            "pageSize": "20",
+            "sortDirection": "DESC",
+        }
 
     def test_descriptor_is_frozen(self) -> None:
         req = build_list_positions_for_account_request(_PORTFOLIO, _ACCOUNT)
@@ -149,30 +152,32 @@ class TestBuildListPositionsForAccountRequest:
 
 
 class TestPositionListFilters:
-    """``PositionListFilters`` validates pagination at construction."""
+    """``PositionListFilters`` composes ``Paging`` and enforces 1-based offsets."""
 
-    @pytest.mark.parametrize(
-        ("page_offset", "page_size", "match"),
-        [
-            (-1, None, "page_offset"),
-            (None, 0, "page_size"),
-        ],
-    )
-    def test_invalid_pagination_raises(
-        self,
-        page_offset: int | None,
-        page_size: int | None,
-        match: str,
-    ) -> None:
-        with pytest.raises(ValueError, match=match):
-            PositionListFilters(page_offset=page_offset, page_size=page_size)
-
-    def test_valid_pagination(self) -> None:
-        f = PositionListFilters(page_offset=0, page_size=1)
-        assert f.page_offset == 0
-        assert f.page_size == 1
-
-    def test_all_none_is_valid(self) -> None:
+    def test_default_paging_is_offset_one(self) -> None:
         f = PositionListFilters()
-        assert f.page_offset is None
-        assert f.page_size is None
+        assert f.paging.page_offset == 1
+        assert f.paging.page_size == 20
+
+    def test_offset_zero_is_rejected(self) -> None:
+        with pytest.raises(ValueError, match="page_offset"):
+            PositionListFilters(paging=Paging(page_offset=0))
+
+    def test_negative_offset_is_rejected(self) -> None:
+        with pytest.raises(ValueError, match="page_offset"):
+            PositionListFilters(paging=Paging(page_offset=-1))
+
+    def test_zero_size_is_rejected(self) -> None:
+        with pytest.raises(ValueError, match="page_size"):
+            PositionListFilters(paging=Paging(page_size=0))
+
+
+class TestDefaultPagingWireValue:
+    """AC1: default PositionListFilters() sends pageOffset=1 on the wire."""
+
+    def test_default_filters_produce_page_offset_one(self) -> None:
+        req = build_list_positions_for_account_request(
+            _PORTFOLIO, _ACCOUNT, PositionListFilters()
+        )
+        assert req.query_params is not None
+        assert req.query_params.get("pageOffset") == "1"

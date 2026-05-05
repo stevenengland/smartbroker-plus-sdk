@@ -14,6 +14,7 @@ EXPECTED_SYMBOLS = frozenset(
         "TrailingStopType",
         "SortDirection",
         "OrderStateScope",
+        "Paging",
         "OrderListFilters",
         "PositionListFilters",
         "OrderRequest",
