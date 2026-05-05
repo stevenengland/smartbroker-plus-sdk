@@ -58,6 +58,31 @@ distinct services.
 qualifier — "account transaction" vs "approval transaction" — rather
 than renaming either type.
 
+## Pagination query parameters: `pageOffset` and `pageSize`
+
+Discovered while implementing the positions list endpoint (PR #200).
+
+**Gap 1 — no `minimum` declared for `pageOffset`.** The Swagger schema
+does not declare a `minimum` constraint for `pageOffset`, but the API
+enforces `>=1` at runtime and returns 400 for `pageOffset=0`.
+
+**Gap 2 — no bounds declared for `pageSize`.** The Swagger schema does
+not declare `minimum` or `maximum` for `pageSize`. The valid range has
+not been fully characterised; an upper limit likely exists.
+
+**Gap 3 — `pageOffset` is a 1-based page number, not a zero-based offset.**
+The field name suggests a zero-based byte or record offset, but the API
+treats it as a 1-based page index (page 1 is the first page). This naming
+mismatch is a vendor documentation error; the SDK preserves the wire field
+name `pageOffset` (Python: `page_offset`) and documents the 1-based
+semantics explicitly.
+
+**SDK stance.** Defaults are `page_offset=1`, `page_size=20`. The SDK
+does not validate `pageSize` bounds (unknown) but does validate that
+`page_offset >= 1` to prevent a guaranteed 400. Bruno samples are the
+authoritative reference here; see
+[conventions](../ubiquitous_language.md).
+
 ## See also
 
 - Domain glossary: `../ubiquitous_language.md`
