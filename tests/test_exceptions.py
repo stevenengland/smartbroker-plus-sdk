@@ -126,6 +126,58 @@ class TestBaseExceptionCarriesProblemDetail:
         with pytest.raises(SmartbrokerApiError):
             raise AuthenticationError(problem_detail=problem)
 
+    def test_str_includes_violations_suffix(self) -> None:
+        problem = ProblemDetail(
+            status=400,
+            title="Request validation failed",
+            properties={
+                "violations": [
+                    {"attribute": "isin", "message": "must not be blank"},
+                    {"attribute": "units", "message": "must be positive"},
+                ]
+            },
+        )
+        error = SmartbrokerApiError(problem_detail=problem)
+
+        result = str(error)
+        assert "; violations: isin=must not be blank, units=must be positive" in result
+
+    def test_str_no_violations_suffix_when_properties_absent(self) -> None:
+        problem = ProblemDetail(status=400, title="Bad Request")
+        error = SmartbrokerApiError(problem_detail=problem)
+
+        assert "; violations:" not in str(error)
+
+    def test_str_no_violations_suffix_when_violations_not_a_list(self) -> None:
+        problem = ProblemDetail(
+            status=400,
+            title="Bad Request",
+            properties={"violations": "not-a-list"},
+        )
+        error = SmartbrokerApiError(problem_detail=problem)
+
+        assert "; violations:" not in str(error)
+
+    def test_str_no_violations_suffix_when_entry_missing_attribute(self) -> None:
+        problem = ProblemDetail(
+            status=400,
+            title="Bad Request",
+            properties={"violations": [{"message": "only message, no attribute"}]},
+        )
+        error = SmartbrokerApiError(problem_detail=problem)
+
+        assert "; violations:" not in str(error)
+
+    def test_str_no_violations_suffix_when_entry_missing_message(self) -> None:
+        problem = ProblemDetail(
+            status=400,
+            title="Bad Request",
+            properties={"violations": [{"attribute": "isin"}]},
+        )
+        error = SmartbrokerApiError(problem_detail=problem)
+
+        assert "; violations:" not in str(error)
+
 
 class TestMapMessageKeyToException:
     @pytest.mark.parametrize(

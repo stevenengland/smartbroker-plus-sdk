@@ -6,6 +6,30 @@ from typing import Optional
 from smartbroker_plus_sdk._models._common import ProblemDetail
 
 
+def _parse_violation_pair(entry: object) -> Optional[tuple[str, str]]:
+    if not isinstance(entry, dict):
+        return None
+    attribute = entry.get("attribute")
+    message = entry.get("message")
+    if not (isinstance(attribute, str) and isinstance(message, str)):
+        return None
+    return attribute, message
+
+
+def _get_violations_list(problem_detail: ProblemDetail) -> list[object]:
+    raw = (problem_detail.properties or {}).get("violations")
+    return raw if isinstance(raw, list) else []
+
+
+def _extract_violations(problem_detail: ProblemDetail) -> list[tuple[str, str]]:
+    try:
+        raw_violations = _get_violations_list(problem_detail)
+    except Exception:
+        return []
+    pairs = (_parse_violation_pair(entry) for entry in raw_violations)
+    return [pair for pair in pairs if pair is not None]
+
+
 class SmartbrokerApiError(Exception):
     """Base exception for all Smartbroker+ API errors."""
 
@@ -22,6 +46,10 @@ class SmartbrokerApiError(Exception):
             if problem_detail.detail:
                 parts.append(problem_detail.detail)
             message = ": ".join(parts) if parts else f"HTTP {problem_detail.status}"
+            violations = _extract_violations(problem_detail)
+            if violations:
+                violation_str = ", ".join(f"{attr}={msg}" for attr, msg in violations)
+                message = f"{message}; violations: {violation_str}"
         super().__init__(message)
 
 

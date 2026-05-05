@@ -20,6 +20,7 @@ from smartbroker_plus_sdk._exceptions import NotFoundError, RefreshTokenExpiredE
 from smartbroker_plus_sdk._exceptions import RetryExhaustedError, ServerError
 from smartbroker_plus_sdk._exceptions import SmartbrokerApiError, TwoFactorError
 from smartbroker_plus_sdk._exceptions import TwoFactorTokenExpiredError, ValidationError
+from smartbroker_plus_sdk._exceptions import _extract_violations
 
 _err = Console(stderr=True)
 logger = logging.getLogger(__name__)
@@ -75,12 +76,18 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
     else:
         message = str(exc) or repr(exc)
     _err.print(f"\n[bold red]{label}:[/bold red] {message}")
-    if verbose >= 1 and isinstance(exc, SmartbrokerApiError) and exc.problem_detail:
+    if isinstance(exc, SmartbrokerApiError) and exc.problem_detail:
         pd = exc.problem_detail
-        if pd.status:
-            _err.print(f"  [dim]status:[/dim] {pd.status}")
-        if pd.detail:
-            _err.print(f"  [dim]detail:[/dim] {pd.detail}")
+        violations = _extract_violations(pd)
+        if violations:
+            _err.print("  violations:")
+            for attr, msg in violations:
+                _err.print(f"    {attr}: {msg}")
+        if verbose >= 1:
+            if pd.status:
+                _err.print(f"  [dim]status:[/dim] {pd.status}")
+            if pd.detail:
+                _err.print(f"  [dim]detail:[/dim] {pd.detail}")
 
 
 def _stdin_is_tty() -> bool:

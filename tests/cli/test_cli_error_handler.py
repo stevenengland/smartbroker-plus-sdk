@@ -37,6 +37,7 @@ from smartbroker_plus_sdk._exceptions import NotFoundError, RefreshTokenExpiredE
 from smartbroker_plus_sdk._exceptions import RetryExhaustedError, ServerError
 from smartbroker_plus_sdk._exceptions import SmartbrokerApiError, TwoFactorError
 from smartbroker_plus_sdk._exceptions import TwoFactorTokenExpiredError, ValidationError
+from smartbroker_plus_sdk._models._common import ProblemDetail
 
 _EXIT_CODE_CASES = [
     (AuthenticationError("bad creds"), 2),
@@ -67,6 +68,37 @@ def test_exit_code_for_exception(
 ) -> None:
     result = runner.invoke(_make_app_raising(exc), [])
     assert result.exit_code == expected_code
+
+
+class TestViolationsRendering:
+    def _make_violation_error(self) -> SmartbrokerApiError:
+        problem = ProblemDetail(
+            status=400,
+            title="Request validation failed",
+            properties={
+                "violations": [
+                    {"attribute": "isin", "message": "must not be blank"},
+                    {"attribute": "units", "message": "must be positive"},
+                ]
+            },
+        )
+        return ValidationError(problem_detail=problem)
+
+    def test_violations_rendered_by_default_without_verbose_flag(
+        self, runner: Any
+    ) -> None:
+        exc = self._make_violation_error()
+        result = runner.invoke(_make_app_raising(exc), [])
+
+        assert "violations:" in result.output
+        assert "isin: must not be blank" in result.output
+        assert "units: must be positive" in result.output
+
+    def test_no_violations_block_when_absent(self, runner: Any) -> None:
+        exc = ValidationError(problem_detail=ProblemDetail(status=400, title="Bad"))
+        result = runner.invoke(_make_app_raising(exc), [])
+
+        assert "violations:" not in result.output
 
 
 # --- Token persistence ---
