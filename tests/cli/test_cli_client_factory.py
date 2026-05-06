@@ -158,6 +158,42 @@ class TestPersistTokens:
         assert cached is not None
         assert cached.client_secret == "my-secret"
 
+    def test_preserves_existing_two_factor_token(self, tmp_path: Path) -> None:
+        from smartbroker_plus_sdk._auth._token_cache._cached_token import (
+            CachedTwoFactorToken,
+        )
+
+        ctx = CliContext(
+            base_url=_BASE,
+            environment="sand",
+            client_id=_CLIENT_ID,
+            cache_dir=str(tmp_path),
+        )
+        existing = CachedToken(
+            access_token="old-access",
+            refresh_token="old-refresh",
+            expires_at=time.time() + 3600,
+            two_factor=CachedTwoFactorToken(
+                id="tok-id",
+                status="APPROVED",
+                iat=1,
+                exp=2,
+            ),
+        )
+        FileTokenCache(tmp_path).save(f"{_BASE}|{_CLIENT_ID}", existing)
+
+        account = _make_account()
+        client = make_client_no_auth(ctx, account)
+        client._oauth.seed_tokens("acc", "ref", expires_in=300)
+        client_factory_mod.persist_tokens(client, ctx, account)
+
+        cached = FileTokenCache(tmp_path).load(f"{_BASE}|{_CLIENT_ID}")
+        assert cached is not None
+        assert cached.access_token == "acc"
+        assert cached.two_factor is not None
+        assert cached.two_factor.id == "tok-id"
+        assert cached.two_factor.status == "APPROVED"
+
     def test_does_not_persist_empty_client_secret(self, tmp_path: Path) -> None:
         ctx = CliContext(
             base_url=_BASE,

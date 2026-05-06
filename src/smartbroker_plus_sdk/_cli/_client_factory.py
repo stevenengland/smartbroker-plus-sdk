@@ -172,10 +172,13 @@ def persist_tokens(
 
     remaining_secs = (expires_at or 0) - time.monotonic()
     wall_clock_expires = time.time() + max(remaining_secs, 0)
+    existing = cache.load(key)
+    nested_two_factor = existing.two_factor if existing else None
     token = CachedToken(
         access_token=access_token,
         refresh_token=refresh_token,
         expires_at=wall_clock_expires,
         client_secret=client._oauth._client_secret or None,
+        two_factor=nested_two_factor,
     )
     cache.save(key, token)
