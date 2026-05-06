@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.4.0 - 2026-05-06
+
+### 0.4.0
+
+#### Features
+
+- feat(auth): sbplus auth 2fa create + persist (#<!---->208) @stevenengland (old#217)
+- feat(account-transactions): migrate AccountTransactionListFilters to compose Paging @stevenengland (old#205)
+- feat(orders): migrate OrderListFilters to Paging, default pageOffset=1 @stevenengland (old#204)
+- feat(errors): surface RFC 9457 violations to callers and CLI @stevenengland (old#201)
+- feat(positions): introduce Paging model and migrate PositionListFilters to 1-based pagination @stevenengland (old#200)
+- feat(cli): surface account identifiers in portfolio detail view @stevenengland (old#191)
+- feat(cli): widen --wide for account/market commands and standardise headers (#<!---->179) @stevenengland (old#181)
+- feat(cli): widen --wide for trading commands and standardise headers (#<!---->178) @stevenengland (old#180)
+- feat(cli): auto-print help on bare sub-group invocation @stevenengland (old#176)
+- feat(auth): login picker, sand/prod redirect, and alias support @stevenengland (old#170)
+- feat(auth): account prefs alias field + sand/prod singleton guard (#<!---->166) @stevenengland (old#169)
+
+#### Bug Fixes
+
+- fix(cli): preserve nested two_factor when persisting bearer tokens @stevenengland (old#218)
+
+#### Documentation
+
+- docs(api): record swagger pagination gaps @stevenengland (old#203)
+
+#### Maintenance
+
+<details>
+<summary>8 changes</summary>
+- refactor(models): remove PaginationParams from public surface @stevenengland (old#206)
+- refactor(cli,ops): address PRD #<!---->183 capstone findings @stevenengland (old#192)
+- refactor(orders): rename account_id to account_number in orders resource @stevenengland (old#190)
+- refactor(positions): rename account_id to account_number @stevenengland (old#189)
+- refactor(account-transactions): rename account_number to account_id @stevenengland (old#188)
+- refactor(cli): address PRD #<!---->177 capstone findings @stevenengland (old#182)
+- refactor(sandbox-tests): unify token cache and document tiers @stevenengland (old#175)
+- refactor(cli/auth): address PRD #<!---->165 capstone findings @stevenengland (old#171)
+
+</details>
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.3.0...0.4.0
+
 ## 0.3.0 - 2026-05-04
 
 ### 0.3.0
@@ -66,10 +108,8 @@
 - refactor(resources): thin-dispatch for health/profile/marketstate/tradeability (#<!---->78) @stevenengland (old#86)
 - refactor(portfolios): extract sync-pure request helpers (#<!---->77) @stevenengland (old#85)
 - refactor(arch): 2FA-protected request primitive (deep module) @stevenengland (old#71)
-
 </details>
 #### Dependencies
-
 <details>
 <summary>7 changes</summary>
 - fix(deps): bump actions/checkout from 4 to 6 @[dependabot[bot]](https://github.com/apps/dependabot) (old#35)
@@ -79,6 +119,5 @@
 - fix(deps): bump actions/setup-python from 5 to 6 @[dependabot[bot]](https://github.com/apps/dependabot) (old#73)
 - fix(deps): bump peter-evans/create-pull-request from 7 to 8 @[dependabot[bot]](https://github.com/apps/dependabot) (old#70)
 - fix(deps): bump actions/upload-artifact from 4 to 7 @[dependabot[bot]](https://github.com/apps/dependabot) (old#39)
-
 </details>
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/...0.3.0
