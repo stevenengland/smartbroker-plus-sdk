@@ -1,0 +1,277 @@
+"""Behavioral tests for ``sbplus auth 2fa create``."""
+
+import time
+from pathlib import Path
+from typing import Any
+
+from mockito import mock, when
+
+import smartbroker_plus_sdk._cli._auth_two_factor_cmd as two_fa_cmd_mod
+from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
+from smartbroker_plus_sdk._auth._active_account._active_account_store import (
+    ActiveAccountStore,
+)
+from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
+from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
+from smartbroker_plus_sdk._cli._app import app
+from smartbroker_plus_sdk._client import SmartbrokerClient
+from smartbroker_plus_sdk._models._auth import Token, TokenStatus
+
+_BASE_URL = "http://api.example.com"
+_CLIENT_ID = "test-client"
+_ACCOUNT_KEY = f"{_BASE_URL}|{_CLIENT_ID}"
+
+_TOKEN_ID = "64aedd1b-0fbb-4304-83cb-f4bbb43e5d4d"
+
+
+def _fresh_bearer() -> CachedToken:
+    return CachedToken(
+        access_token="bearer",
+        refresh_token="refresh",
+        expires_at=time.time() + 3600,
+    )
+
+
+def _setup_cache(cache_dir: Path) -> None:
+    cache = FileTokenCache(cache_dir)
+    cache.save(_ACCOUNT_KEY, _fresh_bearer())
+    store = ActiveAccountStore(cache_dir)
+    store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+
+
+def _pending_token() -> Token:
+    return Token(
+        id=_TOKEN_ID,
+        status=TokenStatus.PENDING,
+        iat=1_727_798_768,
+        exp=1_727_800_568,
+    )
+
+
+def _stub_make_client_returning(stub_two_factor: Any) -> Any:
+    fake_client: Any = mock(SmartbrokerClient)
+    fake_client._two_factor = stub_two_factor
+    when(fake_client).get_valid_access_token().thenReturn("bearer")
+    when(two_fa_cmd_mod).make_client(...).thenReturn(fake_client)
+    return fake_client
+
+
+class TestHelp:
+    def test_2fa_help_lists_create(self, runner: Any) -> None:
+        result = runner.invoke(app, ["auth", "2fa", "--help"])
+        assert result.exit_code == 0
+        assert "create" in result.output
+
+    def test_2fa_create_help(self, runner: Any) -> None:
+        result = runner.invoke(app, ["auth", "2fa", "create", "--help"])
+        assert result.exit_code == 0
+
+
+class TestCreateHappyPath:
+    def test_prints_token_id_and_status_and_exits_zero(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache(tmp_path)
+        stub_two_factor = mock()
+        when(stub_two_factor).create_token("bearer").thenReturn(_pending_token())
+        _stub_make_client_returning(stub_two_factor)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "create"],
+        )
+
+        assert result.exit_code == 0
+        assert _TOKEN_ID in result.output
+        assert "PENDING" in result.output
+
+    def test_persists_cached_two_factor_token_nested_on_cached_token(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache(tmp_path)
+        stub_two_factor = mock()
+        when(stub_two_factor).create_token("bearer").thenReturn(_pending_token())
+        _stub_make_client_returning(stub_two_factor)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "create"],
+        )
+
+        assert result.exit_code == 0
+        cache = FileTokenCache(tmp_path)
+        cached = cache.load(_ACCOUNT_KEY)
+        assert cached is not None
+        assert cached.two_factor is not None
+        assert cached.two_factor.id == _TOKEN_ID
+        assert cached.two_factor.status == "PENDING"
+        assert cached.two_factor.iat == 1_727_798_768
+        assert cached.two_factor.exp == 1_727_800_568
+
+
+class TestCreateWaitFlag:
+    def test_wait_blocks_until_approved_and_exits_zero(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache(tmp_path)
+        stub_two_factor = mock()
+        when(stub_two_factor).create_token("bearer").thenReturn(_pending_token())
+        when(stub_two_factor).get_token_status(_TOKEN_ID, "bearer").thenReturn(
+            TokenStatus.PENDING
+        ).thenReturn(TokenStatus.PENDING).thenReturn(TokenStatus.APPROVED)
+        _stub_make_client_returning(stub_two_factor)
+        when(two_fa_cmd_mod.time).sleep(...).thenReturn(None)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "create", "--wait"],
+        )
+
+        assert result.exit_code == 0
+        assert "APPROVED" in result.output
+        cache = FileTokenCache(tmp_path)
+        cached = cache.load(_ACCOUNT_KEY)
+        assert cached is not None
+        assert cached.two_factor is not None
+        assert cached.two_factor.status == "APPROVED"
+
+    def test_wait_timeout_exits_nonzero(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache(tmp_path)
+        stub_two_factor = mock()
+        when(stub_two_factor).create_token("bearer").thenReturn(_pending_token())
+        when(stub_two_factor).get_token_status(_TOKEN_ID, "bearer").thenReturn(
+            TokenStatus.PENDING
+        )
+        _stub_make_client_returning(stub_two_factor)
+
+        clock = [1000.0]
+
+        def fake_monotonic() -> float:
+            return clock[0]
+
+        def fake_sleep(seconds: float) -> None:
+            clock[0] += seconds
+
+        when(two_fa_cmd_mod.time).monotonic().thenAnswer(fake_monotonic)
+        when(two_fa_cmd_mod.time).sleep(...).thenAnswer(fake_sleep)
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "auth",
+                "2fa",
+                "create",
+                "--wait",
+                "5",
+            ],
+        )
+
+        assert result.exit_code != 0
+
+    def test_wait_alone_uses_default_timeout_300(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache(tmp_path)
+        stub_two_factor = mock()
+        when(stub_two_factor).create_token("bearer").thenReturn(_pending_token())
+        _stub_make_client_returning(stub_two_factor)
+
+        captured: dict[str, float] = {}
+
+        def fake_poll(
+            client: Any,
+            token_id: str,
+            bearer: str,
+            timeout: float,
+        ) -> TokenStatus:
+            captured["timeout"] = timeout
+            return TokenStatus.APPROVED
+
+        when(two_fa_cmd_mod)._poll_for_approval(...).thenAnswer(fake_poll)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "create", "--wait"],
+        )
+
+        assert result.exit_code == 0
+        assert int(captured["timeout"]) == 300
+
+    def test_wait_with_value_uses_n(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache(tmp_path)
+        stub_two_factor = mock()
+        when(stub_two_factor).create_token("bearer").thenReturn(_pending_token())
+        _stub_make_client_returning(stub_two_factor)
+
+        captured: dict[str, float] = {}
+
+        def fake_poll(
+            client: Any,
+            token_id: str,
+            bearer: str,
+            timeout: float,
+        ) -> TokenStatus:
+            captured["timeout"] = timeout
+            return TokenStatus.APPROVED
+
+        when(two_fa_cmd_mod)._poll_for_approval(...).thenAnswer(fake_poll)
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "auth",
+                "2fa",
+                "create",
+                "--wait",
+                "120",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert int(captured["timeout"]) == 120
+
+
+class TestCreateNoBearer:
+    def test_no_cached_credentials_exits_nonzero_with_login_pointer(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        # No _setup_cache call → no cached token, no active account
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--base-url",
+                _BASE_URL,
+                "--client-id",
+                _CLIENT_ID,
+                "auth",
+                "2fa",
+                "create",
+            ],
+        )
+
+        assert result.exit_code != 0
+        assert "sbplus auth login" in result.output

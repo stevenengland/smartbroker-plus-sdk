@@ -1,0 +1,178 @@
+"""``sbplus auth 2fa`` subcommands — manage 2FA tokens."""
+
+import time as time
+from typing import Optional
+
+import click
+import typer
+from rich.console import Console
+from typer.core import TyperCommand
+
+from smartbroker_plus_sdk._auth._token_cache._cached_token import (
+    CachedToken,
+    CachedTwoFactorToken,
+)
+from smartbroker_plus_sdk._cli._account_resolver import (
+    build_file_cache,
+    cache_key_for,
+    resolve_account,
+)
+from smartbroker_plus_sdk._cli._client_factory import make_client
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
+from smartbroker_plus_sdk._cli._factory import make_group
+from smartbroker_plus_sdk._cli._output import print_error
+from smartbroker_plus_sdk._client import SmartbrokerClient
+from smartbroker_plus_sdk._exceptions import TwoFactorError
+from smartbroker_plus_sdk._models._auth import ApprovalRequiredError, Token, TokenStatus
+
+two_fa_app = make_group(help="2FA token commands.")
+
+_console = Console()
+
+_LOGIN_POINTER = "No active bearer token. Run 'sbplus auth login' to sign in first."
+
+_DEFAULT_WAIT_TIMEOUT = 300
+_POLL_INTERVAL = 2.0
+_WAIT_FLAG = "--wait"
+
+
+def _is_bare_wait(args: list[str], idx: int) -> bool:
+    if args[idx] != _WAIT_FLAG:
+        return False
+    nxt_idx = idx + 1
+    if nxt_idx >= len(args):
+        return True
+    return args[nxt_idx].startswith("-")
+
+
+def _normalize_optional_wait(args: list[str]) -> list[str]:
+    """Rewrite bare ``--wait`` to ``--wait=<default>`` for click parsing.
+
+    Click cannot natively express an option with an optional value, so
+    bare ``--wait`` is rewritten to ``--wait=<_DEFAULT_WAIT_TIMEOUT>``
+    before parsing. ``--wait=N`` and ``--wait N`` continue to honour N.
+    """
+    out: list[str] = []
+    for idx, arg in enumerate(args):
+        if _is_bare_wait(args, idx):
+            out.append(f"{_WAIT_FLAG}={_DEFAULT_WAIT_TIMEOUT}")
+        else:
+            out.append(arg)
+    return out
+
+
+class _WaitNormalisingCommand(TyperCommand):
+    """TyperCommand that pre-rewrites bare ``--wait`` to its default value."""
+
+    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
+        return super().parse_args(ctx, _normalize_optional_wait(list(args)))
+
+
+@two_fa_app.command(name="create", cls=_WaitNormalisingCommand)
+@cli_error_handler
+def create(
+    ctx: typer.Context,
+    wait: Optional[int] = typer.Option(
+        None,
+        _WAIT_FLAG,
+        help=(
+            "Block polling until the token is APPROVED or N seconds elapse."
+            f" Bare --wait defaults to {_DEFAULT_WAIT_TIMEOUT};"
+            " use --wait=N to override."
+        ),
+    ),
+) -> None:
+    """Create a new 2FA token and persist it nested on the cached bearer."""
+    cli_ctx: CliContext = ctx.obj
+
+    bearer = _load_cached_bearer(cli_ctx)
+    if bearer is None:
+        print_error(_LOGIN_POINTER)
+        raise typer.Exit(1)
+
+    client = make_client(cli_ctx)
+    bearer_token = client.get_valid_access_token()
+    minted = client._two_factor.create_token(bearer_token)
+    if isinstance(minted, ApprovalRequiredError):
+        raise TwoFactorError("Device-bound token requires approval")
+
+    cached_two_factor = _to_cached(minted)
+    _persist_two_factor(cli_ctx, bearer, cached_two_factor)
+
+    _console.print(f"id: {cached_two_factor.id}")
+    _console.print(f"status: {cached_two_factor.status}")
+
+    if wait is None:
+        return
+
+    final_status = _poll_for_approval(
+        client,
+        cached_two_factor.id,
+        bearer_token,
+        float(wait),
+    )
+    final_cached = CachedTwoFactorToken(
+        id=cached_two_factor.id,
+        status=final_status.value,
+        iat=cached_two_factor.iat,
+        exp=cached_two_factor.exp,
+    )
+    _persist_two_factor(cli_ctx, bearer, final_cached)
+    _console.print(f"status: {final_cached.status}")
+    if final_status != TokenStatus.APPROVED:
+        raise typer.Exit(1)
+
+
+def _to_cached(token: Token) -> CachedTwoFactorToken:
+    return CachedTwoFactorToken(
+        id=str(token.id),
+        status=token.status.value if token.status else "",
+        iat=token.iat,
+        exp=token.exp,
+    )
+
+
+def _load_cached_bearer(cli_ctx: CliContext) -> Optional[CachedToken]:
+    account = resolve_account(cli_ctx)
+    if account is None:
+        return None
+    cache = build_file_cache(cli_ctx)
+    return cache.load(cache_key_for(account))
+
+
+def _persist_two_factor(
+    cli_ctx: CliContext,
+    bearer: CachedToken,
+    two_factor: CachedTwoFactorToken,
+) -> None:
+    account = resolve_account(cli_ctx)
+    if account is None:
+        return
+    cache = build_file_cache(cli_ctx)
+    updated = CachedToken(
+        access_token=bearer.access_token,
+        refresh_token=bearer.refresh_token,
+        expires_at=bearer.expires_at,
+        refresh_expires_at=bearer.refresh_expires_at,
+        client_secret=bearer.client_secret,
+        two_factor=two_factor,
+    )
+    cache.save(cache_key_for(account), updated)
+
+
+def _poll_for_approval(
+    client: SmartbrokerClient,
+    token_id: str,
+    bearer_token: str,
+    timeout: float,
+) -> TokenStatus:
+    deadline = time.monotonic() + timeout
+    while True:
+        status = client._two_factor.get_token_status(token_id, bearer_token)
+        if status == TokenStatus.APPROVED:
+            return status
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return status
+        time.sleep(min(_POLL_INTERVAL, remaining))

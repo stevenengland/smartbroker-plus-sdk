@@ -7,6 +7,9 @@ import typer
 
 from smartbroker_plus_sdk._cli._account_transactions_cmd import account_transactions_app
 from smartbroker_plus_sdk._cli._auth_cmd import auth_app
+from smartbroker_plus_sdk._cli._auth_two_factor_cmd import two_fa_app
+
+auth_app.add_typer(two_fa_app, name="2fa")
 from smartbroker_plus_sdk._cli._environments import Environment
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._cost_report_cmd import cost_report_app
