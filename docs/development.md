@@ -87,6 +87,31 @@ file cache.
 - A `reachability` failure auto-skips downstream `readonly` and
   `mutating` tests in the same run.
 
+## 2FA Token Lifecycle
+
+Run `sbplus auth 2fa create` before any order-modifying command if no cached 2FA token
+exists. The CLI then prompts interactively on `TwoFactorAuthFailedError` unless
+`--non-interactive` (or `SMARTBROKER_NON_INTERACTIVE=1`) is set.
+
+### Subcommands
+
+```bash
+sbplus auth 2fa create           # mint + persist; returns immediately (PENDING)
+sbplus auth 2fa create --wait    # mint + poll up to 300 s; exits 0 on APPROVED
+sbplus auth 2fa create --wait=60 # mint + poll up to 60 s
+sbplus auth 2fa status           # show cached bearer + 2FA token state
+sbplus auth 2fa refresh          # PATCH the cached token, persist new expiry
+```
+
+### 401-cascade troubleshooting
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| Interactive prompt "Start a fresh 2FA flow?" | `TwoFactorAuthFailedError` on a guarded call | Confirm prompt or run `sbplus auth 2fa create` manually |
+| Exit code 6, no prompt | `--non-interactive` set; 2FA token stale/invalid | `sbplus auth 2fa create` |
+| Exit code 6 after `create` | Bearer also expired | `sbplus auth login` then `sbplus auth 2fa create` |
+| `No cached 2FA token. Run 'sbplus auth 2fa create' first.` | `refresh` called before `create` | `sbplus auth 2fa create` |
+
 ## CLI Output Columns
 
 See [docs/dev/wide-column-audit.md](dev/wide-column-audit.md) for the

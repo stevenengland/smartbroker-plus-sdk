@@ -24,6 +24,7 @@ notice — do not import from tests outside their own module, examples, or docs.
 | `_auth/` | OAuth2/PKCE auth: token acquisition, refresh, bearer injection. |
 | `_auth/_active_account/` | Active-account selection and persistence. |
 | `_auth/_token_cache/` | File-backed token store (`CachedToken`, `FileTokenCache`). |
+| `_auth/_two_factor_token_source.py` | `TwoFactorTokenSource` + `AsyncTwoFactorTokenSource`: cache-first deep module; wraps `TwoFactorClient` + `TokenCache` behind a single `.get(bearer)` entry point. |
 | `_client.py` | `SmartbrokerClient` + `AsyncSmartbrokerClient` entry-point clients. |
 | `_models/` | Pydantic v2 response/request models per domain (one file per domain). |
 | `_resources/` | Per-endpoint resource classes (sync + async, one file per domain). |
@@ -37,6 +38,10 @@ notice — do not import from tests outside their own module, examples, or docs.
 - **Sync/async parity:** every resource ships in both flavors
   (`SmartbrokerClient` ↔ `AsyncSmartbrokerClient`).
   Changing one without the other is a regression.
+- **Cache-first 2FA wire-up:** guarded resource methods call `TwoFactorTokenSource.get()`
+  (or the async variant) as a source callback passed to `cascade_two_factor_request`. The
+  source returns a cached token when it is `APPROVED` and within the 5-minute safety
+  margin; otherwise it refreshes via `PATCH` or mints a new token.
 - **Curated sub-namespaces:** `trading/`, `market/`, `account/` are public type-only slices
   re-exporting models/enums/filters by domain. Resource classes stay internal.
 - **Re-export idiom:** `from ._x._y import Z as Z` in `__init__.py` and sub-namespace

@@ -16,7 +16,12 @@ Domain glossary for the Smartbroker+ B2B SDK.
 | **Access token**  | Short-lived OAuth2 bearer (Authorization Code + PKCE).                                                              |
 | **Refresh token** | OAuth2 credential that mints a new access token without re-login.                                                   |
 | **API key**       | Static partner credential sent in `X-API-KEY` on every B2B call. Distinct from the access token.                    |
-| **2FA token**     | UUID issued by `token-service`, sent as `X-2FA-Token` to authorize order-modifying calls. **Not** an OAuth token.   |
+| **2FA token**     | UUID issued by `token-service`, sent as `X-2FA-Token` to authorize order-modifying calls. **Not** an OAuth token. Minted by `POST /token-service/api/v1/`; starts `PENDING`, transitions to `APPROVED` via the **approval window**. The SDK caches it nested on the bearer-token store. |
+| **Bearer token**  | OAuth2 access token from Keycloak; synonym for **Access token** in prose. Use *bearer token* in 2FA-related docs where the token type must be unambiguous. |
+| **Approval window** | Interval between token creation (`iat`) and expiry (`exp`) during which the token-service status can move from `PENDING` to `APPROVED`. The CLI `--wait` flag blocks within this window. |
+| **Safety margin** | Preemptive-refresh threshold: 5 min (`300 s`) for the 2FA token, 60 s for the bearer. A token within its safety margin is treated as stale by the cache-first source. |
+| **Cache-first 2FA source** | `TwoFactorTokenSource` / `AsyncTwoFactorTokenSource`; the source callback that returns the cached 2FA token when it is `APPROVED` and outside its safety margin, refreshing or minting otherwise. |
+| **401 cascade**   | The local-state-first decision flow on guarded endpoints: check bearer staleness → optionally refresh bearer → retry once. Raises `TwoFactorAuthFailedError` when the 401 persists after this resolution. |
 
 Avoid: *user* (use **Customer**), *bearer/JWT/MFA/OTP* (use the precise term),
 *session token* (the OAuth pair already covers it).
