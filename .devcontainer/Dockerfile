@@ -30,10 +30,11 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Create workspace directory
-WORKDIR /workspace
+WORKDIR /workspaces/smartbroker-sdk
 
 # Copy the rest of the project files (excluding files in .dockerignore)
-COPY . .
+# Mounted in via "volumes: - ..:/workspace:cached" in docker compose
+# COPY . .
 
 # Create a non-root user (if not already created by base image)
 ARG USERNAME=vscode
