@@ -15,12 +15,17 @@ from smartbroker_plus_sdk._auth._oauth import (
 )
 from smartbroker_plus_sdk._cli import _client_factory as _factory
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
+from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSource
+from smartbroker_plus_sdk._cli._account_resolver import build_file_cache, cache_key_for
 from smartbroker_plus_sdk._exceptions import AuthenticationError, AuthorizationError
 from smartbroker_plus_sdk._exceptions import NotFoundError, RefreshTokenExpiredError
 from smartbroker_plus_sdk._exceptions import RetryExhaustedError, ServerError
-from smartbroker_plus_sdk._exceptions import SmartbrokerApiError, TwoFactorError
-from smartbroker_plus_sdk._exceptions import TwoFactorTokenExpiredError, ValidationError
-from smartbroker_plus_sdk._exceptions import _extract_violations
+from smartbroker_plus_sdk._exceptions import (
+    SmartbrokerApiError,
+    TwoFactorAuthFailedError,
+)
+from smartbroker_plus_sdk._exceptions import TwoFactorError, TwoFactorTokenExpiredError
+from smartbroker_plus_sdk._exceptions import ValidationError, _extract_violations
 
 _err = Console(stderr=True)
 logger = logging.getLogger(__name__)
@@ -50,6 +55,9 @@ _LABELS: dict[type, str] = {
 
 _REFRESH_EXPIRED_MESSAGE = (
     "Your session has expired. Run 'sbplus auth login' to sign in again."
+)
+_NON_INTERACTIVE_TWO_FACTOR_MESSAGE = (
+    "2FA auth failed. Run 'sbplus auth 2fa create' to get a new token."
 )
 
 
@@ -145,10 +153,24 @@ def _reauth_oauth() -> None:
     _factory.persist_tokens(client, cli_ctx, account)
 
 
+def _reacquire_two_factor() -> None:
+    """Mint a fresh 2FA token and persist it via the active session's cache."""
+    session = _factory.get_active_session()
+    if session is None:
+        return
+    client, cli_ctx, account = session
+    cache = build_file_cache(cli_ctx)
+    key = cache_key_for(account)
+    source = TwoFactorTokenSource(client._two_factor, cache, key)
+    source.get(client.get_valid_access_token())
+
+
 def _run_with_retry(
     func: Callable[..., Any],
     args: tuple[Any, ...],
     kwargs: dict[str, Any],
+    *,
+    non_interactive: bool = False,
 ) -> Any:
     """Run *func* once; on token-expiry, re-authenticate and retry once."""
     try:
@@ -157,11 +179,13 @@ def _run_with_retry(
         if not _stdin_is_tty():
             raise
         _reauth_oauth()
-    except TwoFactorTokenExpiredError:
-        if not _stdin_is_tty():
+    except (TwoFactorAuthFailedError, TwoFactorTokenExpiredError):
+        if not _stdin_is_tty() or non_interactive:
+            _err.print(_NON_INTERACTIVE_TWO_FACTOR_MESSAGE)
             raise
-        logger.info("auto-relogin: 2fa token expired, retrying once")
-        _err.print("[dim]2FA token expired — re-acquiring...[/dim]")
+        if not typer.confirm("Start a fresh 2FA flow?"):
+            raise
+        _reacquire_two_factor()
 
     return func(*args, **kwargs)
 
@@ -173,10 +197,12 @@ def cli_error_handler(func: _CommandFunc) -> _CommandFunc:
     def wrapper(*args: Any, **kwargs: Any) -> Any:
         ctx = kwargs.get("ctx")
         verbose = 0
+        non_interactive = False
         if ctx and hasattr(ctx, "obj") and ctx.obj:
             verbose = getattr(ctx.obj, "verbose", 0)
+            non_interactive = getattr(ctx.obj, "non_interactive", False)
         try:
-            return _run_with_retry(func, args, kwargs)
+            return _run_with_retry(func, args, kwargs, non_interactive=non_interactive)
         except KeyboardInterrupt:
             _err.print("\n[dim]Interrupted[/dim]")
             raise typer.Exit(130)

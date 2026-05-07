@@ -138,6 +138,12 @@ def main(
         help="HTTP request timeout in seconds.",
         envvar="SMARTBROKER_TIMEOUT",
     ),
+    non_interactive: bool = typer.Option(
+        False,
+        "--non-interactive",
+        help="Disable interactive prompts; exit non-zero on 2FA failure instead.",
+        envvar="SMARTBROKER_NON_INTERACTIVE",
+    ),
 ) -> None:
     """Global options for the Smartbroker+ CLI."""
     configure_cli_logging(verbose)
@@ -153,4 +159,5 @@ def main(
         output_format=output,
         timeout=timeout,
         verbose=verbose,
+        non_interactive=non_interactive,
     )

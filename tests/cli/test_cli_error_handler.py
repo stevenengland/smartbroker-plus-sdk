@@ -233,7 +233,7 @@ class TestAutoReloginRetry:
 
         app = self._make_retry_app(TwoFactorTokenExpiredError("2fa expired"))
         with _fake_tty(True):
-            result = runner.invoke(app, [])
+            result = runner.invoke(app, [], input="y\n")
 
         assert result.exit_code == 0
 
@@ -246,7 +246,7 @@ class TestAutoReloginRetry:
             TwoFactorTokenExpiredError("still expired"),
         )
         with _fake_tty(True):
-            result = runner.invoke(app, [])
+            result = runner.invoke(app, [], input="y\n")
 
         assert result.exit_code == 6
 
@@ -438,7 +438,7 @@ class TestRetryReacquires2faToken:
         )
 
         with _fake_tty(True):
-            result = runner.invoke(_make_2fa_retry_app(guard), [])
+            result = runner.invoke(_make_2fa_retry_app(guard), [], input="y\n")
 
         assert result.exit_code == 0
         mv(two_fa, times=2).acquire_approved_token("bearer-tok", ...)

@@ -21,6 +21,7 @@ def test_help_lists_global_options(runner: Any) -> None:
     assert "--output" in result.output or "-o" in result.output
     assert "--cache-dir" in result.output
     assert "--verbose" in result.output or "-v" in result.output
+    assert "--non-interactive" in result.output
 
 
 def test_no_args_shows_help(runner: Any) -> None:

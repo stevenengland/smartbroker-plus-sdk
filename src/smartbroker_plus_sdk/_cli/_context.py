@@ -21,3 +21,4 @@ class CliContext:
     output_format: OutputFormat = OutputFormat.TABLE
     timeout: float = 30.0
     verbose: int = 0
+    non_interactive: bool = False
