@@ -1,0 +1,194 @@
+"""Tests for TwoFactorTokenSource (sync cache-first 2FA source).
+
+AC2: Cache hit — APPROVED token above 5-min safety margin returned unchanged.
+AC3: Safety-margin refresh — PATCH; 404 falls back to mint; 401 propagates.
+AC4: Mint fresh on no cached token; discard PENDING and mint fresh.
+"""
+
+import time
+
+import pytest
+from mockito import mock, verify, when
+
+from smartbroker_plus_sdk._auth._token_cache._cached_token import (
+    CachedToken,
+    CachedTwoFactorToken,
+)
+from smartbroker_plus_sdk._auth._token_cache._token_cache import TokenCache
+from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
+from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSource
+from smartbroker_plus_sdk._models._auth import Token, TokenStatus
+from smartbroker_plus_sdk.exceptions import (
+    AuthenticationError,
+    NotFoundError,
+    TwoFactorAuthFailedError,
+)
+
+_BEARER = "bearer-token"
+_CACHED_ID = "cached-2fa-id"
+_CACHE_KEY = "test-profile"
+_FRESH_IAT = 100
+_FRESH_EXP = 9999
+
+
+def _now() -> float:
+    return time.time()
+
+
+def _base_cached_token(two_factor: "CachedTwoFactorToken | None" = None) -> CachedToken:
+    return CachedToken(
+        access_token="at",
+        refresh_token="rt",
+        expires_at=_now() + 7200,
+        two_factor=two_factor,
+    )
+
+
+def _fresh_token(token_id: str) -> Token:
+    return Token(
+        id=token_id, status=TokenStatus.APPROVED, iat=_FRESH_IAT, exp=_FRESH_EXP
+    )
+
+
+def _pending_token(token_id: str) -> Token:
+    return Token(
+        id=token_id,
+        status=TokenStatus.PENDING,
+        iat=_FRESH_IAT,
+        exp=int(_now()) + 600,
+    )
+
+
+def _make_source(client: TwoFactorClient, cache: TokenCache) -> TwoFactorTokenSource:
+    return TwoFactorTokenSource(
+        client=client,
+        cache=cache,
+        cache_key=_CACHE_KEY,
+        poll_interval=1.0,
+        timeout=60.0,
+    )
+
+
+class TestCacheHit:
+    """AC2: Approved token above safety margin returned unchanged."""
+
+    def test_returns_cached_id_when_approved_and_above_safety_margin(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID,
+            status="APPROVED",
+            iat=int(_now()) - 60,
+            exp=int(_now()) + 3600,
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+
+        result = _make_source(client, cache).get(_BEARER)
+
+        assert result == _CACHED_ID
+        verify(client, times=0).refresh_token(...)
+        verify(client, times=0).create_token(...)
+
+
+class TestSafetyMarginRefresh:
+    """AC3: Refresh via PATCH when within 5-min safety margin."""
+
+    def test_refreshes_and_persists_when_within_safety_margin(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        near_exp = int(_now()) + 60
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=int(_now()) - 60, exp=near_exp
+        )
+        cached_token = _base_cached_token(two_factor)
+        new_token = _fresh_token("refreshed-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenReturn(new_token)
+        when(cache).save(...)
+
+        result = _make_source(client, cache).get(_BEARER)
+
+        assert result == "refreshed-id"
+        verify(client).refresh_token(_CACHED_ID, _BEARER)
+        verify(cache).save(...)
+
+    def test_falls_back_to_mint_on_refresh_404(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        near_exp = int(_now()) + 60
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=int(_now()) - 60, exp=near_exp
+        )
+        pending = _pending_token("minted-id")
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenRaise(NotFoundError("gone"))
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        result = _make_source(client, cache).get(_BEARER)
+
+        assert result == "minted-id"
+        verify(client).create_token(_BEARER)
+
+    def test_propagates_401_as_two_factor_auth_failed(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        near_exp = int(_now()) + 60
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=int(_now()) - 60, exp=near_exp
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenRaise(
+            AuthenticationError("401")
+        )
+
+        with pytest.raises(TwoFactorAuthFailedError):
+            _make_source(client, cache).get(_BEARER)
+
+
+class TestMintFresh:
+    """AC4: Mint fresh; discard PENDING cached tokens."""
+
+    def test_mints_when_no_cached_two_factor(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        result = _make_source(client, cache).get(_BEARER)
+
+        assert result == "new-id"
+        verify(client).create_token(_BEARER)
+        verify(cache).save(...)
+
+    def test_discards_pending_and_mints_fresh(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        pending_2fa = CachedTwoFactorToken(
+            id="old-pending",
+            status="PENDING",
+            iat=int(_now()) - 30,
+            exp=int(_now()) + 600,
+        )
+        cached_token = _base_cached_token(pending_2fa)
+        fresh = _pending_token("freshly-minted")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(fresh)
+        when(client).get_token_status(fresh.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        result = _make_source(client, cache).get(_BEARER)
+
+        assert result == "freshly-minted"
+        verify(client).create_token(_BEARER)

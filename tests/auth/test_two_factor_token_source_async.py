@@ -1,0 +1,174 @@
+"""Async parity tests for AsyncTwoFactorTokenSource (AC5).
+
+Mirrors test_two_factor_token_source.py; all conditions use the async variant.
+"""
+
+import time
+
+import pytest
+from mockito import mock, verify, when
+
+from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedTwoFactorToken
+from smartbroker_plus_sdk._auth._token_cache._token_cache import TokenCache
+from smartbroker_plus_sdk._auth._two_factor import AsyncTwoFactorClient
+from smartbroker_plus_sdk._auth._two_factor_token_source import (
+    AsyncTwoFactorTokenSource,
+)
+from smartbroker_plus_sdk._models._auth import TokenStatus
+from smartbroker_plus_sdk.exceptions import (
+    AuthenticationError,
+    NotFoundError,
+    TwoFactorAuthFailedError,
+)
+from tests.auth.test_two_factor_token_source import (
+    _BEARER,
+    _CACHE_KEY,
+    _CACHED_ID,
+    _base_cached_token,
+    _fresh_token,
+    _pending_token,
+)
+
+
+def _make_async_source(
+    client: AsyncTwoFactorClient, cache: TokenCache
+) -> AsyncTwoFactorTokenSource:
+    return AsyncTwoFactorTokenSource(
+        client=client,
+        cache=cache,
+        cache_key=_CACHE_KEY,
+        poll_interval=1.0,
+        timeout=60.0,
+    )
+
+
+class TestAsyncCacheHit:
+    """AC5: Async cache hit — APPROVED above safety margin."""
+
+    @pytest.mark.asyncio
+    async def test_returns_cached_id_when_approved_and_above_safety_margin(
+        self, unstub
+    ):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID,
+            status="APPROVED",
+            iat=int(time.time()) - 60,
+            exp=int(time.time()) + 3600,
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+
+        result = await _make_async_source(client, cache).get(_BEARER)
+
+        assert result == _CACHED_ID
+        verify(client, times=0).refresh_token(...)
+        verify(client, times=0).create_token(...)
+
+
+class TestAsyncSafetyMarginRefresh:
+    """AC5: Async refresh via PATCH within safety margin."""
+
+    @pytest.mark.asyncio
+    async def test_refreshes_and_persists_when_within_safety_margin(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        near_exp = int(time.time()) + 60
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=int(time.time()) - 60, exp=near_exp
+        )
+        new_token = _fresh_token("refreshed-id")
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenReturn(new_token)
+        when(cache).save(...)
+
+        result = await _make_async_source(client, cache).get(_BEARER)
+
+        assert result == "refreshed-id"
+        verify(client).refresh_token(_CACHED_ID, _BEARER)
+        verify(cache).save(...)
+
+    @pytest.mark.asyncio
+    async def test_falls_back_to_mint_on_refresh_404(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        near_exp = int(time.time()) + 60
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=int(time.time()) - 60, exp=near_exp
+        )
+        pending = _pending_token("minted-id")
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenRaise(NotFoundError("gone"))
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        result = await _make_async_source(client, cache).get(_BEARER)
+
+        assert result == "minted-id"
+        verify(client).create_token(_BEARER)
+
+    @pytest.mark.asyncio
+    async def test_propagates_401_as_two_factor_auth_failed(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        near_exp = int(time.time()) + 60
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=int(time.time()) - 60, exp=near_exp
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenRaise(
+            AuthenticationError("401")
+        )
+
+        with pytest.raises(TwoFactorAuthFailedError):
+            await _make_async_source(client, cache).get(_BEARER)
+
+
+class TestAsyncMintFresh:
+    """AC5: Async mint fresh; discard PENDING cached tokens."""
+
+    @pytest.mark.asyncio
+    async def test_mints_when_no_cached_two_factor(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        result = await _make_async_source(client, cache).get(_BEARER)
+
+        assert result == "new-id"
+        verify(client).create_token(_BEARER)
+        verify(cache).save(...)
+
+    @pytest.mark.asyncio
+    async def test_discards_pending_and_mints_fresh(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        pending_2fa = CachedTwoFactorToken(
+            id="old-pending",
+            status="PENDING",
+            iat=int(time.time()) - 30,
+            exp=int(time.time()) + 600,
+        )
+        cached_token = _base_cached_token(pending_2fa)
+        fresh = _pending_token("freshly-minted")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(fresh)
+        when(client).get_token_status(fresh.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        result = await _make_async_source(client, cache).get(_BEARER)
+
+        assert result == "freshly-minted"
+        verify(client).create_token(_BEARER)

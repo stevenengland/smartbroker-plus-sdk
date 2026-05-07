@@ -26,6 +26,7 @@ from smartbroker_plus_sdk._transport._response import ModelT, QueryParams
 _DEFAULT_POLL_INTERVAL = 2.0
 _DEFAULT_TIMEOUT = 300.0
 _TWO_FA_TOKEN_HEADER = "X-2FA-TOKEN"
+_AsyncSourceCallback = Callable[[str], Awaitable[str]]
 
 
 class TwoFactorGuardedHttpTransport:
@@ -37,9 +38,11 @@ class TwoFactorGuardedHttpTransport:
         bearer_source: Callable returning the current OAuth2 access token.
         poll_interval: Seconds between 2FA status polls.
         timeout: Maximum seconds to wait for 2FA approval.
+        two_factor_source: Optional callback ``(bearer) -> token_id``; when
+            supplied, replaces per-request token creation.
     """
 
-    def __init__(
+    def __init__(  # noqa: WPS211
         self,
         http: HttpTransport,
         two_factor: TwoFactorProvider,
@@ -47,12 +50,14 @@ class TwoFactorGuardedHttpTransport:
         *,
         poll_interval: float = _DEFAULT_POLL_INTERVAL,
         timeout: float = _DEFAULT_TIMEOUT,
+        two_factor_source: Optional[Callable[[str], str]] = None,
     ) -> None:
         self._http = http
         self._two_factor = two_factor
         self._bearer_source = bearer_source
         self._poll_interval = poll_interval
         self._timeout = timeout
+        self._two_factor_source: Optional[Callable[[str], str]] = two_factor_source
 
     def request(  # noqa: WPS211
         self,
@@ -106,9 +111,12 @@ class TwoFactorGuardedHttpTransport:
 
     def _build_guarded_headers(self, extra: Optional[dict[str, str]]) -> dict[str, str]:
         bearer = self._bearer_source()
-        token_id = self._two_factor.acquire_approved_token(
-            bearer, self._poll_interval, self._timeout
-        )
+        if self._two_factor_source is None:
+            token_id = self._two_factor.acquire_approved_token(
+                bearer, self._poll_interval, self._timeout
+            )
+        else:
+            token_id = self._two_factor_source(bearer)
         built: dict[str, str] = dict(extra or {})
         built["Authorization"] = f"Bearer {bearer}"
         built[_TWO_FA_TOKEN_HEADER] = token_id
@@ -124,9 +132,11 @@ class AsyncTwoFactorGuardedHttpTransport:
         bearer_source: Async callable returning the current OAuth2 access token.
         poll_interval: Seconds between 2FA status polls.
         timeout: Maximum seconds to wait for 2FA approval.
+        two_factor_source: Optional async callback ``(bearer) -> token_id``; when
+            supplied, replaces per-request token creation.
     """
 
-    def __init__(
+    def __init__(  # noqa: WPS211
         self,
         http: AsyncHttpTransport,
         two_factor: AsyncTwoFactorProvider,
@@ -134,12 +144,14 @@ class AsyncTwoFactorGuardedHttpTransport:
         *,
         poll_interval: float = _DEFAULT_POLL_INTERVAL,
         timeout: float = _DEFAULT_TIMEOUT,
+        two_factor_source: Optional[_AsyncSourceCallback] = None,
     ) -> None:
         self._http = http
         self._two_factor = two_factor
         self._bearer_source = bearer_source
         self._poll_interval = poll_interval
         self._timeout = timeout
+        self._two_factor_source: Optional[_AsyncSourceCallback] = two_factor_source
 
     async def request(  # noqa: WPS211
         self,
@@ -195,9 +207,12 @@ class AsyncTwoFactorGuardedHttpTransport:
         self, extra: Optional[dict[str, str]]
     ) -> dict[str, str]:
         bearer = await self._bearer_source()
-        token_id = await self._two_factor.acquire_approved_token(
-            bearer, self._poll_interval, self._timeout
-        )
+        if self._two_factor_source is None:
+            token_id = await self._two_factor.acquire_approved_token(
+                bearer, self._poll_interval, self._timeout
+            )
+        else:
+            token_id = await self._two_factor_source(bearer)
         built: dict[str, str] = dict(extra or {})
         built["Authorization"] = f"Bearer {bearer}"
         built[_TWO_FA_TOKEN_HEADER] = token_id

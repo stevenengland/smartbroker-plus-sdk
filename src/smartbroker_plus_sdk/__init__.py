@@ -9,6 +9,12 @@ from ._auth._oauth import generate_code_challenge as generate_code_challenge
 from ._auth._oauth import generate_code_verifier as generate_code_verifier
 from ._auth._oauth import OAuthClient as OAuthClient
 from ._auth._token_cache._cached_token import CachedToken as CachedToken
+from ._auth._two_factor import AsyncTwoFactorClient as AsyncTwoFactorClient
+from ._auth._two_factor import TwoFactorClient as TwoFactorClient
+from ._auth._two_factor_token_source import (
+    AsyncTwoFactorTokenSource as AsyncTwoFactorTokenSource,
+)
+from ._auth._two_factor_token_source import TwoFactorTokenSource as TwoFactorTokenSource
 from ._auth._token_cache._file_token_cache import FileTokenCache as FileTokenCache
 from ._auth._token_cache._path_resolver import resolve_cache_dir as resolve_cache_dir
 from ._exceptions import AuthenticationError as AuthenticationError
@@ -123,6 +129,10 @@ __all__ = [
     "AsyncSmartbrokerClient",
     # Auth helpers
     "CachedToken",
+    "TwoFactorClient",
+    "AsyncTwoFactorClient",
+    "TwoFactorTokenSource",
+    "AsyncTwoFactorTokenSource",
     "FileTokenCache",
     "ActiveAccount",
     "ActiveAccountStore",

@@ -22,6 +22,10 @@ EXPECTED_SYMBOLS = frozenset(
         "TransactionType",
         "SortDirection",
         "TwoFactorAuthFailedError",
+        "TwoFactorClient",
+        "AsyncTwoFactorClient",
+        "TwoFactorTokenSource",
+        "AsyncTwoFactorTokenSource",
     }
 )
 

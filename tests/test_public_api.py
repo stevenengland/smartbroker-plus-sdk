@@ -11,6 +11,10 @@ EXPECTED_SYMBOLS = frozenset(
         "AsyncSmartbrokerClient",
         # Auth helpers
         "CachedToken",
+        "TwoFactorClient",
+        "AsyncTwoFactorClient",
+        "TwoFactorTokenSource",
+        "AsyncTwoFactorTokenSource",
         "FileTokenCache",
         "ActiveAccount",
         "ActiveAccountStore",

@@ -23,6 +23,14 @@ from .._models._portfolios import SecurityAccount as SecurityAccount
 from .._models._profile import (
     CustomerProfileAccountNumbers as CustomerProfileAccountNumbers,
 )
+from .._auth._two_factor import AsyncTwoFactorClient as AsyncTwoFactorClient
+from .._auth._two_factor import TwoFactorClient as TwoFactorClient
+from .._auth._two_factor_token_source import (
+    AsyncTwoFactorTokenSource as AsyncTwoFactorTokenSource,
+)
+from .._auth._two_factor_token_source import (
+    TwoFactorTokenSource as TwoFactorTokenSource,
+)
 from .._exceptions import TwoFactorAuthFailedError as TwoFactorAuthFailedError
 from .._resources._account_transactions_requests import (
     AccountTransactionListFilters as AccountTransactionListFilters,
@@ -45,4 +53,8 @@ __all__ = [
     "TransactionType",
     "SortDirection",
     "TwoFactorAuthFailedError",
+    "TwoFactorClient",
+    "AsyncTwoFactorClient",
+    "TwoFactorTokenSource",
+    "AsyncTwoFactorTokenSource",
 ]
