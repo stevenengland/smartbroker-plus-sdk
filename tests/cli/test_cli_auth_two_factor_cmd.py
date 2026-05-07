@@ -1,4 +1,4 @@
-"""Behavioral tests for ``sbplus auth 2fa create``."""
+"""Behavioral tests for ``sbplus auth 2fa`` subcommands."""
 
 import time
 from pathlib import Path
@@ -11,10 +11,14 @@ from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAcc
 from smartbroker_plus_sdk._auth._active_account._active_account_store import (
     ActiveAccountStore,
 )
-from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
+from smartbroker_plus_sdk._auth._token_cache._cached_token import (
+    CachedToken,
+    CachedTwoFactorToken,
+)
 from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
 from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._client import SmartbrokerClient
+from smartbroker_plus_sdk._exceptions import AuthenticationError, NotFoundError
 from smartbroker_plus_sdk._models._auth import Token, TokenStatus
 
 _BASE_URL = "http://api.example.com"
@@ -275,3 +279,219 @@ class TestCreateNoBearer:
 
         assert result.exit_code != 0
         assert "sbplus auth login" in result.output
+
+
+_TWO_FACTOR_IAT = 1_727_798_768
+_TWO_FACTOR_EXP = 1_727_800_568
+_FIXED_NOW = float(_TWO_FACTOR_EXP - 300)
+
+
+def _cached_two_factor() -> CachedTwoFactorToken:
+    return CachedTwoFactorToken(
+        id=_TOKEN_ID,
+        status="APPROVED",
+        iat=_TWO_FACTOR_IAT,
+        exp=_TWO_FACTOR_EXP,
+    )
+
+
+def _setup_cache_with_two_factor(cache_dir: Path) -> None:
+    cache = FileTokenCache(cache_dir)
+    bearer = CachedToken(
+        access_token="bearer",
+        refresh_token="refresh",
+        expires_at=time.time() + 3600,
+        two_factor=_cached_two_factor(),
+    )
+    cache.save(_ACCOUNT_KEY, bearer)
+    store = ActiveAccountStore(cache_dir)
+    store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+
+
+def _stub_make_client_with_transactions(
+    stub_two_factor: Any, pending_count: int
+) -> Any:
+    from mockito import mock as mkk
+
+    fake_transactions = mkk()
+    fake_txns = [mkk() for _ in range(pending_count)]
+    when(fake_transactions).list_pending().thenReturn(fake_txns)
+
+    fake_client: Any = mkk(SmartbrokerClient)
+    fake_client._two_factor = stub_two_factor
+    when(fake_client).get_valid_access_token().thenReturn("bearer")
+    fake_client.transactions = fake_transactions
+    when(two_fa_cmd_mod).make_client(...).thenReturn(fake_client)
+    return fake_client
+
+
+class TestTwoFactorStatus:
+    def test_status_shows_2fa_fields_and_bearer_exits_zero(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache_with_two_factor(tmp_path)
+        stub_two_factor = mock()
+        _stub_make_client_with_transactions(stub_two_factor, 0)
+        when(two_fa_cmd_mod.time).time().thenReturn(_FIXED_NOW)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "status"],
+        )
+
+        assert result.exit_code == 0
+        assert _TOKEN_ID in result.output
+        assert "APPROVED" in result.output
+        assert str(_TWO_FACTOR_IAT) in result.output
+        assert str(_TWO_FACTOR_EXP) in result.output
+        assert "300" in result.output  # time-to-expiry seconds
+
+    def test_status_appends_pending_tx_hint_when_n_gt_0(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache_with_two_factor(tmp_path)
+        stub_two_factor = mock()
+        _stub_make_client_with_transactions(stub_two_factor, 2)
+        when(two_fa_cmd_mod.time).time().thenReturn(_FIXED_NOW)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "status"],
+        )
+
+        assert result.exit_code == 0
+        assert "2" in result.output
+        assert "transactions list-pending" in result.output
+
+    def test_status_no_pending_tx_hint_when_zero(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache_with_two_factor(tmp_path)
+        stub_two_factor = mock()
+        _stub_make_client_with_transactions(stub_two_factor, 0)
+        when(two_fa_cmd_mod.time).time().thenReturn(_FIXED_NOW)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "status"],
+        )
+
+        assert result.exit_code == 0
+        assert "transactions list-pending" not in result.output
+
+    def test_status_shows_no_2fa_indication_when_no_cached_2fa(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache(tmp_path)  # bearer only, no two_factor
+        stub_two_factor = mock()
+        _stub_make_client_with_transactions(stub_two_factor, 0)
+        when(two_fa_cmd_mod.time).time().thenReturn(_FIXED_NOW)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "status"],
+        )
+
+        assert result.exit_code == 0
+        assert (
+            "no 2FA token" in result.output.lower()
+            or "no 2fa token" in result.output.lower()
+        )
+
+
+class TestTwoFactorRefresh:
+    def test_refresh_calls_patch_persists_expiry_and_reports_it(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache_with_two_factor(tmp_path)
+        new_exp = _TWO_FACTOR_EXP + 1800
+        new_token = Token(
+            id=_TOKEN_ID,
+            status=TokenStatus.APPROVED,
+            iat=_TWO_FACTOR_IAT,
+            exp=new_exp,
+        )
+        stub_two_factor = mock()
+        when(stub_two_factor).refresh_token(_TOKEN_ID, "bearer").thenReturn(new_token)
+        _stub_make_client_returning(stub_two_factor)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "refresh"],
+        )
+
+        assert result.exit_code == 0
+        assert str(new_exp) in result.output
+        cache = FileTokenCache(tmp_path)
+        cached = cache.load(_ACCOUNT_KEY)
+        assert cached is not None
+        assert cached.two_factor is not None
+        assert cached.two_factor.exp == new_exp
+
+    def test_refresh_404_exits_nonzero_with_token_gone_message(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache_with_two_factor(tmp_path)
+        stub_two_factor = mock()
+        when(stub_two_factor).refresh_token(_TOKEN_ID, "bearer").thenRaise(
+            NotFoundError("not found")
+        )
+        _stub_make_client_returning(stub_two_factor)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "refresh"],
+        )
+
+        assert result.exit_code != 0
+        assert "sbplus auth 2fa" in result.output
+        assert "create" in result.output
+
+    def test_refresh_401_exits_nonzero_with_rejected_message(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache_with_two_factor(tmp_path)
+        stub_two_factor = mock()
+        when(stub_two_factor).refresh_token(_TOKEN_ID, "bearer").thenRaise(
+            AuthenticationError("rejected")
+        )
+        _stub_make_client_returning(stub_two_factor)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "refresh"],
+        )
+
+        assert result.exit_code != 0
+        assert "rejected" in result.output.lower()
+
+    def test_refresh_no_cached_2fa_token_points_to_create(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache(tmp_path)  # bearer only, no two_factor
+        stub_two_factor = mock()
+        _stub_make_client_returning(stub_two_factor)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "refresh"],
+        )
+
+        assert result.exit_code != 0
+        assert "sbplus auth 2fa create" in result.output
