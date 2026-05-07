@@ -23,6 +23,7 @@ from smartbroker_plus_sdk._models._auth import TokenResponse
 logger = logging.getLogger(__name__)
 
 _VERIFIER_BYTE_LENGTH = 32
+_BEARER_SAFETY_MARGIN_SECS = 60
 
 _KEY_GRANT_TYPE = "grant_type"
 _KEY_CLIENT_ID = "client_id"
@@ -201,6 +202,12 @@ class OAuthClient:
             return True
         return time.monotonic() >= self._token_expires_at
 
+    def bearer_is_stale(self) -> bool:
+        """Whether the bearer is within (or past) the 60-second safety margin."""
+        if self._token_expires_at is None:
+            return True
+        return time.monotonic() >= self._token_expires_at - _BEARER_SAFETY_MARGIN_SECS
+
     def get_valid_access_token(self) -> str:
         """Return a valid access token, refreshing automatically if expired.
 
@@ -378,6 +385,12 @@ class AsyncOAuthClient:
         if self._token_expires_at is None:
             return True
         return time.monotonic() >= self._token_expires_at
+
+    def bearer_is_stale(self) -> bool:
+        """Whether the bearer is within (or past) the 60-second safety margin."""
+        if self._token_expires_at is None:
+            return True
+        return time.monotonic() >= self._token_expires_at - _BEARER_SAFETY_MARGIN_SECS
 
     async def get_valid_access_token(self) -> str:
         """Return a valid access token, refreshing automatically if expired.

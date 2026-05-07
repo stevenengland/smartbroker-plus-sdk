@@ -21,6 +21,7 @@ EXPECTED_SYMBOLS = frozenset(
         "RestAccountTransaction",
         "TransactionType",
         "SortDirection",
+        "TwoFactorAuthFailedError",
     }
 )
 

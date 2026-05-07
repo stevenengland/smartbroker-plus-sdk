@@ -1,7 +1,13 @@
 """Order Modifications resource — discover, preview, apply, and audit order changes."""
 
 import logging
+from collections.abc import Awaitable
+from typing import Callable, Optional, TypeVar
 
+from smartbroker_plus_sdk._error_mapping import (
+    async_cascade_two_factor_request,
+    cascade_two_factor_request,
+)
 from smartbroker_plus_sdk._models._modifications import (
     CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
@@ -27,6 +33,10 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
 
 logger = logging.getLogger(__name__)
 
+_AsyncRefresher = Callable[[], Awaitable[object]]
+
+_GuardedResult = TypeVar("_GuardedResult")
+
 
 class OrderModifications:
     """Sync resource for the Order Modifications API endpoints."""
@@ -35,9 +45,13 @@ class OrderModifications:
         self,
         http: HttpTransport,
         http_guard: TwoFactorGuardedHttpTransport,
+        bearer_is_stale: Optional[Callable[[], bool]] = None,
+        bearer_refresher: Optional[Callable[[], object]] = None,
     ) -> None:
         self._http = http
         self._http_guard = http_guard
+        self._bearer_is_stale = bearer_is_stale
+        self._bearer_refresher = bearer_refresher
 
     def get_modification_properties(
         self,
@@ -115,8 +129,10 @@ class OrderModifications:
         """
         logger.debug("Modifying order %s in portfolio %s", order_number, portfolio_id)
         req = build_modify_order_request(portfolio_id, order_number, request)
-        return self._http_guard.request(
-            req.method, req.path, response_model=Order, json_body=req.json_body
+        return self._guarded(
+            lambda: self._http_guard.request(
+                req.method, req.path, response_model=Order, json_body=req.json_body
+            )
         )
 
     def get_modification_history(
@@ -143,6 +159,13 @@ class OrderModifications:
             req.method, req.path, response_model=ModificationHistory
         )
 
+    def _guarded(self, attempt: Callable[[], _GuardedResult]) -> _GuardedResult:
+        if self._bearer_is_stale is not None and self._bearer_refresher is not None:
+            return cascade_two_factor_request(
+                attempt, self._bearer_is_stale, self._bearer_refresher
+            )
+        return attempt()
+
 
 class AsyncOrderModifications:
     """Async resource for the Order Modifications API endpoints."""
@@ -151,9 +174,13 @@ class AsyncOrderModifications:
         self,
         http: AsyncHttpTransport,
         http_guard: AsyncTwoFactorGuardedHttpTransport,
+        bearer_is_stale: Optional[Callable[[], bool]] = None,
+        bearer_refresher: Optional[_AsyncRefresher] = None,
     ) -> None:
         self._http = http
         self._http_guard = http_guard
+        self._bearer_is_stale = bearer_is_stale
+        self._bearer_refresher = bearer_refresher
 
     async def get_modification_properties(
         self,
@@ -231,8 +258,10 @@ class AsyncOrderModifications:
         """
         logger.debug("Modifying order %s in portfolio %s", order_number, portfolio_id)
         req = build_modify_order_request(portfolio_id, order_number, request)
-        return await self._http_guard.request(
-            req.method, req.path, response_model=Order, json_body=req.json_body
+        return await self._guarded(
+            lambda: self._http_guard.request(
+                req.method, req.path, response_model=Order, json_body=req.json_body
+            )
         )
 
     async def get_modification_history(
@@ -258,3 +287,12 @@ class AsyncOrderModifications:
         return await self._http.request(
             req.method, req.path, response_model=ModificationHistory
         )
+
+    async def _guarded(
+        self, attempt: Callable[[], Awaitable[_GuardedResult]]
+    ) -> _GuardedResult:
+        if self._bearer_is_stale is not None and self._bearer_refresher is not None:
+            return await async_cascade_two_factor_request(
+                attempt, self._bearer_is_stale, self._bearer_refresher
+            )
+        return await attempt()

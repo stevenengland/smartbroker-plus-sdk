@@ -1,10 +1,14 @@
 """Orders resource — order calculation, placement, listing, and cancellation."""
 
 import logging
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Iterator
 from dataclasses import replace
-from typing import Optional
+from typing import Callable, Optional, TypeVar
 
+from smartbroker_plus_sdk._error_mapping import (
+    async_cascade_two_factor_request,
+    cascade_two_factor_request,
+)
 from smartbroker_plus_sdk._models._orders import (
     CalculatedOrder,
     CalculatedRealtimeOrder,
@@ -38,6 +42,10 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
 
 logger = logging.getLogger(__name__)
 
+_AsyncRefresher = Callable[[], Awaitable[object]]
+
+_GuardedResult = TypeVar("_GuardedResult")
+
 
 class Orders:
     """Sync resource for the Orders API endpoints."""
@@ -46,9 +54,13 @@ class Orders:
         self,
         http: HttpTransport,
         http_guard: TwoFactorGuardedHttpTransport,
+        bearer_is_stale: Optional[Callable[[], bool]] = None,
+        bearer_refresher: Optional[Callable[[], object]] = None,
     ) -> None:
         self._http = http
         self._http_guard = http_guard
+        self._bearer_is_stale = bearer_is_stale
+        self._bearer_refresher = bearer_refresher
 
     def list(
         self,
@@ -248,8 +260,10 @@ class Orders:
         """
         logger.debug("Placing order for portfolio %s", portfolio_id)
         req = build_place_request(portfolio_id, order_data)
-        return self._http_guard.request(
-            req.method, req.path, response_model=Order, json_body=req.json_body
+        return self._guarded(
+            lambda: self._http_guard.request(
+                req.method, req.path, response_model=Order, json_body=req.json_body
+            )
         )
 
     def place_realtime(
@@ -273,8 +287,10 @@ class Orders:
         """
         logger.debug("Placing realtime order for portfolio %s", portfolio_id)
         req = build_place_realtime_request(portfolio_id, order_data, customer_id)
-        return self._http_guard.request(
-            req.method, req.path, response_model=Order, json_body=req.json_body
+        return self._guarded(
+            lambda: self._http_guard.request(
+                req.method, req.path, response_model=Order, json_body=req.json_body
+            )
         )
 
     def cancel(
@@ -294,7 +310,14 @@ class Orders:
         """
         logger.debug("Cancelling order %s in portfolio %s", order_number, portfolio_id)
         req = build_cancel_request(portfolio_id, order_number)
-        self._http_guard.request_void(req.method, req.path)
+        self._guarded(lambda: self._http_guard.request_void(req.method, req.path))
+
+    def _guarded(self, attempt: Callable[[], _GuardedResult]) -> _GuardedResult:
+        if self._bearer_is_stale is not None and self._bearer_refresher is not None:
+            return cascade_two_factor_request(
+                attempt, self._bearer_is_stale, self._bearer_refresher
+            )
+        return attempt()
 
 
 class AsyncOrders:
@@ -304,9 +327,13 @@ class AsyncOrders:
         self,
         http: AsyncHttpTransport,
         http_guard: AsyncTwoFactorGuardedHttpTransport,
+        bearer_is_stale: Optional[Callable[[], bool]] = None,
+        bearer_refresher: Optional[_AsyncRefresher] = None,
     ) -> None:
         self._http = http
         self._http_guard = http_guard
+        self._bearer_is_stale = bearer_is_stale
+        self._bearer_refresher = bearer_refresher
 
     async def list(
         self,
@@ -509,8 +536,10 @@ class AsyncOrders:
         """
         logger.debug("Placing order for portfolio %s", portfolio_id)
         req = build_place_request(portfolio_id, order_data)
-        return await self._http_guard.request(
-            req.method, req.path, response_model=Order, json_body=req.json_body
+        return await self._guarded(
+            lambda: self._http_guard.request(
+                req.method, req.path, response_model=Order, json_body=req.json_body
+            )
         )
 
     async def place_realtime(
@@ -534,8 +563,10 @@ class AsyncOrders:
         """
         logger.debug("Placing realtime order for portfolio %s", portfolio_id)
         req = build_place_realtime_request(portfolio_id, order_data, customer_id)
-        return await self._http_guard.request(
-            req.method, req.path, response_model=Order, json_body=req.json_body
+        return await self._guarded(
+            lambda: self._http_guard.request(
+                req.method, req.path, response_model=Order, json_body=req.json_body
+            )
         )
 
     async def cancel(
@@ -555,4 +586,13 @@ class AsyncOrders:
         """
         logger.debug("Cancelling order %s in portfolio %s", order_number, portfolio_id)
         req = build_cancel_request(portfolio_id, order_number)
-        await self._http_guard.request_void(req.method, req.path)
+        await self._guarded(lambda: self._http_guard.request_void(req.method, req.path))
+
+    async def _guarded(
+        self, attempt: Callable[[], Awaitable[_GuardedResult]]
+    ) -> _GuardedResult:
+        if self._bearer_is_stale is not None and self._bearer_refresher is not None:
+            return await async_cascade_two_factor_request(
+                attempt, self._bearer_is_stale, self._bearer_refresher
+            )
+        return await attempt()

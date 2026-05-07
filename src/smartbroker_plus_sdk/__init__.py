@@ -28,6 +28,7 @@ from ._exceptions import RetryExhaustedError as RetryExhaustedError
 from ._exceptions import ServerError as ServerError
 from ._exceptions import SmartbrokerApiError as SmartbrokerApiError
 from ._exceptions import StopLimitTooLowError as StopLimitTooLowError
+from ._exceptions import TwoFactorAuthFailedError as TwoFactorAuthFailedError
 from ._exceptions import TwoFactorError as TwoFactorError
 from ._exceptions import TwoFactorTokenExpiredError as TwoFactorTokenExpiredError
 from ._exceptions import ValidationError as ValidationError
@@ -149,6 +150,7 @@ __all__ = [
     "TwoFactorError",
     "RefreshTokenExpiredError",
     "TwoFactorTokenExpiredError",
+    "TwoFactorAuthFailedError",
     "RetryExhaustedError",
     # Enums — common
     "OrderDirection",

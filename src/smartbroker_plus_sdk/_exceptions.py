@@ -120,6 +120,10 @@ class TwoFactorTokenExpiredError(TwoFactorError):
     """Raised when the 2FA token has expired before approval was received."""
 
 
+class TwoFactorAuthFailedError(TwoFactorError):
+    """Raised when a 2FA-guarded request is rejected (bearer stale or 2FA token invalid)."""
+
+
 class RetryExhaustedError(SmartbrokerApiError):
     """Raised when all retry attempts have been exhausted."""
 

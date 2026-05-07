@@ -195,6 +195,8 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         self._orders = Orders(
             self._http,
             http_guard=self._http_guard,
+            bearer_is_stale=self._oauth.bearer_is_stale,
+            bearer_refresher=self._oauth.refresh_access_token,
         )
         self._portfolios = Portfolios(self._http)
         self._positions = Positions(self._http)
@@ -204,6 +206,8 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         self._order_modifications = OrderModifications(
             self._http,
             http_guard=self._http_guard,
+            bearer_is_stale=self._oauth.bearer_is_stale,
+            bearer_refresher=self._oauth.refresh_access_token,
         )
         self._marketstate = Marketstate(self._http)
         self._profile = Profile(self._http)
@@ -417,6 +421,8 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         self._orders = AsyncOrders(
             self._http,
             http_guard=self._http_guard,
+            bearer_is_stale=self._oauth.bearer_is_stale,
+            bearer_refresher=self._oauth.refresh_access_token,
         )
         self._portfolios = AsyncPortfolios(self._http)
         self._positions = AsyncPositions(self._http)
@@ -426,6 +432,8 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         self._order_modifications = AsyncOrderModifications(
             self._http,
             http_guard=self._http_guard,
+            bearer_is_stale=self._oauth.bearer_is_stale,
+            bearer_refresher=self._oauth.refresh_access_token,
         )
         self._marketstate = AsyncMarketstate(self._http)
         self._profile = AsyncProfile(self._http)
