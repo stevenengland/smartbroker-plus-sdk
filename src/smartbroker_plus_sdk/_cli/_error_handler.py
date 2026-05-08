@@ -56,6 +56,10 @@ _LABELS: dict[type, str] = {
 _REFRESH_EXPIRED_MESSAGE = (
     "Your session has expired. Run 'sbplus auth login' to sign in again."
 )
+_TWO_FACTOR_FAILED_MESSAGE = (
+    "Your 2FA approval is no longer valid."
+    " Run 'sbplus auth 2fa create' to start a fresh approval."
+)
 _NON_INTERACTIVE_TWO_FACTOR_MESSAGE = (
     "2FA auth failed. Run 'sbplus auth 2fa create' to get a new token."
 )
@@ -81,6 +85,8 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
     label = _label_for(exc)
     if isinstance(exc, RefreshTokenExpiredError):
         message = _REFRESH_EXPIRED_MESSAGE
+    elif isinstance(exc, TwoFactorAuthFailedError):
+        message = _TWO_FACTOR_FAILED_MESSAGE
     else:
         message = str(exc) or repr(exc)
     _err.print(f"\n[bold red]{label}:[/bold red] {message}")

@@ -23,11 +23,74 @@ from smartbroker_plus_sdk._exceptions import (
     TwoFactorAuthFailedError,
     TwoFactorError,
 )
-from smartbroker_plus_sdk._models._auth import ApprovalRequiredError, TokenStatus
+from smartbroker_plus_sdk._models._auth import ApprovalRequiredError, Token, TokenStatus
 
 _SAFETY_MARGIN = 300.0
 _DEFAULT_POLL_INTERVAL = 2.0
 _DEFAULT_TIMEOUT = 300.0
+
+_USE_CACHED = "use_cached"
+_REFRESH = "refresh"
+_MINT = "mint"
+
+
+def _decide_two_factor_action(cached: Optional[CachedToken], now: float) -> str:
+    """Pure decision: which branch ``get()`` should take.
+
+    Returns one of ``_USE_CACHED``, ``_REFRESH``, ``_MINT``.
+    """
+    two_factor = cached.two_factor if cached else None
+    if two_factor is None or two_factor.status != TokenStatus.APPROVED.value:
+        return _MINT
+    if (two_factor.exp - now) > _SAFETY_MARGIN:
+        return _USE_CACHED
+    return _REFRESH
+
+
+def token_to_cached(
+    token: Token,
+    *,
+    status_override: Optional[str] = None,
+) -> CachedTwoFactorToken:
+    """Build a ``CachedTwoFactorToken`` from a service ``Token``.
+
+    Args:
+        token: Token returned by the 2FA service.
+        status_override: Force a specific status string (e.g. when the
+            caller has just observed an APPROVED transition). When
+            ``None`` the token's own status is used, defaulting to
+            ``APPROVED`` if absent.
+
+    Returns:
+        A frozen value object suitable for nesting on ``CachedToken``.
+    """
+    if status_override is None:
+        status = token.status.value if token.status else TokenStatus.APPROVED.value
+    else:
+        status = status_override
+    token_id = "" if token.id is None else str(token.id)
+    return CachedTwoFactorToken(
+        id=token_id,
+        status=status,
+        iat=token.iat,
+        exp=token.exp,
+    )
+
+
+def persist_two_factor_into_cache(
+    cache: TokenCache,
+    cache_key: str,
+    cached: Optional[CachedToken],
+    two_factor: CachedTwoFactorToken,
+) -> None:
+    """Save ``two_factor`` nested on the bearer entry under ``cache_key``.
+
+    Does nothing when there is no cached bearer to attach to — the 2FA
+    token is meaningless without an associated session.
+    """
+    if cached is None:
+        return
+    cache.save(cache_key, dataclasses.replace(cached, two_factor=two_factor))
 
 
 class TwoFactorTokenSource:
@@ -75,14 +138,13 @@ class TwoFactorTokenSource:
             TwoFactorError: On approval timeout or rejection during a fresh mint.
         """
         cached = self._cache.load(self._cache_key)
-        two_factor = cached.two_factor if cached else None
-
-        if two_factor is not None and two_factor.status == TokenStatus.APPROVED.value:
-            remaining = two_factor.exp - time.time()
-            if remaining > _SAFETY_MARGIN:
-                return two_factor.id
-            return self._refresh(bearer_token, cached, two_factor)
-
+        decision = _decide_two_factor_action(cached, time.time())
+        if decision == _USE_CACHED:
+            assert cached is not None and cached.two_factor is not None
+            return cached.two_factor.id
+        if decision == _REFRESH:
+            assert cached is not None and cached.two_factor is not None
+            return self._refresh(bearer_token, cached, cached.two_factor)
         return self._mint(bearer_token, cached)
 
     def _refresh(
@@ -97,23 +159,11 @@ class TwoFactorTokenSource:
             return self._mint(bearer_token, cached)
         except AuthenticationError as exc:
             raise TwoFactorAuthFailedError("2FA refresh rejected (401)") from exc
-        new_id = new_token.id
-        if new_id is None:
+        new_cached = token_to_cached(new_token)
+        if not new_cached.id:
             return self._mint(bearer_token, cached)
-        self._persist(
-            cached,
-            CachedTwoFactorToken(
-                id=new_id,
-                status=(
-                    new_token.status.value
-                    if new_token.status
-                    else TokenStatus.APPROVED.value
-                ),
-                iat=new_token.iat,
-                exp=new_token.exp,
-            ),
-        )
-        return new_id
+        persist_two_factor_into_cache(self._cache, self._cache_key, cached, new_cached)
+        return new_cached.id
 
     def _mint(self, bearer_token: str, cached: Optional[CachedToken]) -> str:
         validate_poll_args(self._poll_interval, self._timeout)
@@ -132,28 +182,13 @@ class TwoFactorTokenSource:
                     self._client.get_token_status(action.token_id, bearer_token)
                 )
         if token.id is not None:
-            self._persist(
+            persist_two_factor_into_cache(
+                self._cache,
+                self._cache_key,
                 cached,
-                CachedTwoFactorToken(
-                    id=action.token_id,
-                    status=TokenStatus.APPROVED.value,
-                    iat=token.iat,
-                    exp=token.exp,
-                ),
+                token_to_cached(token, status_override=TokenStatus.APPROVED.value),
             )
         return action.token_id
-
-    def _persist(
-        self,
-        cached: Optional[CachedToken],
-        updated_two_factor: CachedTwoFactorToken,
-    ) -> None:
-        if cached is None:
-            return
-        self._cache.save(
-            self._cache_key,
-            dataclasses.replace(cached, two_factor=updated_two_factor),
-        )
 
 
 class AsyncTwoFactorTokenSource:
@@ -199,14 +234,13 @@ class AsyncTwoFactorTokenSource:
             TwoFactorError: On approval timeout or rejection during a fresh mint.
         """
         cached = self._cache.load(self._cache_key)
-        two_factor = cached.two_factor if cached else None
-
-        if two_factor is not None and two_factor.status == TokenStatus.APPROVED.value:
-            remaining = two_factor.exp - time.time()
-            if remaining > _SAFETY_MARGIN:
-                return two_factor.id
-            return await self._refresh(bearer_token, cached, two_factor)
-
+        decision = _decide_two_factor_action(cached, time.time())
+        if decision == _USE_CACHED:
+            assert cached is not None and cached.two_factor is not None
+            return cached.two_factor.id
+        if decision == _REFRESH:
+            assert cached is not None and cached.two_factor is not None
+            return await self._refresh(bearer_token, cached, cached.two_factor)
         return await self._mint(bearer_token, cached)
 
     async def _refresh(
@@ -221,23 +255,11 @@ class AsyncTwoFactorTokenSource:
             return await self._mint(bearer_token, cached)
         except AuthenticationError as exc:
             raise TwoFactorAuthFailedError("2FA refresh rejected (401)") from exc
-        new_id = new_token.id
-        if new_id is None:
+        new_cached = token_to_cached(new_token)
+        if not new_cached.id:
             return await self._mint(bearer_token, cached)
-        self._persist(
-            cached,
-            CachedTwoFactorToken(
-                id=new_id,
-                status=(
-                    new_token.status.value
-                    if new_token.status
-                    else TokenStatus.APPROVED.value
-                ),
-                iat=new_token.iat,
-                exp=new_token.exp,
-            ),
-        )
-        return new_id
+        persist_two_factor_into_cache(self._cache, self._cache_key, cached, new_cached)
+        return new_cached.id
 
     async def _mint(self, bearer_token: str, cached: Optional[CachedToken]) -> str:
         validate_poll_args(self._poll_interval, self._timeout)
@@ -256,25 +278,10 @@ class AsyncTwoFactorTokenSource:
                     await self._client.get_token_status(action.token_id, bearer_token)
                 )
         if token.id is not None:
-            self._persist(
+            persist_two_factor_into_cache(
+                self._cache,
+                self._cache_key,
                 cached,
-                CachedTwoFactorToken(
-                    id=action.token_id,
-                    status=TokenStatus.APPROVED.value,
-                    iat=token.iat,
-                    exp=token.exp,
-                ),
+                token_to_cached(token, status_override=TokenStatus.APPROVED.value),
             )
         return action.token_id
-
-    def _persist(
-        self,
-        cached: Optional[CachedToken],
-        updated_two_factor: CachedTwoFactorToken,
-    ) -> None:
-        if cached is None:
-            return
-        self._cache.save(
-            self._cache_key,
-            dataclasses.replace(cached, two_factor=updated_two_factor),
-        )

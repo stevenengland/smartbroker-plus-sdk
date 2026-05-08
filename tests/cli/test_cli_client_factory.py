@@ -285,3 +285,54 @@ class TestMakeClientTokenUrl:
         client = client_factory_mod.make_client(_make_ctx())
 
         assert client._oauth._token_url == _SENTINEL_ENDPOINTS.token_url
+
+
+class TestMakeClientWiresTwoFactorSource:
+    """US1: a long-running CLI session reuses a single 2FA approval.
+
+    `make_client` must install a cache-first ``TwoFactorTokenSource`` on
+    the guarded HTTP transport so that subsequent guarded calls consult
+    the cache instead of minting a fresh 2FA token per request.
+    """
+
+    def _seed_cache_with_two_factor(
+        self,
+        tmp_path: Path,
+        token_id: str,
+    ) -> FileTokenCache:
+        from smartbroker_plus_sdk._auth._token_cache._cached_token import (
+            CachedTwoFactorToken,
+        )
+
+        cache = FileTokenCache(tmp_path)
+        cache.save(
+            f"{_BASE}|{_CLIENT_ID}",
+            CachedToken(
+                access_token="acc",
+                refresh_token="ref",
+                expires_at=time.time() + 3600,
+                two_factor=CachedTwoFactorToken(
+                    id=token_id,
+                    status="APPROVED",
+                    iat=int(time.time()),
+                    exp=int(time.time()) + 3600,
+                ),
+            ),
+        )
+        when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
+            _SENTINEL_ENDPOINTS,
+        )
+        when(client_factory_mod).resolve_account(...).thenReturn(_make_account())
+        when(client_factory_mod).build_file_cache(...).thenReturn(cache)
+        return cache
+
+    def test_make_client_installs_cache_first_two_factor_source(
+        self, tmp_path: Path
+    ) -> None:
+        self._seed_cache_with_two_factor(tmp_path, "cached-2fa-id")
+
+        client = client_factory_mod.make_client(_make_ctx())
+
+        source = client._http_guard._two_factor_source
+        assert source is not None
+        assert source("any-bearer") == "cached-2fa-id"

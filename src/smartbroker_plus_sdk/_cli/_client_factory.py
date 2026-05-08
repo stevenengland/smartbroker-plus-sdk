@@ -8,6 +8,7 @@ import httpx
 import typer
 
 from smartbroker_plus_sdk import CachedToken
+from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSource
 from smartbroker_plus_sdk._cli._account_resolver import (
     ResolvedAccount,
     build_file_cache,
@@ -124,6 +125,8 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
         refresh_token=cached.refresh_token,
         expires_in=max(remaining, 0),
     )
+    two_factor_source = TwoFactorTokenSource(client._two_factor, cache, key)
+    client.set_two_factor_source(two_factor_source.get)
     _active_session.set((client, ctx, account))
     return client
 

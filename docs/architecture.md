@@ -38,10 +38,14 @@ notice — do not import from tests outside their own module, examples, or docs.
 - **Sync/async parity:** every resource ships in both flavors
   (`SmartbrokerClient` ↔ `AsyncSmartbrokerClient`).
   Changing one without the other is a regression.
-- **Cache-first 2FA wire-up:** guarded resource methods call `TwoFactorTokenSource.get()`
-  (or the async variant) as a source callback passed to `cascade_two_factor_request`. The
-  source returns a cached token when it is `APPROVED` and within the 5-minute safety
-  margin; otherwise it refreshes via `PATCH` or mints a new token.
+- **Cache-first 2FA wire-up:** the CLI factory installs `TwoFactorTokenSource.get` (or
+  the async variant) on `TwoFactorGuardedHttpTransport` via
+  `SmartbrokerClient.set_two_factor_source`; the guarded transport calls this source
+  per request when building headers. The source returns a cached token when it is
+  `APPROVED` and within the 5-minute safety margin; otherwise it refreshes via
+  `PATCH` or mints a new token. SDK consumers who want the same behaviour call
+  `set_two_factor_source` themselves; without it, the guarded transport falls back to
+  per-request minting via `TwoFactorClient.acquire_approved_token`.
 - **Curated sub-namespaces:** `trading/`, `market/`, `account/` are public type-only slices
   re-exporting models/enums/filters by domain. Resource classes stay internal.
 - **Re-export idiom:** `from ._x._y import Z as Z` in `__init__.py` and sub-namespace

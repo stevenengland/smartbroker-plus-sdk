@@ -26,6 +26,8 @@ from smartbroker_plus_sdk._transport._logging_transport_async import (
 )
 from smartbroker_plus_sdk._transport._two_factor_guard import (
     AsyncTwoFactorGuardedHttpTransport,
+    AsyncTwoFactorSource,
+    SyncTwoFactorSource,
     TwoFactorGuardedHttpTransport,
 )
 from smartbroker_plus_sdk._resources._account_transactions import (
@@ -287,6 +289,20 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
             expires_in=expires_in,
         )
 
+    def set_two_factor_source(self, source: SyncTwoFactorSource) -> None:
+        """Install a cache-first 2FA token source on the guarded transport.
+
+        When set, every guarded request invokes ``source(bearer)`` to
+        obtain a 2FA token id instead of minting a fresh one per call.
+        This is the seam that lets a long-running session reuse a single
+        approval across many guarded API calls.
+
+        Args:
+            source: Callable taking the current bearer token and returning
+                an approved 2FA token id.
+        """
+        self._http_guard._two_factor_source = source
+
 
 class _AsyncClientResourcesMixin:  # noqa: WPS214
     """Groups all async resource accessor properties for the async client."""
@@ -511,3 +527,15 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             refresh_token=refresh_token,
             expires_in=expires_in,
         )
+
+    def set_two_factor_source(self, source: AsyncTwoFactorSource) -> None:
+        """Install an async cache-first 2FA token source on the guarded transport.
+
+        Async counterpart to
+        :meth:`SmartbrokerClient.set_two_factor_source`.
+
+        Args:
+            source: Async callable taking the current bearer token and
+                returning an approved 2FA token id.
+        """
+        self._http_guard._two_factor_source = source

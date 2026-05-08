@@ -13,6 +13,15 @@ from smartbroker_plus_sdk._auth._token_cache._cached_token import (
     CachedToken,
     CachedTwoFactorToken,
 )
+from smartbroker_plus_sdk._auth._two_factor_poll import (
+    Return,
+    Sleep,
+    poll_flow,
+)
+from smartbroker_plus_sdk._auth._two_factor_token_source import (
+    persist_two_factor_into_cache,
+    token_to_cached,
+)
 from smartbroker_plus_sdk._cli._account_resolver import (
     build_file_cache,
     cache_key_for,
@@ -102,8 +111,8 @@ def create(
     if isinstance(minted, ApprovalRequiredError):
         raise TwoFactorError("Device-bound token requires approval")
 
-    cached_two_factor = _to_cached(minted)
-    _persist_two_factor(cli_ctx, bearer, cached_two_factor)
+    cached_two_factor = token_to_cached(minted)
+    _persist(cli_ctx, bearer, cached_two_factor)
 
     _console.print(f"id: {cached_two_factor.id}")
     _console.print(f"status: {cached_two_factor.status}")
@@ -111,22 +120,10 @@ def create(
     if wait is None:
         return
 
-    final_status = _poll_for_approval(
-        client,
-        cached_two_factor.id,
-        bearer_token,
-        float(wait),
-    )
-    final_cached = CachedTwoFactorToken(
-        id=cached_two_factor.id,
-        status=final_status.value,
-        iat=cached_two_factor.iat,
-        exp=cached_two_factor.exp,
-    )
-    _persist_two_factor(cli_ctx, bearer, final_cached)
+    _poll_for_approval(client, minted, bearer_token, float(wait))
+    final_cached = token_to_cached(minted, status_override=TokenStatus.APPROVED.value)
+    _persist(cli_ctx, bearer, final_cached)
     _console.print(f"status: {final_cached.status}")
-    if final_status != TokenStatus.APPROVED:
-        raise typer.Exit(1)
 
 
 @two_fa_app.command(name="status")
@@ -204,18 +201,9 @@ def refresh(ctx: typer.Context) -> None:
             )
         raise typer.Exit(1)
 
-    cached_two_factor = _to_cached(new_token)
-    _persist_two_factor(cli_ctx, bearer, cached_two_factor)
+    cached_two_factor = token_to_cached(new_token)
+    _persist(cli_ctx, bearer, cached_two_factor)
     _console.print(f"Refreshed. New expiry: {cached_two_factor.exp}")
-
-
-def _to_cached(token: Token) -> CachedTwoFactorToken:
-    return CachedTwoFactorToken(
-        id=str(token.id),
-        status=token.status.value if token.status else "",
-        iat=token.iat,
-        exp=token.exp,
-    )
 
 
 def _load_cached_bearer(cli_ctx: CliContext) -> Optional[CachedToken]:
@@ -226,7 +214,7 @@ def _load_cached_bearer(cli_ctx: CliContext) -> Optional[CachedToken]:
     return cache.load(cache_key_for(account))
 
 
-def _persist_two_factor(
+def _persist(
     cli_ctx: CliContext,
     bearer: CachedToken,
     two_factor: CachedTwoFactorToken,
@@ -235,29 +223,28 @@ def _persist_two_factor(
     if account is None:
         return
     cache = build_file_cache(cli_ctx)
-    updated = CachedToken(
-        access_token=bearer.access_token,
-        refresh_token=bearer.refresh_token,
-        expires_at=bearer.expires_at,
-        refresh_expires_at=bearer.refresh_expires_at,
-        client_secret=bearer.client_secret,
-        two_factor=two_factor,
-    )
-    cache.save(cache_key_for(account), updated)
+    persist_two_factor_into_cache(cache, cache_key_for(account), bearer, two_factor)
 
 
 def _poll_for_approval(
     client: SmartbrokerClient,
-    token_id: str,
+    token: Token,
     bearer_token: str,
     timeout: float,
-) -> TokenStatus:
-    deadline = time.monotonic() + timeout
-    while True:
-        status = client._two_factor.get_token_status(token_id, bearer_token)
-        if status == TokenStatus.APPROVED:
-            return status
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            return status
-        time.sleep(min(_POLL_INTERVAL, remaining))
+) -> None:
+    """Drive ``poll_flow`` to APPROVED, sharing semantics with the source.
+
+    Raises:
+        TwoFactorError: On approval timeout or terminal status.
+        TwoFactorTokenExpiredError: When the token's own expiry is hit.
+    """
+    gen = poll_flow(token, _POLL_INTERVAL, timeout)
+    action = next(gen)
+    while not isinstance(action, Return):
+        if isinstance(action, Sleep):
+            time.sleep(action.delay)
+            action = gen.send(None)
+        else:
+            action = gen.send(
+                client._two_factor.get_token_status(action.token_id, bearer_token)
+            )

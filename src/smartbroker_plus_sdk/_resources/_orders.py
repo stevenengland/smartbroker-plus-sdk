@@ -3,12 +3,8 @@
 import logging
 from collections.abc import AsyncIterator, Awaitable, Iterator
 from dataclasses import replace
-from typing import Callable, Optional, TypeVar
+from typing import Callable, Optional
 
-from smartbroker_plus_sdk._error_mapping import (
-    async_cascade_two_factor_request,
-    cascade_two_factor_request,
-)
 from smartbroker_plus_sdk._models._orders import (
     CalculatedOrder,
     CalculatedRealtimeOrder,
@@ -21,6 +17,10 @@ from smartbroker_plus_sdk._models._orders import (
 )
 from smartbroker_plus_sdk._models._common import OrderDirectionFilter, OrderStateScope
 from smartbroker_plus_sdk._models._paging import Paging
+from smartbroker_plus_sdk._resources._guarded_resource import (
+    AsyncGuardedResourceMixin,
+    GuardedResourceMixin,
+)
 from smartbroker_plus_sdk._resources._orders_requests import (
     OrderListFilters,
     build_calculate_realtime_request,
@@ -44,10 +44,8 @@ logger = logging.getLogger(__name__)
 
 _AsyncRefresher = Callable[[], Awaitable[object]]
 
-_GuardedResult = TypeVar("_GuardedResult")
 
-
-class Orders:
+class Orders(GuardedResourceMixin):
     """Sync resource for the Orders API endpoints."""
 
     def __init__(
@@ -57,10 +55,8 @@ class Orders:
         bearer_is_stale: Optional[Callable[[], bool]] = None,
         bearer_refresher: Optional[Callable[[], object]] = None,
     ) -> None:
+        super().__init__(http_guard, bearer_is_stale, bearer_refresher)
         self._http = http
-        self._http_guard = http_guard
-        self._bearer_is_stale = bearer_is_stale
-        self._bearer_refresher = bearer_refresher
 
     def list(
         self,
@@ -312,15 +308,8 @@ class Orders:
         req = build_cancel_request(portfolio_id, order_number)
         self._guarded(lambda: self._http_guard.request_void(req.method, req.path))
 
-    def _guarded(self, attempt: Callable[[], _GuardedResult]) -> _GuardedResult:
-        if self._bearer_is_stale is not None and self._bearer_refresher is not None:
-            return cascade_two_factor_request(
-                attempt, self._bearer_is_stale, self._bearer_refresher
-            )
-        return attempt()
 
-
-class AsyncOrders:
+class AsyncOrders(AsyncGuardedResourceMixin):
     """Async resource for the Orders API endpoints."""
 
     def __init__(
@@ -330,10 +319,8 @@ class AsyncOrders:
         bearer_is_stale: Optional[Callable[[], bool]] = None,
         bearer_refresher: Optional[_AsyncRefresher] = None,
     ) -> None:
+        super().__init__(http_guard, bearer_is_stale, bearer_refresher)
         self._http = http
-        self._http_guard = http_guard
-        self._bearer_is_stale = bearer_is_stale
-        self._bearer_refresher = bearer_refresher
 
     async def list(
         self,
@@ -587,12 +574,3 @@ class AsyncOrders:
         logger.debug("Cancelling order %s in portfolio %s", order_number, portfolio_id)
         req = build_cancel_request(portfolio_id, order_number)
         await self._guarded(lambda: self._http_guard.request_void(req.method, req.path))
-
-    async def _guarded(
-        self, attempt: Callable[[], Awaitable[_GuardedResult]]
-    ) -> _GuardedResult:
-        if self._bearer_is_stale is not None and self._bearer_refresher is not None:
-            return await async_cascade_two_factor_request(
-                attempt, self._bearer_is_stale, self._bearer_refresher
-            )
-        return await attempt()

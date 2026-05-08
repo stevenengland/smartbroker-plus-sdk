@@ -8,11 +8,9 @@ import typer
 from smartbroker_plus_sdk._cli._account_transactions_cmd import account_transactions_app
 from smartbroker_plus_sdk._cli._auth_cmd import auth_app
 from smartbroker_plus_sdk._cli._auth_two_factor_cmd import two_fa_app
-
-auth_app.add_typer(two_fa_app, name="2fa")
-from smartbroker_plus_sdk._cli._environments import Environment
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._cost_report_cmd import cost_report_app
+from smartbroker_plus_sdk._cli._environments import Environment
 from smartbroker_plus_sdk._cli._health_cmd import health_app
 from smartbroker_plus_sdk._cli._logging_setup import configure_cli_logging
 from smartbroker_plus_sdk._cli._marketstate_cmd import marketstate_app
@@ -20,10 +18,12 @@ from smartbroker_plus_sdk._cli._modifications_cmd import modifications_app
 from smartbroker_plus_sdk._cli._orders_cmd import orders_app
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk._cli._portfolios_cmd import portfolios_app
-from smartbroker_plus_sdk._cli._profile_cmd import profile_app
 from smartbroker_plus_sdk._cli._positions_cmd import positions_app
+from smartbroker_plus_sdk._cli._profile_cmd import profile_app
 from smartbroker_plus_sdk._cli._tradeability_cmd import tradeability_app
 from smartbroker_plus_sdk._cli._transactions_cmd import transactions_app
+
+auth_app.add_typer(two_fa_app, name="2fa")
 
 
 def _validate_environment_option(

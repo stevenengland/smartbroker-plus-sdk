@@ -6,6 +6,7 @@ from typing import Any
 
 from mockito import mock, when
 
+import smartbroker_plus_sdk._auth._two_factor_poll as two_fa_poll_mod
 import smartbroker_plus_sdk._cli._auth_two_factor_cmd as two_fa_cmd_mod
 from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
 from smartbroker_plus_sdk._auth._active_account._active_account_store import (
@@ -49,6 +50,20 @@ def _pending_token() -> Token:
         status=TokenStatus.PENDING,
         iat=1_727_798_768,
         exp=1_727_800_568,
+    )
+
+
+def _pending_token_future() -> Token:
+    """``--wait`` polling drives ``poll_flow``, which checks ``token.exp``;
+    use a future ``exp`` so the test exercises the approval path rather
+    than the wall-clock-expiry guard.
+    """
+    now = int(time.time())
+    return Token(
+        id=_TOKEN_ID,
+        status=TokenStatus.PENDING,
+        iat=now,
+        exp=now + 1800,
     )
 
 
@@ -125,7 +140,7 @@ class TestCreateWaitFlag:
     ) -> None:
         _setup_cache(tmp_path)
         stub_two_factor = mock()
-        when(stub_two_factor).create_token("bearer").thenReturn(_pending_token())
+        when(stub_two_factor).create_token("bearer").thenReturn(_pending_token_future())
         when(stub_two_factor).get_token_status(_TOKEN_ID, "bearer").thenReturn(
             TokenStatus.PENDING
         ).thenReturn(TokenStatus.PENDING).thenReturn(TokenStatus.APPROVED)
@@ -152,7 +167,7 @@ class TestCreateWaitFlag:
     ) -> None:
         _setup_cache(tmp_path)
         stub_two_factor = mock()
-        when(stub_two_factor).create_token("bearer").thenReturn(_pending_token())
+        when(stub_two_factor).create_token("bearer").thenReturn(_pending_token_future())
         when(stub_two_factor).get_token_status(_TOKEN_ID, "bearer").thenReturn(
             TokenStatus.PENDING
         )
@@ -166,7 +181,7 @@ class TestCreateWaitFlag:
         def fake_sleep(seconds: float) -> None:
             clock[0] += seconds
 
-        when(two_fa_cmd_mod.time).monotonic().thenAnswer(fake_monotonic)
+        when(two_fa_poll_mod.time).monotonic().thenAnswer(fake_monotonic)
         when(two_fa_cmd_mod.time).sleep(...).thenAnswer(fake_sleep)
 
         result = runner.invoke(

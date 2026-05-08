@@ -2,12 +2,8 @@
 
 import logging
 from collections.abc import Awaitable
-from typing import Callable, Optional, TypeVar
+from typing import Callable, Optional
 
-from smartbroker_plus_sdk._error_mapping import (
-    async_cascade_two_factor_request,
-    cascade_two_factor_request,
-)
 from smartbroker_plus_sdk._models._modifications import (
     CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
@@ -16,6 +12,10 @@ from smartbroker_plus_sdk._models._modifications import (
     ModificationRequest,
 )
 from smartbroker_plus_sdk._models._orders import Order
+from smartbroker_plus_sdk._resources._guarded_resource import (
+    AsyncGuardedResourceMixin,
+    GuardedResourceMixin,
+)
 from smartbroker_plus_sdk._resources._order_modifications_requests import (
     build_calculate_modification_request,
     build_get_modification_history_request,
@@ -35,10 +35,8 @@ logger = logging.getLogger(__name__)
 
 _AsyncRefresher = Callable[[], Awaitable[object]]
 
-_GuardedResult = TypeVar("_GuardedResult")
 
-
-class OrderModifications:
+class OrderModifications(GuardedResourceMixin):
     """Sync resource for the Order Modifications API endpoints."""
 
     def __init__(
@@ -48,10 +46,8 @@ class OrderModifications:
         bearer_is_stale: Optional[Callable[[], bool]] = None,
         bearer_refresher: Optional[Callable[[], object]] = None,
     ) -> None:
+        super().__init__(http_guard, bearer_is_stale, bearer_refresher)
         self._http = http
-        self._http_guard = http_guard
-        self._bearer_is_stale = bearer_is_stale
-        self._bearer_refresher = bearer_refresher
 
     def get_modification_properties(
         self,
@@ -159,15 +155,8 @@ class OrderModifications:
             req.method, req.path, response_model=ModificationHistory
         )
 
-    def _guarded(self, attempt: Callable[[], _GuardedResult]) -> _GuardedResult:
-        if self._bearer_is_stale is not None and self._bearer_refresher is not None:
-            return cascade_two_factor_request(
-                attempt, self._bearer_is_stale, self._bearer_refresher
-            )
-        return attempt()
 
-
-class AsyncOrderModifications:
+class AsyncOrderModifications(AsyncGuardedResourceMixin):
     """Async resource for the Order Modifications API endpoints."""
 
     def __init__(
@@ -177,10 +166,8 @@ class AsyncOrderModifications:
         bearer_is_stale: Optional[Callable[[], bool]] = None,
         bearer_refresher: Optional[_AsyncRefresher] = None,
     ) -> None:
+        super().__init__(http_guard, bearer_is_stale, bearer_refresher)
         self._http = http
-        self._http_guard = http_guard
-        self._bearer_is_stale = bearer_is_stale
-        self._bearer_refresher = bearer_refresher
 
     async def get_modification_properties(
         self,
@@ -287,12 +274,3 @@ class AsyncOrderModifications:
         return await self._http.request(
             req.method, req.path, response_model=ModificationHistory
         )
-
-    async def _guarded(
-        self, attempt: Callable[[], Awaitable[_GuardedResult]]
-    ) -> _GuardedResult:
-        if self._bearer_is_stale is not None and self._bearer_refresher is not None:
-            return await async_cascade_two_factor_request(
-                attempt, self._bearer_is_stale, self._bearer_refresher
-            )
-        return await attempt()

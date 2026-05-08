@@ -25,6 +25,25 @@ logger = logging.getLogger(__name__)
 _VERIFIER_BYTE_LENGTH = 32
 _BEARER_SAFETY_MARGIN_SECS = 60
 
+
+def is_bearer_stale(token_expires_at: Optional[float]) -> bool:
+    """Whether the bearer is within (or past) the 60-second safety margin.
+
+    Pure time arithmetic — no I/O, no async — so the same helper backs
+    both ``OAuthClient.bearer_is_stale`` and its async counterpart.
+
+    Args:
+        token_expires_at: Monotonic deadline at which the token expires,
+            or ``None`` if no token is held.
+
+    Returns:
+        ``True`` when the token is missing or within the safety margin.
+    """
+    if token_expires_at is None:
+        return True
+    return time.monotonic() >= token_expires_at - _BEARER_SAFETY_MARGIN_SECS
+
+
 _KEY_GRANT_TYPE = "grant_type"
 _KEY_CLIENT_ID = "client_id"
 _KEY_CLIENT_SECRET = "client_secret"
@@ -204,9 +223,7 @@ class OAuthClient:
 
     def bearer_is_stale(self) -> bool:
         """Whether the bearer is within (or past) the 60-second safety margin."""
-        if self._token_expires_at is None:
-            return True
-        return time.monotonic() >= self._token_expires_at - _BEARER_SAFETY_MARGIN_SECS
+        return is_bearer_stale(self._token_expires_at)
 
     def get_valid_access_token(self) -> str:
         """Return a valid access token, refreshing automatically if expired.
@@ -388,9 +405,7 @@ class AsyncOAuthClient:
 
     def bearer_is_stale(self) -> bool:
         """Whether the bearer is within (or past) the 60-second safety margin."""
-        if self._token_expires_at is None:
-            return True
-        return time.monotonic() >= self._token_expires_at - _BEARER_SAFETY_MARGIN_SECS
+        return is_bearer_stale(self._token_expires_at)
 
     async def get_valid_access_token(self) -> str:
         """Return a valid access token, refreshing automatically if expired.

@@ -10,6 +10,8 @@ from smartbroker_plus_sdk._transport._http_transport import (
 )
 from smartbroker_plus_sdk._transport._two_factor_guard import (
     AsyncTwoFactorGuardedHttpTransport,
+    AsyncTwoFactorGuardOptions,
+    TwoFactorGuardOptions,
     TwoFactorGuardedHttpTransport,
     _TWO_FA_TOKEN_HEADER,
 )
@@ -43,9 +45,11 @@ class TestTwoFactorGuardWithSource:
             http=http,
             two_factor=two_fa,
             bearer_source=lambda: _BEARER,
-            poll_interval=_POLL,
-            timeout=_TIMEOUT,
-            two_factor_source=my_source,
+            options=TwoFactorGuardOptions(
+                poll_interval=_POLL,
+                timeout=_TIMEOUT,
+                two_factor_source=my_source,
+            ),
         )
         guard.request("POST", _PATH, response_model=SampleModel)
 
@@ -74,8 +78,7 @@ class TestTwoFactorGuardWithSource:
             http=http,
             two_factor=two_fa,
             bearer_source=lambda: _BEARER,
-            poll_interval=_POLL,
-            timeout=_TIMEOUT,
+            options=TwoFactorGuardOptions(poll_interval=_POLL, timeout=_TIMEOUT),
         )
         guard.request("POST", _PATH, response_model=SampleModel)
 
@@ -110,9 +113,11 @@ class TestAsyncTwoFactorGuardWithSource:
             http=http,
             two_factor=two_fa,
             bearer_source=_async_bearer,
-            poll_interval=_POLL,
-            timeout=_TIMEOUT,
-            two_factor_source=my_source,
+            options=AsyncTwoFactorGuardOptions(
+                poll_interval=_POLL,
+                timeout=_TIMEOUT,
+                two_factor_source=my_source,
+            ),
         )
         await guard.request("POST", _PATH, response_model=SampleModel)
 
@@ -142,8 +147,7 @@ class TestAsyncTwoFactorGuardWithSource:
             http=http,
             two_factor=two_fa,
             bearer_source=_async_bearer,
-            poll_interval=_POLL,
-            timeout=_TIMEOUT,
+            options=AsyncTwoFactorGuardOptions(poll_interval=_POLL, timeout=_TIMEOUT),
         )
         await guard.request("POST", _PATH, response_model=SampleModel)
 

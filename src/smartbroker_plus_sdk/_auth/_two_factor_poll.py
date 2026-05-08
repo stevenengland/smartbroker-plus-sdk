@@ -3,7 +3,7 @@
 All functions are pure: no I/O, no httpx, no side effects.
 """
 
-import time
+import time as time
 from dataclasses import dataclass
 from typing import Generator, Optional, Union
 

@@ -11,6 +11,7 @@ can rotate between calls.
 """
 
 from collections.abc import Awaitable
+from dataclasses import dataclass
 from typing import Callable, Optional
 
 from smartbroker_plus_sdk._auth._two_factor_provider import (
@@ -26,7 +27,40 @@ from smartbroker_plus_sdk._transport._response import ModelT, QueryParams
 _DEFAULT_POLL_INTERVAL = 2.0
 _DEFAULT_TIMEOUT = 300.0
 _TWO_FA_TOKEN_HEADER = "X-2FA-TOKEN"
-_AsyncSourceCallback = Callable[[str], Awaitable[str]]
+SyncTwoFactorSource = Callable[[str], str]
+AsyncTwoFactorSource = Callable[[str], Awaitable[str]]
+
+
+@dataclass(frozen=True)
+class TwoFactorGuardOptions:
+    """Tuning knobs for ``TwoFactorGuardedHttpTransport``.
+
+    Bundling the optional knobs into a single value object keeps the
+    transport's ``__init__`` signature small (so the guard does not
+    accumulate ``noqa: WPS211`` suppressions every time a new optional
+    seam is added) and makes the related controls easy to pass around
+    as one unit.
+
+    Args:
+        poll_interval: Seconds between 2FA status polls when the guard
+            mints a token via ``acquire_approved_token``.
+        timeout: Maximum seconds to wait for 2FA approval on mint.
+        two_factor_source: Optional callback ``(bearer) -> token_id``;
+            when supplied, replaces per-request token creation.
+    """
+
+    poll_interval: float = _DEFAULT_POLL_INTERVAL
+    timeout: float = _DEFAULT_TIMEOUT
+    two_factor_source: Optional[SyncTwoFactorSource] = None
+
+
+@dataclass(frozen=True)
+class AsyncTwoFactorGuardOptions:
+    """Async counterpart to :class:`TwoFactorGuardOptions`."""
+
+    poll_interval: float = _DEFAULT_POLL_INTERVAL
+    timeout: float = _DEFAULT_TIMEOUT
+    two_factor_source: Optional[AsyncTwoFactorSource] = None
 
 
 class TwoFactorGuardedHttpTransport:
@@ -36,28 +70,25 @@ class TwoFactorGuardedHttpTransport:
         http: Underlying transport used to perform the actual HTTP request.
         two_factor: Provider that creates and polls for an approved 2FA token.
         bearer_source: Callable returning the current OAuth2 access token.
-        poll_interval: Seconds between 2FA status polls.
-        timeout: Maximum seconds to wait for 2FA approval.
-        two_factor_source: Optional callback ``(bearer) -> token_id``; when
-            supplied, replaces per-request token creation.
+        options: Optional tuning knobs (poll interval, timeout, source
+            callback). Defaults to ``TwoFactorGuardOptions()``.
     """
 
-    def __init__(  # noqa: WPS211
+    def __init__(
         self,
         http: HttpTransport,
         two_factor: TwoFactorProvider,
         bearer_source: Callable[[], str],
         *,
-        poll_interval: float = _DEFAULT_POLL_INTERVAL,
-        timeout: float = _DEFAULT_TIMEOUT,
-        two_factor_source: Optional[Callable[[str], str]] = None,
+        options: Optional[TwoFactorGuardOptions] = None,
     ) -> None:
+        opts = options or TwoFactorGuardOptions()
         self._http = http
         self._two_factor = two_factor
         self._bearer_source = bearer_source
-        self._poll_interval = poll_interval
-        self._timeout = timeout
-        self._two_factor_source: Optional[Callable[[str], str]] = two_factor_source
+        self._poll_interval = opts.poll_interval
+        self._timeout = opts.timeout
+        self._two_factor_source: Optional[SyncTwoFactorSource] = opts.two_factor_source
 
     def request(  # noqa: WPS211
         self,
@@ -130,28 +161,25 @@ class AsyncTwoFactorGuardedHttpTransport:
         http: Underlying async transport used to perform the actual HTTP request.
         two_factor: Async provider that creates and polls for an approved 2FA token.
         bearer_source: Async callable returning the current OAuth2 access token.
-        poll_interval: Seconds between 2FA status polls.
-        timeout: Maximum seconds to wait for 2FA approval.
-        two_factor_source: Optional async callback ``(bearer) -> token_id``; when
-            supplied, replaces per-request token creation.
+        options: Optional tuning knobs (poll interval, timeout, source
+            callback). Defaults to ``AsyncTwoFactorGuardOptions()``.
     """
 
-    def __init__(  # noqa: WPS211
+    def __init__(
         self,
         http: AsyncHttpTransport,
         two_factor: AsyncTwoFactorProvider,
         bearer_source: Callable[[], Awaitable[str]],
         *,
-        poll_interval: float = _DEFAULT_POLL_INTERVAL,
-        timeout: float = _DEFAULT_TIMEOUT,
-        two_factor_source: Optional[_AsyncSourceCallback] = None,
+        options: Optional[AsyncTwoFactorGuardOptions] = None,
     ) -> None:
+        opts = options or AsyncTwoFactorGuardOptions()
         self._http = http
         self._two_factor = two_factor
         self._bearer_source = bearer_source
-        self._poll_interval = poll_interval
-        self._timeout = timeout
-        self._two_factor_source: Optional[_AsyncSourceCallback] = two_factor_source
+        self._poll_interval = opts.poll_interval
+        self._timeout = opts.timeout
+        self._two_factor_source: Optional[AsyncTwoFactorSource] = opts.two_factor_source
 
     async def request(  # noqa: WPS211
         self,

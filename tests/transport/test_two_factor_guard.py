@@ -22,7 +22,9 @@ from smartbroker_plus_sdk._transport._http_transport import (
     HttpTransport,
 )
 from smartbroker_plus_sdk._transport._two_factor_guard import (
+    AsyncTwoFactorGuardOptions,
     AsyncTwoFactorGuardedHttpTransport,
+    TwoFactorGuardOptions,
     TwoFactorGuardedHttpTransport,
     _TWO_FA_TOKEN_HEADER,
 )
@@ -48,8 +50,7 @@ def _make_guard(
         http=http,
         two_factor=two_fa,
         bearer_source=lambda: _BEARER,
-        poll_interval=_POLL,
-        timeout=_TIMEOUT,
+        options=TwoFactorGuardOptions(poll_interval=_POLL, timeout=_TIMEOUT),
     )
 
 
@@ -65,8 +66,7 @@ def _make_async_guard(
         http=http,
         two_factor=two_fa,
         bearer_source=_async_bearer_source,
-        poll_interval=_POLL,
-        timeout=_TIMEOUT,
+        options=AsyncTwoFactorGuardOptions(poll_interval=_POLL, timeout=_TIMEOUT),
     )
 
 
