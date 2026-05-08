@@ -77,6 +77,21 @@ def token_to_cached(
     )
 
 
+def evict_two_factor_from_cache(
+    cache: TokenCache,
+    cache_key: str,
+    bearer: CachedToken,
+) -> None:
+    """Clear the nested 2FA token from the bearer entry under ``cache_key``.
+
+    Args:
+        cache: Token cache holding the bearer entry.
+        cache_key: Cache key identifying the profile entry.
+        bearer: Current cached bearer token to evict from.
+    """
+    cache.save(cache_key, dataclasses.replace(bearer, two_factor=None))
+
+
 def persist_two_factor_into_cache(
     cache: TokenCache,
     cache_key: str,

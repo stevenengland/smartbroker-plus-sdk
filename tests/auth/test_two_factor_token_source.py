@@ -149,6 +149,28 @@ class TestSafetyMarginRefresh:
             _make_source(client, cache).get(_BEARER)
 
 
+class TestEvictTwoFactorFromCache:
+    """Unit test for ``evict_two_factor_from_cache``."""
+
+    def test_clears_two_factor_and_persists(self, unstub):
+        from smartbroker_plus_sdk._auth._two_factor_token_source import (
+            evict_two_factor_from_cache,
+        )
+
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=100, exp=9999
+        )
+        bearer = _base_cached_token(two_factor)
+        when(cache).save(_CACHE_KEY, ...)
+
+        evict_two_factor_from_cache(cache, _CACHE_KEY, bearer)
+
+        import dataclasses
+
+        verify(cache).save(_CACHE_KEY, dataclasses.replace(bearer, two_factor=None))
+
+
 class TestMintFresh:
     """AC4: Mint fresh; discard PENDING cached tokens."""
 

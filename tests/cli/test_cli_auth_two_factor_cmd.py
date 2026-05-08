@@ -4,7 +4,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from mockito import mock, when
+from mockito import mock, verify, when
 
 import smartbroker_plus_sdk._auth._two_factor_poll as two_fa_poll_mod
 import smartbroker_plus_sdk._cli._auth_two_factor_cmd as two_fa_cmd_mod
@@ -19,7 +19,11 @@ from smartbroker_plus_sdk._auth._token_cache._cached_token import (
 from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
 from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._client import SmartbrokerClient
-from smartbroker_plus_sdk._exceptions import AuthenticationError, NotFoundError
+from smartbroker_plus_sdk._exceptions import (
+    AuthenticationError,
+    NotFoundError,
+    TwoFactorTokenExpiredError,
+)
 from smartbroker_plus_sdk._models._auth import Token, TokenStatus
 
 _BASE_URL = "http://api.example.com"
@@ -420,6 +424,190 @@ class TestTwoFactorStatus:
             "no 2FA token" in result.output.lower()
             or "no 2fa token" in result.output.lower()
         )
+
+
+def _pending_cached_two_factor() -> CachedTwoFactorToken:
+    return CachedTwoFactorToken(
+        id=_TOKEN_ID,
+        status="PENDING",
+        iat=_TWO_FACTOR_IAT,
+        exp=_TWO_FACTOR_EXP,
+    )
+
+
+def _setup_cache_with_pending_two_factor(cache_dir: Path) -> None:
+    cache = FileTokenCache(cache_dir)
+    bearer = CachedToken(
+        access_token="bearer",
+        refresh_token="refresh",
+        expires_at=time.time() + 3600,
+        two_factor=_pending_cached_two_factor(),
+    )
+    cache.save(_ACCOUNT_KEY, bearer)
+    store = ActiveAccountStore(cache_dir)
+    store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+
+
+def _setup_cache_with_pending_two_factor_expired_bearer(cache_dir: Path) -> None:
+    cache = FileTokenCache(cache_dir)
+    bearer = CachedToken(
+        access_token="bearer",
+        refresh_token="refresh",
+        expires_at=time.time() - 100,
+        two_factor=_pending_cached_two_factor(),
+    )
+    cache.save(_ACCOUNT_KEY, bearer)
+    store = ActiveAccountStore(cache_dir)
+    store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+
+
+class TestTwoFactorStatusSelfHealing:
+    def test_approved_does_not_call_get_token_status(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache_with_two_factor(tmp_path)
+        stub_two_factor = mock()
+        _stub_make_client_with_transactions(stub_two_factor, 0)
+        when(two_fa_cmd_mod.time).time().thenReturn(_FIXED_NOW)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "status"],
+        )
+
+        assert result.exit_code == 0
+        assert "APPROVED" in result.output
+        verify(stub_two_factor, times=0).get_token_status(...)
+
+    def test_pending_calls_get_token_status_and_shows_refreshed_status(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache_with_pending_two_factor(tmp_path)
+        stub_two_factor = mock()
+        when(stub_two_factor).get_token_status(_TOKEN_ID, "bearer").thenReturn(
+            TokenStatus.APPROVED
+        )
+        _stub_make_client_with_transactions(stub_two_factor, 0)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "status"],
+        )
+
+        assert result.exit_code == 0
+        assert "APPROVED" in result.output
+        verify(stub_two_factor).get_token_status(_TOKEN_ID, "bearer")
+        cache = FileTokenCache(tmp_path)
+        cached = cache.load(_ACCOUNT_KEY)
+        assert cached is not None
+        assert cached.two_factor is not None
+        assert cached.two_factor.status == "APPROVED"
+
+    def test_verbose_shows_refreshed_footer_after_pending_refresh(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache_with_pending_two_factor(tmp_path)
+        stub_two_factor = mock()
+        when(stub_two_factor).get_token_status(_TOKEN_ID, "bearer").thenReturn(
+            TokenStatus.APPROVED
+        )
+        _stub_make_client_with_transactions(stub_two_factor, 0)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "-v", "auth", "2fa", "status"],
+        )
+
+        assert result.exit_code == 0
+        assert "(refreshed from token-service)" in result.output
+
+    def test_no_verbose_footer_at_default_verbosity(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache_with_pending_two_factor(tmp_path)
+        stub_two_factor = mock()
+        when(stub_two_factor).get_token_status(_TOKEN_ID, "bearer").thenReturn(
+            TokenStatus.APPROVED
+        )
+        _stub_make_client_with_transactions(stub_two_factor, 0)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "status"],
+        )
+
+        assert result.exit_code == 0
+        assert "(refreshed from token-service)" not in result.output
+
+    def test_verbose_shows_cache_only_footer_when_bearer_invalid(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache_with_pending_two_factor_expired_bearer(tmp_path)
+        stub_two_factor = mock()
+        _stub_make_client_with_transactions(stub_two_factor, 0)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "-v", "auth", "2fa", "status"],
+        )
+
+        assert result.exit_code == 0
+        assert "(cache only — bearer invalid)" in result.output
+
+    def test_bearer_invalid_skips_refresh_shows_cached_fields_prints_hint(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache_with_pending_two_factor_expired_bearer(tmp_path)
+        stub_two_factor = mock()
+        _stub_make_client_with_transactions(stub_two_factor, 0)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "status"],
+        )
+
+        assert result.exit_code == 0
+        assert "bearer token invalid; 2FA status was not refreshed" in result.output
+        assert _TOKEN_ID in result.output
+        assert "PENDING" in result.output
+        verify(stub_two_factor, times=0).get_token_status(...)
+
+    def test_get_token_status_401_evicts_cache_prints_message_exits_zero(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        _setup_cache_with_pending_two_factor(tmp_path)
+        stub_two_factor = mock()
+        when(stub_two_factor).get_token_status(_TOKEN_ID, "bearer").thenRaise(
+            TwoFactorTokenExpiredError("expired")
+        )
+        _stub_make_client_with_transactions(stub_two_factor, 0)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "2fa", "status"],
+        )
+
+        assert result.exit_code == 0
+        assert "2FA token expired server-side" in result.output
+        assert "cleared from cache" in result.output
+        cache = FileTokenCache(tmp_path)
+        cached = cache.load(_ACCOUNT_KEY)
+        assert cached is not None
+        assert cached.two_factor is None
 
 
 class TestTwoFactorRefresh:
