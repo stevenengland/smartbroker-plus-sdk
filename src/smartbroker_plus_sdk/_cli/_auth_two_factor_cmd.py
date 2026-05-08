@@ -172,7 +172,7 @@ def status(ctx: typer.Context) -> None:
             if account is not None:
                 cache = build_file_cache(cli_ctx)
                 evict_two_factor_from_cache(cache, cache_key_for(account), bearer)
-            _console.print("2FA token expired server-side; cleared from cache")
+                _console.print("2FA token expired server-side; cleared from cache")
             raise typer.Exit(0)
         updated = dataclasses.replace(two_factor, status=new_status.value)
         account = resolve_account(cli_ctx)
@@ -182,7 +182,7 @@ def status(ctx: typer.Context) -> None:
                 cache, cache_key_for(account), bearer, updated
             )
         two_factor = updated
-        refreshed = True
+        refreshed = account is not None
 
     table = Table(title="2FA Token Status")
     table.add_column("Field")
