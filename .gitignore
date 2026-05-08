@@ -20,3 +20,4 @@ docker/*.tar.gz
 .coverage
 coverage.xml
 AGENTS_PRIVATE_INSTRUCTIONS.md
+.claude/settings.local.json
