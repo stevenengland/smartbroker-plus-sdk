@@ -403,3 +403,128 @@ class TestCalculateOrder:
             assert fake_orders.last_request is not None
             assert fake_orders.last_request.direction == expected
             unstub()
+
+    def test_sell_with_custody_country(self, runner: Any) -> None:
+        calc_response = _make_calc_response(OrderDirection.SELL)
+        fake_orders = _FakeOrdersCalculate(calc_response)
+        fake_client = _FakeClient(fake_orders)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "calculate",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "US67066G1040",
+                "--exchange",
+                "NAD",
+                "--direction",
+                "sell",
+                "--custody-country",
+                "DE",
+                "--units",
+                "1",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.custody_country == "DE"
+
+    def test_crypto_buy_with_account_number(self, runner: Any) -> None:
+        calc_response = _make_calc_response(OrderDirection.BUY)
+        fake_orders = _FakeOrdersCalculate(calc_response)
+        fake_client = _FakeClient(fake_orders)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "calculate",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "XC000A2YY6Q6",
+                "--exchange",
+                "NAD",
+                "--direction",
+                "buy",
+                "--custody-country",
+                "DE_CRYPTO",
+                "--account-number",
+                "CRYPTO-001",
+                "--units",
+                "1",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.custody_country == "DE_CRYPTO"
+        assert fake_orders.last_request.account_number == "CRYPTO-001"
+
+    def test_flags_omitted_sends_none(self, runner: Any) -> None:
+        calc_response = _make_calc_response(OrderDirection.BUY)
+        fake_orders = _FakeOrdersCalculate(calc_response)
+        fake_client = _FakeClient(fake_orders)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "calculate",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "US67066G1040",
+                "--exchange",
+                "NAD",
+                "--direction",
+                "buy",
+                "--units",
+                "1",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.custody_country is None
+        assert fake_orders.last_request.account_number is None
+
+    def test_vendor_4xx_surfaces_through_cli(self, runner: Any) -> None:
+        from smartbroker_plus_sdk._exceptions import ValidationError
+
+        calc_response = _make_calc_response(OrderDirection.BUY)
+        fake_orders = _FakeOrdersCalculate(calc_response)
+        when(fake_orders).calculate(...).thenRaise(
+            ValidationError("Invalid custody country")
+        )
+        fake_client = _FakeClient(fake_orders)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "calculate",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "US67066G1040",
+                "--exchange",
+                "NAD",
+                "--direction",
+                "buy",
+                "--custody-country",
+                "INVALID",
+                "--units",
+                "1",
+            ],
+        )
+
+        assert result.exit_code != 0

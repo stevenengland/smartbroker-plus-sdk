@@ -173,6 +173,16 @@ def calculate_order(
     stop_limit: Optional[float] = typer.Option(
         None, "--stop-limit", help="Stop-limit price."
     ),
+    custody_country: Optional[str] = typer.Option(
+        None,
+        "--custody-country",
+        help="Custody country (e.g. DE, DE_CRYPTO). Required for SELL.",
+    ),
+    account_number: Optional[str] = typer.Option(
+        None,
+        "--account-number",
+        help="Crypto account number. Pairs with --custody-country=DE_CRYPTO.",
+    ),
 ) -> None:
     """Preview order fees and buying power before placing."""
     cli_ctx: CliContext = ctx.obj
@@ -186,6 +196,8 @@ def calculate_order(
         validity_type=validity_type,
         limit=limit,
         stop_limit=stop_limit,
+        custody_country=custody_country,
+        account_number=account_number,
     )
     calculation = client.orders.calculate(portfolio, request)
     render_json(calculation)
