@@ -11,6 +11,7 @@ _ZERO_ACCOUNT_MSG = "No account configured. Run 'sbplus auth login' to get start
 _INACTIVE_ACCOUNT_MSG = (
     "No active account. Run 'sbplus auth use <client_id>' to select one."
 )
+_AUTH_USE_ZERO_MSG = "No accounts to switch to. Run 'sbplus auth login' first."
 
 
 def require_active_account(ctx: CliContext) -> None:
@@ -33,5 +34,8 @@ def require_active_account(ctx: CliContext) -> None:
 
 
 def require_any_account(ctx: CliContext) -> None:
-    """Raise NotConfiguredError if no accounts exist at all."""
-    raise NotConfiguredError(_ZERO_ACCOUNT_MSG)
+    """Raise NotConfiguredError if the multi-account cache is empty."""
+    cache = build_file_cache(ctx)
+    if cache.keys():
+        return
+    raise NotConfiguredError(_AUTH_USE_ZERO_MSG)

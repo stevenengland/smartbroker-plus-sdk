@@ -3,7 +3,6 @@
 import dataclasses
 import logging
 import time
-from typing import Optional
 
 import typer
 from rich.console import Console
@@ -32,6 +31,7 @@ from smartbroker_plus_sdk._cli._account_resolver import (
     cache_key_for,
     resolve_account,
 )
+from smartbroker_plus_sdk._cli._account_gate import require_any_account
 from smartbroker_plus_sdk._cli._client_factory import make_client, make_client_no_auth
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._environments import (
@@ -86,7 +86,7 @@ def _validate_environment(env_str: str) -> None:
         )
 
 
-def _active_key(stores: _AuthStores) -> Optional[str]:
+def _active_key(stores: _AuthStores) -> str | None:
     active = stores.active.load()
     if not active:
         return None
@@ -98,8 +98,8 @@ def _active_key(stores: _AuthStores) -> Optional[str]:
 def _entry_for_key(
     key: str,
     stores: _AuthStores,
-    active_key: Optional[str],
-) -> Optional[AccountEntry]:
+    active_key: str | None,
+) -> AccountEntry | None:
     parts = key.split("|", 1)
     if len(parts) != 2:
         return None
@@ -185,7 +185,7 @@ def _save_prefs(
     cli_ctx: CliContext,
     account: ResolvedAccount,
     is_custom: bool,
-    alias: Optional[str],
+    alias: str | None,
 ) -> None:
     if is_custom:
         prefs = AccountPreferences(
@@ -211,7 +211,7 @@ def _save_prefs(
 @cli_error_handler
 def login(
     ctx: typer.Context,
-    env: Optional[Environment] = typer.Option(
+    env: Environment | None = typer.Option(
         None,
         "--env",
         help="Deployment environment (sand or prod). Overrides the global --env option.",
@@ -267,7 +267,7 @@ def login(
 
     if is_custom:
         alias_raw = typer.prompt("Label (optional, Enter to skip)", default="")
-        alias: Optional[str] = alias_raw.strip() or None
+        alias: str | None = alias_raw.strip() or None
     else:
         alias = None
 
@@ -319,7 +319,7 @@ def _run_pkce(
     cache.save(cache_key_for(account), cached_token)
 
 
-def _find_env_account(stores: _AuthStores, environment: str) -> Optional[AccountEntry]:
+def _find_env_account(stores: _AuthStores, environment: str) -> AccountEntry | None:
     """Return the cached AccountEntry for a named environment, or None."""
     active_key = _active_key(stores)
     for key in stores.cache.keys():
@@ -532,6 +532,7 @@ def use_account(
 ) -> None:
     """Switch the active account pointer."""
     cli_ctx: CliContext = ctx.obj
+    require_any_account(cli_ctx)
     stores = _make_stores(cli_ctx)
     cache = stores.cache
     store = stores.active

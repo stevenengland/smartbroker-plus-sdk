@@ -1105,3 +1105,36 @@ class TestAuthLoginPicker:
         import smartbroker_plus_sdk
 
         assert not hasattr(smartbroker_plus_sdk, "AccountEntry")
+
+
+_AUTH_USE_ZERO_MSG = "No accounts to switch to. Run 'sbplus auth login' first."
+
+
+class TestCliAuthUseEmptyCache:
+    """sbplus auth use against an empty cache exits with status 2 and prints
+    the auth-use remediation message."""
+
+    def test_empty_cache_exit_2(self, runner: Any, tmp_path: Path) -> None:
+        result = runner.invoke(
+            app, ["--cache-dir", str(tmp_path), "auth", "use", "any-key"]
+        )
+        assert result.exit_code == 2
+        assert _AUTH_USE_ZERO_MSG in result.output
+
+
+class TestCliAuthUseAccountsNoActivePointer:
+    """sbplus auth use <key> succeeds when the cache has accounts but no
+    active pointer — the gate must not block this valid state."""
+
+    def test_selects_account_without_active_pointer(
+        self, runner: Any, tmp_path: Path
+    ) -> None:
+        cache = FileTokenCache(tmp_path)
+        cache.save(_ACCOUNT_KEY, _fresh_token())
+
+        result = runner.invoke(
+            app, ["--cache-dir", str(tmp_path), "auth", "use", _ACCOUNT_KEY]
+        )
+        assert result.exit_code == 0
+        store = ActiveAccountStore(tmp_path)
+        assert store.load() is not None

@@ -1,4 +1,4 @@
-"""Unit tests for require_active_account() gate function (AC5, AC6, AC7)."""
+"""Unit tests for require_active_account() and require_any_account() gate functions."""
 
 import time
 from pathlib import Path
@@ -13,7 +13,10 @@ from smartbroker_plus_sdk._auth._active_account._active_account_store import (
 )
 from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
 from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
-from smartbroker_plus_sdk._cli._account_gate import require_active_account
+from smartbroker_plus_sdk._cli._account_gate import (
+    require_active_account,
+    require_any_account,
+)
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 
@@ -192,3 +195,42 @@ class TestCliAuthLoginEmptyCache:
             factory_mod.make_client_no_auth(ctx, account)
         finally:
             unstub()
+
+
+_AUTH_USE_ZERO_MSG = "No accounts to switch to. Run 'sbplus auth login' first."
+
+
+class TestRequireAnyAccountEmptyCache:
+    """require_any_account raises NotConfiguredError with the auth-use
+    remediation message when the multi-account cache is empty."""
+
+    def test_raises_auth_use_message(self, tmp_path: Path) -> None:
+        ctx = CliContext(cache_dir=str(tmp_path))
+        cache = FileTokenCache(tmp_path)
+
+        when(gate_mod).build_file_cache(ctx).thenReturn(cache)
+
+        with pytest.raises(NotConfiguredError) as exc_info:
+            require_any_account(ctx)
+        assert exc_info.value.message == _AUTH_USE_ZERO_MSG
+
+
+class TestRequireAnyAccountNonEmptyCache:
+    """require_any_account returns without raising when at least one
+    account exists in the cache, regardless of whether an active pointer is set."""
+
+    def test_returns_silently_with_account_no_active(self, tmp_path: Path) -> None:
+        ctx = CliContext(cache_dir=str(tmp_path))
+        cache = FileTokenCache(tmp_path)
+        cache.save(
+            f"{_BASE_URL}|{_CLIENT_ID}",
+            CachedToken(
+                access_token="at",
+                refresh_token="rt",
+                expires_at=time.time() + 3600,
+            ),
+        )
+
+        when(gate_mod).build_file_cache(ctx).thenReturn(cache)
+
+        require_any_account(ctx)
