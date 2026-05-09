@@ -16,9 +16,24 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from smartbroker_plus_sdk import CachedToken, FileTokenCache
+from smartbroker_plus_sdk import (
+    ActiveAccount,
+    ActiveAccountStore,
+    CachedToken,
+    FileTokenCache,
+)
 
 FAKE_CLIENT_ID = "e2e-client"
+
+
+def seed_active_account(
+    cache_dir: Path,
+    base_url: str,
+    client_id: str = FAKE_CLIENT_ID,
+) -> None:
+    """Write an active account pointer so the CLI account gate passes."""
+    store = ActiveAccountStore(cache_dir)
+    store.save(ActiveAccount(base_url=base_url, client_id=client_id))
 
 
 def seed_token_cache(

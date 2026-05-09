@@ -229,6 +229,7 @@ class TestMakeClientClientSecretFallback:
                 client_secret=cached_secret,
             ),
         )
+        when(client_factory_mod).require_active_account(...).thenReturn(None)
         when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
             _SENTINEL_ENDPOINTS,
         )
@@ -266,6 +267,7 @@ class TestMakeClientClientSecretFallback:
 
 class TestMakeClientTokenUrl:
     def test_token_url_comes_from_resolve(self, tmp_path: Path) -> None:
+        when(client_factory_mod).require_active_account(...).thenReturn(None)
         when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
             _SENTINEL_ENDPOINTS,
         )
@@ -319,6 +321,7 @@ class TestMakeClientWiresTwoFactorSource:
                 ),
             ),
         )
+        when(client_factory_mod).require_active_account(...).thenReturn(None)
         when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
             _SENTINEL_ENDPOINTS,
         )

@@ -14,6 +14,7 @@ from smartbroker_plus_sdk._auth._oauth import (
     generate_code_verifier,
 )
 from smartbroker_plus_sdk._cli import _client_factory as _factory
+from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSource
 from smartbroker_plus_sdk._cli._account_resolver import build_file_cache, cache_key_for
@@ -33,6 +34,7 @@ logger = logging.getLogger(__name__)
 _CommandFunc = TypeVar("_CommandFunc", bound=Callable[..., Any])
 
 _EXIT_CODES: dict[type, int] = {
+    NotConfiguredError: 2,
     AuthenticationError: 2,
     AuthorizationError: 2,
     NotFoundError: 3,
@@ -82,6 +84,9 @@ def _label_for(exc: BaseException) -> str:
 
 
 def _render_error(exc: BaseException, verbose: int = 0) -> None:
+    if isinstance(exc, NotConfiguredError):
+        _err.print(str(exc))
+        return
     label = _label_for(exc)
     if isinstance(exc, RefreshTokenExpiredError):
         message = _REFRESH_EXPIRED_MESSAGE

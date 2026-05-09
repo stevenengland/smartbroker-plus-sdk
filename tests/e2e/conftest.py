@@ -37,7 +37,7 @@ from testcontainers.core.container import DockerContainer
 from testcontainers.core.waiting_utils import wait_for_logs
 
 from tests.e2e._stubs import stub_calculate_basic_order, stub_portfolios
-from tests.e2e._support import FAKE_CLIENT_ID, seed_token_cache
+from tests.e2e._support import FAKE_CLIENT_ID, seed_active_account, seed_token_cache
 
 WIREMOCK_IMAGE = "wiremock/wiremock:3.13.0"
 WIREMOCK_PORT = 8080
@@ -136,6 +136,7 @@ def cli_runner(
 ) -> Callable[..., subprocess.CompletedProcess[str]]:
     """Return a callable that runs the installed ``sbplus`` entry point."""
     seed_token_cache(tmp_path, seeded_wiremock, TEST_TOKEN)
+    seed_active_account(tmp_path, seeded_wiremock)
 
     def _run(*args: str) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ)

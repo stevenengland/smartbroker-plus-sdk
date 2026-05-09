@@ -24,6 +24,7 @@ from smartbroker_plus_sdk._auth._two_factor_token_source import (
     persist_two_factor_into_cache,
     token_to_cached,
 )
+from smartbroker_plus_sdk._cli._account_gate import require_active_account
 from smartbroker_plus_sdk._cli._account_resolver import (
     build_file_cache,
     cache_key_for,
@@ -90,7 +91,7 @@ class _WaitNormalisingCommand(TyperCommand):
 @cli_error_handler
 def create(
     ctx: typer.Context,
-    wait: Optional[int] = typer.Option(
+    wait: Optional[int] = typer.Option(  # noqa: WPS404
         None,
         _WAIT_FLAG,
         help=(
@@ -129,12 +130,84 @@ def create(
     _console.print(f"status: {final_cached.status}")
 
 
+def _refresh_pending_two_factor(
+    cli_ctx: CliContext,
+    bearer: CachedToken,
+    two_factor: CachedTwoFactorToken,
+) -> tuple[CachedTwoFactorToken, bool]:
+    """Refresh a PENDING 2FA token from the server.
+
+    Returns the (possibly updated) token and whether it was refreshed.
+    Raises typer.Exit(0) if the server-side token has expired.
+    """
+    client = make_client(cli_ctx)
+    bearer_token = client.get_valid_access_token()
+    try:
+        new_status = client._two_factor.get_token_status(two_factor.id, bearer_token)
+    except TwoFactorTokenExpiredError:
+        account = resolve_account(cli_ctx)
+        if account is not None:
+            cache = build_file_cache(cli_ctx)
+            evict_two_factor_from_cache(cache, cache_key_for(account), bearer)
+            _console.print("2FA token expired server-side; cleared from cache")
+        raise typer.Exit(0)
+    updated = dataclasses.replace(two_factor, status=new_status.value)
+    account = resolve_account(cli_ctx)
+    if account is not None:
+        cache = build_file_cache(cli_ctx)
+        persist_two_factor_into_cache(cache, cache_key_for(account), bearer, updated)
+    return updated, account is not None
+
+
+def _status_rows(
+    bearer_status: str,
+    expires_in: int,
+    two_factor: Optional[CachedTwoFactorToken],
+    now: float,
+) -> list[tuple[str, str]]:
+    """Build the table rows for 2FA status display."""
+    rows = [
+        ("Bearer status", bearer_status),
+        ("Bearer expires in", f"{max(expires_in, 0)}s"),
+    ]
+    if two_factor is None:
+        rows.append(("2FA token", "no 2FA token cached"))
+        return rows
+    tte = int(two_factor.exp - now)
+    rows.extend(
+        [
+            ("2FA id", two_factor.id),
+            ("2FA status", two_factor.status),
+            ("2FA iat", str(two_factor.iat)),
+            ("2FA exp", str(two_factor.exp)),
+            ("2FA time-to-expiry", f"{max(tte, 0)}s"),
+        ]
+    )
+    return rows
+
+
+def _print_status_table(
+    bearer_status: str,
+    expires_in: int,
+    two_factor: Optional[CachedTwoFactorToken],
+    now: float,
+) -> None:
+    """Render the 2FA status table to the console."""
+    table = Table(title="2FA Token Status")
+    table.add_column("Field")
+    table.add_column("Value")
+    for label, cell_value in _status_rows(bearer_status, expires_in, two_factor, now):
+        table.add_row(label, cell_value)
+    _console.print(table)
+
+
 @two_fa_app.command(name="status")
 @cli_error_handler
 def status(ctx: typer.Context) -> None:
     """Show cached 2FA token status alongside bearer status."""
     cli_ctx: CliContext = ctx.obj
 
+    require_active_account(cli_ctx)
     bearer = _load_cached_bearer(cli_ctx)
     if bearer is None:
         print_error(_LOGIN_POINTER)
@@ -147,13 +220,7 @@ def status(ctx: typer.Context) -> None:
 
     two_factor = bearer.two_factor
     if two_factor is None:
-        table = Table(title="2FA Token Status")
-        table.add_column("Field")
-        table.add_column("Value")
-        table.add_row("Bearer status", bearer_status)
-        table.add_row("Bearer expires in", f"{max(expires_in, 0)}s")
-        table.add_row("2FA token", "no 2FA token cached")
-        _console.print(table)
+        _print_status_table(bearer_status, expires_in, None, now)
         return
 
     refreshed = False
@@ -161,51 +228,28 @@ def status(ctx: typer.Context) -> None:
     if not bearer_valid:
         _console.print("bearer token invalid; 2FA status was not refreshed")
     elif two_factor.status == TokenStatus.PENDING.value:
-        client = make_client(cli_ctx)
-        bearer_token = client.get_valid_access_token()
-        try:
-            new_status = client._two_factor.get_token_status(
-                two_factor.id, bearer_token
-            )
-        except TwoFactorTokenExpiredError:
-            account = resolve_account(cli_ctx)
-            if account is not None:
-                cache = build_file_cache(cli_ctx)
-                evict_two_factor_from_cache(cache, cache_key_for(account), bearer)
-                _console.print("2FA token expired server-side; cleared from cache")
-            raise typer.Exit(0)
-        updated = dataclasses.replace(two_factor, status=new_status.value)
-        account = resolve_account(cli_ctx)
-        if account is not None:
-            cache = build_file_cache(cli_ctx)
-            persist_two_factor_into_cache(
-                cache, cache_key_for(account), bearer, updated
-            )
-        two_factor = updated
-        refreshed = account is not None
+        two_factor, refreshed = _refresh_pending_two_factor(cli_ctx, bearer, two_factor)
 
-    table = Table(title="2FA Token Status")
-    table.add_column("Field")
-    table.add_column("Value")
-    table.add_row("Bearer status", bearer_status)
-    table.add_row("Bearer expires in", f"{max(expires_in, 0)}s")
-    tte = int(two_factor.exp - now)
-    table.add_row("2FA id", two_factor.id)
-    table.add_row("2FA status", two_factor.status)
-    table.add_row("2FA iat", str(two_factor.iat))
-    table.add_row("2FA exp", str(two_factor.exp))
-    table.add_row("2FA time-to-expiry", f"{max(tte, 0)}s")
-    _console.print(table)
+    _print_status_table(bearer_status, expires_in, two_factor, now)
+    _print_verbose_hint(cli_ctx, refreshed, bearer_valid)
+    _print_pending_transactions(cli_ctx)
 
-    if cli_ctx.verbose >= 1:
-        if refreshed:
-            _console.print("(refreshed from token-service)")
-        elif not bearer_valid:
-            _console.print("(cache only — bearer invalid)")
 
+def _print_verbose_hint(
+    cli_ctx: CliContext, refreshed: bool, bearer_valid: bool
+) -> None:
+    if cli_ctx.verbose < 1:
+        return
+    if refreshed:
+        _console.print("(refreshed from token-service)")
+    elif not bearer_valid:
+        _console.print("(cache only — bearer invalid)")
+
+
+def _print_pending_transactions(cli_ctx: CliContext) -> None:
     client = make_client(cli_ctx)
     pending = client.transactions.list_pending()
-    if len(pending) > 0:
+    if pending:
         _console.print(
             f"{len(pending)} pending transactions — sbplus transactions list-pending"
         )

@@ -23,6 +23,7 @@ from smartbroker_plus_sdk._cli._environments import (
     resolve,
     resolve_custom,
 )
+from smartbroker_plus_sdk._cli._account_gate import require_active_account
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import AuthenticationError
 from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
@@ -98,6 +99,7 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
     Raises:
         AuthenticationError: If no cached token is available.
     """
+    require_active_account(ctx)
     account = resolve_account(ctx)
     if account is None:
         raise AuthenticationError("Could not resolve account")
