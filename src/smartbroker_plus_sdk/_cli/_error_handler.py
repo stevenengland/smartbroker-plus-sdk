@@ -172,7 +172,7 @@ def _reacquire_two_factor() -> None:
     client, cli_ctx, account = session
     cache = build_file_cache(cli_ctx)
     key = cache_key_for(account)
-    source = TwoFactorTokenSource(client._two_factor, cache, key)
+    source = TwoFactorTokenSource(client.two_factor, cache, key)
     source.get(client.get_valid_access_token())
 
 

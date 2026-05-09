@@ -99,12 +99,13 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
     Raises:
         AuthenticationError: If no cached token is available.
     """
-    require_active_account(ctx)
+    cache = require_active_account(ctx)
     account = resolve_account(ctx)
     if account is None:
-        raise AuthenticationError("Could not resolve account")
+        raise AuthenticationError(
+            "[unreachable] account resolved to None after active gate"
+        )
 
-    cache = build_file_cache(ctx)
     key = cache_key_for(account)
     cached = cache.load(key)
     if cached is None:
@@ -127,7 +128,7 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
         refresh_token=cached.refresh_token,
         expires_in=max(remaining, 0),
     )
-    two_factor_source = TwoFactorTokenSource(client._two_factor, cache, key)
+    two_factor_source = TwoFactorTokenSource(client.two_factor, cache, key)
     client.set_two_factor_source(two_factor_source.get)
     _active_session.set((client, ctx, account))
     return client

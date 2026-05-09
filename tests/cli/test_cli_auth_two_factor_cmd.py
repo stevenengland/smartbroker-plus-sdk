@@ -73,7 +73,7 @@ def _pending_token_future() -> Token:
 
 def _stub_make_client_returning(stub_two_factor: Any) -> Any:
     fake_client: Any = mock(SmartbrokerClient)
-    fake_client._two_factor = stub_two_factor
+    fake_client.two_factor = stub_two_factor
     when(fake_client).get_valid_access_token().thenReturn("bearer")
     when(two_fa_cmd_mod).make_client(...).thenReturn(fake_client)
     return fake_client
@@ -337,7 +337,7 @@ def _stub_make_client_with_transactions(
     when(fake_transactions).list_pending().thenReturn(fake_txns)
 
     fake_client: Any = mkk(SmartbrokerClient)
-    fake_client._two_factor = stub_two_factor
+    fake_client.two_factor = stub_two_factor
     when(fake_client).get_valid_access_token().thenReturn("bearer")
     fake_client.transactions = fake_transactions
     when(two_fa_cmd_mod).make_client(...).thenReturn(fake_client)

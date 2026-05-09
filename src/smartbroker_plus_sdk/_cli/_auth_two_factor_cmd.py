@@ -111,7 +111,7 @@ def create(
 
     client = make_client(cli_ctx)
     bearer_token = client.get_valid_access_token()
-    minted = client._two_factor.create_token(bearer_token)
+    minted = client.two_factor.create_token(bearer_token)
     if isinstance(minted, ApprovalRequiredError):
         raise TwoFactorError("Device-bound token requires approval")
 
@@ -143,7 +143,7 @@ def _refresh_pending_two_factor(
     client = make_client(cli_ctx)
     bearer_token = client.get_valid_access_token()
     try:
-        new_status = client._two_factor.get_token_status(two_factor.id, bearer_token)
+        new_status = client.two_factor.get_token_status(two_factor.id, bearer_token)
     except TwoFactorTokenExpiredError:
         account = resolve_account(cli_ctx)
         if account is not None:
@@ -274,7 +274,7 @@ def refresh(ctx: typer.Context) -> None:
     bearer_token = client.get_valid_access_token()
 
     try:
-        new_token = client._two_factor.refresh_token(bearer.two_factor.id, bearer_token)
+        new_token = client.two_factor.refresh_token(bearer.two_factor.id, bearer_token)
     except (NotFoundError, AuthenticationError) as exc:
         if isinstance(exc, NotFoundError):
             print_error(
@@ -332,5 +332,5 @@ def _poll_for_approval(
             action = gen.send(None)
         else:
             action = gen.send(
-                client._two_factor.get_token_status(action.token_id, bearer_token)
+                client.two_factor.get_token_status(action.token_id, bearer_token)
             )

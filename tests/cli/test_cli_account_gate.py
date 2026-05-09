@@ -5,7 +5,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from mockito import unstub, when
 
 from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
 from smartbroker_plus_sdk._auth._active_account._active_account_store import (
@@ -20,8 +19,6 @@ from smartbroker_plus_sdk._cli._account_gate import (
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 
-import smartbroker_plus_sdk._cli._account_gate as gate_mod
-
 _ZERO_MSG = "No account configured. Run 'sbplus auth login' to get started."
 _INACTIVE_MSG = "No active account. Run 'sbplus auth use <client_id>' to select one."
 _BASE_URL = "http://api.example.com"
@@ -34,11 +31,6 @@ class TestRequireActiveAccountZeroAccount:
 
     def test_raises_zero_account_message(self, tmp_path: Path) -> None:
         ctx = CliContext(cache_dir=str(tmp_path))
-        store = ActiveAccountStore(tmp_path)
-        cache = FileTokenCache(tmp_path)
-
-        when(gate_mod).build_active_store(ctx).thenReturn(store)
-        when(gate_mod).build_file_cache(ctx).thenReturn(cache)
 
         with pytest.raises(NotConfiguredError) as exc_info:
             require_active_account(ctx)
@@ -51,7 +43,6 @@ class TestRequireActiveAccountInactiveAccount:
 
     def test_raises_inactive_account_message(self, tmp_path: Path) -> None:
         ctx = CliContext(cache_dir=str(tmp_path))
-        store = ActiveAccountStore(tmp_path)
         cache = FileTokenCache(tmp_path)
 
         key = f"{_BASE_URL}|{_CLIENT_ID}"
@@ -64,9 +55,6 @@ class TestRequireActiveAccountInactiveAccount:
             ),
         )
 
-        when(gate_mod).build_active_store(ctx).thenReturn(store)
-        when(gate_mod).build_file_cache(ctx).thenReturn(cache)
-
         with pytest.raises(NotConfiguredError) as exc_info:
             require_active_account(ctx)
         assert exc_info.value.message == _INACTIVE_MSG
@@ -78,12 +66,8 @@ class TestRequireActiveAccountActiveSet:
     def test_returns_silently_when_active_set(self, tmp_path: Path) -> None:
         ctx = CliContext(cache_dir=str(tmp_path))
         store = ActiveAccountStore(tmp_path)
-        cache = FileTokenCache(tmp_path)
 
         store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
-
-        when(gate_mod).build_active_store(ctx).thenReturn(store)
-        when(gate_mod).build_file_cache(ctx).thenReturn(cache)
 
         require_active_account(ctx)
 
@@ -106,7 +90,7 @@ class TestErrorHandlerCatchesNotConfiguredError:
 
         result = runner.invoke(app, [])
         assert result.exit_code == 2
-        assert _ZERO_MSG in result.output
+        assert _ZERO_MSG in result.stderr
 
 
 class TestCliPortfoliosListEmptyCache:
@@ -121,7 +105,7 @@ class TestCliPortfoliosListEmptyCache:
             app, ["--cache-dir", str(tmp_path), "portfolios", "list"]
         )
         assert result.exit_code == 2
-        assert _ZERO_MSG in result.output
+        assert _ZERO_MSG in result.stderr
 
 
 class TestCliAuth2faStatusEmptyCache:
@@ -135,7 +119,7 @@ class TestCliAuth2faStatusEmptyCache:
             app, ["--cache-dir", str(tmp_path), "auth", "2fa", "status"]
         )
         assert result.exit_code == 2
-        assert _ZERO_MSG in result.output
+        assert _ZERO_MSG in result.stderr
 
 
 class TestCliPortfoliosListInactiveAccount:
@@ -160,7 +144,7 @@ class TestCliPortfoliosListInactiveAccount:
             app, ["--cache-dir", str(tmp_path), "portfolios", "list"]
         )
         assert result.exit_code == 2
-        assert _INACTIVE_MSG in result.output
+        assert _INACTIVE_MSG in result.stderr
 
 
 class TestCliAuthLoginEmptyCache:
@@ -188,13 +172,7 @@ class TestCliAuthLoginEmptyCache:
             environment="sand",
             cache_dir=str(tmp_path),
         )
-        when(factory_mod).require_active_account(ctx).thenRaise(
-            NotConfiguredError("should not be called")
-        )
-        try:
-            factory_mod.make_client_no_auth(ctx, account)
-        finally:
-            unstub()
+        factory_mod.make_client_no_auth(ctx, account)
 
 
 _AUTH_USE_ZERO_MSG = "No accounts to switch to. Run 'sbplus auth login' first."
@@ -206,9 +184,6 @@ class TestRequireAnyAccountEmptyCache:
 
     def test_raises_auth_use_message(self, tmp_path: Path) -> None:
         ctx = CliContext(cache_dir=str(tmp_path))
-        cache = FileTokenCache(tmp_path)
-
-        when(gate_mod).build_file_cache(ctx).thenReturn(cache)
 
         with pytest.raises(NotConfiguredError) as exc_info:
             require_any_account(ctx)
@@ -230,7 +205,5 @@ class TestRequireAnyAccountNonEmptyCache:
                 expires_at=time.time() + 3600,
             ),
         )
-
-        when(gate_mod).build_file_cache(ctx).thenReturn(cache)
 
         require_any_account(ctx)

@@ -17,6 +17,7 @@ class CliResult:
 
     exit_code: int
     output: str
+    stderr: str
 
 
 class _UnstylingRunner:
@@ -31,7 +32,11 @@ class _UnstylingRunner:
         input: str | None = None,
     ) -> CliResult:
         raw = self._runner.invoke(app, args, input=input)
-        return CliResult(raw.exit_code, click.unstyle(raw.output))
+        return CliResult(
+            raw.exit_code,
+            click.unstyle(raw.output),
+            click.unstyle(raw.stderr or ""),
+        )
 
 
 @pytest.fixture()

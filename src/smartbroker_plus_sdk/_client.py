@@ -77,6 +77,7 @@ class _SyncClientResourcesMixin:  # noqa: WPS214
     _profile: Profile
     _health: Health
     _transactions: TransactionsResource
+    _two_factor: TwoFactorClient
 
     @property
     def orders(self) -> Orders:
@@ -132,6 +133,11 @@ class _SyncClientResourcesMixin:  # noqa: WPS214
     def transactions(self) -> TransactionsResource:
         """Access the Transactions resource."""
         return self._transactions
+
+    @property
+    def two_factor(self) -> TwoFactorClient:
+        """Access the TwoFactor resource."""
+        return self._two_factor
 
 
 class SmartbrokerClient(_SyncClientResourcesMixin):
@@ -318,6 +324,7 @@ class _AsyncClientResourcesMixin:  # noqa: WPS214
     _profile: AsyncProfile
     _health: AsyncHealth
     _transactions: AsyncTransactionsResource
+    _two_factor: AsyncTwoFactorClient
 
     @property
     def orders(self) -> AsyncOrders:
@@ -373,6 +380,11 @@ class _AsyncClientResourcesMixin:  # noqa: WPS214
     def transactions(self) -> AsyncTransactionsResource:
         """Access the Transactions resource."""
         return self._transactions
+
+    @property
+    def two_factor(self) -> AsyncTwoFactorClient:
+        """Access the TwoFactor resource."""
+        return self._two_factor
 
 
 class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):

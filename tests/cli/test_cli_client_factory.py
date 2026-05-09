@@ -229,12 +229,11 @@ class TestMakeClientClientSecretFallback:
                 client_secret=cached_secret,
             ),
         )
-        when(client_factory_mod).require_active_account(...).thenReturn(None)
+        when(client_factory_mod).require_active_account(...).thenReturn(cache)
         when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
             _SENTINEL_ENDPOINTS,
         )
         when(client_factory_mod).resolve_account(...).thenReturn(_make_account())
-        when(client_factory_mod).build_file_cache(...).thenReturn(cache)
 
     def test_uses_cached_secret_when_ctx_secret_empty(self, tmp_path: Path) -> None:
         self._seed_cache_with_secret(tmp_path, "cached-secret")
@@ -267,12 +266,6 @@ class TestMakeClientClientSecretFallback:
 
 class TestMakeClientTokenUrl:
     def test_token_url_comes_from_resolve(self, tmp_path: Path) -> None:
-        when(client_factory_mod).require_active_account(...).thenReturn(None)
-        when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
-            _SENTINEL_ENDPOINTS,
-        )
-        account = _make_account()
-        when(client_factory_mod).resolve_account(...).thenReturn(account)
         cache = FileTokenCache(tmp_path)
         cache.save(
             f"{_BASE}|{_CLIENT_ID}",
@@ -282,7 +275,12 @@ class TestMakeClientTokenUrl:
                 expires_at=time.time() + 3600,
             ),
         )
-        when(client_factory_mod).build_file_cache(...).thenReturn(cache)
+        when(client_factory_mod).require_active_account(...).thenReturn(cache)
+        when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
+            _SENTINEL_ENDPOINTS,
+        )
+        account = _make_account()
+        when(client_factory_mod).resolve_account(...).thenReturn(account)
 
         client = client_factory_mod.make_client(_make_ctx())
 
@@ -321,12 +319,11 @@ class TestMakeClientWiresTwoFactorSource:
                 ),
             ),
         )
-        when(client_factory_mod).require_active_account(...).thenReturn(None)
+        when(client_factory_mod).require_active_account(...).thenReturn(cache)
         when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
             _SENTINEL_ENDPOINTS,
         )
         when(client_factory_mod).resolve_account(...).thenReturn(_make_account())
-        when(client_factory_mod).build_file_cache(...).thenReturn(cache)
         return cache
 
     def test_make_client_installs_cache_first_two_factor_source(
