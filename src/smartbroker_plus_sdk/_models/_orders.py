@@ -99,6 +99,7 @@ class RealtimeOrderRequest(BaseModel):
         isin: Instrument ISIN.
         exchange: Exchange short code.
         units: Number of units / nominal amount.
+        model: Order model (e.g. QUOTE). Omitted from the wire when None.
         custody_country: Required when direction is SELL.
     """
 
@@ -106,6 +107,7 @@ class RealtimeOrderRequest(BaseModel):
     isin: str
     exchange: str
     units: float
+    model: Optional[OrderModel] = Field(default=None, serialization_alias="model")
     custody_country: Optional[str] = Field(
         default=None, serialization_alias="custodyCountry"
     )

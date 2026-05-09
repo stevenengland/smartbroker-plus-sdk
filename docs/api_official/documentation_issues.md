@@ -83,6 +83,27 @@ does not validate `pageSize` bounds (unknown) but does validate that
 authoritative reference here; see
 [conventions](../ubiquitous_language.md).
 
+## `QUOTE` missing from the basic-flow swagger enum; `RealtimeOrderRequest.model` absent from schema
+
+**Divergence.** The b2b swagger (`b2b-api-docs.yaml`) defines the basic-flow `OrderModel` enum
+without a `QUOTE` value. The same swagger schema for `RealtimeOrderRequest` omits the `model`
+field entirely, implying that realtime calculate requests carry no order-model discriminator.
+
+The Bruno collection (`sb_brunocollection`) tells a different story: the SELL realtime calculate
+sample sends `"model": "QUOTE"` in the request body, making `QUOTE` an observable live value for
+realtime orders.
+
+**SDK stance.** Bruno is the authoritative witness here — it reflects actual API behaviour rather
+than a potentially stale schema. The SDK therefore:
+
+- Includes `QUOTE` in the `OrderModel` enum (ubiquitous-language term: **Order model**).
+- Exposes `model: Optional[OrderModel] = None` on `RealtimeOrderRequest` so callers can set
+  `"model": "QUOTE"` on the wire. The default `None` means the field is omitted when not needed,
+  preserving backwards compatibility with requests that do not supply a model.
+
+The swagger schema's silence on both points is treated as an incomplete description, not as a
+constraint.
+
 ## See also
 
 - Domain glossary: `../ubiquitous_language.md`

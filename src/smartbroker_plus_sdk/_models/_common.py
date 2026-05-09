@@ -91,6 +91,8 @@ class OrderModel(str, Enum):
     TRAILING_STOP_LOSS = "TRAILING_STOP_LOSS"
     ONE_CANCELS_THE_OTHER = "ONE_CANCELS_THE_OTHER"
     QUOTE = "QUOTE"
+    """Realtime quote order. Swagger omits this value; Bruno SELL realtime calculate sends it.
+    See docs/api_official/documentation_issues.md for the swagger-vs-Bruno provenance."""
 
 
 class ValidityType(str, Enum):

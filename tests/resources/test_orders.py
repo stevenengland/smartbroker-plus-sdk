@@ -416,6 +416,65 @@ class TestOrdersCalculateFacade:
         )
         assert isinstance(result, CalculationRealtimeResponse)
 
+    def test_calculate_realtime_sends_model_quote_in_payload(self) -> None:
+        expected_payload = {**_realtime_request_payload(), "model": "QUOTE"}
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "POST",
+            "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
+            headers=_default_headers(),
+            json=expected_payload,
+            params=None,
+        ).thenReturn(_make_response(_calculation_realtime_response_json()))
+
+        req = RealtimeOrderRequest(
+            direction=OrderDirection.BUY,
+            isin="US67066G1040",
+            exchange="NAD",
+            units=5.0,
+            model=OrderModel.QUOTE,
+        )
+        result = _sync_resource(raw).calculate_realtime("P-1", req)
+
+        assert isinstance(result, CalculationRealtimeResponse)
+        verify(raw).request(
+            "POST",
+            "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
+            headers=_default_headers(),
+            json=expected_payload,
+            params=None,
+        )
+
+    @pytest.mark.asyncio
+    async def test_calculate_realtime_async_sends_model_quote_in_payload(self) -> None:
+        expected_payload = {**_realtime_request_payload(), "model": "QUOTE"}
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "POST",
+            "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
+            headers=_default_headers(),
+            json=expected_payload,
+            params=None,
+        ).thenReturn(_make_response(_calculation_realtime_response_json()))
+
+        req = RealtimeOrderRequest(
+            direction=OrderDirection.BUY,
+            isin="US67066G1040",
+            exchange="NAD",
+            units=5.0,
+            model=OrderModel.QUOTE,
+        )
+        result = await _async_resource(raw).calculate_realtime("P-1", req)
+
+        assert isinstance(result, CalculationRealtimeResponse)
+        verify(raw).request(
+            "POST",
+            "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
+            headers=_default_headers(),
+            json=expected_payload,
+            params=None,
+        )
+
 
 class TestOrdersPlaceFacade:
     """Orders.place and Orders.place_realtime delegate to the 2FA guard."""

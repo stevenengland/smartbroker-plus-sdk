@@ -322,6 +322,27 @@ class TestRealtimeOrderRequest:
         with pytest.raises(ValidationError):
             RealtimeOrderRequest.model_validate({"direction": "BUY"})
 
+    def test_serializes_model_quote_when_set(self) -> None:
+        req = RealtimeOrderRequest(
+            direction=OrderDirection.BUY,
+            isin="US67066G1040",
+            exchange="NAD",
+            units=5.0,
+            model=OrderModel.QUOTE,
+        )
+        payload = req.model_dump_json(by_alias=True, exclude_none=True)
+        assert '"model": "QUOTE"' in payload or '"model":"QUOTE"' in payload
+
+    def test_omits_model_key_when_none(self) -> None:
+        req = RealtimeOrderRequest(
+            direction=OrderDirection.BUY,
+            isin="US67066G1040",
+            exchange="NAD",
+            units=5.0,
+        )
+        payload = req.model_dump_json(by_alias=True, exclude_none=True)
+        assert "model" not in payload
+
 
 # ---------------------------------------------------------------------------
 # Fee
