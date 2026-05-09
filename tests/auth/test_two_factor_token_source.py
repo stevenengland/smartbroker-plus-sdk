@@ -1,8 +1,8 @@
 """Tests for TwoFactorTokenSource (sync cache-first 2FA source).
 
-AC2: Cache hit — APPROVED token above 5-min safety margin returned unchanged.
-AC3: Safety-margin refresh — PATCH; 404 falls back to mint; 401 propagates.
-AC4: Mint fresh on no cached token; discard PENDING and mint fresh.
+Cache hit — APPROVED token above 5-min safety margin returned unchanged.
+Safety-margin refresh — PATCH; 404 falls back to mint; 401 propagates.
+Mint fresh on no cached token; discard PENDING and mint fresh.
 """
 
 import time
@@ -70,7 +70,7 @@ def _make_source(client: TwoFactorClient, cache: TokenCache) -> TwoFactorTokenSo
 
 
 class TestCacheHit:
-    """AC2: Approved token above safety margin returned unchanged."""
+    """Approved token above safety margin returned unchanged."""
 
     def test_returns_cached_id_when_approved_and_above_safety_margin(self, unstub):
         client = mock(TwoFactorClient)
@@ -91,7 +91,7 @@ class TestCacheHit:
 
 
 class TestSafetyMarginRefresh:
-    """AC3: Refresh via PATCH when within 5-min safety margin."""
+    """Refresh via PATCH when within 5-min safety margin."""
 
     def test_refreshes_and_persists_when_within_safety_margin(self, unstub):
         client = mock(TwoFactorClient)
@@ -172,7 +172,7 @@ class TestEvictTwoFactorFromCache:
 
 
 class TestMintFresh:
-    """AC4: Mint fresh; discard PENDING cached tokens."""
+    """Mint fresh; discard PENDING cached tokens."""
 
     def test_mints_when_no_cached_two_factor(self, unstub):
         client = mock(TwoFactorClient)

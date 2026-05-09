@@ -173,7 +173,7 @@ class TestPositionListFilters:
 
 
 class TestDefaultPagingWireValue:
-    """AC1: default PositionListFilters() sends pageOffset=1 on the wire."""
+    """default PositionListFilters() sends pageOffset=1 on the wire."""
 
     def test_default_filters_produce_page_offset_one(self) -> None:
         req = build_list_positions_for_account_request(

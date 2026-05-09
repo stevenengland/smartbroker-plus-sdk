@@ -26,7 +26,7 @@ _CLIENT_ID = "test-client"
 
 
 class TestRequireActiveAccountZeroAccount:
-    """AC5: raises NotConfiguredError with zero-account message when both
+    """raises NotConfiguredError with zero-account message when both
     the active-account store and the multi-account cache are empty."""
 
     def test_raises_zero_account_message(self, tmp_path: Path) -> None:
@@ -43,7 +43,7 @@ class TestRequireActiveAccountZeroAccount:
 
 
 class TestRequireActiveAccountInactiveAccount:
-    """AC6: raises NotConfiguredError with inactive-account message when
+    """raises NotConfiguredError with inactive-account message when
     the multi-account cache is non-empty but no active pointer is set."""
 
     def test_raises_inactive_account_message(self, tmp_path: Path) -> None:
@@ -70,7 +70,7 @@ class TestRequireActiveAccountInactiveAccount:
 
 
 class TestRequireActiveAccountActiveSet:
-    """AC7: returns without raising when an active account is set."""
+    """returns without raising when an active account is set."""
 
     def test_returns_silently_when_active_set(self, tmp_path: Path) -> None:
         ctx = CliContext(cache_dir=str(tmp_path))
@@ -86,7 +86,7 @@ class TestRequireActiveAccountActiveSet:
 
 
 class TestErrorHandlerCatchesNotConfiguredError:
-    """AC8: CLI error-handler catches NotConfiguredError, writes the carried
+    """CLI error-handler catches NotConfiguredError, writes the carried
     message to stderr, and exits with status 2."""
 
     def test_catches_and_exits_2(self, runner: Any) -> None:
@@ -107,7 +107,7 @@ class TestErrorHandlerCatchesNotConfiguredError:
 
 
 class TestCliPortfoliosListEmptyCache:
-    """AC1: sbplus portfolios list against an empty cache exits with status 2
+    """sbplus portfolios list against an empty cache exits with status 2
     and prints the zero-account remediation message to stderr; no prompt
     is emitted to stdin."""
 
@@ -122,7 +122,7 @@ class TestCliPortfoliosListEmptyCache:
 
 
 class TestCliAuth2faStatusEmptyCache:
-    """AC2: sbplus auth 2fa status against an empty cache exits with status 2
+    """sbplus auth 2fa status against an empty cache exits with status 2
     and prints the zero-account remediation message to stderr."""
 
     def test_zero_account_exit_2(self, runner: Any, tmp_path: Path) -> None:
@@ -136,7 +136,7 @@ class TestCliAuth2faStatusEmptyCache:
 
 
 class TestCliPortfoliosListInactiveAccount:
-    """AC3: sbplus portfolios list against a cache that contains accounts but
+    """sbplus portfolios list against a cache that contains accounts but
     no active pointer exits with status 2 and prints the inactive-account
     remediation message referencing sbplus auth use <client_id>."""
 
@@ -161,7 +161,7 @@ class TestCliPortfoliosListInactiveAccount:
 
 
 class TestCliAuthLoginEmptyCache:
-    """AC4: sbplus auth login against an empty cache bypasses the gate.
+    """sbplus auth login against an empty cache bypasses the gate.
 
     auth login uses make_client_no_auth (not make_client), so
     require_active_account is never reached during the login flow.

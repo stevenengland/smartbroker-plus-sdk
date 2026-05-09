@@ -43,7 +43,7 @@ def _make_async_source(
 
 
 class TestAsyncCacheHit:
-    """AC5: Async cache hit — APPROVED above safety margin."""
+    """Async cache hit — APPROVED above safety margin."""
 
     @pytest.mark.asyncio
     async def test_returns_cached_id_when_approved_and_above_safety_margin(
@@ -67,7 +67,7 @@ class TestAsyncCacheHit:
 
 
 class TestAsyncSafetyMarginRefresh:
-    """AC5: Async refresh via PATCH within safety margin."""
+    """Async refresh via PATCH within safety margin."""
 
     @pytest.mark.asyncio
     async def test_refreshes_and_persists_when_within_safety_margin(self, unstub):
@@ -128,7 +128,7 @@ class TestAsyncSafetyMarginRefresh:
 
 
 class TestAsyncMintFresh:
-    """AC5: Async mint fresh; discard PENDING cached tokens."""
+    """Async mint fresh; discard PENDING cached tokens."""
 
     @pytest.mark.asyncio
     async def test_mints_when_no_cached_two_factor(self, unstub):

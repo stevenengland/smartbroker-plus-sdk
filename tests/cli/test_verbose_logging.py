@@ -72,7 +72,7 @@ def _seed_token(client: SmartbrokerClient) -> None:
     )
 
 
-# ── AC3: -v prints concise lines only ─────────────────────────────────────────
+# ── -v prints concise lines only ─────────────────────────────────────────
 
 
 class TestVerboseOneOnly:
@@ -156,7 +156,7 @@ class TestVerboseTwo:
         assert "bytes total)" in err
 
 
-# ── AC2: -vvv removes truncation ──────────────────────────────────────────────
+# ── -vvv removes truncation ──────────────────────────────────────────────
 
 
 class TestVerboseThree:
@@ -181,7 +181,7 @@ class TestVerboseThree:
         assert big_value in err
 
 
-# ── AC2: SMARTBROKER_LOG_BODY_LIMIT env override ──────────────────────────────
+# ── SMARTBROKER_LOG_BODY_LIMIT env override ──────────────────────────────
 
 
 class TestEnvVarOverride:
@@ -258,7 +258,7 @@ class TestEnvVarOverride:
         assert "(truncated," in err
 
 
-# ── AC8: empty bodies omit the body block ─────────────────────────────────────
+# ── empty bodies omit the body block ─────────────────────────────────────
 
 
 class TestEmptyBodyOmission:

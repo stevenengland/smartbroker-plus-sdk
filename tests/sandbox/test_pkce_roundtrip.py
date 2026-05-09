@@ -8,8 +8,8 @@ Live round-trip test (TestPkceRoundtrip):
   Marker: sandbox_reachability (opt-in only; excluded from default runs).
 
 Mock-based tests:
-- AC2: _run_from_env resolves SB_SANDBOX_ENV to the correct sand auth URL
-- AC8: when SB_SANDBOX_CLIENT_SECRET is set, getpass is never called
+- _run_from_env resolves SB_SANDBOX_ENV to the correct sand auth URL
+- when SB_SANDBOX_CLIENT_SECRET is set, getpass is never called
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ def _fake_token() -> TokenResponse:
 
 
 class TestRunFromEnvResolvesAuthUrl:
-    """AC2: _run_from_env passes the correct sand auth URL to wait_for_authorization_code."""
+    """_run_from_env passes the correct sand auth URL to wait_for_authorization_code."""
 
     def test_run_from_env_uses_sand_auth_url(self, tmp_path: Path) -> None:
         captured: list[str] = []
@@ -95,7 +95,7 @@ class TestRunFromEnvResolvesAuthUrl:
 
 
 class TestRunFromEnvSecretFromEnv:
-    """AC8: when SB_SANDBOX_CLIENT_SECRET is in env, getpass is never called."""
+    """when SB_SANDBOX_CLIENT_SECRET is in env, getpass is never called."""
 
     def test_client_secret_in_env_skips_getpass(self, tmp_path: Path) -> None:
         mock_client = mock(SmartbrokerClient)

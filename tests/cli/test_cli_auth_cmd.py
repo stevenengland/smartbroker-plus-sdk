@@ -661,7 +661,7 @@ class TestAuthList:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """AC8: auth list shows alias when set for custom account."""
+        """auth list shows alias when set for custom account."""
         from smartbroker_plus_sdk._auth._account_prefs import (
             AccountPreferences,
             AccountPreferencesStore,
@@ -694,7 +694,7 @@ class TestAuthList:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """AC8: auth list shows hostname when no alias set for custom account."""
+        """auth list shows hostname when no alias set for custom account."""
         from smartbroker_plus_sdk._auth._account_prefs import (
             AccountPreferences,
             AccountPreferencesStore,
@@ -774,7 +774,7 @@ class TestAuthLoginPicker:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """AC1: ≥1 cached accounts → displays 'Accounts:' heading, numbered entries, 'Add new'."""
+        """≥1 cached accounts → displays 'Accounts:' heading, numbered entries, 'Add new'."""
         self._setup_one_account(tmp_path)
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
@@ -797,7 +797,7 @@ class TestAuthLoginPicker:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """AC1: Active account is prefixed with * in picker."""
+        """Active account is prefixed with * in picker."""
         self._setup_one_account(tmp_path, active=True)
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
@@ -817,7 +817,7 @@ class TestAuthLoginPicker:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """AC4: 0 cached accounts → no picker, goes to standard onboarding."""
+        """0 cached accounts → no picker, goes to standard onboarding."""
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
@@ -847,7 +847,7 @@ class TestAuthLoginPicker:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """AC2: Selecting existing account activates without PKCE when tokens valid."""
+        """Selecting existing account activates without PKCE when tokens valid."""
         self._setup_one_account(tmp_path, active=False)
 
         result = runner.invoke(
@@ -913,7 +913,7 @@ class TestAuthLoginPicker:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """AC3: Selecting existing account triggers PKCE when token refresh fails."""
+        """Selecting existing account triggers PKCE when token refresh fails."""
         from smartbroker_plus_sdk._auth._account_prefs import (
             AccountPreferences,
             AccountPreferencesStore,
@@ -978,7 +978,7 @@ class TestAuthLoginPicker:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """AC5: auth login --env sand with existing sand account activates and prints redirect message."""
+        """auth login --env sand with existing sand account activates and prints redirect message."""
         self._setup_sand_account(tmp_path)
 
         result = runner.invoke(
@@ -994,7 +994,7 @@ class TestAuthLoginPicker:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """AC6: flags with new client_id for existing env → replace prompt; default N aborts."""
+        """flags with new client_id for existing env → replace prompt; default N aborts."""
         from smartbroker_plus_sdk._auth._environments import Environment, resolve
 
         self._setup_sand_account(tmp_path)
@@ -1028,7 +1028,7 @@ class TestAuthLoginPicker:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """AC6: replace Y → proceeds with PKCE for the new account."""
+        """replace Y → proceeds with PKCE for the new account."""
         from smartbroker_plus_sdk._auth._environments import Environment, resolve
 
         self._setup_sand_account(tmp_path)
@@ -1065,7 +1065,7 @@ class TestAuthLoginPicker:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """AC7: Add new + custom account creation prompts alias; stores it in prefs."""
+        """Add new + custom account creation prompts alias; stores it in prefs."""
         from smartbroker_plus_sdk._auth._account_prefs import AccountPreferencesStore
 
         auth_base = "https://sso.example.com/realms/myapp"
