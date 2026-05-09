@@ -3,7 +3,7 @@
 from typing import Any, Optional
 
 import smartbroker_plus_sdk._cli._orders_cmd as orders_cmd_mod
-from mockito import when
+from mockito import unstub, when
 from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._orders_cmd import ORDER_VIEW
@@ -19,7 +19,12 @@ from smartbroker_plus_sdk._models._common import (
     StatusDetail,
     ValidityType,
 )
-from smartbroker_plus_sdk._models._orders import Order, Orders
+from smartbroker_plus_sdk._models._orders import (
+    CalculationResponse,
+    Order,
+    OrderRequest,
+    Orders,
+)
 from smartbroker_plus_sdk._resources._orders_requests import OrderListFilters
 
 
@@ -80,8 +85,48 @@ class _FakeOrdersList:
         return next(self._pages)
 
 
+def _make_calc_response(
+    direction: OrderDirection = OrderDirection.BUY,
+) -> CalculationResponse:
+    return CalculationResponse.model_validate(
+        {
+            "orderData": {
+                "orderType": "MARKET",
+                "buyingPower": "10000.00",
+                "isin": "US67066G1040",
+                "securityIdentifier": "US67066G1040",
+                "depotNumber": "12345",
+                "accountNumberForPayment": "67890",
+                "exchange": "NAD",
+                "transactionDirection": direction.value,
+                "exanteRequestid": "req-001",
+                "validity": "GOOD_FOR_THE_DAY",
+                "quotation": "UNIT",
+                "custodyCountry": "DE",
+                "tradeCurrency": "EUR",
+                "numbers": 10.0,
+            },
+            "fees": [],
+        }
+    )
+
+
+class _FakeOrdersCalculate:
+    def __init__(self, response: CalculationResponse) -> None:
+        self._response = response
+        self.last_request: OrderRequest | None = None
+
+    def calculate(
+        self, portfolio_id: str, request: OrderRequest
+    ) -> CalculationResponse:
+        self.last_request = request
+        return self._response
+
+
 class _FakeClient:
-    def __init__(self, orders: _FakeOrdersFind | _FakeOrdersList) -> None:
+    def __init__(
+        self, orders: _FakeOrdersFind | _FakeOrdersList | _FakeOrdersCalculate
+    ) -> None:
         self.orders = orders
 
 
@@ -240,3 +285,121 @@ def test_orders_list_wide_columns() -> None:
         "Status Detail",
     ):
         assert header in output, f"Missing wide column header: {header!r}"
+
+
+# ---------------------------------------------------------------------------
+# Calculate tests
+# ---------------------------------------------------------------------------
+
+
+class TestCalculateOrder:
+
+    def test_invalid_direction_rejected(self, runner: Any) -> None:
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "calculate",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "US67066G1040",
+                "--exchange",
+                "NAD",
+                "--direction",
+                "xyz",
+                "--units",
+                "1",
+            ],
+        )
+        assert result.exit_code == 2
+
+    def test_buy_returns_calculation(self, runner: Any) -> None:
+        calc_response = _make_calc_response(OrderDirection.BUY)
+        fake_orders = _FakeOrdersCalculate(calc_response)
+        fake_client = _FakeClient(fake_orders)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "calculate",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "US67066G1040",
+                "--exchange",
+                "NAD",
+                "--direction",
+                "buy",
+                "--units",
+                "1",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.direction == OrderDirection.BUY
+
+    def test_sell_wires_sell_direction(self, runner: Any) -> None:
+        calc_response = _make_calc_response(OrderDirection.SELL)
+        fake_orders = _FakeOrdersCalculate(calc_response)
+        fake_client = _FakeClient(fake_orders)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "calculate",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "US67066G1040",
+                "--exchange",
+                "NAD",
+                "--direction",
+                "sell",
+                "--units",
+                "1",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.direction == OrderDirection.SELL
+
+    def test_direction_input_round_trips_to_wire_direction(self, runner: Any) -> None:
+        direction_pairs = (
+            ("buy", OrderDirection.BUY),
+            ("sell", OrderDirection.SELL),
+        )
+        for input_val, expected in direction_pairs:
+            calc_response = _make_calc_response(expected)
+            fake_orders = _FakeOrdersCalculate(calc_response)
+            fake_client = _FakeClient(fake_orders)
+            when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+            result = runner.invoke(
+                app,
+                [
+                    "orders",
+                    "calculate",
+                    "--portfolio",
+                    "P1",
+                    "--isin",
+                    "US67066G1040",
+                    "--exchange",
+                    "NAD",
+                    "--direction",
+                    input_val,
+                    "--units",
+                    "1",
+                ],
+            )
+
+            assert result.exit_code == 0
+            assert fake_orders.last_request is not None
+            assert fake_orders.last_request.direction == expected
+            unstub()

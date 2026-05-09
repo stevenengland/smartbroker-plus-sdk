@@ -17,6 +17,7 @@ from smartbroker_plus_sdk._cli._output import (
     render_list,
 )
 from smartbroker_plus_sdk._exceptions import NotFoundError
+from smartbroker_plus_sdk._models._common import OrderDirectionInput
 from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk.trading import (
     Order,
@@ -149,7 +150,12 @@ def calculate_order(
     portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
     isin: str = typer.Option(..., "--isin", help="Instrument ISIN."),
     exchange: str = typer.Option(..., "--exchange", help="Exchange short code."),
-    direction: str = typer.Option(..., "--direction", help="BUY or SELL."),
+    direction: OrderDirectionInput = typer.Option(
+        ...,
+        "--direction",
+        case_sensitive=False,
+        help="Direction: buy or sell.",
+    ),
     units: float = typer.Option(..., "--units", help="Number of units."),
     model: OrderModel = typer.Option(
         OrderModel.MARKET,
@@ -172,7 +178,7 @@ def calculate_order(
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
     request = OrderRequest(
-        direction=OrderDirection(direction.upper()),
+        direction=OrderDirection(direction.value),
         isin=isin,
         exchange=exchange,
         model=model,

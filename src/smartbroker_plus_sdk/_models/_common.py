@@ -5,12 +5,15 @@ from typing import Generic, Optional, TypeVar
 
 from pydantic import BaseModel
 
+_BUY = "BUY"
+_SELL = "SELL"
+
 
 class OrderDirection(str, Enum):
     """Direction of an order or transaction."""
 
-    BUY = "BUY"
-    SELL = "SELL"
+    BUY = _BUY
+    SELL = _SELL
     PAYINGOFF = "PAYINGOFF"
     PAYINGIN = "PAYINGIN"
     PAYINGOFF_CASH = "PAYINGOFF_CASH"
@@ -149,11 +152,22 @@ class SortDirection(str, Enum):
     DESC = "DESC"
 
 
+class OrderDirectionInput(str, Enum):
+    """User-facing direction for order placement (CLI/API input).
+
+    Only BUY and SELL are valid inputs; the wire enum ``OrderDirection``
+    includes additional values set by the server.
+    """
+
+    BUY = _BUY
+    SELL = _SELL
+
+
 class OrderDirectionFilter(str, Enum):
     """Filter for order direction on list endpoints."""
 
-    BUY = "BUY"
-    SELL = "SELL"
+    BUY = _BUY
+    SELL = _SELL
     ALL = "ALL"
 
 
@@ -238,8 +252,8 @@ class TransactionType(str, Enum):
 
     UNDEFINED = "UNDEFINED"
     ALL = "ALL"
-    BUY = "BUY"
-    SELL = "SELL"
+    BUY = _BUY
+    SELL = _SELL
     PAYINGOFF = "PAYINGOFF"
     PAYINGIN = "PAYINGIN"
     PAYINGOFF_CASH = "PAYINGOFF_CASH"

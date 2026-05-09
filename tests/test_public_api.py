@@ -46,6 +46,7 @@ EXPECTED_SYMBOLS = frozenset(
         "RetryExhaustedError",
         # Enums — common
         "OrderDirection",
+        "OrderDirectionInput",
         "OrderModel",
         "ValidityType",
         "InstrumentType",

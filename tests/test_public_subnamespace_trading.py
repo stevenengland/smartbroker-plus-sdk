@@ -8,6 +8,7 @@ EXPECTED_SYMBOLS = frozenset(
     {
         "OrderDirection",
         "OrderDirectionFilter",
+        "OrderDirectionInput",
         "OrderModel",
         "OrderState",
         "ValidityType",

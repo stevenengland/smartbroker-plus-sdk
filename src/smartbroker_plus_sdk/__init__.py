@@ -55,6 +55,7 @@ from ._models._common import InstrumentType as InstrumentType
 from ._models._common import ModificationRequestStatus as ModificationRequestStatus
 from ._models._common import OrderDirection as OrderDirection
 from ._models._common import OrderDirectionFilter as OrderDirectionFilter
+from ._models._common import OrderDirectionInput as OrderDirectionInput
 from ._models._common import OrderModel as OrderModel
 from ._models._common import OrderStateScope as OrderStateScope
 from ._models._common import OrderState as OrderState
@@ -164,6 +165,7 @@ __all__ = [
     "RetryExhaustedError",
     # Enums — common
     "OrderDirection",
+    "OrderDirectionInput",
     "OrderModel",
     "ValidityType",
     "InstrumentType",
