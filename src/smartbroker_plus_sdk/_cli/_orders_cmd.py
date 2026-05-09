@@ -16,6 +16,7 @@ from smartbroker_plus_sdk._cli._output import (
     render_json,
     render_list,
 )
+from smartbroker_plus_sdk._cli._orders_realtime_cmd import realtime_app
 from smartbroker_plus_sdk._exceptions import NotFoundError
 from smartbroker_plus_sdk._models._common import OrderDirectionInput, TrailingStopType
 from smartbroker_plus_sdk._models._paging import Paging
@@ -31,6 +32,7 @@ from smartbroker_plus_sdk.trading import (
 )
 
 orders_app = make_group(help="Order management commands.")
+orders_app.add_typer(realtime_app, name="realtime")
 
 _EMPTY_MARKER = "-"
 
