@@ -467,6 +467,77 @@ class TestCalculateOrder:
         assert fake_orders.last_request.custody_country == "DE_CRYPTO"
         assert fake_orders.last_request.account_number == "CRYPTO-001"
 
+    def test_tsl_happy_path(self, runner: Any) -> None:
+        calc_response = _make_calc_response(OrderDirection.BUY)
+        fake_orders = _FakeOrdersCalculate(calc_response)
+        fake_client = _FakeClient(fake_orders)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "calculate",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "US67066G1040",
+                "--exchange",
+                "NAD",
+                "--direction",
+                "buy",
+                "--units",
+                "1",
+                "--model",
+                "trailing_stop_loss",
+                "--trailing-stop",
+                "10",
+                "--trailing-stop-type",
+                "absolute",
+                "--stop-limit",
+                "30",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.trailing_stop == 10
+        assert fake_orders.last_request.trailing_stop_type is not None
+        assert fake_orders.last_request.trailing_stop_type.value == "ABSOLUTE"
+        assert fake_orders.last_request.stop_limit == 30
+
+    def test_good_for_date_with_validity_datetime(self, runner: Any) -> None:
+        calc_response = _make_calc_response(OrderDirection.BUY)
+        fake_orders = _FakeOrdersCalculate(calc_response)
+        fake_client = _FakeClient(fake_orders)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "calculate",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "US67066G1040",
+                "--exchange",
+                "NAD",
+                "--direction",
+                "buy",
+                "--units",
+                "1",
+                "--validity-type",
+                "good_for_date",
+                "--validity-date-time",
+                "2026-12-31T17:00:00Z",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.validity_date_time == "2026-12-31T17:00:00Z"
+
     def test_flags_omitted_sends_none(self, runner: Any) -> None:
         calc_response = _make_calc_response(OrderDirection.BUY)
         fake_orders = _FakeOrdersCalculate(calc_response)
@@ -495,6 +566,9 @@ class TestCalculateOrder:
         assert fake_orders.last_request is not None
         assert fake_orders.last_request.custody_country is None
         assert fake_orders.last_request.account_number is None
+        assert fake_orders.last_request.trailing_stop is None
+        assert fake_orders.last_request.trailing_stop_type is None
+        assert fake_orders.last_request.validity_date_time is None
 
     def test_vendor_4xx_surfaces_through_cli(self, runner: Any) -> None:
         from smartbroker_plus_sdk._exceptions import ValidationError

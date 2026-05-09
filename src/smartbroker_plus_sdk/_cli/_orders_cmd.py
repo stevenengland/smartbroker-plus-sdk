@@ -17,7 +17,7 @@ from smartbroker_plus_sdk._cli._output import (
     render_list,
 )
 from smartbroker_plus_sdk._exceptions import NotFoundError
-from smartbroker_plus_sdk._models._common import OrderDirectionInput
+from smartbroker_plus_sdk._models._common import OrderDirectionInput, TrailingStopType
 from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk.trading import (
     Order,
@@ -143,7 +143,14 @@ def show_order(
     render_detail(cli_ctx, order, view=ORDER_VIEW)
 
 
-@orders_app.command(name="calculate")
+_CALCULATE_EPILOG = (
+    "Model rules: LIMIT requires --limit; STOP_LIMIT requires --stop-limit; "
+    "TRAILING_STOP_LOSS requires --trailing-stop and --trailing-stop-type. "
+    "Validity rules: GOOD_FOR_DATE requires --validity-date-time."
+)
+
+
+@orders_app.command(name="calculate", epilog=_CALCULATE_EPILOG)
 @cli_error_handler
 def calculate_order(
     ctx: typer.Context,
@@ -173,6 +180,22 @@ def calculate_order(
     stop_limit: Optional[float] = typer.Option(
         None, "--stop-limit", help="Stop-limit price."
     ),
+    trailing_stop: Optional[float] = typer.Option(
+        None,
+        "--trailing-stop",
+        help="Trailing distance. Required when --model=TRAILING_STOP_LOSS.",
+    ),
+    trailing_stop_type: Optional[TrailingStopType] = typer.Option(
+        None,
+        "--trailing-stop-type",
+        case_sensitive=False,
+        help="ABSOLUTE or PERCENTAGE. Required when --model=TRAILING_STOP_LOSS.",
+    ),
+    validity_date_time: Optional[str] = typer.Option(
+        None,
+        "--validity-date-time",
+        help="Expiry timestamp (ISO 8601). Required when --validity-type=GOOD_FOR_DATE.",
+    ),
     custody_country: Optional[str] = typer.Option(
         None,
         "--custody-country",
@@ -196,6 +219,9 @@ def calculate_order(
         validity_type=validity_type,
         limit=limit,
         stop_limit=stop_limit,
+        trailing_stop=trailing_stop,
+        trailing_stop_type=trailing_stop_type,
+        validity_date_time=validity_date_time,
         custody_country=custody_country,
         account_number=account_number,
     )
