@@ -1,4 +1,4 @@
-"""Orders CLI subcommands — list, get, and calculate."""
+"""Orders CLI subcommands — list, get, calculate, and place."""
 
 from typing import Optional
 
@@ -9,6 +9,8 @@ from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
+from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
+from smartbroker_plus_sdk._cli._order_confirm import confirm_place
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
@@ -17,7 +19,10 @@ from smartbroker_plus_sdk._cli._output import (
     render_list,
 )
 from smartbroker_plus_sdk._cli._orders_realtime_cmd import realtime_app
+from smartbroker_plus_sdk._cli._payload_loader import load_payload
+from smartbroker_plus_sdk._cli._two_factor_resolver import resolve_two_factor_source
 from smartbroker_plus_sdk._exceptions import NotFoundError
+from smartbroker_plus_sdk._models._orders import CalculatedOrder
 from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk.trading import (  # noqa: WPS235
     Order,
@@ -36,6 +41,8 @@ orders_app = make_group(help="Order management commands.")
 orders_app.add_typer(realtime_app, name="realtime")
 
 _EMPTY_MARKER = "-"
+_PORTFOLIO_OPT = "--portfolio"
+_PORTFOLIO_HELP = "Portfolio ID."
 
 
 def _render_order_detail(order: Order) -> None:
@@ -101,7 +108,7 @@ ORDER_VIEW: ListView[Order] = ListView(
 @cli_error_handler
 def list_orders(
     ctx: typer.Context,
-    portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
+    portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
     state: OrderStateScope = typer.Option(
         OrderStateScope.OPEN,
         "--state",
@@ -135,7 +142,7 @@ def list_orders(
 def show_order(
     ctx: typer.Context,
     order_id: str = typer.Argument(help="The order ID."),
-    portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
+    portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
 ) -> None:
     """Get a single order by ID."""
     cli_ctx: CliContext = ctx.obj
@@ -157,7 +164,7 @@ _CALCULATE_EPILOG = (
 @cli_error_handler
 def calculate_order(
     ctx: typer.Context,
-    portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
+    portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
     isin: str = typer.Option(..., "--isin", help="Instrument ISIN."),
     exchange: str = typer.Option(..., "--exchange", help="Exchange short code."),
     direction: OrderDirectionInput = typer.Option(
@@ -230,3 +237,41 @@ def calculate_order(
     )
     calculation = client.orders.calculate(portfolio, request)
     render_json(calculation)
+
+
+_MALFORMED_PAYLOAD_MSG = (
+    "Payload missing 'orderData' key; pass the full calculate response."
+)
+
+
+@orders_app.command(name="place")
+@cli_error_handler
+def place_order(
+    ctx: typer.Context,
+    portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
+    order_data_file: str = typer.Option(
+        ..., "--order-data-file", help="Calc response JSON file (- for stdin)."
+    ),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation prompt."),
+    two_fa_token: Optional[str] = typer.Option(
+        None, "--2fa-token", help="2FA token ID (bypasses cache lookup)."
+    ),
+) -> None:
+    """Place a basic order from a calculate response."""
+    cli_ctx: CliContext = ctx.obj
+
+    tfa_source = resolve_two_factor_source(cli_ctx, override=two_fa_token)
+
+    payload = load_payload(order_data_file)
+    order_data = payload.get("orderData")
+    if not isinstance(order_data, dict):
+        raise NotConfiguredError(_MALFORMED_PAYLOAD_MSG)
+
+    if not confirm_place(order_data, auto_yes=yes):
+        typer.echo("aborted by user")
+        raise typer.Exit(0)
+
+    client = make_client(cli_ctx, two_factor_source=tfa_source)
+    calculated_order = CalculatedOrder.model_validate(order_data)
+    order = client.orders.place(portfolio, calculated_order)
+    render_json(order)

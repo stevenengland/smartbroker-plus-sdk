@@ -1,14 +1,17 @@
 """Tests for the orders CLI command."""
 
+import json
 from typing import Any, Optional
 
 import smartbroker_plus_sdk._cli._orders_cmd as orders_cmd_mod
-from mockito import unstub, when
+from mockito import unstub, verify, when
 from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._cli._orders_cmd import ORDER_VIEW
 from smartbroker_plus_sdk._cli._output import render_list
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
+from smartbroker_plus_sdk._cli._two_factor_resolver import TWO_FACTOR_MISSING_POINTER
 from smartbroker_plus_sdk._models._common import (
     AssetQuotation,
     InstrumentType,
@@ -123,9 +126,50 @@ class _FakeOrdersCalculate:
         return self._response
 
 
+class _FakeOrdersPlace:
+    def __init__(self, result: Order) -> None:
+        self._result = result
+        self.last_portfolio_id: Optional[str] = None
+        self.last_order_data: Optional[object] = None
+        self.call_count = 0
+
+    def place(self, portfolio_id: str, order_data: object) -> Order:
+        self.last_portfolio_id = portfolio_id
+        self.last_order_data = order_data
+        self.call_count += 1
+        return self._result
+
+
+def _make_raw_calc_response() -> dict[str, object]:
+    return {
+        "orderData": {
+            "orderType": "MARKET",
+            "buyingPower": "10000.00",
+            "isin": "US0378331005",
+            "securityIdentifier": "US0378331005",
+            "depotNumber": "12345",
+            "accountNumberForPayment": "67890",
+            "exchange": "EDG",
+            "transactionDirection": "BUY",
+            "exanteRequestid": "req-001",
+            "validity": "GOOD_FOR_THE_DAY",
+            "quotation": "UNIT",
+            "custodyCountry": "DE",
+            "tradeCurrency": "EUR",
+            "numbers": 1.0,
+            "totalFee": "0.99",
+            "settleAmount": "52.32",
+        },
+        "fees": [],
+    }
+
+
 class _FakeClient:
     def __init__(
-        self, orders: _FakeOrdersFind | _FakeOrdersList | _FakeOrdersCalculate
+        self,
+        orders: (
+            _FakeOrdersFind | _FakeOrdersList | _FakeOrdersCalculate | _FakeOrdersPlace
+        ),
     ) -> None:
         self.orders = orders
 
@@ -598,6 +642,245 @@ class TestCalculateOrder:
                 "INVALID",
                 "--units",
                 "1",
+            ],
+        )
+
+        assert result.exit_code != 0
+
+
+# ---------------------------------------------------------------------------
+# Place tests
+# ---------------------------------------------------------------------------
+
+
+class TestPlaceOrder:
+    def test_happy_path_places_order_renders_json(
+        self, runner: Any, tmp_path: Any
+    ) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+
+        fake_orders = _FakeOrdersPlace(_make_order(42))
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(calc_file),
+                "--yes",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.call_count == 1
+        assert fake_orders.last_portfolio_id == "P1"
+        assert '"id"' in result.output
+
+    def test_stdin_input_behaves_like_file(self, runner: Any) -> None:
+        raw = json.dumps(_make_raw_calc_response())
+
+        fake_orders = _FakeOrdersPlace(_make_order(42))
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                "-",
+                "--yes",
+            ],
+            input=raw,
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.call_count == 1
+
+    def test_2fa_token_override_passed_to_resolver(
+        self, runner: Any, tmp_path: Any
+    ) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+
+        fake_orders = _FakeOrdersPlace(_make_order(42))
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "explicit-id"
+        )
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(calc_file),
+                "--yes",
+                "--2fa-token",
+                "explicit-id",
+            ],
+        )
+
+        assert result.exit_code == 0
+        verify(orders_cmd_mod).resolve_two_factor_source(...)
+
+    def test_confirm_n_aborts_without_placing(self, runner: Any, tmp_path: Any) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+
+        fake_orders = _FakeOrdersPlace(_make_order(42))
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(calc_file),
+            ],
+            input="n\n",
+        )
+
+        assert result.exit_code == 0
+        assert "aborted by user" in result.output
+        assert fake_orders.call_count == 0
+
+    def test_yes_flag_skips_prompt_and_places(self, runner: Any, tmp_path: Any) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+
+        fake_orders = _FakeOrdersPlace(_make_order(42))
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(calc_file),
+                "--yes",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.call_count == 1
+
+    def test_missing_2fa_exits_with_pointer_message(
+        self, runner: Any, tmp_path: Any
+    ) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+
+        when(orders_cmd_mod).resolve_two_factor_source(...).thenRaise(
+            NotConfiguredError(TWO_FACTOR_MISSING_POINTER)
+        )
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(calc_file),
+            ],
+        )
+
+        assert result.exit_code == 2
+
+    def test_malformed_input_missing_order_data_key(
+        self, runner: Any, tmp_path: Any
+    ) -> None:
+        bad_file = tmp_path / "bad.json"
+        bad_file.write_text(json.dumps({"someOtherKey": "value"}))
+
+        when(orders_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(bad_file),
+                "--yes",
+            ],
+        )
+
+        assert result.exit_code != 0
+
+    def test_vendor_4xx_surfaces_through_error_handler(
+        self, runner: Any, tmp_path: Any
+    ) -> None:
+        from smartbroker_plus_sdk._exceptions import ValidationError
+
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+
+        fake_orders = _FakeOrdersPlace(_make_order(42))
+        when(fake_orders).place(...).thenRaise(
+            ValidationError("ORDER_REJECTED: order rejected by vendor")
+        )
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(calc_file),
+                "--yes",
             ],
         )
 

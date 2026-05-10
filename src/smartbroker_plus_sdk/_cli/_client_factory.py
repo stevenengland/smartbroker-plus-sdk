@@ -2,7 +2,7 @@
 
 import time
 from contextvars import ContextVar
-from typing import Optional
+from typing import Callable, Optional
 
 import httpx
 import typer
@@ -87,11 +87,17 @@ def get_active_session() -> _ActiveSession:
     return _active_session.get()
 
 
-def make_client(ctx: CliContext) -> SmartbrokerClient:
+def make_client(
+    ctx: CliContext,
+    two_factor_source: Optional[Callable[[str], str]] = None,
+) -> SmartbrokerClient:
     """Build an authenticated SmartbrokerClient from cached tokens.
 
     Args:
         ctx: The CLI context.
+        two_factor_source: Optional callable ``(bearer_token) -> token_id`` that
+            overrides the default cache-first ``TwoFactorTokenSource``. When
+            ``None`` the default source is used.
 
     Returns:
         A SmartbrokerClient seeded with cached tokens.
@@ -128,8 +134,11 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
         refresh_token=cached.refresh_token,
         expires_in=max(remaining, 0),
     )
-    two_factor_source = TwoFactorTokenSource(client.two_factor, cache, key)
-    client.set_two_factor_source(two_factor_source.get)
+    if two_factor_source:
+        client.set_two_factor_source(two_factor_source)
+    else:
+        tfs = TwoFactorTokenSource(client.two_factor, cache, key)
+        client.set_two_factor_source(tfs.get)
     _active_session.set((client, ctx, account))
     return client
 

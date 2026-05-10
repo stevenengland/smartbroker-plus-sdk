@@ -1,6 +1,7 @@
 """Payload loader — reads and validates JSON payloads from files."""
 
 import json
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -9,11 +10,20 @@ import typer
 from smartbroker_plus_sdk._cli._output import print_error
 
 
+def _read_raw(path: str) -> str:
+    if path == "-":
+        return sys.stdin.read()
+    file_path = Path(path)
+    if not file_path.exists():
+        raise FileNotFoundError(path)
+    return file_path.read_text(encoding="utf-8")
+
+
 def load_payload(path: str) -> dict[str, object]:
-    """Load a JSON object from a file path.
+    """Load a JSON object from a file path or stdin.
 
     Args:
-        path: Path to the JSON file.
+        path: Path to the JSON file, or ``-`` to read from stdin.
 
     Returns:
         The parsed JSON object.
@@ -21,14 +31,13 @@ def load_payload(path: str) -> dict[str, object]:
     Raises:
         typer.Exit: On missing file, bad JSON, or non-object JSON.
     """
-    file_path = Path(path)
-    if not file_path.exists():
+    try:
+        raw = _read_raw(path)
+    except FileNotFoundError:
         print_error(f"File not found: {path}")
         raise typer.Exit(1)
-    try:
-        raw = file_path.read_text(encoding="utf-8")
     except OSError as exc:
-        print_error(f"Cannot read file: {exc}")
+        print_error(f"Cannot read: {exc}")
         raise typer.Exit(1)
     try:
         parsed = json.loads(raw)

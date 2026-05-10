@@ -1,0 +1,57 @@
+"""2FA token resolver for CLI commands that require a pre-approved 2FA token."""
+
+from typing import Callable, Optional
+
+from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
+from smartbroker_plus_sdk._cli._account_resolver import (
+    ResolvedAccount,
+    build_active_store,
+    build_file_cache,
+    cache_key_for,
+)
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
+from smartbroker_plus_sdk._models._auth import TokenStatus
+
+TWO_FACTOR_MISSING_POINTER = (
+    "No approved 2FA token. Run 'sbplus auth 2fa create --wait', then retry."
+)
+
+
+def resolve_two_factor_source(
+    cli_ctx: CliContext,
+    override: Optional[str],
+) -> Callable[[str], str]:
+    """Return a callable that supplies a 2FA token ID to the HTTP transport.
+
+    Args:
+        cli_ctx: The CLI context.
+        override: Explicit token ID from ``--2fa-token``; skips cache lookup
+            when provided.
+
+    Returns:
+        A callable ``(bearer_token: str) -> str`` returning the 2FA token ID.
+
+    Raises:
+        NotConfiguredError: When no override is given and no APPROVED 2FA token
+            is found in the cache. Renders the fixed pointer message.
+    """
+    if override is not None:
+        return lambda _: override
+
+    store = build_active_store(cli_ctx)
+    active = store.load()
+    if active is None:
+        raise NotConfiguredError(TWO_FACTOR_MISSING_POINTER)
+
+    account = ResolvedAccount(base_url=active.base_url, client_id=active.client_id)
+    cache = build_file_cache(cli_ctx)
+    key = cache_key_for(account)
+    cached: Optional[CachedToken] = cache.load(key)
+
+    two_factor = cached.two_factor if cached else None
+    if two_factor is None or two_factor.status != TokenStatus.APPROVED.value:
+        raise NotConfiguredError(TWO_FACTOR_MISSING_POINTER)
+
+    token_id = two_factor.id
+    return lambda _: token_id

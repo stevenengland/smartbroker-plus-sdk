@@ -136,6 +136,32 @@ sbplus auth logout
 
 Use `--output` (or `-o`) to change the format: `table` (default), `wide`, `detail`, `json`.
 
+### Placing an Order
+
+The `orders calculate` → `orders place` pipeline previews fees before committing:
+
+```bash
+# 1. Approve a 2FA token (cached until expiry)
+sbplus auth 2fa create --wait
+
+# 2. Preview the order and capture the calc response
+sbplus orders calculate \
+  --portfolio <portfolioId> \
+  --isin US0378331005 \
+  --exchange EDG \
+  --direction buy \
+  --units 1 \
+  --output json > calc.json
+
+# 3. Review fees, then place (prompts for confirmation)
+sbplus orders place --portfolio <portfolioId> --order-data-file calc.json
+# About to place: BUY 1.0 US0378331005 @ EDG MARKET. Proceed? [y/N]:
+
+# One-liner via stdin (--yes skips the prompt, --2fa-token overrides cache)
+sbplus orders calculate ... --output json \
+  | sbplus orders place --portfolio <portfolioId> --order-data-file - --yes
+```
+
 For terminal demo recordings see [docs/cast/](docs/cast/).
 
 ### Environment Variables
