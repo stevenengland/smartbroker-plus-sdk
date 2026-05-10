@@ -9,8 +9,12 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._output import render_json
-from smartbroker_plus_sdk._models._common import OrderDirectionInput, OrderModel
-from smartbroker_plus_sdk.trading import OrderDirection, RealtimeOrderRequest
+from smartbroker_plus_sdk.trading import (
+    OrderDirection,
+    OrderDirectionInput,
+    OrderModel,
+    RealtimeOrderRequest,
+)
 
 realtime_app = make_group(help="Realtime order commands.")
 
@@ -38,7 +42,7 @@ def calculate_realtime_order(
         None,
         "--model",
         case_sensitive=False,
-        help="Order model (e.g. QUOTE).",
+        help="Order model. QUOTE sends a realtime quote request.",
     ),
     custody_country: Optional[str] = typer.Option(
         None,

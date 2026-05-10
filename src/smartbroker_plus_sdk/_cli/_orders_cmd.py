@@ -18,16 +18,17 @@ from smartbroker_plus_sdk._cli._output import (
 )
 from smartbroker_plus_sdk._cli._orders_realtime_cmd import realtime_app
 from smartbroker_plus_sdk._exceptions import NotFoundError
-from smartbroker_plus_sdk._models._common import OrderDirectionInput, TrailingStopType
 from smartbroker_plus_sdk._models._paging import Paging
-from smartbroker_plus_sdk.trading import (
+from smartbroker_plus_sdk.trading import (  # noqa: WPS235
     Order,
     OrderDirection,
     OrderDirectionFilter,
+    OrderDirectionInput,
     OrderListFilters,
     OrderModel,
     OrderRequest,
     OrderStateScope,
+    TrailingStopType,
     ValidityType,
 )
 

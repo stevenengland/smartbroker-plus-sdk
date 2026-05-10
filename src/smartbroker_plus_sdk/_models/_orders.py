@@ -107,7 +107,7 @@ class RealtimeOrderRequest(BaseModel):
     isin: str
     exchange: str
     units: float
-    model: Optional[OrderModel] = Field(default=None, serialization_alias="model")
+    model: Optional[OrderModel] = None
     custody_country: Optional[str] = Field(
         default=None, serialization_alias="custodyCountry"
     )
