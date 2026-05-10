@@ -112,6 +112,12 @@ class RealtimeOrderRequest(BaseModel):
         default=None, serialization_alias="custodyCountry"
     )
 
+    @model_validator(mode="after")
+    def _check_sell_custody_country(self) -> "RealtimeOrderRequest":
+        if self.direction == OrderDirection.SELL and self.custody_country is None:
+            raise ValueError("custody_country is required for SELL realtime orders")
+        return self
+
 
 # ---------------------------------------------------------------------------
 # Response models (API → SDK user)
