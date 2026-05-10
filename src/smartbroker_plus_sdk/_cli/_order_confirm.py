@@ -1,5 +1,7 @@
 """Order confirmation prompt helper for place commands."""
 
+import sys
+
 import typer
 
 
@@ -22,13 +24,17 @@ def confirm_place(order_data: dict[str, object], auto_yes: bool) -> bool:
     if auto_yes:
         return True
 
+    if not sys.stdin.isatty():
+        return False
+
+    # Canonical keys from CalculatedOrder / CalculatedRealtimeOrder (D3/D4).
     parts = []
 
-    direction = order_data.get("transactionDirection") or order_data.get("direction")
-    units = order_data.get("numbers", order_data.get("units"))
+    direction = order_data.get("transactionDirection")
+    units = order_data.get("numbers")
     isin = order_data.get("isin")
     exchange = order_data.get("exchange")
-    model = order_data.get("orderType") or order_data.get("model")
+    model = order_data.get("orderType")
 
     if direction is not None:
         parts.append(str(direction))

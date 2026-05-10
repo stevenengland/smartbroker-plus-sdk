@@ -152,3 +152,29 @@ class TestResolveFromCache:
             resolve_two_factor_source(_ctx(), override=None)
 
         assert str(exc_info.value) == TWO_FACTOR_MISSING_POINTER
+
+    def test_expired_bearer_with_approved_2fa_raises_pointer(self) -> None:
+        active = _FakeActive()
+        mock_store = mock()
+        when(mock_store).load().thenReturn(active)
+        when(resolver_mod).build_active_store(...).thenReturn(mock_store)
+
+        expired_bearer = CachedToken(
+            access_token="access",
+            refresh_token="refresh",
+            expires_at=time.time() - 3600,
+            two_factor=CachedTwoFactorToken(
+                id="tok-stale",
+                status="APPROVED",
+                iat=int(time.time()) - 7200,
+                exp=int(time.time()) + 3600,
+            ),
+        )
+        mock_cache = mock()
+        when(mock_cache).load(...).thenReturn(expired_bearer)
+        when(resolver_mod).build_file_cache(...).thenReturn(mock_cache)
+
+        with pytest.raises(NotConfiguredError) as exc_info:
+            resolve_two_factor_source(_ctx(), override=None)
+
+        assert str(exc_info.value) == TWO_FACTOR_MISSING_POINTER

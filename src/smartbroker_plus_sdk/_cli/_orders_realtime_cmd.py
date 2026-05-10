@@ -1,17 +1,19 @@
 """Realtime orders CLI subcommands."""
 
+import logging
 from typing import Optional
 
 import typer
+
+_logger = logging.getLogger(__name__)
 
 from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
-from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._cli._order_confirm import confirm_place
 from smartbroker_plus_sdk._cli._output import render_json
-from smartbroker_plus_sdk._cli._payload_loader import load_payload
+from smartbroker_plus_sdk._cli._payload_loader import extract_order_data, load_payload
 from smartbroker_plus_sdk._cli._two_factor_resolver import resolve_two_factor_source
 from smartbroker_plus_sdk._models._orders import CalculatedRealtimeOrder
 from smartbroker_plus_sdk.trading import (
@@ -19,10 +21,6 @@ from smartbroker_plus_sdk.trading import (
     OrderDirectionInput,
     OrderModel,
     RealtimeOrderRequest,
-)
-
-_MALFORMED_PAYLOAD_MSG = (
-    "Payload missing 'orderData' key; pass the full calculate response."
 )
 
 realtime_app = make_group(help="Realtime order commands.")
@@ -96,11 +94,10 @@ def place_realtime_order(
     tfa_source = resolve_two_factor_source(cli_ctx, override=two_fa_token)
 
     payload = load_payload(order_data_file)
-    order_data = payload.get("orderData")
-    if not isinstance(order_data, dict):
-        raise NotConfiguredError(_MALFORMED_PAYLOAD_MSG)
+    order_data = extract_order_data(payload)
 
     if not confirm_place(order_data, auto_yes=yes):
+        _logger.info("user aborted placement")
         typer.echo("aborted by user")
         raise typer.Exit(0)
 

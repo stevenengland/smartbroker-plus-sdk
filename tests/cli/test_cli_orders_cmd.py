@@ -852,6 +852,32 @@ class TestPlaceOrder:
 
         assert result.exit_code != 0
 
+    def test_pipe_without_yes_aborts_without_placing(self, runner: Any) -> None:
+        raw = json.dumps(_make_raw_calc_response())
+
+        fake_orders = _FakeOrdersPlace(_make_order(42))
+
+        when(orders_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                "-",
+            ],
+            input=raw,
+        )
+
+        assert result.exit_code == 0
+        assert "aborted by user" in result.output
+        assert fake_orders.call_count == 0
+
     def test_vendor_4xx_surfaces_through_error_handler(
         self, runner: Any, tmp_path: Any
     ) -> None:

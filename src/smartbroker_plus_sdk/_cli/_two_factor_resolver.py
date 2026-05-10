@@ -49,7 +49,10 @@ def resolve_two_factor_source(
     key = cache_key_for(account)
     cached: Optional[CachedToken] = cache.load(key)
 
-    two_factor = cached.two_factor if cached else None
+    if cached is None or cached.is_expired():
+        raise NotConfiguredError(TWO_FACTOR_MISSING_POINTER)
+
+    two_factor = cached.two_factor
     if two_factor is None or two_factor.status != TokenStatus.APPROVED.value:
         raise NotConfiguredError(TWO_FACTOR_MISSING_POINTER)
 

@@ -7,7 +7,12 @@ from typing import Optional
 
 import typer
 
+from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._cli._output import print_error
+
+_MALFORMED_PAYLOAD_MSG = (
+    "Payload missing 'orderData' key; pass the full calculate response."
+)
 
 
 def _read_raw(path: str) -> str:
@@ -48,6 +53,24 @@ def load_payload(path: str) -> dict[str, object]:
         print_error("JSON payload must be an object, not an array or scalar")
         raise typer.Exit(1)
     return parsed
+
+
+def extract_order_data(payload: dict[str, object]) -> dict[str, object]:
+    """Extract the ``orderData`` dict from a calculate response payload.
+
+    Args:
+        payload: Parsed JSON object from a calculate response.
+
+    Returns:
+        The nested ``orderData`` dict.
+
+    Raises:
+        NotConfiguredError: When ``orderData`` is absent or not a dict.
+    """
+    order_data = payload.get("orderData")
+    if not isinstance(order_data, dict):
+        raise NotConfiguredError(_MALFORMED_PAYLOAD_MSG)
+    return order_data
 
 
 def require_payload(path: Optional[str]) -> dict[str, object]:
