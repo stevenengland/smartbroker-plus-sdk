@@ -29,6 +29,15 @@ def test_no_args_shows_help(runner: Any) -> None:
     assert "auth" in result.output
 
 
+def test_top_level_modifications_group_removed(runner: Any) -> None:
+    help_result = runner.invoke(app, ["--help"])
+    assert help_result.exit_code == 0
+    assert "modifications" not in help_result.output
+
+    invoke_result = runner.invoke(app, ["modifications", "properties", "P1", "1"])
+    assert invoke_result.exit_code != 0
+
+
 @pytest.mark.parametrize(
     "group_info",
     app.registered_groups,

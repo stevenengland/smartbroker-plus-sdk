@@ -15,7 +15,7 @@ _CMD_MODULES = [
     "_orders_cmd.py",
     "_positions_cmd.py",
     "_transactions_cmd.py",
-    "_modifications_cmd.py",
+    "_orders_modification_cmd.py",
     "_portfolios_cmd.py",
     "_tradeability_cmd.py",
     "_cost_report_cmd.py",

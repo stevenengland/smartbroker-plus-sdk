@@ -1,9 +1,9 @@
-"""CLI E2E tests for the modifications command group.
+"""CLI E2E tests for the ``orders modification`` command group.
 
 Covers:
-- ``sbplus -o json modifications properties <portfolio_id> <order_number>``
+- ``sbplus -o json orders modification properties <portfolio_id> <order_id>``
   → exit 0 and JSON data["orderData"]["id"] matches stub order ID
-- ``sbplus -o json modifications history <portfolio_id> <order_number>``
+- ``sbplus -o json orders modification history <portfolio_id> <order_id>``
   → exit 0 and JSON list contains expected modification history entry id
 """
 
@@ -29,13 +29,19 @@ _ORDER_NUMBER = str(_ORDER_ID)
 
 
 @pytest.mark.e2e
-def test_modifications_properties_json(
+def test_orders_modification_properties_json(
     cli_runner: CliRunner, seeded_wiremock: str
 ) -> None:
-    """``sbplus -o json modifications properties`` returns modification properties."""
+    """``sbplus -o json orders modification properties`` returns modification properties."""
     stub_modification_properties(seeded_wiremock, _PORTFOLIO_ID, _ORDER_NUMBER)
     result = cli_runner(
-        "-o", "json", "modifications", "properties", _PORTFOLIO_ID, _ORDER_NUMBER
+        "-o",
+        "json",
+        "orders",
+        "modification",
+        "properties",
+        _PORTFOLIO_ID,
+        _ORDER_NUMBER,
     )
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     data = json.loads(result.stdout)
@@ -43,13 +49,19 @@ def test_modifications_properties_json(
 
 
 @pytest.mark.e2e
-def test_modifications_history_json(
+def test_orders_modification_history_json(
     cli_runner: CliRunner, seeded_wiremock: str
 ) -> None:
-    """``sbplus -o json modifications history`` returns modification history entries."""
+    """``sbplus -o json orders modification history`` returns modification history entries."""
     stub_modification_history(seeded_wiremock, _PORTFOLIO_ID, _ORDER_NUMBER)
     result = cli_runner(
-        "-o", "json", "modifications", "history", _PORTFOLIO_ID, _ORDER_NUMBER
+        "-o",
+        "json",
+        "orders",
+        "modification",
+        "history",
+        _PORTFOLIO_ID,
+        _ORDER_NUMBER,
     )
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     data = json.loads(result.stdout)

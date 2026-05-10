@@ -1,5 +1,6 @@
-"""Modifications CLI subcommands — properties, history, calculate, modify."""
+"""Orders modification CLI sub-app — properties, history, calculate, modify."""
 
+import logging
 from typing import Optional
 
 import typer
@@ -9,30 +10,30 @@ from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
+from smartbroker_plus_sdk._cli._order_confirm import confirm_modification
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
-    print_info,
-    print_success,
     render_detail,
+    render_json,
     render_list,
 )
-from smartbroker_plus_sdk._cli._payload_loader import require_payload
+from smartbroker_plus_sdk._cli._payload_loader import load_payload
+from smartbroker_plus_sdk._cli._two_factor_resolver import resolve_two_factor_source
 from smartbroker_plus_sdk.trading import (
-    CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
     ModificationHistoryEntry,
     ModificationProperties,
     ModificationRequest,
-    Order,
 )
 
-modifications_app = make_group(help="Order modification commands.")
+_logger = logging.getLogger(__name__)
+
+orders_modification_app = make_group(help="Order modification commands.")
 
 _EMPTY_MARKER = "-"
 _PORTFOLIO_HELP = "Portfolio ID."
-_ORDER_HELP = "Order number."
-_PAYLOAD_HELP = "JSON payload file path."
+_ORDER_HELP = "Order ID."
 
 
 def _render_props_detail(props: ModificationProperties) -> None:
@@ -111,38 +112,8 @@ HISTORY_VIEW: ListView[ModificationHistoryEntry] = ListView(
     detail=_render_history_detail,
 )
 
-CALC_VIEW: ListView[CalculatedModificationValuesResponse] = ListView(
-    title="Calculated Modification",
-    standard=(
-        ColumnDef(
-            "ExanteID",
-            lambda row: row.modification_values.exante_request_id or _EMPTY_MARKER,
-        ),
-        ColumnDef(
-            "Model",
-            lambda row: (
-                row.modification_values.model.value
-                if row.modification_values.model
-                else _EMPTY_MARKER
-            ),
-        ),
-        ColumnDef(
-            "Limit",
-            lambda row: row.modification_values.limit or _EMPTY_MARKER,
-        ),
-    ),
-)
 
-MODIFIED_ORDER_VIEW: ListView[Order] = ListView(
-    title="Modified Order",
-    standard=(
-        ColumnDef("ID", lambda row: row.id),
-        ColumnDef("Status", lambda row: row.status.value),
-    ),
-)
-
-
-@modifications_app.command(name="properties")
+@orders_modification_app.command(name="properties")
 @cli_error_handler
 def show_properties(
     ctx: typer.Context,
@@ -158,7 +129,7 @@ def show_properties(
     render_detail(cli_ctx, props, PROPS_VIEW)
 
 
-@modifications_app.command(name="history")
+@orders_modification_app.command(name="history")
 @cli_error_handler
 def show_history(
     ctx: typer.Context,
@@ -175,39 +146,66 @@ def show_history(
     render_list(cli_ctx, entries, total=len(entries), view=HISTORY_VIEW)
 
 
-@modifications_app.command(name="calculate")
+@orders_modification_app.command(name="calculate")
 @cli_error_handler
 def calculate_modification(
     ctx: typer.Context,
     portfolio_id: str = typer.Argument(help=_PORTFOLIO_HELP),
     order_id: str = typer.Argument(help=_ORDER_HELP),
-    payload: Optional[str] = typer.Option(None, "--payload", help=_PAYLOAD_HELP),
+    order_data_file: str = typer.Option(
+        ..., "--order-data-file", help="Modification request JSON file (- for stdin)."
+    ),
 ) -> None:
     """Calculate a modification preview."""
     cli_ctx: CliContext = ctx.obj
-    body = require_payload(payload)
+    payload = load_payload(order_data_file)
+    request = ModificationCalculationRequest.model_validate(payload)
     client = make_client(cli_ctx)
-    request = ModificationCalculationRequest.model_validate(body)
     calculated = client.order_modifications.calculate_modification(
         portfolio_id, order_id, request
     )
-    render_detail(cli_ctx, calculated, CALC_VIEW)
+    render_json(calculated)
 
 
-@modifications_app.command(name="modify")
+@orders_modification_app.command(name="modify")
 @cli_error_handler
 def modify_order(
     ctx: typer.Context,
     portfolio_id: str = typer.Argument(help=_PORTFOLIO_HELP),
     order_id: str = typer.Argument(help=_ORDER_HELP),
-    payload: Optional[str] = typer.Option(None, "--payload", help=_PAYLOAD_HELP),
+    order_data_file: str = typer.Option(
+        ..., "--order-data-file", help="Modification request JSON file (- for stdin)."
+    ),
+    yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation prompt."),
+    two_fa_token: Optional[str] = typer.Option(
+        None, "--2fa-token", help="2FA token ID (bypasses cache lookup)."
+    ),
 ) -> None:
-    """Modify an order (triggers 2FA approval flow)."""
+    """Modify an order using a cached APPROVED 2FA token."""
     cli_ctx: CliContext = ctx.obj
-    body = require_payload(payload)
-    client = make_client(cli_ctx)
-    request = ModificationRequest.model_validate(body)
-    print_info("Waiting for 2FA approval on your device…")
-    modified = client.order_modifications.modify_order(portfolio_id, order_id, request)
-    print_success(f"Order {order_id} modified")
-    render_detail(cli_ctx, modified, MODIFIED_ORDER_VIEW)
+
+    tfa_source = resolve_two_factor_source(cli_ctx, override=two_fa_token)
+
+    payload = load_payload(order_data_file)
+    request = ModificationRequest.model_validate(payload)
+
+    order_data_dict = request.order_data.model_dump(by_alias=False)
+    modification_values_dict = request.modification_values.model_dump(
+        by_alias=False, exclude_none=True
+    )
+    diff_present = any(
+        key in order_data_dict and order_data_dict[key] != new
+        for key, new in modification_values_dict.items()
+    )
+
+    if not confirm_modification(
+        order_data_dict, modification_values_dict, auto_yes=yes
+    ):
+        _logger.info("user declined modification")
+        if diff_present and not yes:
+            typer.echo("aborted by user")
+        raise typer.Exit(0)
+
+    client = make_client(cli_ctx, two_factor_source=tfa_source)
+    order = client.order_modifications.modify_order(portfolio_id, order_id, request)
+    render_json(order)
