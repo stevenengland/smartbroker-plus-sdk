@@ -1,13 +1,24 @@
 """Tests for the orders realtime CLI subcommand."""
 
+import json
 from typing import Any
 
 import smartbroker_plus_sdk._cli._orders_realtime_cmd as orders_realtime_cmd_mod
-from mockito import when
+from mockito import verify, when
 from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._models._common import OrderDirection, OrderModel
+from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
+from smartbroker_plus_sdk._cli._two_factor_resolver import TWO_FACTOR_MISSING_POINTER
+from smartbroker_plus_sdk._models._common import (
+    AssetQuotation,
+    InstrumentType,
+    OrderDirection,
+    OrderModel,
+    OrderState,
+    ValidityType,
+)
 from smartbroker_plus_sdk._models._orders import (
     CalculationRealtimeResponse,
+    Order,
     RealtimeOrderRequest,
 )
 
@@ -38,6 +49,51 @@ def _make_realtime_calc_response(
     )
 
 
+def _make_order(order_id: int) -> Order:
+    return Order.model_validate(
+        {
+            "id": order_id,
+            "number": f"ORD{order_id:04d}",
+            "isin": "US0378331005",
+            "assetName": "Test Asset",
+            "assetQuotation": AssetQuotation.UNIT,
+            "instrumentType": InstrumentType.SHARE,
+            "direction": OrderDirection.BUY,
+            "exchange": "EDG",
+            "units": 1.0,
+            "model": OrderModel.MARKET,
+            "status": OrderState.OPEN,
+            "validityType": ValidityType.GOOD_FOR_THE_DAY,
+            "isCancellable": True,
+            "isModifiable": True,
+            "creationDateTime": "2024-01-01T10:00:00Z",
+            "tradeCurrency": "EUR",
+        }
+    )
+
+
+def _make_raw_realtime_calc_response() -> dict[str, object]:
+    return {
+        "orderData": {
+            "depotNumber": "12345",
+            "accountNumberForPayment": "67890",
+            "transactionDirection": "BUY",
+            "isin": "US0378331005",
+            "securityIdentifier": "US0378331005",
+            "custodyCountry": "DE",
+            "exchange": "EDG",
+            "tradeCurrency": "EUR",
+            "exanteRequestid": "req-rt-001",
+            "buyingPower": "10000.00",
+            "transactionNumber": "TXN001",
+            "numbers": 1.0,
+            "realtimePrice": 150.0,
+            "quotation": "UNIT",
+        },
+        "fees": [],
+    }
+
+
 class _FakeOrdersRealtimeCalculate:
     def __init__(self, response: CalculationRealtimeResponse) -> None:
         self._response = response
@@ -50,8 +106,32 @@ class _FakeOrdersRealtimeCalculate:
         return self._response
 
 
+class _FakeOrdersRealtimePlace:
+    def __init__(self, result: Order) -> None:
+        self._result = result
+        self.last_portfolio_id: str | None = None
+        self.last_order_data: object = None
+        self.last_customer_id: str | None = None
+        self.call_count = 0
+
+    def place_realtime(
+        self,
+        portfolio_id: str,
+        order_data: object,
+        customer_id: str | None = None,
+    ) -> Order:
+        self.last_portfolio_id = portfolio_id
+        self.last_order_data = order_data
+        self.last_customer_id = customer_id
+        self.call_count += 1
+        return self._result
+
+
 class _FakeClient:
-    def __init__(self, orders: _FakeOrdersRealtimeCalculate) -> None:
+    def __init__(
+        self,
+        orders: _FakeOrdersRealtimeCalculate | _FakeOrdersRealtimePlace,
+    ) -> None:
         self.orders = orders
 
 
@@ -197,6 +277,281 @@ class TestCalculateRealtimeOrder:
                 "INVALID",
                 "--units",
                 "1",
+            ],
+        )
+
+        assert result.exit_code != 0
+
+
+class TestOrdersRealtimePlace:
+
+    def test_happy_path_places_order_renders_json(
+        self, runner: Any, tmp_path: Any
+    ) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+
+        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_realtime_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "realtime",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(calc_file),
+                "--yes",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.call_count == 1
+        assert fake_orders.last_portfolio_id == "P1"
+        assert '"id"' in result.output
+
+    def test_customer_id_passed_when_supplied(self, runner: Any, tmp_path: Any) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+
+        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_realtime_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "realtime",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(calc_file),
+                "--yes",
+                "--customer-id",
+                "CUST-42",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.last_customer_id == "CUST-42"
+
+    def test_customer_id_none_when_omitted(self, runner: Any, tmp_path: Any) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+
+        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_realtime_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "realtime",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(calc_file),
+                "--yes",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.last_customer_id is None
+
+    def test_stdin_input_behaves_like_file(self, runner: Any) -> None:
+        raw = json.dumps(_make_raw_realtime_calc_response())
+
+        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_realtime_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "realtime",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                "-",
+                "--yes",
+            ],
+            input=raw,
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.call_count == 1
+
+    def test_2fa_token_override_passed_to_resolver(
+        self, runner: Any, tmp_path: Any
+    ) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+
+        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_realtime_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "explicit-id"
+        )
+        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "realtime",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(calc_file),
+                "--yes",
+                "--2fa-token",
+                "explicit-id",
+            ],
+        )
+
+        assert result.exit_code == 0
+        verify(orders_realtime_cmd_mod).resolve_two_factor_source(...)
+
+    def test_confirm_n_aborts_without_placing(self, runner: Any, tmp_path: Any) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+
+        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_realtime_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "realtime",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(calc_file),
+            ],
+            input="n\n",
+        )
+
+        assert result.exit_code == 0
+        assert "aborted by user" in result.output
+        assert fake_orders.call_count == 0
+
+    def test_missing_2fa_exits_with_pointer_message(
+        self, runner: Any, tmp_path: Any
+    ) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+
+        when(orders_realtime_cmd_mod).resolve_two_factor_source(...).thenRaise(
+            NotConfiguredError(TWO_FACTOR_MISSING_POINTER)
+        )
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "realtime",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(calc_file),
+            ],
+        )
+
+        assert result.exit_code != 0
+        assert TWO_FACTOR_MISSING_POINTER in result.output
+
+    def test_malformed_input_missing_order_data_key(
+        self, runner: Any, tmp_path: Any
+    ) -> None:
+        bad_file = tmp_path / "bad.json"
+        bad_file.write_text(json.dumps({"someOtherKey": "value"}))
+
+        when(orders_realtime_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "realtime",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(bad_file),
+                "--yes",
+            ],
+        )
+
+        assert result.exit_code != 0
+
+    def test_vendor_4xx_surfaces_through_error_handler(
+        self, runner: Any, tmp_path: Any
+    ) -> None:
+        from smartbroker_plus_sdk._exceptions import ValidationError
+
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+
+        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
+        when(fake_orders).place_realtime(...).thenRaise(
+            ValidationError("ORDER_REJECTED: order rejected by vendor")
+        )
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_realtime_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "realtime",
+                "place",
+                "--portfolio",
+                "P1",
+                "--order-data-file",
+                str(calc_file),
+                "--yes",
             ],
         )
 
