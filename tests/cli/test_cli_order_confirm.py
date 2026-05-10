@@ -8,6 +8,7 @@ from mockito import when
 
 import smartbroker_plus_sdk._cli._order_confirm as confirm_mod
 from smartbroker_plus_sdk._cli._order_confirm import (
+    ConfirmResult,
     confirm_modification,
     confirm_place,
 )
@@ -175,18 +176,18 @@ def _order_with_limit(
 
 
 class TestConfirmModificationAutoYes:
-    def test_auto_yes_returns_true_without_prompting(self) -> None:
+    def test_auto_yes_returns_confirmed_without_prompting(self) -> None:
         when(typer).prompt(...).thenRaise(AssertionError("prompt must not be called"))
         result = confirm_modification(
             _order_with_limit(),
             {"limit": 105.0},
             auto_yes=True,
         )
-        assert result is True
+        assert result == ConfirmResult.CONFIRMED
 
 
 class TestConfirmModificationEmptyDiff:
-    def test_empty_diff_returns_false_with_no_changes_message(
+    def test_empty_diff_returns_no_changes(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         when(typer).prompt(...).thenRaise(AssertionError("prompt must not be called"))
@@ -195,16 +196,16 @@ class TestConfirmModificationEmptyDiff:
             {"limit": 100.0, "validity_type": "GOOD_FOR_THE_DAY"},
             auto_yes=False,
         )
-        assert result is False
+        assert result == ConfirmResult.NO_CHANGES
         captured = capsys.readouterr()
         assert "no changes requested" in captured.out
 
-    def test_empty_modification_values_returns_false(
+    def test_empty_modification_values_returns_no_changes(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         when(typer).prompt(...).thenRaise(AssertionError("prompt must not be called"))
         result = confirm_modification(_order_with_limit(), {}, auto_yes=False)
-        assert result is False
+        assert result == ConfirmResult.NO_CHANGES
         captured = capsys.readouterr()
         assert "no changes requested" in captured.out
 
@@ -256,7 +257,7 @@ class TestConfirmModificationDiff:
         assert "limit 100→105" in captured.out
         assert "validity_type" not in captured.out
 
-    def test_y_answer_returns_true(self) -> None:
+    def test_y_answer_returns_confirmed(self) -> None:
         _stub_tty(True)
         when(confirm_mod).typer_prompt(...).thenReturn("y")
 
@@ -265,9 +266,9 @@ class TestConfirmModificationDiff:
             {"limit": 105},
             auto_yes=False,
         )
-        assert result is True
+        assert result == ConfirmResult.CONFIRMED
 
-    def test_n_answer_returns_false(self) -> None:
+    def test_n_answer_returns_declined(self) -> None:
         _stub_tty(True)
         when(confirm_mod).typer_prompt(...).thenReturn("n")
 
@@ -276,9 +277,9 @@ class TestConfirmModificationDiff:
             {"limit": 105},
             auto_yes=False,
         )
-        assert result is False
+        assert result == ConfirmResult.DECLINED
 
-    def test_empty_answer_returns_false(self) -> None:
+    def test_empty_answer_returns_declined(self) -> None:
         _stub_tty(True)
         when(confirm_mod).typer_prompt(...).thenReturn("")
 
@@ -287,9 +288,9 @@ class TestConfirmModificationDiff:
             {"limit": 105},
             auto_yes=False,
         )
-        assert result is False
+        assert result == ConfirmResult.DECLINED
 
-    def test_non_tty_returns_false(self) -> None:
+    def test_non_tty_returns_non_tty(self) -> None:
         _stub_tty(False)
         when(typer).prompt(...).thenRaise(AssertionError("prompt must not be called"))
 
@@ -298,4 +299,60 @@ class TestConfirmModificationDiff:
             {"limit": 105},
             auto_yes=False,
         )
-        assert result is False
+        assert result == ConfirmResult.NON_TTY
+
+
+class TestConfirmModificationEnumFields:
+    def test_enum_order_model_renders_bare_value(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from smartbroker_plus_sdk._models._common import OrderModel
+
+        _stub_tty(True)
+        when(confirm_mod).typer_prompt(...).thenReturn("n")
+
+        confirm_modification(
+            {"id": 1, "model": OrderModel.LIMIT},
+            {"model": OrderModel.MARKET},
+            auto_yes=False,
+        )
+
+        captured = capsys.readouterr()
+        assert "model LIMIT→MARKET" in captured.out
+        assert "OrderModel" not in captured.out
+
+    def test_enum_validity_type_renders_bare_value(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from smartbroker_plus_sdk._models._common import ValidityType
+
+        _stub_tty(True)
+        when(confirm_mod).typer_prompt(...).thenReturn("n")
+
+        confirm_modification(
+            {"id": 1, "validity_type": ValidityType.GOOD_FOR_THE_DAY},
+            {"validity_type": ValidityType.GOOD_TILL_CANCELLED},
+            auto_yes=False,
+        )
+
+        captured = capsys.readouterr()
+        assert "validity_type GOOD_FOR_THE_DAY→GOOD_TILL_CANCELLED" in captured.out
+        assert "ValidityType" not in captured.out
+
+    def test_enum_trailing_stop_type_renders_bare_value(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        from smartbroker_plus_sdk._models._common import TrailingStopType
+
+        _stub_tty(True)
+        when(confirm_mod).typer_prompt(...).thenReturn("n")
+
+        confirm_modification(
+            {"id": 1, "trailing_stop_type": TrailingStopType.PERCENTAGE},
+            {"trailing_stop_type": TrailingStopType.ABSOLUTE},
+            auto_yes=False,
+        )
+
+        captured = capsys.readouterr()
+        assert "trailing_stop_type PERCENTAGE→ABSOLUTE" in captured.out
+        assert "TrailingStopType" not in captured.out

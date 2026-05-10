@@ -3,7 +3,6 @@
 import json
 import sys
 from pathlib import Path
-from typing import Optional
 
 import typer
 
@@ -71,21 +70,3 @@ def extract_order_data(payload: dict[str, object]) -> dict[str, object]:
     if not isinstance(order_data, dict):
         raise NotConfiguredError(_MALFORMED_PAYLOAD_MSG)
     return order_data
-
-
-def require_payload(path: Optional[str]) -> dict[str, object]:
-    """Require a payload path and load it.
-
-    Args:
-        path: The payload file path, or None.
-
-    Returns:
-        The parsed JSON object.
-
-    Raises:
-        typer.Exit: If path is None or the file cannot be loaded.
-    """
-    if path is None:
-        print_error("--payload is required")
-        raise typer.Exit(1)
-    return load_payload(path)

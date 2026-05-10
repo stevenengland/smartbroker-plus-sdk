@@ -512,6 +512,37 @@ class TestModifyOrder:
         self, runner: Any, tmp_path: Any
     ) -> None:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+        from smartbroker_plus_sdk._cli._order_confirm import ConfirmResult
+
+        modify_file = tmp_path / "modify.json"
+        modify_file.write_text(json.dumps(_modify_request_json()))
+
+        fake_resource = _FakeOrderModificationsModify(_make_modified_order())
+        fake_client = _FakeClient(fake_resource)
+
+        when(mod).resolve_two_factor_source(...).thenReturn(lambda _: "tok-cached")
+        when(mod).make_client(...).thenReturn(fake_client)
+        when(mod).confirm_modification(...).thenReturn(ConfirmResult.DECLINED)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "modification",
+                "modify",
+                "P1",
+                "1234567",
+                "--order-data-file",
+                str(modify_file),
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_resource.call_count == 0
+        assert "aborted by user" in result.output
+
+    def test_non_tty_prints_pointer_message(self, runner: Any, tmp_path: Any) -> None:
+        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
 
         modify_file = tmp_path / "modify.json"
         modify_file.write_text(json.dumps(_modify_request_json()))
@@ -533,12 +564,11 @@ class TestModifyOrder:
                 "--order-data-file",
                 str(modify_file),
             ],
-            input="n\n",
         )
 
         assert result.exit_code == 0
         assert fake_resource.call_count == 0
-        assert "aborted by user" in result.output
+        assert "--yes" in result.output
 
     def test_empty_diff_aborts_without_modifying(
         self, runner: Any, tmp_path: Any

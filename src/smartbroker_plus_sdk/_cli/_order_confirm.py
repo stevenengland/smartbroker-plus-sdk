@@ -1,10 +1,24 @@
 """Order confirmation prompt helper for place and modify commands."""
 
 import sys
+from enum import Enum
 
 import typer
 
 _NO_CHANGES_MESSAGE = "no changes requested"
+
+
+class ConfirmResult(Enum):
+    """Outcome of a confirm_modification call."""
+
+    CONFIRMED = "confirmed"
+    DECLINED = "declined"
+    NO_CHANGES = "no_changes"
+    NON_TTY = "non_tty"
+
+
+def _display(field_value: object) -> str:
+    return field_value.value if isinstance(field_value, Enum) else str(field_value)
 
 
 def typer_prompt(text: str, default: str = "") -> str:
@@ -67,37 +81,40 @@ def confirm_modification(
     order_data: dict[str, object],
     modification_values: dict[str, object],
     auto_yes: bool,
-) -> bool:
+) -> ConfirmResult:
     """Print a diff-focused modification summary and ask the user to confirm.
 
     Args:
         order_data: Current order field values (snake_case keys).
         modification_values: New field values to apply (snake_case keys).
-        auto_yes: When ``True``, skips the prompt and returns ``True``.
+        auto_yes: When ``True``, skips the prompt and returns ``ConfirmResult.CONFIRMED``.
 
     Returns:
-        ``True`` if the user confirmed (or ``auto_yes`` is set), ``False`` if
-        they declined, provided empty input, the diff was empty, or stdin is
-        not a TTY.
+        ``ConfirmResult`` indicating whether the user confirmed, declined,
+        the diff was empty, or stdin is not a TTY.
     """
     if auto_yes:
-        return True
+        return ConfirmResult.CONFIRMED
 
     diff_parts = [
-        f"{key} {order_data[key]}→{new}"
+        f"{key} {_display(order_data[key])}→{_display(new)}"
         for key, new in modification_values.items()
         if key in order_data and order_data[key] != new
     ]
 
     if not diff_parts:
         typer.echo(_NO_CHANGES_MESSAGE)
-        return False
+        return ConfirmResult.NO_CHANGES
 
     if not sys.stdin.isatty():
-        return False
+        return ConfirmResult.NON_TTY
 
     order_id = order_data.get("id")
     typer.echo(f"About to modify order {order_id}: {', '.join(diff_parts)}")
 
     answer = typer_prompt("Proceed? [y/N]", default="")
-    return answer.strip().lower() == "y"
+    return (
+        ConfirmResult.CONFIRMED
+        if answer.strip().lower() == "y"
+        else ConfirmResult.DECLINED
+    )

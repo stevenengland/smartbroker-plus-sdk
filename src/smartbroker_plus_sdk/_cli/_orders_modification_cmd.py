@@ -10,7 +10,7 @@ from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
-from smartbroker_plus_sdk._cli._order_confirm import confirm_modification
+from smartbroker_plus_sdk._cli._order_confirm import ConfirmResult, confirm_modification
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
@@ -193,17 +193,16 @@ def modify_order(
     modification_values_dict = request.modification_values.model_dump(
         by_alias=False, exclude_none=True
     )
-    diff_present = any(
-        key in order_data_dict and order_data_dict[key] != new
-        for key, new in modification_values_dict.items()
-    )
 
-    if not confirm_modification(
+    confirm_result = confirm_modification(
         order_data_dict, modification_values_dict, auto_yes=yes
-    ):
+    )
+    if confirm_result != ConfirmResult.CONFIRMED:
         _logger.info("user declined modification")
-        if diff_present and not yes:
+        if confirm_result == ConfirmResult.DECLINED:
             typer.echo("aborted by user")
+        elif confirm_result == ConfirmResult.NON_TTY:
+            typer.echo("pass --yes to modify in a non-interactive context")
         raise typer.Exit(0)
 
     client = make_client(cli_ctx, two_factor_source=tfa_source)

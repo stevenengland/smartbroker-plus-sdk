@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import typer
 
-from smartbroker_plus_sdk._cli._payload_loader import load_payload, require_payload
+from smartbroker_plus_sdk._cli._payload_loader import load_payload
 
 
 def test_load_payload_happy(tmp_path: Path) -> None:
@@ -36,16 +36,3 @@ def test_load_payload_array_not_object(tmp_path: Path) -> None:
     with pytest.raises(typer.Exit) as exc_info:
         load_payload(str(payload_file))
     assert exc_info.value.exit_code == 1
-
-
-def test_require_payload_none() -> None:
-    with pytest.raises(typer.Exit) as exc_info:
-        require_payload(None)
-    assert exc_info.value.exit_code == 1
-
-
-def test_require_payload_with_path(tmp_path: Path) -> None:
-    payload_file = tmp_path / "payload.json"
-    payload_file.write_text(json.dumps({"key": "value"}))
-    result = require_payload(str(payload_file))
-    assert result == {"key": "value"}
