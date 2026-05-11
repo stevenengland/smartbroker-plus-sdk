@@ -647,6 +647,70 @@ class TestCalculateOrder:
 
         assert result.exit_code != 0
 
+    def test_market_buy_with_explicit_model_flag(self, runner: Any) -> None:
+        calc_response = _make_calc_response(OrderDirection.BUY)
+        fake_orders = _FakeOrdersCalculate(calc_response)
+        fake_client = _FakeClient(fake_orders)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "calculate",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "DE0007100000",
+                "--exchange",
+                "GETTEX",
+                "--direction",
+                "buy",
+                "--units",
+                "1",
+                "--model",
+                "MARKET",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.model == OrderModel.MARKET
+        assert fake_orders.last_request.direction == OrderDirection.BUY
+
+    def test_limit_buy_dispatches(self, runner: Any) -> None:
+        calc_response = _make_calc_response(OrderDirection.BUY)
+        fake_orders = _FakeOrdersCalculate(calc_response)
+        fake_client = _FakeClient(fake_orders)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "calculate",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "DE0007100000",
+                "--exchange",
+                "GETTEX",
+                "--direction",
+                "buy",
+                "--units",
+                "1",
+                "--model",
+                "LIMIT",
+                "--limit",
+                "5.0",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.model == OrderModel.LIMIT
+        assert fake_orders.last_request.limit is not None
+
 
 # ---------------------------------------------------------------------------
 # Place tests

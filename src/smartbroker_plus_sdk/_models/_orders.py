@@ -100,7 +100,7 @@ class RealtimeOrderRequest(BaseModel):
         exchange: Exchange short code.
         units: Number of units / nominal amount.
         model: Order model (e.g. QUOTE). Omitted from the wire when None.
-        custody_country: Required when direction is SELL.
+        custody_country: Custody country short code.
     """
 
     direction: OrderDirection
@@ -111,12 +111,6 @@ class RealtimeOrderRequest(BaseModel):
     custody_country: Optional[str] = Field(
         default=None, serialization_alias="custodyCountry"
     )
-
-    @model_validator(mode="after")
-    def _check_sell_custody_country(self) -> "RealtimeOrderRequest":
-        if self.direction == OrderDirection.SELL and self.custody_country is None:
-            raise ValueError("custody_country is required for SELL realtime orders")
-        return self
 
 
 # ---------------------------------------------------------------------------

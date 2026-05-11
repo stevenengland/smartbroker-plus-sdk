@@ -44,8 +44,10 @@ from smartbroker_plus_sdk.exceptions import (
 _API_KEY = "key"
 _BEARER = "tok"
 _PORTFOLIO = "P-1"
-_ISIN = "US67066G1040"
-_EXCHANGE = "NAD"
+_ISIN = "DE0007100000"
+_EXCHANGE = "GETTEX"
+_REALTIME_EXCHANGE = "EDG"
+_REALTIME_SELL_ISIN = "US0378331005"
 _UNITS = 10.0
 _BASIC_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/calculate/basic"
 _REALTIME_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/calculate/realtime"
@@ -543,12 +545,47 @@ class TestCalculateBasicAsync:
 class TestCalculateRealtimeSync:
     """AC9: realtime-calculate facade, sync path."""
 
+    def test_buy_dispatches(self) -> None:
+        raw = mock(httpx.Client)
+        payload: dict[str, object] = {
+            "direction": "BUY",
+            "isin": _ISIN,
+            "exchange": _REALTIME_EXCHANGE,
+            "units": 5.0,
+        }
+        when(raw).request(
+            "POST",
+            _REALTIME_PATH,
+            headers=_default_headers(),
+            json=payload,
+            params=None,
+        ).thenReturn(_make_response(_realtime_calc_response_json()))
+
+        result = _sync_resource(raw).calculate_realtime(
+            _PORTFOLIO,
+            RealtimeOrderRequest(
+                direction=OrderDirection.BUY,
+                isin=_ISIN,
+                exchange=_REALTIME_EXCHANGE,
+                units=5.0,
+            ),
+        )
+
+        assert isinstance(result, CalculationRealtimeResponse)
+        verify(raw).request(
+            "POST",
+            _REALTIME_PATH,
+            headers=_default_headers(),
+            json=payload,
+            params=None,
+        )
+
     def test_sell_with_custody_country_dispatches(self) -> None:
         raw = mock(httpx.Client)
         payload: dict[str, object] = {
             "direction": "SELL",
-            "isin": _ISIN,
-            "exchange": _EXCHANGE,
+            "isin": _REALTIME_SELL_ISIN,
+            "exchange": _REALTIME_EXCHANGE,
             "units": 5.0,
             "custodyCountry": "DE",
         }
@@ -564,10 +601,45 @@ class TestCalculateRealtimeSync:
             _PORTFOLIO,
             RealtimeOrderRequest(
                 direction=OrderDirection.SELL,
-                isin=_ISIN,
-                exchange=_EXCHANGE,
+                isin=_REALTIME_SELL_ISIN,
+                exchange=_REALTIME_EXCHANGE,
                 units=5.0,
                 custody_country="DE",
+            ),
+        )
+
+        assert isinstance(result, CalculationRealtimeResponse)
+        verify(raw).request(
+            "POST",
+            _REALTIME_PATH,
+            headers=_default_headers(),
+            json=payload,
+            params=None,
+        )
+
+    def test_sell_without_custody_country_dispatches(self) -> None:
+        raw = mock(httpx.Client)
+        payload: dict[str, object] = {
+            "direction": "SELL",
+            "isin": _REALTIME_SELL_ISIN,
+            "exchange": _REALTIME_EXCHANGE,
+            "units": 5.0,
+        }
+        when(raw).request(
+            "POST",
+            _REALTIME_PATH,
+            headers=_default_headers(),
+            json=payload,
+            params=None,
+        ).thenReturn(_make_response(_realtime_calc_response_json()))
+
+        result = _sync_resource(raw).calculate_realtime(
+            _PORTFOLIO,
+            RealtimeOrderRequest(
+                direction=OrderDirection.SELL,
+                isin=_REALTIME_SELL_ISIN,
+                exchange=_REALTIME_EXCHANGE,
+                units=5.0,
             ),
         )
 
@@ -590,12 +662,48 @@ class TestCalculateRealtimeAsync:
     """AC12: async parity for realtime-calculate cases."""
 
     @pytest.mark.asyncio
+    async def test_buy_dispatches_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        payload: dict[str, object] = {
+            "direction": "BUY",
+            "isin": _ISIN,
+            "exchange": _REALTIME_EXCHANGE,
+            "units": 5.0,
+        }
+        when(raw).request(
+            "POST",
+            _REALTIME_PATH,
+            headers=_default_headers(),
+            json=payload,
+            params=None,
+        ).thenReturn(_make_response(_realtime_calc_response_json()))
+
+        result = await _async_resource(raw).calculate_realtime(
+            _PORTFOLIO,
+            RealtimeOrderRequest(
+                direction=OrderDirection.BUY,
+                isin=_ISIN,
+                exchange=_REALTIME_EXCHANGE,
+                units=5.0,
+            ),
+        )
+
+        assert isinstance(result, CalculationRealtimeResponse)
+        verify(raw).request(
+            "POST",
+            _REALTIME_PATH,
+            headers=_default_headers(),
+            json=payload,
+            params=None,
+        )
+
+    @pytest.mark.asyncio
     async def test_sell_with_custody_country_dispatches_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         payload: dict[str, object] = {
             "direction": "SELL",
-            "isin": _ISIN,
-            "exchange": _EXCHANGE,
+            "isin": _REALTIME_SELL_ISIN,
+            "exchange": _REALTIME_EXCHANGE,
             "units": 5.0,
             "custodyCountry": "DE",
         }
@@ -611,10 +719,46 @@ class TestCalculateRealtimeAsync:
             _PORTFOLIO,
             RealtimeOrderRequest(
                 direction=OrderDirection.SELL,
-                isin=_ISIN,
-                exchange=_EXCHANGE,
+                isin=_REALTIME_SELL_ISIN,
+                exchange=_REALTIME_EXCHANGE,
                 units=5.0,
                 custody_country="DE",
+            ),
+        )
+
+        assert isinstance(result, CalculationRealtimeResponse)
+        verify(raw).request(
+            "POST",
+            _REALTIME_PATH,
+            headers=_default_headers(),
+            json=payload,
+            params=None,
+        )
+
+    @pytest.mark.asyncio
+    async def test_sell_without_custody_country_dispatches_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        payload: dict[str, object] = {
+            "direction": "SELL",
+            "isin": _REALTIME_SELL_ISIN,
+            "exchange": _REALTIME_EXCHANGE,
+            "units": 5.0,
+        }
+        when(raw).request(
+            "POST",
+            _REALTIME_PATH,
+            headers=_default_headers(),
+            json=payload,
+            params=None,
+        ).thenReturn(_make_response(_realtime_calc_response_json()))
+
+        result = await _async_resource(raw).calculate_realtime(
+            _PORTFOLIO,
+            RealtimeOrderRequest(
+                direction=OrderDirection.SELL,
+                isin=_REALTIME_SELL_ISIN,
+                exchange=_REALTIME_EXCHANGE,
+                units=5.0,
             ),
         )
 
@@ -700,24 +844,6 @@ class TestCalculateRequestValidation:
                 model=OrderModel.ONE_CANCELS_THE_OTHER,
                 units=_UNITS,
                 limit=135.0,
-            )
-
-
-# ---------------------------------------------------------------------------
-# Realtime request validation (AC10)
-# ---------------------------------------------------------------------------
-
-
-class TestCalculateRealtimeValidation:
-    """AC10: custody_country required for SELL at the RealtimeOrderRequest layer."""
-
-    def test_sell_without_custody_country_raises(self) -> None:
-        with pytest.raises(PydanticValidationError):
-            RealtimeOrderRequest(
-                direction=OrderDirection.SELL,
-                isin=_ISIN,
-                exchange=_EXCHANGE,
-                units=5.0,
             )
 
 
