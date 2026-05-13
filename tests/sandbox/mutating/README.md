@@ -88,3 +88,18 @@ python tools/tests.py --sandbox=reachability \
 | `test_trailing_stop_loss.py::test_create[trailing_stop_loss_basic]` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model TRAILING_STOP_LOSS --direction BUY --units 1.0 --trailing-stop 10.0 --trailing-stop-type ABSOLUTE --stop-limit 15.0 > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Apple equity, absolute trailing stop of $10 with $15 floor. |
 | `test_trailing_stop_loss.py::test_modification_properties[trailing_stop_loss_basic]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Positional args, no flags. |
 | `test_trailing_stop_loss.py::test_modify[trailing_stop_loss_basic-*]` | `sbplus orders modification calculate $PID $OID --order-data-file mod.json` <br>then<br> `sbplus orders modification modify $PID $OID --order-data-file mod.json` | Modified order returned (id matches the original) | One row per modifiable field surfaced by `get_modification_properties` at runtime. Collects zero rows when the vendor reports no modifiable fields. |
+
+## CLI parity table — OCO
+
+| Test ID | CLI Equivalent | Expected Outcome | Notes |
+| --- | --- | --- | --- |
+| `test_oco.py::test_create[oco_basic]` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model ONE_CANCELS_THE_OTHER --direction BUY --units 1.0 --limit 135.0 --stop-limit 160.0 > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Apple equity, sub-market limit and above-market stop-limit so both legs queue rather than trigger immediately. |
+| `test_oco.py::test_modification_properties[oco_basic]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Positional args, no flags. |
+| `test_oco.py::test_modify[oco_basic-*]` | `sbplus orders modification calculate $PID $OID --order-data-file mod.json` <br>then<br> `sbplus orders modification modify $PID $OID --order-data-file mod.json` | Modified order returned (id matches the original) | One row per modifiable field surfaced by `get_modification_properties` at runtime. Collects zero rows when the vendor reports no modifiable fields. |
+
+## CLI parity table — QUOTE
+
+| Test ID | CLI Equivalent | Expected Outcome | Notes |
+| --- | --- | --- | --- |
+| `test_quote.py::test_create[quote_basic]` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model QUOTE --direction BUY --units 1.0 > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Apple equity, no limit or stop fields. |
+| `test_quote.py::test_modification_properties[quote_basic]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Positional args, no flags. QUOTE is expected to expose zero modifiable fields; `test_modify` collects no cases for this model. |

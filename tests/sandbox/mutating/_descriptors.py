@@ -233,6 +233,97 @@ class StopLimitDescriptor:
 
 
 @dataclass(frozen=True)
+class OcoDescriptor:
+    """Happy-path ONE_CANCELS_THE_OTHER (OCO) order descriptor.
+
+    Args:
+        name: Stable identifier used in test ids and logs.
+        direction: ``"BUY"`` or ``"SELL"``.
+        units: Number of units / nominal amount.
+        asset: Curated asset reference (equity only).
+        limit: Limit price. Should be well below market to ensure the
+            order queues rather than fills immediately.
+        stop_limit: Stop-limit price. Should be above market for a BUY
+            so the stop leg also queues rather than triggers immediately.
+        validity_type: Order validity period. Defaults to
+            ``"GOOD_FOR_THE_DAY"``.
+    """
+
+    name: str
+    direction: str
+    units: float
+    asset: _AssetRef
+    limit: float
+    stop_limit: float
+    validity_type: str = "GOOD_FOR_THE_DAY"
+
+    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+        """Build the SDK request for this descriptor.
+
+        Args:
+            account_lookup: Unused for equity-only OCO descriptors;
+                accepted for protocol compatibility.
+
+        Returns:
+            A populated ``OrderRequest`` ready to feed into
+            ``client.orders.calculate``.
+        """
+        return OrderRequest(
+            direction=OrderDirection(self.direction),
+            isin=self.asset.isin,
+            exchange=self.asset.exchange,
+            model=OrderModel.ONE_CANCELS_THE_OTHER,
+            units=self.units,
+            limit=self.limit,
+            stop_limit=self.stop_limit,
+            validity_type=ValidityType(self.validity_type),
+        )
+
+
+@dataclass(frozen=True)
+class QuoteDescriptor:
+    """Happy-path QUOTE order descriptor.
+
+    QUOTE places a realtime-quote order with no limit or stop fields.
+    The vendor reports zero modifiable fields for QUOTE orders.
+
+    Args:
+        name: Stable identifier used in test ids and logs.
+        direction: ``"BUY"`` or ``"SELL"``.
+        units: Number of units / nominal amount.
+        asset: Curated asset reference (equity only).
+        validity_type: Order validity period. Defaults to
+            ``"GOOD_FOR_THE_DAY"``.
+    """
+
+    name: str
+    direction: str
+    units: float
+    asset: _AssetRef
+    validity_type: str = "GOOD_FOR_THE_DAY"
+
+    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+        """Build the SDK request for this descriptor.
+
+        Args:
+            account_lookup: Unused for equity-only QUOTE descriptors;
+                accepted for protocol compatibility.
+
+        Returns:
+            A populated ``OrderRequest`` ready to feed into
+            ``client.orders.calculate``.
+        """
+        return OrderRequest(
+            direction=OrderDirection(self.direction),
+            isin=self.asset.isin,
+            exchange=self.asset.exchange,
+            model=OrderModel.QUOTE,
+            units=self.units,
+            validity_type=ValidityType(self.validity_type),
+        )
+
+
+@dataclass(frozen=True)
 class TrailingStopDescriptor:
     """Happy-path TRAILING_STOP_LOSS order descriptor.
 
