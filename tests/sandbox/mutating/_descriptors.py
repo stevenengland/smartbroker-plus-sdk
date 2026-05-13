@@ -1,0 +1,93 @@
+"""Order descriptors for the mutating sandbox tier.
+
+Each descriptor is a frozen dataclass exposing ``name`` and a
+``build_order_data`` callable that resolves runtime-only fields
+(crypto account number, custody country) via an ``account_lookup``
+function passed in by the session fixture. This keeps descriptors
+declarative — adding a new case is appending to ``CREATE_DESCRIPTORS``.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable, Optional, Protocol
+
+from smartbroker_plus_sdk.trading import (
+    OrderDirection,
+    OrderModel,
+    OrderRequest,
+    ValidityType,
+)
+
+from tests.sandbox.mutating._assets import _AssetRef
+
+AccountLookup = Callable[[str], Optional[str]]
+
+
+class OrderDescriptor(Protocol):
+    """Structural type for sandbox mutating-tier order descriptors."""
+
+    @property
+    def name(self) -> str:
+        """Stable identifier used in test ids and logs."""
+        ...
+
+    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+        """Materialise the SDK request model for this descriptor."""
+        ...
+
+
+@dataclass(frozen=True)
+class MarketDescriptor:
+    """Happy-path MARKET order descriptor.
+
+    Args:
+        name: Stable identifier used in test ids and logs.
+        direction: ``"BUY"`` or ``"SELL"``.
+        units: Number of units / nominal amount.
+        asset: Curated asset reference.
+        validity_type: Order validity period. Defaults to
+            ``"GOOD_FOR_THE_DAY"``.
+    """
+
+    name: str
+    direction: str
+    units: float
+    asset: _AssetRef
+    validity_type: str = "GOOD_FOR_THE_DAY"
+
+    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+        """Build the SDK request for this descriptor.
+
+        Args:
+            account_lookup: Maps an asset-class label
+                (``"CRYPTO"``/``"EQUITY"``) to a portfolio account number,
+                or ``None`` when no account exists for that class.
+
+        Returns:
+            A populated ``OrderRequest`` ready to feed into
+            ``client.orders.calculate``.
+
+        Raises:
+            ValueError: If the asset is crypto and ``account_lookup`` does
+                not resolve a crypto account number.
+        """
+        custody_country: Optional[str] = None
+        account_number: Optional[str] = None
+        if self.asset.asset_class == "CRYPTO":
+            account_number = account_lookup("CRYPTO")
+            if account_number is None:
+                raise ValueError(
+                    "crypto descriptor requires account number lookup",
+                )
+            custody_country = self.asset.custody_country
+        return OrderRequest(
+            direction=OrderDirection(self.direction),
+            isin=self.asset.isin,
+            exchange=self.asset.exchange,
+            model=OrderModel.MARKET,
+            units=self.units,
+            validity_type=ValidityType(self.validity_type),
+            custody_country=custody_country,
+            account_number=account_number,
+        )

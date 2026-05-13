@@ -1,6 +1,7 @@
 """Orders CLI subcommands — list, get, calculate, and place."""
 
 import logging
+from dataclasses import dataclass
 from typing import Optional
 
 import typer
@@ -105,6 +106,24 @@ ORDER_VIEW: ListView[Order] = ListView(
         ),
     ),
     detail=_render_order_detail,
+)
+
+
+@dataclass
+class _CancelledOrder:
+    order_id: str
+
+
+def _render_cancelled_order_detail(record: _CancelledOrder) -> None:
+    console = Console()
+    console.print(f"[bold]Cancelled order:[/bold] {record.order_id}")
+
+
+_CANCEL_VIEW: ListView[_CancelledOrder] = ListView(
+    title="Cancelled Order",
+    standard=(ColumnDef("Order ID", lambda row: row.order_id),),
+    wide=(),
+    detail=_render_cancelled_order_detail,
 )
 
 
@@ -273,3 +292,21 @@ def place_order(
     calculated_order = CalculatedOrder.model_validate(order_data)
     order = client.orders.place(portfolio, calculated_order)
     render_json(order)
+
+
+@orders_app.command(name="cancel")
+@cli_error_handler
+def cancel_order(
+    ctx: typer.Context,
+    order_id: str = typer.Argument(help="Order ID to cancel."),
+    portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
+    two_fa_token: Optional[str] = typer.Option(
+        None, "--2fa-token", help="2FA token ID (bypasses cache lookup)."
+    ),
+) -> None:
+    """Cancel an open order using a cached APPROVED 2FA token."""
+    cli_ctx: CliContext = ctx.obj
+    tfa_source = resolve_two_factor_source(cli_ctx, override=two_fa_token)
+    client = make_client(cli_ctx, two_factor_source=tfa_source)
+    client.orders.cancel(portfolio, order_id)
+    render_detail(cli_ctx, _CancelledOrder(order_id=order_id), _CANCEL_VIEW)

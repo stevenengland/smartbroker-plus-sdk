@@ -168,6 +168,18 @@ exceptions must never leak past the public surface.
   `INTEREST`, `SEPADEBITENTRY`, etc. On a real **Order**, only `BUY`/`SELL`
   apply.
 
+## Sandbox tiers
+
+Terms used by the sandbox test suite (`tests/sandbox/`).
+
+| Term                  | Definition                                                                                                                                                                                |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Mutating tier**     | `tests/sandbox/mutating/` — opt-in tier that creates, modifies, and cancels real orders against a dedicated portfolio (`SB_SANDBOX_MUTATING_PORTFOLIO_ID`). Not collected by CI. Distinct from `reachability` (token cascade only) and `readonly` (no state change). |
+| **2FA token source**  | The `tests/sandbox/_two_factor_source.py` module. Parallel to `_token_source.py` for the access token: env-var → cache → mint cascade with cache-eviction-on-401 semantics. Refreshes via `PATCH /token-service/api/v1/{id}` when within the safety margin. |
+| **OrderDescriptor**   | Shared dataclass family under `tests/sandbox/mutating/_descriptors.py` describing one canonical happy-path case per **Order model** (`MarketDescriptor`, `LimitDescriptor`, `TrailingStopDescriptor`, …). Each test file exposes a module-level `CREATE_DESCRIPTORS: list[OrderDescriptor]`; appending to the list adds a case. |
+| **MarketDescriptor**  | The `MARKET` flavour of **OrderDescriptor**; carries the asset, exchange, direction, units, and (for crypto) custody-country + account-number needed to build a `MARKET` calculate payload. |
+| **cleanup_registry**  | Session-scoped pytest fixture in the mutating tier. Tests register created order ids; the fixture cancels every registered order on session teardown. Cancel is idempotent (404 tolerated); cleanup errors are logged and never mask the original test failure. |
+
 ## Appendix: SDK type → domain term
 
 For code-to-domain navigation only — not for use in prose.

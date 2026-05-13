@@ -164,11 +164,27 @@ def _make_raw_calc_response() -> dict[str, object]:
     }
 
 
+class _FakeOrdersCancel:
+    def __init__(self) -> None:
+        self.last_portfolio_id: Optional[str] = None
+        self.last_order_number: Optional[str] = None
+        self.call_count = 0
+
+    def cancel(self, portfolio_id: str, order_number: str) -> None:
+        self.last_portfolio_id = portfolio_id
+        self.last_order_number = order_number
+        self.call_count += 1
+
+
 class _FakeClient:
     def __init__(
         self,
         orders: (
-            _FakeOrdersFind | _FakeOrdersList | _FakeOrdersCalculate | _FakeOrdersPlace
+            _FakeOrdersFind
+            | _FakeOrdersList
+            | _FakeOrdersCalculate
+            | _FakeOrdersPlace
+            | _FakeOrdersCancel
         ),
     ) -> None:
         self.orders = orders
@@ -975,3 +991,42 @@ class TestPlaceOrder:
         )
 
         assert result.exit_code != 0
+
+
+# ---------------------------------------------------------------------------
+# Cancel tests
+# ---------------------------------------------------------------------------
+
+
+class TestCancelOrder:
+    def test_cancel_order_invokes_resource_cancel(self, runner: Any) -> None:
+        fake_orders = _FakeOrdersCancel()
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            ["orders", "cancel", "ord-42", "--portfolio", "P1"],
+        )
+
+        assert result.exit_code == 0, result.output
+        assert "ord-42" in result.output
+        assert fake_orders.call_count == 1
+        assert fake_orders.last_portfolio_id == "P1"
+        assert fake_orders.last_order_number == "ord-42"
+
+    def test_cancel_order_requires_portfolio(self, runner: Any) -> None:
+        result = runner.invoke(app, ["orders", "cancel", "ord-42"])
+        assert result.exit_code != 0
+        combined = (result.output + result.stderr).lower()
+        assert "--portfolio" in combined or "portfolio" in combined
+
+    def test_cancel_order_help_describes_purpose(self, runner: Any) -> None:
+        result = runner.invoke(app, ["orders", "cancel", "--help"])
+        assert result.exit_code == 0
+        assert "cancel" in result.output.lower()
+        assert "order" in result.output.lower()

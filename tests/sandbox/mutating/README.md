@@ -1,0 +1,58 @@
+# Mutating sandbox tier
+
+## Purpose
+
+End-to-end exercises that *mutate* the sandbox account: create, modify,
+and cancel orders against the dedicated mutating portfolio. Distinct
+from the readonly tier (which never mutates) and the reachability tier
+(which validates token cascades only). Not part of CI.
+
+All three resources under test (`orders.place`, `order_modifications.modify_order`,
+`orders.cancel`) require an `X-2FA-TOKEN` header. The 2FA token is minted
+in-process by the session fixture — no separate command required. The
+shared `cleanup_registry` fixture cancels every registered order on
+session teardown; cancel is idempotent (404 tolerated).
+
+## Prerequisites
+
+- **Env vars** — `SB_SANDBOX_MUTATING_PORTFOLIO_ID` (required). The
+  value MAY equal the readonly tier's portfolio id — sharing one
+  portfolio across tiers is a valid configuration.
+  `SB_SANDBOX_RUN_ID` (optional; auto-generated short uuid if absent
+  and logged at session start).
+- **Portfolio** — partner-team-provisioned, funded, with tradeable
+  assets covering the descriptors below (Apple equity on `NAD`, Bitcoin
+  crypto on `HYPHE` with a `DE_CRYPTO` custody account). A single
+  shared portfolio across tiers is acceptable.
+- **2FA device** — push-notification capable; the test session prompts
+  for approval on first mint and refreshes via
+  `PATCH /token-service/api/v1/{id}` before expiry.
+- **Bearer token** — a valid cached token from a prior
+  `sbplus auth login --env=sand` run, OR willingness to complete the
+  PKCE browser flow on first run (the session fixture invokes it
+  in-process automatically; no second command required).
+
+## How to run
+
+```bash
+python tools/tests.py --sandbox=mutating
+```
+
+Run the reachability 2FA probe first to confirm the 2FA cascade works
+end-to-end against the live sandbox:
+
+```bash
+python tools/tests.py --sandbox=reachability \
+    tests/sandbox/reachability/test_2fa_token_mintable.py
+```
+
+## CLI parity table — MARKET
+
+| Test ID | CLI Equivalent | Expected Outcome | Notes |
+| --- | --- | --- | --- |
+| `test_market.py::test_create[market_buy_equity]` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model MARKET --direction BUY --units 1.0 > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Apple equity. `orders calculate` prints JSON to stdout — redirect to `calc.json` (or pipe with `--order-data-file -`) before `orders place`. |
+| `test_market.py::test_create[market_buy_crypto]` | `sbplus orders calculate --portfolio $PID --isin XC000A2YY6Q6 --exchange HYPHE --model MARKET --direction BUY --units 0.001 --custody-country DE_CRYPTO --account-number $CRYPTO_ACCT > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Bitcoin crypto. `$CRYPTO_ACCT` is the crypto account number from `sbplus portfolios list`. |
+| `test_market.py::test_modification_properties[market_buy_equity]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Equity. Positional args, no flags. |
+| `test_market.py::test_modification_properties[market_buy_crypto]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Crypto. Positional args, no flags. |
+| `test_market.py::test_modify[*]` | `sbplus orders modification calculate $PID $OID --order-data-file mod.json` <br>then<br> `sbplus orders modification modify $PID $OID --order-data-file mod.json` | Modified order returned (id matches the original) | One row per modifiable field surfaced by `get_modification_properties` at runtime. Collects zero rows when the vendor reports no modifiable fields. |
+| `cleanup_registry teardown` | `sbplus orders cancel <order-id> --portfolio $PID` | Order cancelled (404 tolerated) | Per-order, idempotent. Session-scoped teardown cancels every id registered during the run; errors are logged, never suppress the original test failure. |

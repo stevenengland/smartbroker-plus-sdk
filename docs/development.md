@@ -37,14 +37,22 @@ OAuth credentials. CI does not run them.
 | ----------------- | -------- | -------- | -------------- | ---------------------------------------------------------------------------------- |
 | `reachability`    | no       | yes      | no             | Token mint, basic API connectivity, fixture wiring.                                |
 | `readonly`        | no       | yes      | no             | Read-only SDK and `sbplus` CLI calls (portfolios, positions, profile, …).          |
-| `mutating`        | no       | yes      | yes            | Order create/modify/delete. **Currently unimplemented** — blocked on machine 2FA.  |
+| `mutating`        | no       | yes      | yes            | Order create / modify / cancel against a dedicated mutating portfolio. Not in CI. |
 | `pkce_roundtrip`  | yes      | yes      | no             | Live PKCE browser flow round-trip; never reuses cached tokens.                     |
 
 ```bash
 python ./tools/tests.py --short --sandbox=reachability
 python ./tools/tests.py --short --sandbox=readonly       # bare --sandbox aliases this
+python ./tools/tests.py --short --sandbox=mutating       # order create/modify/cancel
 python ./tools/tests.py --short --sandbox=pkce_roundtrip # interactive
 ```
+
+The `mutating` tier additionally requires `SB_SANDBOX_MUTATING_PORTFOLIO_ID`
+(may equal the readonly portfolio id) and optionally `SB_SANDBOX_RUN_ID`
+(auto-generated short uuid if absent). The 2FA token is minted in-process
+by the session fixture — no separate command required. See
+[`tests/sandbox/mutating/README.md`](../tests/sandbox/mutating/README.md)
+for prerequisites and the per-test CLI parity table.
 
 ### Token resolution
 
