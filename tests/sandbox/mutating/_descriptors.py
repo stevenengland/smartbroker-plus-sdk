@@ -91,3 +91,95 @@ class MarketDescriptor:
             custody_country=custody_country,
             account_number=account_number,
         )
+
+
+@dataclass(frozen=True)
+class LimitDescriptor:
+    """Happy-path LIMIT order descriptor.
+
+    Args:
+        name: Stable identifier used in test ids and logs.
+        direction: ``"BUY"`` or ``"SELL"``.
+        units: Number of units / nominal amount.
+        asset: Curated asset reference (equity only).
+        limit: Limit price. Should be well below market to ensure the
+            order queues rather than fills immediately.
+        validity_type: Order validity period. Defaults to
+            ``"GOOD_FOR_THE_DAY"``.
+    """
+
+    name: str
+    direction: str
+    units: float
+    asset: _AssetRef
+    limit: float
+    validity_type: str = "GOOD_FOR_THE_DAY"
+
+    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+        """Build the SDK request for this descriptor.
+
+        Args:
+            account_lookup: Unused for equity-only LIMIT descriptors;
+                accepted for protocol compatibility.
+
+        Returns:
+            A populated ``OrderRequest`` ready to feed into
+            ``client.orders.calculate``.
+        """
+        return OrderRequest(
+            direction=OrderDirection(self.direction),
+            isin=self.asset.isin,
+            exchange=self.asset.exchange,
+            model=OrderModel.LIMIT,
+            units=self.units,
+            limit=self.limit,
+            validity_type=ValidityType(self.validity_type),
+        )
+
+
+@dataclass(frozen=True)
+class StopLossDescriptor:
+    """Happy-path STOP_LOSS (STOP_MARKET) order descriptor.
+
+    The business domain calls this model "STOP_LOSS"; the SDK and API
+    enum name it ``STOP_MARKET``. The stop trigger price is passed as
+    ``stop_limit`` on the wire.
+
+    Args:
+        name: Stable identifier used in test ids and logs.
+        direction: ``"BUY"`` or ``"SELL"``.
+        units: Number of units / nominal amount.
+        asset: Curated asset reference (equity only).
+        stop_limit: Stop trigger price. Should be well below market so
+            the trigger does not fire immediately.
+        validity_type: Order validity period. Defaults to
+            ``"GOOD_FOR_THE_DAY"``.
+    """
+
+    name: str
+    direction: str
+    units: float
+    asset: _AssetRef
+    stop_limit: float
+    validity_type: str = "GOOD_FOR_THE_DAY"
+
+    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+        """Build the SDK request for this descriptor.
+
+        Args:
+            account_lookup: Unused for equity-only STOP_LOSS descriptors;
+                accepted for protocol compatibility.
+
+        Returns:
+            A populated ``OrderRequest`` ready to feed into
+            ``client.orders.calculate``.
+        """
+        return OrderRequest(
+            direction=OrderDirection(self.direction),
+            isin=self.asset.isin,
+            exchange=self.asset.exchange,
+            model=OrderModel.STOP_MARKET,
+            units=self.units,
+            stop_limit=self.stop_limit,
+            validity_type=ValidityType(self.validity_type),
+        )
