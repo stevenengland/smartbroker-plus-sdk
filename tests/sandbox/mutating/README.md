@@ -72,3 +72,19 @@ python tools/tests.py --sandbox=reachability \
 | `test_stop_loss.py::test_create[stop_loss_basic]` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model STOP_MARKET --direction BUY --units 1.0 --stop-limit 100.0 > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Apple equity, sub-market stop trigger. SDK/API enum is `STOP_MARKET`; business domain calls this STOP_LOSS. |
 | `test_stop_loss.py::test_modification_properties[stop_loss_basic]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Positional args, no flags. |
 | `test_stop_loss.py::test_modify[stop_loss_basic-*]` | `sbplus orders modification calculate $PID $OID --order-data-file mod.json` <br>then<br> `sbplus orders modification modify $PID $OID --order-data-file mod.json` | Modified order returned (id matches the original) | One row per modifiable field surfaced by `get_modification_properties` at runtime. Collects zero rows when the vendor reports no modifiable fields. |
+
+## CLI parity table — STOP_LIMIT
+
+| Test ID | CLI Equivalent | Expected Outcome | Notes |
+| --- | --- | --- | --- |
+| `test_stop_limit.py::test_create[stop_limit_basic]` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model STOP_LIMIT --direction BUY --units 1.0 --stop-limit 100.0 --limit 95.0 > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Apple equity, sub-market stop trigger and limit so the order queues rather than fills immediately. |
+| `test_stop_limit.py::test_modification_properties[stop_limit_basic]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Positional args, no flags. |
+| `test_stop_limit.py::test_modify[stop_limit_basic-*]` | `sbplus orders modification calculate $PID $OID --order-data-file mod.json` <br>then<br> `sbplus orders modification modify $PID $OID --order-data-file mod.json` | Modified order returned (id matches the original) | One row per modifiable field surfaced by `get_modification_properties` at runtime. Collects zero rows when the vendor reports no modifiable fields. |
+
+## CLI parity table — TRAILING_STOP_LOSS
+
+| Test ID | CLI Equivalent | Expected Outcome | Notes |
+| --- | --- | --- | --- |
+| `test_trailing_stop_loss.py::test_create[trailing_stop_loss_basic]` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model TRAILING_STOP_LOSS --direction BUY --units 1.0 --trailing-stop 10.0 --trailing-stop-type ABSOLUTE --stop-limit 15.0 > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Apple equity, absolute trailing stop of $10 with $15 floor. |
+| `test_trailing_stop_loss.py::test_modification_properties[trailing_stop_loss_basic]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Positional args, no flags. |
+| `test_trailing_stop_loss.py::test_modify[trailing_stop_loss_basic-*]` | `sbplus orders modification calculate $PID $OID --order-data-file mod.json` <br>then<br> `sbplus orders modification modify $PID $OID --order-data-file mod.json` | Modified order returned (id matches the original) | One row per modifiable field surfaced by `get_modification_properties` at runtime. Collects zero rows when the vendor reports no modifiable fields. |

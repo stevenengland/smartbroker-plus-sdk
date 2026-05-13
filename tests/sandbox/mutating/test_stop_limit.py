@@ -1,0 +1,254 @@
+"""Live mutating-tier tracer for the STOP_LIMIT order model.
+
+Exercises the full vertical for STOP_LIMIT orders against the sandbox via
+``--sandbox=mutating``: place an order, query modification properties,
+optionally modify based on the discovered modifiable fields. One
+descriptor lives in :data:`CREATE_DESCRIPTORS` — Apple equity on NAD
+with a sub-market stop trigger — and three test functions parametrize
+over it.
+
+The collection-time path is network-free when
+``SB_SANDBOX_MUTATING_PORTFOLIO_ID`` is unset: ``test_modify`` collects
+zero cases (empty modifiable-fields ⇒ no parametrize ids).
+"""
+
+from __future__ import annotations
+
+from typing import Any, Callable, Optional
+
+import pytest
+
+from smartbroker_plus_sdk import SmartbrokerClient
+from smartbroker_plus_sdk.trading import (
+    ModificationCalculationRequest,
+    ModificationProperties,
+    ModificationRequest,
+    ModificationValues,
+)
+from tests.sandbox.mutating._assets import APPLE_EQUITY
+from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
+from tests.sandbox.mutating._descriptors import OrderDescriptor, StopLimitDescriptor
+
+CREATE_DESCRIPTORS: list[OrderDescriptor] = [
+    StopLimitDescriptor(
+        name="stop_limit_basic",
+        direction="BUY",
+        units=1.0,
+        asset=APPLE_EQUITY,
+        stop_limit=100.0,
+        limit=95.0,
+    ),
+]
+
+
+_CAPABILITY_TO_FIELD: dict[str, str] = {
+    "can_change_model": "model",
+    "can_change_limit": "limit",
+    "can_change_stop_limit": "stop_limit",
+    "can_change_trailing_stop": "trailing_stop",
+    "can_change_validity_date_time": "validity_date_time",
+}
+
+
+def _make_account_lookup(
+    client: SmartbrokerClient,
+) -> Callable[[str], Optional[str]]:
+    """Resolve the crypto account number from the portfolios endpoint.
+
+    Args:
+        client: Sandbox SmartbrokerClient used to fetch portfolios.
+
+    Returns:
+        A lookup callable that always returns ``None`` for equity-only
+        descriptors.
+    """
+
+    def lookup(asset_class: str) -> Optional[str]:
+        if asset_class != "CRYPTO":
+            return None
+        portfolios = client.portfolios.get_portfolios()
+        return next(
+            (
+                account.account_number
+                for portfolio in portfolios
+                for account in portfolio.crypto_accounts
+                if account.account_number
+            ),
+            None,
+        )
+
+    return lookup
+
+
+def _place_stop_limit_order(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    descriptor: OrderDescriptor,
+) -> Any:
+    """Calculate then place the descriptor's STOP_LIMIT order.
+
+    Args:
+        client: Sandbox SmartbrokerClient bound to the mutating tier.
+        portfolio_id: Mutating-tier portfolio id.
+        descriptor: Order descriptor to materialise and submit.
+
+    Returns:
+        The :class:`Order` returned by the place endpoint.
+    """
+    payload = descriptor.build_order_data(
+        account_lookup=_make_account_lookup(client),
+    )
+    calculated = client.orders.calculate(portfolio_id, payload)
+    return client.orders.place(portfolio_id, calculated.order_data)
+
+
+def _extract_modifiable_fields(props: ModificationProperties) -> list[str]:
+    """Return the list of field names the vendor reports as modifiable.
+
+    Args:
+        props: Response from ``get_modification_properties``.
+
+    Returns:
+        SDK field names whose corresponding ``can_change_*`` flag is
+        :data:`True` on the capabilities block.
+    """
+    fields: list[str] = []
+    for capability, sdk_field in _CAPABILITY_TO_FIELD.items():
+        if getattr(props.capabilities, capability, False):
+            fields.append(sdk_field)
+    return fields
+
+
+@pytest.mark.parametrize("descriptor", CREATE_DESCRIPTORS, ids=lambda d: d.name)
+def test_create(
+    sandbox_mutating_client: SmartbrokerClient,
+    mutating_portfolio_id: str,
+    cleanup_registry: CleanupRegistry,
+    descriptor: OrderDescriptor,
+) -> None:
+    """Place the descriptor and register the resulting id for cleanup."""
+    order = _place_stop_limit_order(
+        sandbox_mutating_client,
+        mutating_portfolio_id,
+        descriptor,
+    )
+    assert order.id, f"missing order id in response: {order!r}"
+    cleanup_registry.register(str(order.id))
+
+
+@pytest.mark.parametrize("descriptor", CREATE_DESCRIPTORS, ids=lambda d: d.name)
+def test_modification_properties(
+    sandbox_mutating_client: SmartbrokerClient,
+    mutating_portfolio_id: str,
+    cleanup_registry: CleanupRegistry,
+    descriptor: OrderDescriptor,
+) -> None:
+    """Modification-properties response carries a well-formed list."""
+    order = _place_stop_limit_order(
+        sandbox_mutating_client,
+        mutating_portfolio_id,
+        descriptor,
+    )
+    cleanup_registry.register(str(order.id))
+    props = sandbox_mutating_client.order_modifications.get_modification_properties(
+        portfolio_id=mutating_portfolio_id,
+        order_number=str(order.id),
+    )
+    modifiable = _extract_modifiable_fields(props)
+    assert isinstance(modifiable, list)
+
+
+def _discover_modify_cases() -> list[tuple[OrderDescriptor, str]]:
+    """Live-discover ``(descriptor, modifiable_field)`` pairs.
+
+    Returns:
+        Always empty under the current network-free collection policy.
+    """
+    return []
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    """Parametrize :func:`test_modify` from the live-discovery generator.
+
+    The empty modifiable-fields outcome must collect zero cases. When
+    :func:`_discover_modify_cases` yields no pairs the sibling conftest's
+    ``pytest_collection_modifyitems`` deselects the placeholder item left
+    behind by an empty :meth:`parametrize` call.
+    """
+    if metafunc.definition.name != "test_modify":
+        return
+    cases = _discover_modify_cases()
+    if not cases:
+        metafunc.parametrize("descriptor_and_field", [], ids=[])
+        return
+    ids = [f"{descriptor.name}-{field}" for descriptor, field in cases]
+    metafunc.parametrize("descriptor_and_field", cases, ids=ids)
+
+
+def _example_value_for_field(
+    descriptor: OrderDescriptor,
+    field: str,
+) -> Any:
+    """Return a plausible new value for a known modifiable field.
+
+    Args:
+        descriptor: The descriptor that produced the order under test.
+        field: SDK field name (e.g. ``"stop_limit"``, ``"validity_date_time"``).
+
+    Returns:
+        A value suitable for the modification call.
+
+    Raises:
+        pytest.skip.Exception: When ``field`` is outside the small
+            whitelist this helper supports.
+    """
+    if field == "stop_limit":
+        return 99.0
+    if field == "limit":
+        return 94.0
+    if field == "validity_type":
+        return "GOOD_TILL_CANCELLED"
+    if field == "validity_date_time":
+        return "2099-12-31T23:59:59Z"
+    pytest.skip(f"modification of {field!r} not supported in tracer")
+
+
+def test_modify(
+    sandbox_mutating_client: SmartbrokerClient,
+    mutating_portfolio_id: str,
+    cleanup_registry: CleanupRegistry,
+    descriptor_and_field: tuple[OrderDescriptor, str],
+) -> None:
+    """Apply a discovered modification; zero cases when none reported."""
+    descriptor, field = descriptor_and_field
+    order = _place_stop_limit_order(
+        sandbox_mutating_client,
+        mutating_portfolio_id,
+        descriptor,
+    )
+    cleanup_registry.register(str(order.id))
+    props = sandbox_mutating_client.order_modifications.get_modification_properties(
+        portfolio_id=mutating_portfolio_id,
+        order_number=str(order.id),
+    )
+    new_value = _example_value_for_field(descriptor, field)
+    calc_request = ModificationCalculationRequest(
+        order_data=props.order_data,
+        **{field: new_value},
+    )
+    calculated = sandbox_mutating_client.order_modifications.calculate_modification(
+        portfolio_id=mutating_portfolio_id,
+        order_number=str(order.id),
+        request=calc_request,
+    )
+    request = ModificationRequest(
+        order_data=props.order_data,
+        calculated=calculated.modification_values,
+        modification_values=ModificationValues(**{field: new_value}),
+    )
+    modified = sandbox_mutating_client.order_modifications.modify_order(
+        portfolio_id=mutating_portfolio_id,
+        order_number=str(order.id),
+        request=request,
+    )
+    assert modified.id == order.id

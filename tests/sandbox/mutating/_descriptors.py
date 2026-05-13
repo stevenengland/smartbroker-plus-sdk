@@ -16,6 +16,7 @@ from smartbroker_plus_sdk.trading import (
     OrderDirection,
     OrderModel,
     OrderRequest,
+    TrailingStopType,
     ValidityType,
 )
 
@@ -180,6 +181,101 @@ class StopLossDescriptor:
             exchange=self.asset.exchange,
             model=OrderModel.STOP_MARKET,
             units=self.units,
+            stop_limit=self.stop_limit,
+            validity_type=ValidityType(self.validity_type),
+        )
+
+
+@dataclass(frozen=True)
+class StopLimitDescriptor:
+    """Happy-path STOP_LIMIT order descriptor.
+
+    Args:
+        name: Stable identifier used in test ids and logs.
+        direction: ``"BUY"`` or ``"SELL"``.
+        units: Number of units / nominal amount.
+        asset: Curated asset reference (equity only).
+        stop_limit: Stop trigger price.
+        limit: Limit price for the order triggered at stop.
+        validity_type: Order validity period. Defaults to
+            ``"GOOD_FOR_THE_DAY"``.
+    """
+
+    name: str
+    direction: str
+    units: float
+    asset: _AssetRef
+    stop_limit: float
+    limit: float
+    validity_type: str = "GOOD_FOR_THE_DAY"
+
+    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+        """Build the SDK request for this descriptor.
+
+        Args:
+            account_lookup: Unused for equity-only STOP_LIMIT descriptors;
+                accepted for protocol compatibility.
+
+        Returns:
+            A populated ``OrderRequest`` ready to feed into
+            ``client.orders.calculate``.
+        """
+        return OrderRequest(
+            direction=OrderDirection(self.direction),
+            isin=self.asset.isin,
+            exchange=self.asset.exchange,
+            model=OrderModel.STOP_LIMIT,
+            units=self.units,
+            stop_limit=self.stop_limit,
+            limit=self.limit,
+            validity_type=ValidityType(self.validity_type),
+        )
+
+
+@dataclass(frozen=True)
+class TrailingStopDescriptor:
+    """Happy-path TRAILING_STOP_LOSS order descriptor.
+
+    Args:
+        name: Stable identifier used in test ids and logs.
+        direction: ``"BUY"`` or ``"SELL"``.
+        units: Number of units / nominal amount.
+        asset: Curated asset reference (equity only).
+        trailing_stop: Trailing distance (absolute or percentage).
+        trailing_stop_type: ``"ABSOLUTE"`` or ``"PERCENTAGE"``.
+        stop_limit: Floor price for the trailing stop order.
+        validity_type: Order validity period. Defaults to
+            ``"GOOD_FOR_THE_DAY"``.
+    """
+
+    name: str
+    direction: str
+    units: float
+    asset: _AssetRef
+    trailing_stop: float
+    trailing_stop_type: str
+    stop_limit: float
+    validity_type: str = "GOOD_FOR_THE_DAY"
+
+    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+        """Build the SDK request for this descriptor.
+
+        Args:
+            account_lookup: Unused for equity-only TRAILING_STOP_LOSS
+                descriptors; accepted for protocol compatibility.
+
+        Returns:
+            A populated ``OrderRequest`` ready to feed into
+            ``client.orders.calculate``.
+        """
+        return OrderRequest(
+            direction=OrderDirection(self.direction),
+            isin=self.asset.isin,
+            exchange=self.asset.exchange,
+            model=OrderModel.TRAILING_STOP_LOSS,
+            units=self.units,
+            trailing_stop=self.trailing_stop,
+            trailing_stop_type=TrailingStopType(self.trailing_stop_type),
             stop_limit=self.stop_limit,
             validity_type=ValidityType(self.validity_type),
         )
