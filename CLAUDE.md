@@ -95,5 +95,8 @@ Mocking: **mockito** (not `unittest.mock`). E2E: **testcontainers** via
 
 The vendor API is documented in `docs/api_official`.
 Use @docs/api_official/b2b_api_doc.md for API questions.
-More details in `docs/api_official/swagger`.
-Use bruno collection in `docs/api_official/sb_brunocollection` as last resort - token heavy.
+More details in `docs/api_official/swagger` and bruno collection in `docs/api_official/sb_brunocollection`.
+Bruno wins over swagger.
+Third API-truth pillar — observed reality: `docs/api_official/captured_responses/`
+holds the committed-redacted sandbox response corpus. When it contradicts
+swagger/bruno, the corpus wins. See its `README.md`.

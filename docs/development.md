@@ -79,6 +79,19 @@ writes the new pair back to the same cache file.
    python tests/sandbox/bootstrap_token.py # sandbox-guarded wrapper
    ```
 
+### Operator scripts
+
+Two sandbox-guarded scripts run outside the test presets. Both enforce
+the `.sand.` URL safety check before doing anything.
+
+| Script | Purpose | Prerequisites |
+|---|---|---|
+| `python tests/sandbox/bootstrap_token.py` | Mint + persist OAuth tokens into the shared cache. | `.env.sandbox` (base URL, client id, …). |
+| `python tests/sandbox/capture_responses.py` | Drive the SDK against the sandbox and write the redacted response corpus under `docs/api_official/captured_responses/`. | `SB_SANDBOX_BASE_URL` (must contain `.sand.`), `SB_SANDBOX_CLIENT_ID`, `SB_SANDBOX_CLIENT_SECRET`, `SB_SANDBOX_MUTATING_PORTFOLIO_ID`. |
+
+See [`docs/api_official/captured_responses/README.md`](api_official/captured_responses/README.md)
+for the corpus layout and redaction contract.
+
 ### CI
 
 Set `SB_SANDBOX_ACCESS_TOKEN` and `SB_SANDBOX_REFRESH_TOKEN` from

@@ -1,33 +1,25 @@
 from __future__ import annotations
 
 import logging
-import time
 import uuid
 from pathlib import Path
 import os
-from typing import Callable, Generator, Mapping, NoReturn, Optional
+from typing import Generator, Mapping
 
-import httpx
 import pytest
 
-from smartbroker_plus_sdk import FileTokenCache, SmartbrokerClient
+from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk._auth._environments import (
     Environment,
     resolve as _resolve_endpoints,
 )
-from smartbroker_plus_sdk._auth._token_cache._path_resolver import resolve_cache_dir
-from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
-from tests.sandbox import bootstrap_token as _bootstrap_token
-from tests.sandbox._token_source import (
-    REFRESH_SKEW_SECONDS,
-    SandboxTokenSource,
-    load_sandbox_tokens,
-    persist_refreshed,
+from tests.sandbox._sandbox_client import (
+    _build_seeded_client,
+    _refresh_if_expired,
+    build_mutating_client,
+    install_two_factor_source,
 )
-from tests.sandbox._two_factor_source import (
-    SandboxTwoFactorSource,
-    load_sandbox_two_factor_token,
-)
+from tests.sandbox._token_source import load_sandbox_tokens
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 
 _ENV_FILE = Path(__file__).parent.parent.parent / ".env.sandbox"
@@ -201,120 +193,6 @@ def _log_run_id(value: str, log: logging.Logger) -> None:
     log.info("SB_SANDBOX_RUN_ID=%s", value)
 
 
-def _load_bearer_with_pkce_fallback(
-    base_url: str,
-    client_id: str,
-    env: Optional[Mapping[str, str]] = None,
-) -> SandboxTokenSource:
-    """Resolve sandbox bearer tokens; fall back to PKCE on a hard miss.
-
-    The fallback runs the same flow as ``sbplus auth login --env=sand``
-    via :func:`tests.sandbox.bootstrap_token._run_from_env` in-process —
-    no subprocess. After PKCE writes tokens to the unified cache,
-    ``load_sandbox_tokens`` is re-invoked to pick them up.
-
-    The PKCE flow opens a browser and waits for the redirect; the
-    developer also approves a push notification on their enrolled
-    device when prompted (verbatim: "Approve push notification on
-    your enrolled device.").
-
-    Args:
-        base_url: Sandbox API base URL.
-        client_id: OAuth2 client ID.
-        env: Environment mapping forwarded to the loader; defaults
-            to ``os.environ``.
-
-    Returns:
-        A :class:`SandboxTokenSource` carrying the loaded tokens.
-
-    Raises:
-        RuntimeError: When the cascade still has no tokens after the
-            PKCE fallback.
-    """
-    source = load_sandbox_tokens(base_url, client_id, env=env)
-    if source is not None:
-        return source
-    _bootstrap_token._run_from_env()
-    source = load_sandbox_tokens(base_url, client_id, env=env)
-    if source is None:
-        raise RuntimeError(
-            f"Sandbox tokens still unavailable after PKCE fallback. {_BOOTSTRAP_HINT}"
-        )
-    return source
-
-
-def _build_seeded_client(
-    *,
-    base_url: str,
-    token_url: str,
-    client_id: str,
-    client_secret: str,
-    source: SandboxTokenSource,
-) -> tuple[SmartbrokerClient, httpx.Client]:
-    """Build a ``SmartbrokerClient`` seeded from ``source.cached``.
-
-    Args:
-        base_url: Sandbox API base URL.
-        token_url: OAuth2 token endpoint.
-        client_id: OAuth2 client ID.
-        client_secret: OAuth2 client secret.
-        source: Loaded sandbox token source.
-
-    Returns:
-        ``(client, httpx_client)``; the caller owns closing the
-        ``httpx.Client`` on teardown or on failure.
-    """
-    httpx_client = httpx.Client(base_url=base_url)
-    client = SmartbrokerClient(
-        base_url=base_url,
-        token_url=token_url,
-        client_id=client_id,
-        client_secret=client_secret,
-        httpx_client=httpx_client,
-    )
-    expires_in = max(source.cached.expires_at - time.time(), 0)
-    client.set_credentials(
-        access_token=source.cached.access_token,
-        refresh_token=source.cached.refresh_token,
-        expires_in=expires_in,
-    )
-    return client, httpx_client
-
-
-def _refresh_if_expired(
-    client: SmartbrokerClient,
-    httpx_client: httpx.Client,
-    source: SandboxTokenSource,
-    *,
-    on_failure: Callable[[str], NoReturn],
-) -> None:
-    """Refresh the access token when within the safety window.
-
-    Args:
-        client: The seeded ``SmartbrokerClient``.
-        httpx_client: The underlying transport (closed on failure).
-        source: The loaded sandbox token source.
-        on_failure: Either :func:`pytest.skip` (sandbox_client) or
-            :func:`pytest.fail` (sandbox_mutating_client) — invoked
-            with a hint when the refresh raises.
-    """
-    if source.cache is None or not source.cached.is_expired(
-        safety_margin=REFRESH_SKEW_SECONDS,
-    ):
-        return
-    try:
-        refreshed = client.refresh_access_token()
-    except (SmartbrokerApiError, httpx.HTTPError) as exc:
-        httpx_client.close()
-        on_failure(f"Sandbox token refresh failed: {exc}. {_BOOTSTRAP_HINT}")
-    persist_refreshed(
-        source,
-        access_token=refreshed.access_token,
-        refresh_token=refreshed.refresh_token or source.cached.refresh_token,
-        expires_in=refreshed.expires_in,
-    )
-
-
 @pytest.fixture(scope="session")
 def sandbox_client() -> Generator[SmartbrokerClient, None, None]:
     """Session-scoped ``SmartbrokerClient`` seeded from the token cascade.
@@ -425,39 +303,10 @@ def sandbox_mutating_client(
     """
     request.getfixturevalue("sandbox_run_id")
     base_url = os.environ.get("SB_SANDBOX_BASE_URL", "")
-    client_id, client_secret = _check_sandbox_credentials()
+    client_id, _client_secret = _check_sandbox_credentials()
 
-    sandbox_env = Environment(os.environ.get("SB_SANDBOX_ENV") or "sand")
-    endpoints = _resolve_endpoints(
-        sandbox_env,
-        override_auth_base=os.environ.get("SB_SANDBOX_AUTH_BASE_URL") or None,
-    )
-
-    source = _load_bearer_with_pkce_fallback(base_url, client_id)
-
-    client, httpx_client = _build_seeded_client(
-        base_url=base_url,
-        token_url=endpoints.token_url,
-        client_id=client_id,
-        client_secret=client_secret,
-        source=source,
-    )
-    _refresh_if_expired(client, httpx_client, source, on_failure=pytest.fail)
-
-    cache_dir = resolve_cache_dir()
-    cache = FileTokenCache(cache_dir)
-    cache_key = f"{base_url}|{client_id}"
-    bearer_token = client.get_valid_access_token()
-    two_factor_source: SandboxTwoFactorSource = load_sandbox_two_factor_token(
-        cache=cache,
-        mint_kwargs={
-            "client": client.two_factor,
-            "bearer_token": bearer_token,
-        },
-        cache_key=cache_key,
-    )
-    token_id = two_factor_source.cached.id
-    client.set_two_factor_source(lambda _bearer: token_id)
+    client, httpx_client = build_mutating_client(on_failure=pytest.fail)
+    install_two_factor_source(client, base_url=base_url, client_id=client_id)
 
     yield client
     httpx_client.close()
