@@ -183,25 +183,25 @@ def test_compose_cmd_adds_root_when_no_targets():
     [
         pytest.param(
             ["--sandbox"],
-            ["-m", "sandbox_readonly", "--no-cov"],
+            ["-m", "sandbox_readonly", "--no-cov", "-s"],
             [],
             id="bare-sandbox-aliases-readonly",
         ),
         pytest.param(
             ["--sandbox=readonly"],
-            ["-m", "sandbox_readonly", "--no-cov"],
+            ["-m", "sandbox_readonly", "--no-cov", "-s"],
             [],
             id="sandbox-readonly",
         ),
         pytest.param(
             ["--sandbox=reachability"],
-            ["-m", "sandbox_reachability", "--no-cov"],
+            ["-m", "sandbox_reachability", "--no-cov", "-s"],
             [],
             id="sandbox-reachability",
         ),
         pytest.param(
             ["--sandbox=mutating"],
-            ["-m", "sandbox_mutating", "--no-cov"],
+            ["-m", "sandbox_mutating", "--no-cov", "-s"],
             [],
             id="sandbox-mutating",
         ),
@@ -219,6 +219,14 @@ def test_build_marker_args_sandbox_disables_coverage():
     extra = tests_runner._build_marker_args(["--sandbox=readonly"])
 
     assert "--no-cov" in extra
+
+
+def test_build_marker_args_sandbox_disables_output_capture():
+    """Sandbox tiers are interactive (2FA push prompts); pytest must not
+    capture stdout/stderr or the operator never sees the prompt."""
+    extra = tests_runner._build_marker_args(["--sandbox=mutating"])
+
+    assert "-s" in extra
 
 
 def test_build_marker_args_targets_also_set_sandbox_collect():

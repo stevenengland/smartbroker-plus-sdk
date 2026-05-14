@@ -123,7 +123,7 @@ def _build_marker_args(argv: list[str], has_targets: bool = False) -> list[str]:
     sandbox_tier = _extract_sandbox(argv)
     if sandbox_tier is not None:
         os.environ["SANDBOX_COLLECT"] = _COLLECT_ENABLED
-        return ["-m", f"sandbox_{sandbox_tier}", "--no-cov"]
+        return ["-m", f"sandbox_{sandbox_tier}", "--no-cov", "-s"]
     if has_targets:
         os.environ["E2E_COLLECT"] = _COLLECT_ENABLED
         os.environ["SANDBOX_COLLECT"] = _COLLECT_ENABLED

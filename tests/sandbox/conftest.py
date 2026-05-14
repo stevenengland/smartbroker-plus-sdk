@@ -88,7 +88,7 @@ def _apply_sandbox_markers(item: pytest.Item, tier: str | None) -> None:
     if _env_absent:
         item.add_marker(pytest.mark.skip(reason="no .env.sandbox file"))
         return
-    item.add_marker(pytest.mark.timeout(60))
+    item.add_marker(pytest.mark.timeout(60, func_only=True))
     item.add_marker(
         pytest.mark.flaky(
             reruns=1,

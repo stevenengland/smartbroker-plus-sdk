@@ -163,3 +163,30 @@ class TestSkipNotFail:
         )
 
         assert reason is None
+
+
+class _FakeMarkerItem:
+    def __init__(self) -> None:
+        self.markers: list[object] = []
+
+    def add_marker(self, marker: object) -> None:
+        self.markers.append(marker)
+
+
+class TestSandboxMarkers:
+    def test_timeout_marker_is_func_only(self, monkeypatch):
+        """The per-test 60s timeout is scoped func_only so a session
+        fixture (which mints a 2FA token by polling for human push
+        approval) runs setup uncapped instead of being killed at 60s."""
+        monkeypatch.setattr(sandbox_conftest, "_env_absent", False)
+        item = _FakeMarkerItem()
+
+        sandbox_conftest._apply_sandbox_markers(cast("pytest.Item", item), "mutating")
+
+        timeout_markers = [
+            m
+            for m in item.markers
+            if isinstance(m, pytest.MarkDecorator) and m.name == "timeout"
+        ]
+        assert len(timeout_markers) == 1
+        assert timeout_markers[0].kwargs.get("func_only") is True
