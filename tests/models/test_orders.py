@@ -1,5 +1,7 @@
 """Tests for order model serialization and deserialization."""
 
+import json
+from pathlib import Path
 from typing import TypedDict
 
 import pytest
@@ -733,3 +735,63 @@ class TestOrders:
         raw = {"items": [], "size": 0, "total": 0}
         orders = Orders.model_validate(raw)
         assert orders.items == []
+
+
+# ---------------------------------------------------------------------------
+# TestCalculationResponseFromCorpus
+# ---------------------------------------------------------------------------
+
+
+class TestCalculationResponseFromCorpus:
+    """CalculationResponse deserializes real captured sandbox responses."""
+
+    @pytest.mark.parametrize("order_model", ["market", "limit", "stop_limit"])
+    def test_calculation_response_deserializes_from_corpus(
+        self, order_model: str
+    ) -> None:
+        fixture_path = (
+            Path(__file__).resolve().parents[2]
+            / "docs"
+            / "api_official"
+            / "captured_responses"
+            / order_model
+            / "POST_calculate.json"
+        )
+        payload = json.loads(fixture_path.read_text(encoding="utf-8"))
+
+        response = CalculationResponse.model_validate(payload)
+
+        assert response.order_data is not None
+
+    def test_trailing_stop_type_real_value_preserved(self) -> None:
+        fixture_path = (
+            Path(__file__).resolve().parents[2]
+            / "docs"
+            / "api_official"
+            / "captured_responses"
+            / "market"
+            / "POST_calculate.json"
+        )
+        payload = json.loads(fixture_path.read_text(encoding="utf-8"))
+        payload["orderData"]["trailingStopType"] = "PERCENTAGE"
+
+        response = CalculationResponse.model_validate(payload)
+
+        from smartbroker_plus_sdk._models._common import TrailingStopType as _TST
+
+        assert response.order_data.trailing_stop_type is _TST.PERCENTAGE
+
+    def test_trailing_stop_type_unknown_value_still_rejected(self) -> None:
+        fixture_path = (
+            Path(__file__).resolve().parents[2]
+            / "docs"
+            / "api_official"
+            / "captured_responses"
+            / "market"
+            / "POST_calculate.json"
+        )
+        payload = json.loads(fixture_path.read_text(encoding="utf-8"))
+        payload["orderData"]["trailingStopType"] = "BOGUS"
+
+        with pytest.raises(ValidationError):
+            CalculationResponse.model_validate(payload)

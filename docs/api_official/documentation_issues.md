@@ -104,6 +104,27 @@ than a potentially stale schema. The SDK therefore:
 The swagger schema's silence on both points is treated as an incomplete description, not as a
 constraint.
 
+## `trailingStopType: "UNDEFINED"` sentinel for non-trailing orders
+
+Swagger's `CalculatedOrder.trailingStopType` is typed against the
+enum with two members, `PERCENTAGE` and `ABSOLUTE`. The sandbox,
+however, returns the string `"UNDEFINED"` for every order model
+where trailing-stop does not apply. The behaviour is observed in
+every committed success-shaped `calculate` corpus fixture:
+`docs/api_official/captured_responses/market/POST_calculate.json`,
+`.../limit/POST_calculate.json`, and
+`.../stop_limit/POST_calculate.json` all carry
+`"trailingStopType": "UNDEFINED"`.
+
+**SDK stance.** The `TrailingStopType` enum stays vendor-shaped
+(`PERCENTAGE`, `ABSOLUTE` only). `CalculatedOrder` carries a
+Pydantic `field_validator(mode="before")` that maps the wire
+sentinel `"UNDEFINED"` to `None` before enum validation runs.
+Callers see `trailing_stop_type is None` for non-trailing models —
+Python's null for "doesn't apply" — while real trailing-stop
+values still validate strictly and any unknown value still raises
+`ValidationError`, so future vendor drift is not silently masked.
+
 ## See also
 
 - Domain glossary: `../ubiquitous_language.md`

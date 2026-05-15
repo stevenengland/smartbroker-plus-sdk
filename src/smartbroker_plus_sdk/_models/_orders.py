@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from types import MappingProxyType
-from typing import Optional
+from typing import Any, Optional
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from smartbroker_plus_sdk._models._common import (
     AssetQuotation,
@@ -178,6 +178,13 @@ class CalculatedOrder(BaseModel):
         None, alias="trailingStopType"
     )
     validity_timestamp: Optional[str] = Field(None, alias="validityTimestamp")
+
+    @field_validator("trailing_stop_type", mode="before")
+    @classmethod
+    def _coerce_undefined_trailing_stop_type(cls, raw_value: Any) -> Any:
+        if raw_value == "UNDEFINED":
+            return None
+        return raw_value
 
     model_config = _POPULATE_BY_NAME
 
