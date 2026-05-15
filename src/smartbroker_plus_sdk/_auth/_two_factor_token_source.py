@@ -2,6 +2,7 @@
 
 import asyncio
 import dataclasses
+import logging
 import time
 from typing import Optional
 
@@ -28,6 +29,7 @@ from smartbroker_plus_sdk._exceptions import (
 )
 from smartbroker_plus_sdk._models._auth import ApprovalRequiredError, Token, TokenStatus
 
+_log = logging.getLogger(__name__)
 _SAFETY_MARGIN = 300.0
 _DEFAULT_POLL_INTERVAL = 2.0
 _DEFAULT_TIMEOUT = 300.0
@@ -132,6 +134,12 @@ class TwoFactorTokenSource:
         cache_key: Cache key identifying the profile entry.
         poll_interval: Seconds between approval polls on a fresh mint.
         timeout: Maximum seconds to wait for mint approval.
+        pre_approved_token_id: When set, ``get()`` returns this ID immediately
+            without touching the cache or token-service.  Use in test
+            environments where a token is pre-approved out-of-band.
+        interactive: When ``False``, raises ``InteractiveApprovalRequired``
+            instead of blocking for user approval during a fresh mint.
+            Defaults to ``True``; set to ``False`` in headless / CI contexts.
     """
 
     def __init__(
@@ -195,6 +203,9 @@ class TwoFactorTokenSource:
 
     def _mint(self, bearer_token: str, cached: Optional[CachedToken]) -> str:
         if not self._interactive:
+            _log.warning(
+                "2FA mint required but interactive=False; raising InteractiveApprovalRequired"
+            )
             raise InteractiveApprovalRequired("2FA mint requires interactive approval")
         validate_poll_args(self._poll_interval, self._timeout)
         create_result = self._client.create_token(bearer_token)
@@ -233,6 +244,12 @@ class AsyncTwoFactorTokenSource:
         cache_key: Cache key identifying the profile entry.
         poll_interval: Seconds between approval polls on a fresh mint.
         timeout: Maximum seconds to wait for mint approval.
+        pre_approved_token_id: When set, ``get()`` returns this ID immediately
+            without touching the cache or token-service.  Use in test
+            environments where a token is pre-approved out-of-band.
+        interactive: When ``False``, raises ``InteractiveApprovalRequired``
+            instead of blocking for user approval during a fresh mint.
+            Defaults to ``True``; set to ``False`` in headless / CI contexts.
     """
 
     def __init__(
@@ -296,6 +313,9 @@ class AsyncTwoFactorTokenSource:
 
     async def _mint(self, bearer_token: str, cached: Optional[CachedToken]) -> str:
         if not self._interactive:
+            _log.warning(
+                "2FA mint required but interactive=False; raising InteractiveApprovalRequired"
+            )
             raise InteractiveApprovalRequired("2FA mint requires interactive approval")
         validate_poll_args(self._poll_interval, self._timeout)
         create_result = await self._client.create_token(bearer_token)

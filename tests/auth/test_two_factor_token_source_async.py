@@ -14,7 +14,7 @@ from smartbroker_plus_sdk._auth._two_factor import AsyncTwoFactorClient
 from smartbroker_plus_sdk._auth._two_factor_token_source import (
     AsyncTwoFactorTokenSource,
 )
-from smartbroker_plus_sdk._models._auth import TokenStatus
+from smartbroker_plus_sdk._models._auth import Token, TokenStatus
 from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
     InteractiveApprovalRequired,
@@ -127,6 +127,33 @@ class TestAsyncSafetyMarginRefresh:
         with pytest.raises(TwoFactorAuthFailedError):
             await _make_async_source(client, cache).get(_BEARER)
 
+    @pytest.mark.asyncio
+    async def test_falls_back_to_mint_when_refresh_returns_empty_id(self, unstub):
+        """Refresh returning id=None triggers the empty-id guard and re-mints."""
+        from tests.auth.test_two_factor_token_source import _FRESH_EXP, _FRESH_IAT
+
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        near_exp = int(time.time()) + 60
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=int(time.time()) - 60, exp=near_exp
+        )
+        empty_id_token = Token(
+            id=None, status=TokenStatus.APPROVED, iat=_FRESH_IAT, exp=_FRESH_EXP
+        )
+        pending = _pending_token("fallback-id")
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenReturn(empty_id_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        result = await _make_async_source(client, cache).get(_BEARER)
+
+        assert result == "fallback-id"
+
 
 class TestAsyncPreApprovedTokenId:
     """pre_approved_token_id bypasses cache and token-service in async."""
@@ -158,6 +185,29 @@ class TestAsyncInteractiveKnob:
         client = mock(AsyncTwoFactorClient)
         cache = mock(TokenCache)
         when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor=None))
+
+        source = AsyncTwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            interactive=False,
+        )
+        with pytest.raises(InteractiveApprovalRequired):
+            await source.get(_BEARER)
+
+        verify(client, times=0).create_token(...)
+
+    @pytest.mark.asyncio
+    async def test_raises_when_non_interactive_and_refresh_404(self, unstub):
+        """interactive=False must raise when refresh-404 falls through to the mint branch."""
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        near_exp = int(time.time()) + 60
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=int(time.time()) - 60, exp=near_exp
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenRaise(NotFoundError("gone"))
 
         source = AsyncTwoFactorTokenSource(
             client=client,

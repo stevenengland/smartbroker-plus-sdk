@@ -7,6 +7,7 @@ by ``tests/auth/test_two_factor_token_source.py``.
 
 from __future__ import annotations
 
+import sys
 import time
 from pathlib import Path
 
@@ -58,6 +59,35 @@ def test_non_interactive_without_env_token_raises(tmp_path: Path) -> None:
             env={},
             cache_key=_CACHE_KEY,
             interactive=False,
+        )
+
+    verify(tfa_client, times=0).create_token(...)
+
+
+def _not_a_tty() -> bool:
+    return False
+
+
+def test_interactive_defaults_to_isatty(monkeypatch, tmp_path: Path) -> None:
+    """When interactive is None, sys.stderr.isatty() determines interactivity."""
+    monkeypatch.setattr(sys.stderr, "isatty", _not_a_tty)
+    cache = FileTokenCache(tmp_path)
+    cache.save(
+        _CACHE_KEY,
+        CachedToken(
+            access_token="bearer",
+            refresh_token="refresh",
+            expires_at=time.time() + 3600,
+        ),
+    )
+    tfa_client = mock(TwoFactorClient)
+
+    with pytest.raises(InteractiveApprovalRequired):
+        load_sandbox_two_factor_token(
+            cache=cache,
+            mint_kwargs={"client": tfa_client, "bearer_token": "bearer"},
+            env={},
+            cache_key=_CACHE_KEY,
         )
 
     verify(tfa_client, times=0).create_token(...)
