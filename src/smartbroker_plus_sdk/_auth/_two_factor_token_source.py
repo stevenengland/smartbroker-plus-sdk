@@ -5,6 +5,8 @@ import dataclasses
 import time
 from typing import Optional
 
+from typing_extensions import TypedDict, Unpack
+
 from smartbroker_plus_sdk._auth._token_cache._cached_token import (
     CachedToken,
     CachedTwoFactorToken,
@@ -19,6 +21,7 @@ from smartbroker_plus_sdk._auth._two_factor_poll import (
 )
 from smartbroker_plus_sdk._exceptions import (
     AuthenticationError,
+    InteractiveApprovalRequired,
     NotFoundError,
     TwoFactorAuthFailedError,
     TwoFactorError,
@@ -32,6 +35,13 @@ _DEFAULT_TIMEOUT = 300.0
 _USE_CACHED = "use_cached"
 _REFRESH = "refresh"
 _MINT = "mint"
+
+
+class _TwoFactorSourceOpts(TypedDict, total=False):
+    poll_interval: float
+    timeout: float
+    pre_approved_token_id: Optional[str]
+    interactive: bool
 
 
 def _decide_two_factor_action(cached: Optional[CachedToken], now: float) -> str:
@@ -129,15 +139,15 @@ class TwoFactorTokenSource:
         client: TwoFactorClient,
         cache: TokenCache,
         cache_key: str,
-        *,
-        poll_interval: float = _DEFAULT_POLL_INTERVAL,
-        timeout: float = _DEFAULT_TIMEOUT,
+        **kwargs: Unpack[_TwoFactorSourceOpts],
     ) -> None:
         self._client = client
         self._cache = cache
         self._cache_key = cache_key
-        self._poll_interval = poll_interval
-        self._timeout = timeout
+        self._poll_interval: float = kwargs.get("poll_interval", _DEFAULT_POLL_INTERVAL)
+        self._timeout: float = kwargs.get("timeout", _DEFAULT_TIMEOUT)
+        self._pre_approved_token_id: Optional[str] = kwargs.get("pre_approved_token_id")
+        self._interactive: bool = kwargs.get("interactive", True)
 
     def get(self, bearer_token: str) -> str:
         """Return an approved 2FA token ID, using the cache when possible.
@@ -151,7 +161,10 @@ class TwoFactorTokenSource:
         Raises:
             TwoFactorAuthFailedError: When the token-service returns 401 on refresh.
             TwoFactorError: On approval timeout or rejection during a fresh mint.
+            InteractiveApprovalRequired: When interactive=False and the mint branch is reached.
         """
+        if self._pre_approved_token_id is not None:
+            return self._pre_approved_token_id
         cached = self._cache.load(self._cache_key)
         decision = _decide_two_factor_action(cached, time.time())
         if decision == _USE_CACHED:
@@ -181,6 +194,8 @@ class TwoFactorTokenSource:
         return new_cached.id
 
     def _mint(self, bearer_token: str, cached: Optional[CachedToken]) -> str:
+        if not self._interactive:
+            raise InteractiveApprovalRequired("2FA mint requires interactive approval")
         validate_poll_args(self._poll_interval, self._timeout)
         create_result = self._client.create_token(bearer_token)
         if isinstance(create_result, ApprovalRequiredError):
@@ -225,15 +240,15 @@ class AsyncTwoFactorTokenSource:
         client: AsyncTwoFactorClient,
         cache: TokenCache,
         cache_key: str,
-        *,
-        poll_interval: float = _DEFAULT_POLL_INTERVAL,
-        timeout: float = _DEFAULT_TIMEOUT,
+        **kwargs: Unpack[_TwoFactorSourceOpts],
     ) -> None:
         self._client = client
         self._cache = cache
         self._cache_key = cache_key
-        self._poll_interval = poll_interval
-        self._timeout = timeout
+        self._poll_interval: float = kwargs.get("poll_interval", _DEFAULT_POLL_INTERVAL)
+        self._timeout: float = kwargs.get("timeout", _DEFAULT_TIMEOUT)
+        self._pre_approved_token_id: Optional[str] = kwargs.get("pre_approved_token_id")
+        self._interactive: bool = kwargs.get("interactive", True)
 
     async def get(self, bearer_token: str) -> str:
         """Return an approved 2FA token ID, using the cache when possible.
@@ -247,7 +262,10 @@ class AsyncTwoFactorTokenSource:
         Raises:
             TwoFactorAuthFailedError: When the token-service returns 401 on refresh.
             TwoFactorError: On approval timeout or rejection during a fresh mint.
+            InteractiveApprovalRequired: When interactive=False and the mint branch is reached.
         """
+        if self._pre_approved_token_id is not None:
+            return self._pre_approved_token_id
         cached = self._cache.load(self._cache_key)
         decision = _decide_two_factor_action(cached, time.time())
         if decision == _USE_CACHED:
@@ -277,6 +295,8 @@ class AsyncTwoFactorTokenSource:
         return new_cached.id
 
     async def _mint(self, bearer_token: str, cached: Optional[CachedToken]) -> str:
+        if not self._interactive:
+            raise InteractiveApprovalRequired("2FA mint requires interactive approval")
         validate_poll_args(self._poll_interval, self._timeout)
         create_result = await self._client.create_token(bearer_token)
         if isinstance(create_result, ApprovalRequiredError):

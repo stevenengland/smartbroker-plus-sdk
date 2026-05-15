@@ -20,6 +20,7 @@ from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSo
 from smartbroker_plus_sdk._models._auth import Token, TokenStatus
 from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
+    InteractiveApprovalRequired,
     NotFoundError,
     TwoFactorAuthFailedError,
 )
@@ -147,6 +148,83 @@ class TestSafetyMarginRefresh:
 
         with pytest.raises(TwoFactorAuthFailedError):
             _make_source(client, cache).get(_BEARER)
+
+
+class TestPreApprovedTokenId:
+    """pre_approved_token_id bypasses cache and token-service entirely."""
+
+    def test_returns_pre_approved_id_without_cache_or_service(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+
+        source = TwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            pre_approved_token_id="tok-123",
+        )
+        result = source.get(_BEARER)
+
+        assert result == "tok-123"
+        verify(cache, times=0).load(...)
+        verify(client, times=0).create_token(...)
+        verify(client, times=0).refresh_token(...)
+
+
+class TestInteractiveKnob:
+    """interactive=False raises InteractiveApprovalRequired at mint branch."""
+
+    def test_raises_when_non_interactive_and_mint_required(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor=None))
+
+        source = TwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            interactive=False,
+        )
+        with pytest.raises(InteractiveApprovalRequired):
+            source.get(_BEARER)
+
+        verify(client, times=0).create_token(...)
+
+    def test_no_raise_when_non_interactive_and_cache_approved(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID,
+            status="APPROVED",
+            iat=int(_now()) - 60,
+            exp=int(_now()) + 3600,
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+
+        source = TwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            interactive=False,
+        )
+        result = source.get(_BEARER)
+
+        assert result == _CACHED_ID
+
+    def test_no_raise_when_non_interactive_and_pre_approved_set(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+
+        source = TwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            interactive=False,
+            pre_approved_token_id="pre-tok",
+        )
+        result = source.get(_BEARER)
+
+        assert result == "pre-tok"
 
 
 class TestEvictTwoFactorFromCache:

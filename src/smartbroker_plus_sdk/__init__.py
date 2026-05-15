@@ -36,6 +36,7 @@ from ._exceptions import SmartbrokerApiError as SmartbrokerApiError
 from ._exceptions import StopLimitTooLowError as StopLimitTooLowError
 from ._exceptions import TwoFactorAuthFailedError as TwoFactorAuthFailedError
 from ._exceptions import TwoFactorError as TwoFactorError
+from ._exceptions import InteractiveApprovalRequired as InteractiveApprovalRequired
 from ._exceptions import TwoFactorTokenExpiredError as TwoFactorTokenExpiredError
 from ._exceptions import ValidationError as ValidationError
 from ._models._auth import ApprovalRequiredError as ApprovalRequiredError
@@ -162,6 +163,7 @@ __all__ = [
     "RefreshTokenExpiredError",
     "TwoFactorTokenExpiredError",
     "TwoFactorAuthFailedError",
+    "InteractiveApprovalRequired",
     "RetryExhaustedError",
     # Enums — common
     "OrderDirection",

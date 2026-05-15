@@ -124,6 +124,10 @@ class TwoFactorAuthFailedError(TwoFactorError):
     """Raised when a 2FA-guarded request is rejected (bearer stale or 2FA token invalid)."""
 
 
+class InteractiveApprovalRequired(TwoFactorError):
+    """Raised when a 2FA mint is attempted in non-interactive mode."""
+
+
 class RetryExhaustedError(SmartbrokerApiError):
     """Raised when all retry attempts have been exhausted."""
 

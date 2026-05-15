@@ -43,6 +43,7 @@ EXPECTED_SYMBOLS = frozenset(
         "RefreshTokenExpiredError",
         "TwoFactorTokenExpiredError",
         "TwoFactorAuthFailedError",
+        "InteractiveApprovalRequired",
         "RetryExhaustedError",
         # Enums — common
         "OrderDirection",
@@ -211,6 +212,7 @@ def test_exceptions_module_all_matches_expected() -> None:
             "RefreshTokenExpiredError",
             "TwoFactorTokenExpiredError",
             "TwoFactorAuthFailedError",
+            "InteractiveApprovalRequired",
             "RetryExhaustedError",
             "InvalidLimitStepError",
             "StopLimitTooLowError",

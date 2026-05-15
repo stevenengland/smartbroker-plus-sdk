@@ -17,6 +17,7 @@ from smartbroker_plus_sdk._auth._two_factor_token_source import (
 from smartbroker_plus_sdk._models._auth import TokenStatus
 from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
+    InteractiveApprovalRequired,
     NotFoundError,
     TwoFactorAuthFailedError,
 )
@@ -125,6 +126,87 @@ class TestAsyncSafetyMarginRefresh:
 
         with pytest.raises(TwoFactorAuthFailedError):
             await _make_async_source(client, cache).get(_BEARER)
+
+
+class TestAsyncPreApprovedTokenId:
+    """pre_approved_token_id bypasses cache and token-service in async."""
+
+    @pytest.mark.asyncio
+    async def test_returns_pre_approved_id_without_cache_or_service(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+
+        source = AsyncTwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            pre_approved_token_id="async-tok",
+        )
+        result = await source.get(_BEARER)
+
+        assert result == "async-tok"
+        verify(cache, times=0).load(...)
+        verify(client, times=0).create_token(...)
+        verify(client, times=0).refresh_token(...)
+
+
+class TestAsyncInteractiveKnob:
+    """interactive=False raises InteractiveApprovalRequired at async mint branch."""
+
+    @pytest.mark.asyncio
+    async def test_raises_when_non_interactive_and_mint_required(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor=None))
+
+        source = AsyncTwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            interactive=False,
+        )
+        with pytest.raises(InteractiveApprovalRequired):
+            await source.get(_BEARER)
+
+        verify(client, times=0).create_token(...)
+
+    @pytest.mark.asyncio
+    async def test_no_raise_when_non_interactive_and_cache_approved(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID,
+            status="APPROVED",
+            iat=int(time.time()) - 60,
+            exp=int(time.time()) + 3600,
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+
+        source = AsyncTwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            interactive=False,
+        )
+        result = await source.get(_BEARER)
+
+        assert result == _CACHED_ID
+
+    @pytest.mark.asyncio
+    async def test_no_raise_when_non_interactive_and_pre_approved_set(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+
+        source = AsyncTwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            interactive=False,
+            pre_approved_token_id="pre-async-tok",
+        )
+        result = await source.get(_BEARER)
+
+        assert result == "pre-async-tok"
 
 
 class TestAsyncMintFresh:
