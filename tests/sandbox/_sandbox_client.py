@@ -234,7 +234,7 @@ def install_two_factor_source(
     """
     cache = FileTokenCache(resolve_cache_dir())
     bearer_token = client.get_valid_access_token()
-    two_factor_source = load_sandbox_two_factor_token(
+    token_id = load_sandbox_two_factor_token(
         cache=cache,
         mint_kwargs={
             "client": client.two_factor,
@@ -242,5 +242,4 @@ def install_two_factor_source(
         },
         cache_key=f"{base_url}|{client_id}",
     )
-    token_id = two_factor_source.cached.id
     client.set_two_factor_source(lambda _bearer: token_id)

@@ -7,7 +7,7 @@ expired mid-suite), the recovery path is:
   1. Call ``evict_two_factor_from_cache`` to clear the stale entry.
   2. Call ``load_sandbox_two_factor_token`` again to obtain a fresh token.
 
-These tests verify that step 2 correctly reaches the ``_MINT`` branch after
+These tests verify that step 2 correctly reaches the mint branch after
 step 1 has cleared the cache, so callers can trust the cascade to
 re-mint rather than silently replaying the expired token ID.
 """
@@ -64,22 +64,24 @@ def test_eviction_causes_remint_on_next_load(tmp_path: Path) -> None:
     assert bearer is not None
     evict_two_factor_from_cache(cache, _CACHE_KEY, bearer)
 
-    fresh_token = Token(
+    pending_token = Token(
         id="fresh-id",
-        status=TokenStatus.APPROVED,
+        status=TokenStatus.PENDING,
         iat=int(time.time()),
         exp=int(time.time() + 1800),
     )
     tfa_client = mock(TwoFactorClient)
-    when(tfa_client).acquire_approved_token("bearer").thenReturn("fresh-id")
-    when(tfa_client).get_token("fresh-id", "bearer").thenReturn(fresh_token)
+    when(tfa_client).create_token("bearer").thenReturn(pending_token)
+    when(tfa_client).get_token_status("fresh-id", "bearer").thenReturn(
+        TokenStatus.APPROVED
+    )
 
-    loaded = load_sandbox_two_factor_token(
+    token_id = load_sandbox_two_factor_token(
         cache=cache,
         mint_kwargs={"client": tfa_client, "bearer_token": "bearer"},
         env={},
         cache_key=_CACHE_KEY,
     )
 
-    assert loaded.cached.id == "fresh-id"
-    verify(tfa_client, times=1).acquire_approved_token("bearer")
+    assert token_id == "fresh-id"
+    verify(tfa_client, times=1).create_token("bearer")
