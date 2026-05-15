@@ -8,7 +8,10 @@ mirroring ``bootstrap_token.py``.
 
 Usage::
 
-    python tests/sandbox/capture_responses.py
+    python -m tests.sandbox.capture_responses
+
+Run from the repo root so the script's ``tests.sandbox.*`` imports
+resolve.
 
 Required env vars (loaded from .env.sandbox or the environment):
     SB_SANDBOX_BASE_URL              — sandbox API base URL (must contain `.sand.`)
@@ -26,6 +29,8 @@ import sys
 import tempfile
 from pathlib import Path
 from typing import Mapping, Optional
+
+from pydantic import ValidationError
 
 from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
@@ -332,12 +337,12 @@ def _drive_model(
     payload = descriptor.build_order_data(account_lookup=lambda _cls: None)
     try:
         calculated = client.orders.calculate(portfolio_id, payload)
-    except SmartbrokerApiError as exc:
+    except (SmartbrokerApiError, ValidationError) as exc:
         _logger.warning("%s: calculate failed: %s", model, exc)
         return
     try:
         order = client.orders.place(portfolio_id, calculated.order_data)
-    except SmartbrokerApiError as exc:
+    except (SmartbrokerApiError, ValidationError) as exc:
         _logger.warning("%s: place failed: %s", model, exc)
         return
     registry.register(str(order.id))
@@ -346,7 +351,7 @@ def _drive_model(
             portfolio_id=portfolio_id,
             order_number=str(order.id),
         )
-    except SmartbrokerApiError as exc:
+    except (SmartbrokerApiError, ValidationError) as exc:
         _logger.warning("%s: modification-properties failed: %s", model, exc)
 
 

@@ -87,7 +87,7 @@ the `.sand.` URL safety check before doing anything.
 | Script | Purpose | Prerequisites |
 |---|---|---|
 | `python tests/sandbox/bootstrap_token.py` | Mint + persist OAuth tokens into the shared cache. | `.env.sandbox` (base URL, client id, …). |
-| `python tests/sandbox/capture_responses.py` | Drive the SDK against the sandbox and write the redacted response corpus under `docs/api_official/captured_responses/`. | `SB_SANDBOX_BASE_URL` (must contain `.sand.`), `SB_SANDBOX_CLIENT_ID`, `SB_SANDBOX_CLIENT_SECRET`, `SB_SANDBOX_MUTATING_PORTFOLIO_ID`. |
+| `python -m tests.sandbox.capture_responses` (run from the repo root) | Drive the SDK against the sandbox and write the redacted response corpus under `docs/api_official/captured_responses/`. | `SB_SANDBOX_BASE_URL` (must contain `.sand.`), `SB_SANDBOX_CLIENT_ID`, `SB_SANDBOX_CLIENT_SECRET`, `SB_SANDBOX_MUTATING_PORTFOLIO_ID`. |
 
 See [`docs/api_official/captured_responses/README.md`](api_official/captured_responses/README.md)
 for the corpus layout and redaction contract.

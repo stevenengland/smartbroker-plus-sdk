@@ -51,8 +51,11 @@ additional field, add a row to `_redaction.toml` — no code change.
 ## Regenerating
 
 ```bash
-python tests/sandbox/capture_responses.py
+python -m tests.sandbox.capture_responses
 ```
+
+Run from the repo root so the script's `tests.sandbox.*` imports
+resolve.
 
 A sandbox-guarded operator script (see `docs/development.md`). It drives
 the SDK against the sandbox, redacts each response, and writes the
