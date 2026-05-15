@@ -9,6 +9,7 @@ miss signal.
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import time
 from dataclasses import dataclass
@@ -100,7 +101,8 @@ def persist_refreshed(
     """
     if source.cache is None or source.cache_key is None:
         return
-    refreshed = CachedToken(
+    refreshed = dataclasses.replace(
+        source.cached,
         access_token=access_token,
         refresh_token=refresh_token,
         expires_at=time.time() + expires_in,

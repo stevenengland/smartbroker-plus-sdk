@@ -24,6 +24,7 @@ Optional env vars:
 
 from __future__ import annotations
 
+import dataclasses
 import getpass
 import os
 import sys
@@ -135,15 +136,58 @@ def bootstrap(
         code_verifier=verifier,
     )
 
-    cached_token = CachedToken(
+    cache = FileTokenCache(cache_dir)
+    _persist_bootstrap_token(
+        cache,
+        cache_key,
         access_token=token_response.access_token,
         refresh_token=token_response.refresh_token or "",
-        expires_at=time.time() + token_response.expires_in,
+        expires_in=token_response.expires_in,
     )
-    cache = FileTokenCache(cache_dir)
-    cache.save(cache_key, cached_token)
 
     print(f"Bootstrap complete. Tokens cached at {cache_dir / 'tokens.json'}")
+
+
+def _persist_bootstrap_token(
+    cache: FileTokenCache,
+    cache_key: str,
+    *,
+    access_token: str,
+    refresh_token: str,
+    expires_in: float,
+) -> None:
+    """Persist freshly-bootstrapped tokens, preserving any nested 2FA.
+
+    Re-running PKCE rotates the bearer pair but does not invalidate a
+    previously-approved 2FA snapshot — the token-service objects are
+    independent. Merging onto an existing entry keeps subsequent sandbox
+    operations from re-prompting for push approval; ``load_sandbox_two_factor_token``
+    will evict the 2FA on its own if status drifts or it expires.
+
+    Args:
+        cache: File-backed bearer cache.
+        cache_key: Bearer cache key (``base_url|client_id``).
+        access_token: Freshly minted access token from the token exchange.
+        refresh_token: Freshly minted refresh token, or empty string when
+            the server omitted one.
+        expires_in: Seconds until ``access_token`` expires.
+    """
+    expires_at = time.time() + expires_in
+    existing = cache.load(cache_key)
+    if existing is None:
+        token = CachedToken(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_at=expires_at,
+        )
+    else:
+        token = dataclasses.replace(
+            existing,
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_at=expires_at,
+        )
+    cache.save(cache_key, token)
 
 
 def _read_client_secret(env: dict[str, str]) -> str:
