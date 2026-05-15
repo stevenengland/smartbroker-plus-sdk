@@ -207,6 +207,10 @@ class TwoFactorTokenSource:
                 "2FA mint required but interactive=False; raising InteractiveApprovalRequired"
             )
             raise InteractiveApprovalRequired("2FA mint requires interactive approval")
+        _log.info(
+            "waiting for 2FA approval on enrolled device (timeout %.0fs)",
+            self._timeout,
+        )
         validate_poll_args(self._poll_interval, self._timeout)
         create_result = self._client.create_token(bearer_token)
         if isinstance(create_result, ApprovalRequiredError):
@@ -317,6 +321,10 @@ class AsyncTwoFactorTokenSource:
                 "2FA mint required but interactive=False; raising InteractiveApprovalRequired"
             )
             raise InteractiveApprovalRequired("2FA mint requires interactive approval")
+        _log.info(
+            "waiting for 2FA approval on enrolled device (timeout %.0fs)",
+            self._timeout,
+        )
         validate_poll_args(self._poll_interval, self._timeout)
         create_result = await self._client.create_token(bearer_token)
         if isinstance(create_result, ApprovalRequiredError):

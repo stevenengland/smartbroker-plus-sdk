@@ -3,6 +3,7 @@
 Mirrors test_two_factor_token_source.py; all conditions use the async variant.
 """
 
+import logging
 import time
 
 import pytest
@@ -25,6 +26,7 @@ from tests.auth.test_two_factor_token_source import (
     _BEARER,
     _CACHE_KEY,
     _CACHED_ID,
+    _MINT_LOGGER,
     _base_cached_token,
     _fresh_token,
     _pending_token,
@@ -304,3 +306,33 @@ class TestAsyncMintFresh:
 
         assert result == "freshly-minted"
         verify(client).create_token(_BEARER)
+
+
+class TestAsyncMintLogging:
+    """Operator-visible INFO log emitted when the async mint branch is entered."""
+
+    @pytest.mark.asyncio
+    async def test_emits_info_log_when_entering_mint_branch(self, unstub, caplog):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        with caplog.at_level(logging.INFO, logger=_MINT_LOGGER):
+            await _make_async_source(client, cache).get(_BEARER)
+
+        records = [
+            r
+            for r in caplog.records
+            if r.name == _MINT_LOGGER and r.levelno == logging.INFO
+        ]
+        assert (
+            records
+        ), "expected an INFO record from the async 2FA cascade on mint entry"
+        assert any("waiting for 2FA approval" in r.getMessage() for r in records)

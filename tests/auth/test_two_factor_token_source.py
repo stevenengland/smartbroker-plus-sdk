@@ -5,6 +5,7 @@ Safety-margin refresh — PATCH; 404 falls back to mint; 401 propagates.
 Mint fresh on no cached token; discard PENDING and mint fresh.
 """
 
+import logging
 import time
 
 import pytest
@@ -30,6 +31,7 @@ _CACHED_ID = "cached-2fa-id"
 _CACHE_KEY = "test-profile"
 _FRESH_IAT = 100
 _FRESH_EXP = 9999
+_MINT_LOGGER = "smartbroker_plus_sdk._auth._two_factor_token_source"
 
 
 def _now() -> float:
@@ -341,3 +343,50 @@ class TestMintFresh:
 
         assert result == "freshly-minted"
         verify(client).create_token(_BEARER)
+
+
+class TestMintLogging:
+    """Operator-visible INFO log emitted when the mint branch is entered."""
+
+    def test_emits_info_log_when_entering_mint_branch(self, unstub, caplog):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        with caplog.at_level(logging.INFO, logger=_MINT_LOGGER):
+            _make_source(client, cache).get(_BEARER)
+
+        records = [
+            r
+            for r in caplog.records
+            if r.name == _MINT_LOGGER and r.levelno == logging.INFO
+        ]
+        assert records, "expected an INFO record from the 2FA cascade on mint entry"
+        assert any("waiting for 2FA approval" in r.getMessage() for r in records)
+
+    def test_does_not_emit_info_log_on_cache_hit(self, unstub, caplog):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID,
+            status=TokenStatus.APPROVED.value,
+            iat=int(_now()) - 30,
+            exp=int(_now()) + 7200,
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+
+        with caplog.at_level(logging.INFO, logger=_MINT_LOGGER):
+            _make_source(client, cache).get(_BEARER)
+
+        assert not any(
+            "waiting for 2FA approval" in r.getMessage()
+            for r in caplog.records
+            if r.name == _MINT_LOGGER
+        )

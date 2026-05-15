@@ -369,4 +369,5 @@ def _run_from_env(env: Optional[dict[str, str]] = None) -> None:
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     _run_from_env()

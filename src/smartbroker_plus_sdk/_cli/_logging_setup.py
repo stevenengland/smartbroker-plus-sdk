@@ -2,15 +2,17 @@
 
 Three verbosity tiers:
 
-* ``-v`` (verbose >= 1): attach a stderr handler and put the existing
-  concise transport logger
+* ``-v`` (verbose >= 1): attach a stderr handler, lift the SDK parent
+  logger (``smartbroker_plus_sdk``) to ``INFO`` so operator-meaningful
+  events surface (2FA mint hint, user aborts, PKCE fallback), and put
+  the existing concise transport logger
   (``smartbroker_plus_sdk._transport._http_transport``) at ``DEBUG``.
-  No wire dumps yet — the new ``_logging_transport`` logger inherits
-  the parent's default ``WARNING``.
-* ``-vv`` (verbose >= 2): set the SDK parent logger
-  (``smartbroker_plus_sdk``) to ``DEBUG`` so all SDK loggers
-  (including the new ``_logging_transport``) emit records, producing
-  the full wire dump.
+  Full wire dumps still require ``-vv`` — the ``_logging_transport``
+  logger inherits the parent's ``INFO`` level and is therefore quiet
+  at this tier.
+* ``-vv`` (verbose >= 2): set the SDK parent logger to ``DEBUG`` so all
+  SDK loggers (including the new ``_logging_transport``) emit records,
+  producing the full wire dump.
 * ``-vvv`` (verbose >= 3): also set the module-level body-limit default
   to ``None`` (unlimited).
 
@@ -43,6 +45,7 @@ def configure_cli_logging(verbose: int) -> None:
         return
     parent = logging.getLogger(_PARENT_LOGGER)
     _attach_handler_once(parent)
+    parent.setLevel(logging.INFO)
     logging.getLogger(_TRANSPORT_LOGGER).setLevel(logging.DEBUG)
     if verbose >= 2:
         parent.setLevel(logging.DEBUG)

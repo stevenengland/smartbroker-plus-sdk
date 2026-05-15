@@ -59,10 +59,13 @@ class TestVerboseOne:
         configure_cli_logging(1)
         assert logging.getLogger(_TRANSPORT_LOGGER).level == logging.DEBUG
 
-    def test_does_not_set_parent_logger_to_debug(self) -> None:
+    def test_sets_parent_logger_to_info(self) -> None:
         configure_cli_logging(1)
-        # Parent stays at WARNING (default) — only the transport child is DEBUG.
-        assert logging.getLogger(_PARENT_LOGGER).level != logging.DEBUG
+        # `-v` surfaces SDK INFO records (operator-meaningful events such
+        # as the 2FA mint hint, user aborts, PKCE fallback). The transport
+        # child is independently DEBUG (concise access lines); full wire
+        # dumps still require `-vv`.
+        assert logging.getLogger(_PARENT_LOGGER).level == logging.INFO
 
 
 class TestVerboseTwo:
