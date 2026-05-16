@@ -1,0 +1,10 @@
+{
+  "detail": "Das angegebene Stop-Limit liegt unter dem aktuellen Kurs des Wertpapiers. Bitte \u00e4ndern Sie das Stop-Limit.",
+  "instance": "/b2b/api/v1/portfolios/<PORTFOLIO_ID>/orders/calculate/basic",
+  "properties": {
+    "messageKey": "STOPLIMIT_LOW"
+  },
+  "status": 400,
+  "title": "Stop-Limit zu niedrig",
+  "type": "about:blank"
+}

@@ -17,7 +17,7 @@ zero cases (empty modifiable-fields ⇒ no parametrize ids).
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, cast
 
 import pytest
 
@@ -27,6 +27,7 @@ from smartbroker_plus_sdk.trading import (
     ModificationProperties,
     ModificationRequest,
     ModificationValues,
+    OrderRequest,
 )
 from tests.sandbox.mutating._assets import APPLE_EQUITY
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
@@ -97,8 +98,11 @@ def _place_stop_loss_order(
     Returns:
         The :class:`Order` returned by the place endpoint.
     """
-    payload = descriptor.build_order_data(
-        account_lookup=_make_account_lookup(client),
+    payload = cast(
+        OrderRequest,
+        descriptor.build_order_data(
+            account_lookup=_make_account_lookup(client),
+        ),
     )
     calculated = client.orders.calculate(portfolio_id, payload)
     return client.orders.place(portfolio_id, calculated.order_data)

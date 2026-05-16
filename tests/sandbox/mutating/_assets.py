@@ -34,6 +34,13 @@ APPLE_EQUITY = _AssetRef(
     asset_class="EQUITY",
 )
 
+APPLE_EQUITY_GETTEX = _AssetRef(
+    isin="US67066G1040",
+    exchange="GETTEX",
+    asset_class="EQUITY",
+)
+
+
 BITCOIN_CRYPTO = _AssetRef(
     isin="XC000A2YY6Q6",
     exchange="HYPHE",

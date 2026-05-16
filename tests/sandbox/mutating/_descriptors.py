@@ -10,12 +10,13 @@ declarative — adding a new case is appending to ``CREATE_DESCRIPTORS``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Optional, Protocol
+from typing import Callable, Optional, Protocol, Union
 
 from smartbroker_plus_sdk.trading import (
     OrderDirection,
     OrderModel,
     OrderRequest,
+    RealtimeOrderRequest,
     TrailingStopType,
     ValidityType,
 )
@@ -23,6 +24,8 @@ from smartbroker_plus_sdk.trading import (
 from tests.sandbox.mutating._assets import _AssetRef
 
 AccountLookup = Callable[[str], Optional[str]]
+
+OrderPayload = Union[OrderRequest, RealtimeOrderRequest]
 
 
 class OrderDescriptor(Protocol):
@@ -33,8 +36,13 @@ class OrderDescriptor(Protocol):
         """Stable identifier used in test ids and logs."""
         ...
 
-    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
-        """Materialise the SDK request model for this descriptor."""
+    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderPayload:
+        """Materialise the SDK request model for this descriptor.
+
+        Returns either an :class:`OrderRequest` for basic-tier endpoints
+        or a :class:`RealtimeOrderRequest` for realtime-tier endpoints
+        (currently QUOTE only). Dispatchers branch on the runtime type.
+        """
         ...
 
 
@@ -241,10 +249,11 @@ class OcoDescriptor:
         direction: ``"BUY"`` or ``"SELL"``.
         units: Number of units / nominal amount.
         asset: Curated asset reference (equity only).
-        limit: Limit price. Should be well below market to ensure the
-            order queues rather than fills immediately.
-        stop_limit: Stop-limit price. Should be above market for a BUY
-            so the stop leg also queues rather than triggers immediately.
+        limit: Limit price. For a BUY, should be well below market so
+            the limit leg queues rather than fills immediately.
+        stop_limit: Stop-limit price. For a BUY, should be well above
+            market so the stop leg queues rather than triggers
+            immediately.
         validity_type: Order validity period. Defaults to
             ``"GOOD_FOR_THE_DAY"``.
     """
@@ -284,25 +293,27 @@ class OcoDescriptor:
 class QuoteDescriptor:
     """Happy-path QUOTE order descriptor.
 
-    QUOTE places a realtime-quote order with no limit or stop fields.
-    The vendor reports zero modifiable fields for QUOTE orders.
+    QUOTE is a realtime-only order model: the basic-calculate endpoint
+    rejects it, so the descriptor materialises a
+    :class:`RealtimeOrderRequest` for routing through
+    ``orders.calculate_realtime`` / ``orders.place_realtime``. The
+    vendor reports zero modifiable fields for QUOTE orders.
 
     Args:
         name: Stable identifier used in test ids and logs.
         direction: ``"BUY"`` or ``"SELL"``.
         units: Number of units / nominal amount.
         asset: Curated asset reference (equity only).
-        validity_type: Order validity period. Defaults to
-            ``"GOOD_FOR_THE_DAY"``.
     """
 
     name: str
     direction: str
     units: float
     asset: _AssetRef
-    validity_type: str = "GOOD_FOR_THE_DAY"
 
-    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+    def build_order_data(
+        self, *, account_lookup: AccountLookup
+    ) -> RealtimeOrderRequest:
         """Build the SDK request for this descriptor.
 
         Args:
@@ -310,16 +321,15 @@ class QuoteDescriptor:
                 accepted for protocol compatibility.
 
         Returns:
-            A populated ``OrderRequest`` ready to feed into
-            ``client.orders.calculate``.
+            A populated ``RealtimeOrderRequest`` ready to feed into
+            ``client.orders.calculate_realtime``.
         """
-        return OrderRequest(
+        return RealtimeOrderRequest(
             direction=OrderDirection(self.direction),
             isin=self.asset.isin,
             exchange=self.asset.exchange,
             model=OrderModel.QUOTE,
             units=self.units,
-            validity_type=ValidityType(self.validity_type),
         )
 
 

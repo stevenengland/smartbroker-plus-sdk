@@ -143,6 +143,7 @@ def bootstrap(
         access_token=token_response.access_token,
         refresh_token=token_response.refresh_token or "",
         expires_in=token_response.expires_in,
+        client_secret=client_secret,
     )
 
     print(f"Bootstrap complete. Tokens cached at {cache_dir / 'tokens.json'}")
@@ -155,6 +156,7 @@ def _persist_bootstrap_token(
     access_token: str,
     refresh_token: str,
     expires_in: float,
+    client_secret: str = "",
 ) -> None:
     """Persist freshly-bootstrapped tokens, preserving any nested 2FA.
 
@@ -171,14 +173,21 @@ def _persist_bootstrap_token(
         refresh_token: Freshly minted refresh token, or empty string when
             the server omitted one.
         expires_in: Seconds until ``access_token`` expires.
+        client_secret: OAuth2 client secret used during the exchange.
+            Persisted so the CLI's later refresh path (which loads this
+            same cache entry) can authenticate against the confidential
+            client; without it the refresh POST hits Keycloak with an
+            empty secret and returns ``unauthorized_client``.
     """
     expires_at = time.time() + expires_in
+    stored_secret = client_secret or None
     existing = cache.load(cache_key)
     if existing is None:
         token = CachedToken(
             access_token=access_token,
             refresh_token=refresh_token,
             expires_at=expires_at,
+            client_secret=stored_secret,
         )
     else:
         token = dataclasses.replace(
@@ -186,6 +195,7 @@ def _persist_bootstrap_token(
             access_token=access_token,
             refresh_token=refresh_token,
             expires_at=expires_at,
+            client_secret=stored_secret or existing.client_secret,
         )
     cache.save(cache_key, token)
 

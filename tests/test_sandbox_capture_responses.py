@@ -10,10 +10,20 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
+from mockito import mock, unstub, verify, when
 
+from smartbroker_plus_sdk import SmartbrokerClient
 from tests.sandbox import capture_responses
+from tests.sandbox.mutating._assets import APPLE_EQUITY
+from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
+from tests.sandbox.mutating._descriptors import (
+    MarketDescriptor,
+    QuoteDescriptor,
+)
 
 
 class TestSandGuard:
@@ -42,7 +52,15 @@ def test_classify_endpoint_maps_order_flow_filenames() -> None:
         == "POST_calculate"
     )
     assert (
+        classify("POST_b2b_api_v1_portfolios_8904485001_orders_calculate_realtime.json")
+        == "POST_calculate"
+    )
+    assert (
         classify("POST_b2b_api_v1_portfolios_8904485001_orders_create_basic.json")
+        == "POST_place"
+    )
+    assert (
+        classify("POST_b2b_api_v1_portfolios_8904485001_orders_create_realtime.json")
         == "POST_place"
     )
     assert (
@@ -52,6 +70,80 @@ def test_classify_endpoint_maps_order_flow_filenames() -> None:
         == "GET_modification-properties"
     )
     assert classify("GET_b2b_api_v1_portfolios_8904485001.json") is None
+
+
+class TestDriveModelDispatch:
+    def teardown_method(self) -> None:
+        unstub()
+
+    def _stub_client_with_orders(self) -> SimpleNamespace:
+        orders = mock()
+        return SimpleNamespace(
+            orders=orders,
+            order_modifications=mock(),
+        )
+
+    def test_basic_descriptor_uses_calculate_and_place(self) -> None:
+        client = self._stub_client_with_orders()
+        descriptor = MarketDescriptor(
+            name="market_buy_equity",
+            direction="BUY",
+            units=1.0,
+            asset=APPLE_EQUITY,
+        )
+        calculated = mock()
+        order = SimpleNamespace(id="o-1")
+        when(client.orders).calculate(...).thenReturn(calculated)
+        when(client.orders).place(...).thenReturn(order)
+        when(client.order_modifications).get_modification_properties(
+            ...,
+        ).thenReturn(mock())
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+
+        capture_responses._drive_model(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            descriptor,
+            "market",
+            registry,
+        )
+
+        verify(client.orders, times=1).calculate(...)
+        verify(client.orders, times=1).place(...)
+        verify(client.orders, times=0).calculate_realtime(...)
+        verify(client.orders, times=0).place_realtime(...)
+
+    def test_realtime_descriptor_uses_calculate_realtime_and_place_realtime(
+        self,
+    ) -> None:
+        client = self._stub_client_with_orders()
+        descriptor = QuoteDescriptor(
+            name="quote_basic",
+            direction="BUY",
+            units=1.0,
+            asset=APPLE_EQUITY,
+        )
+        calculated = mock()
+        order = SimpleNamespace(id="o-2")
+        when(client.orders).calculate_realtime(...).thenReturn(calculated)
+        when(client.orders).place_realtime(...).thenReturn(order)
+        when(client.order_modifications).get_modification_properties(
+            ...,
+        ).thenReturn(mock())
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+
+        capture_responses._drive_model(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            descriptor,
+            "quote",
+            registry,
+        )
+
+        verify(client.orders, times=1).calculate_realtime(...)
+        verify(client.orders, times=1).place_realtime(...)
+        verify(client.orders, times=0).calculate(...)
+        verify(client.orders, times=0).place(...)
 
 
 def test_write_redacted_corpus_lays_out_and_redacts(tmp_path: Path) -> None:

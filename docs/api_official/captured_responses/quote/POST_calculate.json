@@ -1,0 +1,6 @@
+{
+  "instance": "/b2b/api/v1/portfolios/<PORTFOLIO_ID>/orders/calculate/realtime",
+  "status": 400,
+  "title": "Bad request from downstream service",
+  "type": "about:blank"
+}

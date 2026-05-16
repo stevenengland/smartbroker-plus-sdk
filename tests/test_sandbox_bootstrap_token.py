@@ -30,12 +30,14 @@ class TestPersistBootstrapToken:
             access_token="fresh_access",
             refresh_token="fresh_refresh",
             expires_in=3600.0,
+            client_secret="sandbox-secret",
         )
 
         loaded = cache.load(_CACHE_KEY)
         assert loaded is not None
         assert loaded.access_token == "fresh_access"
         assert loaded.refresh_token == "fresh_refresh"
+        assert loaded.client_secret == "sandbox-secret"
         assert loaded.two_factor is None
 
     def test_preserves_nested_two_factor_when_entry_exists(
@@ -54,7 +56,38 @@ class TestPersistBootstrapToken:
                 access_token="stale",
                 refresh_token="r_stale",
                 expires_at=time.time(),
+                client_secret="prior-secret",
                 two_factor=two_factor,
+            ),
+        )
+
+        _persist_bootstrap_token(
+            cache,
+            _CACHE_KEY,
+            access_token="fresh_access",
+            refresh_token="fresh_refresh",
+            expires_in=3600.0,
+            client_secret="sandbox-secret",
+        )
+
+        loaded = cache.load(_CACHE_KEY)
+        assert loaded is not None
+        assert loaded.access_token == "fresh_access"
+        assert loaded.refresh_token == "fresh_refresh"
+        assert loaded.client_secret == "sandbox-secret"
+        assert loaded.two_factor == two_factor
+
+    def test_keeps_prior_client_secret_when_caller_omits_one(
+        self, tmp_path: Path
+    ) -> None:
+        cache = FileTokenCache(tmp_path)
+        cache.save(
+            _CACHE_KEY,
+            CachedToken(
+                access_token="stale",
+                refresh_token="r_stale",
+                expires_at=time.time(),
+                client_secret="prior-secret",
             ),
         )
 
@@ -68,6 +101,4 @@ class TestPersistBootstrapToken:
 
         loaded = cache.load(_CACHE_KEY)
         assert loaded is not None
-        assert loaded.access_token == "fresh_access"
-        assert loaded.refresh_token == "fresh_refresh"
-        assert loaded.two_factor == two_factor
+        assert loaded.client_secret == "prior-secret"

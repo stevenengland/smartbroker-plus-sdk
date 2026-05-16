@@ -13,7 +13,7 @@ zero cases (empty modifiable-fields ⇒ no parametrize ids).
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, cast
 
 import pytest
 
@@ -23,6 +23,7 @@ from smartbroker_plus_sdk.trading import (
     ModificationProperties,
     ModificationRequest,
     ModificationValues,
+    RealtimeOrderRequest,
 )
 from tests.sandbox.mutating._assets import APPLE_EQUITY
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
@@ -92,11 +93,14 @@ def _place_quote_order(
     Returns:
         The :class:`Order` returned by the place endpoint.
     """
-    payload = descriptor.build_order_data(
-        account_lookup=_make_account_lookup(client),
+    payload = cast(
+        RealtimeOrderRequest,
+        descriptor.build_order_data(
+            account_lookup=_make_account_lookup(client),
+        ),
     )
-    calculated = client.orders.calculate(portfolio_id, payload)
-    return client.orders.place(portfolio_id, calculated.order_data)
+    calculated = client.orders.calculate_realtime(portfolio_id, payload)
+    return client.orders.place_realtime(portfolio_id, calculated.order_data)
 
 
 def _extract_modifiable_fields(props: ModificationProperties) -> list[str]:

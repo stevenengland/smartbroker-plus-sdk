@@ -34,6 +34,7 @@ from pydantic import ValidationError
 
 from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
+from smartbroker_plus_sdk.trading import RealtimeOrderRequest
 from tests.sandbox._response_recorder import record_response
 from tests.sandbox._response_redactor import load_redaction_config, redact
 from tests.sandbox._sandbox_client import (
@@ -41,7 +42,7 @@ from tests.sandbox._sandbox_client import (
     install_two_factor_source,
 )
 from tests.sandbox.bootstrap_token import _load_env_file, check_sand_guard
-from tests.sandbox.mutating._assets import APPLE_EQUITY
+from tests.sandbox.mutating._assets import APPLE_EQUITY, APPLE_EQUITY_GETTEX
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import (
     LimitDescriptor,
@@ -62,6 +63,14 @@ _REQUIRED_ENV_VARS = (
 )
 
 _ENV_CAPTURE_DIR = "SB_SANDBOX_CAPTURE_DIR"
+
+_ENDPOINT_STEM_MARKERS: tuple[tuple[str, str], ...] = (
+    ("orders_calculate_basic", "POST_calculate"),
+    ("orders_calculate_realtime", "POST_calculate"),
+    ("orders_create_basic", "POST_place"),
+    ("orders_create_realtime", "POST_place"),
+    ("modification-properties", "GET_modification-properties"),
+)
 
 _logger = logging.getLogger("sandbox.capture")
 
@@ -112,9 +121,9 @@ _CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
             name="oco_basic",
             direction="BUY",
             units=1.0,
-            asset=APPLE_EQUITY,
+            asset=APPLE_EQUITY_GETTEX,
             limit=135.0,
-            stop_limit=160.0,
+            stop_limit=280.0,
         ),
     ),
     (
@@ -172,12 +181,9 @@ def _classify_endpoint(raw_filename: str) -> Optional[str]:
         The corpus file stem, or ``None`` when the file is not part of
         the order-flow corpus.
     """
-    if "orders_calculate_basic" in raw_filename:
-        return "POST_calculate"
-    if "orders_create_basic" in raw_filename:
-        return "POST_place"
-    if "modification-properties" in raw_filename:
-        return "GET_modification-properties"
+    for marker, stem in _ENDPOINT_STEM_MARKERS:
+        if marker in raw_filename:
+            return stem
     return None
 
 
@@ -336,14 +342,14 @@ def _drive_model(
     """
     payload = descriptor.build_order_data(account_lookup=lambda _cls: None)
     try:
-        calculated = client.orders.calculate(portfolio_id, payload)
+        if isinstance(payload, RealtimeOrderRequest):
+            rt_calc = client.orders.calculate_realtime(portfolio_id, payload)
+            order = client.orders.place_realtime(portfolio_id, rt_calc.order_data)
+        else:
+            calc = client.orders.calculate(portfolio_id, payload)
+            order = client.orders.place(portfolio_id, calc.order_data)
     except (SmartbrokerApiError, ValidationError) as exc:
-        _logger.warning("%s: calculate failed: %s", model, exc)
-        return
-    try:
-        order = client.orders.place(portfolio_id, calculated.order_data)
-    except (SmartbrokerApiError, ValidationError) as exc:
-        _logger.warning("%s: place failed: %s", model, exc)
+        _logger.warning("%s: calculate/place failed: %s", model, exc)
         return
     registry.register(str(order.id))
     try:

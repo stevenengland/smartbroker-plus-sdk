@@ -1,0 +1,23 @@
+{
+  "assetName": "NVIDIA Corp.",
+  "assetQuotation": "UNIT",
+  "assetShortCode": "NVIDIA CORP.      DL-,001",
+  "creationDateTime": "2026-05-16T15:42:38",
+  "direction": "BUY",
+  "exchange": "NAD",
+  "fee": 10.88,
+  "id": 7896901,
+  "instrumentType": "SHARE",
+  "isCancellable": false,
+  "isModifiable": false,
+  "isin": "US67066G1040",
+  "model": "MARKET",
+  "number": "7904655",
+  "partialExecution": false,
+  "partialExecutionSummaryEntry": false,
+  "status": "OPEN",
+  "tradeCurrency": "USD",
+  "units": 1.0,
+  "validityDateTime": "2026-05-18T00:00:00",
+  "validityType": "GOOD_FOR_THE_DAY"
+}

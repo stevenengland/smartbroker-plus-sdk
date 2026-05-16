@@ -4,8 +4,13 @@ from __future__ import annotations
 
 import pytest
 
+from smartbroker_plus_sdk.trading import OrderModel, RealtimeOrderRequest
 from tests.sandbox.mutating._assets import APPLE_EQUITY, BITCOIN_CRYPTO
-from tests.sandbox.mutating._descriptors import MarketDescriptor, OrderDescriptor
+from tests.sandbox.mutating._descriptors import (
+    MarketDescriptor,
+    OrderDescriptor,
+    QuoteDescriptor,
+)
 
 
 def test_market_descriptor_build_order_data_equity() -> None:
@@ -67,3 +72,19 @@ def test_descriptor_protocol_satisfied_by_market_descriptor() -> None:
     )
     assert hasattr(desc, "build_order_data") and callable(desc.build_order_data)
     assert desc.name == "x"
+
+
+def test_quote_descriptor_builds_realtime_request() -> None:
+    desc = QuoteDescriptor(
+        name="quote_basic",
+        direction="BUY",
+        units=1.0,
+        asset=APPLE_EQUITY,
+    )
+    payload = desc.build_order_data(account_lookup=lambda _cls: None)
+    assert isinstance(payload, RealtimeOrderRequest)
+    assert payload.isin == "US67066G1040"
+    assert payload.exchange == "NAD"
+    assert payload.model == OrderModel.QUOTE
+    assert payload.direction == "BUY"
+    assert payload.units == pytest.approx(1.0)

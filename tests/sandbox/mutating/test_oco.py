@@ -14,7 +14,7 @@ zero cases (empty modifiable-fields ⇒ no parametrize ids).
 
 from __future__ import annotations
 
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Optional, cast
 
 import pytest
 
@@ -24,8 +24,9 @@ from smartbroker_plus_sdk.trading import (
     ModificationProperties,
     ModificationRequest,
     ModificationValues,
+    OrderRequest,
 )
-from tests.sandbox.mutating._assets import APPLE_EQUITY
+from tests.sandbox.mutating._assets import APPLE_EQUITY_GETTEX
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import OcoDescriptor, OrderDescriptor
 
@@ -34,9 +35,9 @@ CREATE_DESCRIPTORS: list[OrderDescriptor] = [
         name="oco_basic",
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=APPLE_EQUITY_GETTEX,
         limit=135.0,
-        stop_limit=160.0,
+        stop_limit=280.0,
     ),
 ]
 
@@ -95,8 +96,11 @@ def _place_oco_order(
     Returns:
         The :class:`Order` returned by the place endpoint.
     """
-    payload = descriptor.build_order_data(
-        account_lookup=_make_account_lookup(client),
+    payload = cast(
+        OrderRequest,
+        descriptor.build_order_data(
+            account_lookup=_make_account_lookup(client),
+        ),
     )
     calculated = client.orders.calculate(portfolio_id, payload)
     return client.orders.place(portfolio_id, calculated.order_data)
