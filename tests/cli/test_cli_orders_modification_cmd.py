@@ -22,14 +22,16 @@ from smartbroker_plus_sdk._models._common import (
     ValidityType,
 )
 from smartbroker_plus_sdk._models._modifications import (
-    CalculatedModificationValues,
-    CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
     ModificationCapabilities,
     ModificationHistoryEntry,
     ModificationProperties,
 )
-from smartbroker_plus_sdk._models._orders import Order
+from smartbroker_plus_sdk._models._orders import (
+    CalculatedOrder,
+    CalculationResponse,
+    Order,
+)
 
 
 def _make_order_stub() -> Order:
@@ -53,6 +55,35 @@ def _make_order_stub() -> Order:
             "tradeCurrency": "EUR",
         }
     )
+
+
+def _make_calculated_order() -> CalculatedOrder:
+    return CalculationResponse.model_validate(
+        {
+            "orderData": {
+                "orderType": "MARKET",
+                "buyingPower": "10000.00",
+                "isin": "DE0001234567",
+                "securityIdentifier": "DE0001234567",
+                "depotNumber": "12345",
+                "accountNumberForPayment": "67890",
+                "exchange": "XETRA",
+                "transactionDirection": "BUY",
+                "exanteRequestid": "req-001",
+                "validity": "GOOD_FOR_THE_DAY",
+                "quotation": "UNIT",
+                "custodyCountry": "DE",
+                "tradeCurrency": "EUR",
+                "numbers": 1.0,
+                "totalFee": "0.99",
+                "totalTax": "0.00",
+                "settleAmount": "52.32",
+                "accountBalance": "5000.00",
+                "lastPrice": "105.00",
+            },
+            "fees": [],
+        }
+    ).order_data
 
 
 def _make_props() -> ModificationProperties:
@@ -233,21 +264,8 @@ def _calc_request_json() -> dict[str, Any]:
     }
 
 
-def _make_calc_response() -> CalculatedModificationValuesResponse:
-    return CalculatedModificationValuesResponse.model_validate(
-        {
-            "modificationValues": CalculatedModificationValues.model_validate(
-                {
-                    "limit": 105.0,
-                    "exanteRequestid": "exante-1",
-                }
-            ).model_dump(by_alias=True),
-        }
-    )
-
-
 class _FakeOrderModificationsCalc:
-    def __init__(self, response: CalculatedModificationValuesResponse) -> None:
+    def __init__(self, response: Any) -> None:
         self._response = response
         self.last_portfolio_id: str | None = None
         self.last_order_id: str | None = None
@@ -258,7 +276,7 @@ class _FakeOrderModificationsCalc:
         portfolio_id: str,
         order_id: str,
         request: ModificationCalculationRequest,
-    ) -> CalculatedModificationValuesResponse:
+    ) -> Any:
         self.last_portfolio_id = portfolio_id
         self.last_order_id = order_id
         self.last_request = request
@@ -277,7 +295,7 @@ class TestCalculateModification:
         calc_file = tmp_path / "calc.json"
         calc_file.write_text(json.dumps(_calc_request_json()))
 
-        fake_resource = _FakeOrderModificationsCalc(_make_calc_response())
+        fake_resource = _FakeOrderModificationsCalc(_make_calculated_order())
         fake_client = _FakeClient(fake_resource)
         when(mod).make_client(...).thenReturn(fake_client)
 
@@ -299,12 +317,11 @@ class TestCalculateModification:
         assert fake_resource.last_order_id == "1234567"
         assert fake_resource.last_request is not None
         assert fake_resource.last_request.limit == pytest.approx(105.0)
-        assert "exanteRequestid" in result.output
 
     def test_stdin_input_behaves_like_file(self, runner: Any) -> None:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
 
-        fake_resource = _FakeOrderModificationsCalc(_make_calc_response())
+        fake_resource = _FakeOrderModificationsCalc(_make_calculated_order())
         fake_client = _FakeClient(fake_resource)
         when(mod).make_client(...).thenReturn(fake_client)
 
@@ -445,7 +462,7 @@ class TestModifyOrder:
         assert fake_resource.last_request.modification_values.limit == pytest.approx(
             105.0
         )
-        assert '"id"' in result.output
+        assert "ISIN" in result.output
 
     def test_stdin_input_behaves_like_file(self, runner: Any) -> None:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod

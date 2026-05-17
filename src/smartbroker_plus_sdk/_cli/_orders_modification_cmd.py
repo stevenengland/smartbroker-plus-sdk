@@ -15,7 +15,6 @@ from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
     render_detail,
-    render_json,
     render_list,
 )
 from smartbroker_plus_sdk._cli._payload_loader import load_payload
@@ -30,6 +29,8 @@ from smartbroker_plus_sdk.trading import (
 _logger = logging.getLogger(__name__)
 
 orders_modification_app = make_group(help="Order modification commands.")
+
+from smartbroker_plus_sdk._cli._orders_cmd import CALCULATED_ORDER_VIEW, ORDER_VIEW
 
 _EMPTY_MARKER = "-"
 _PORTFOLIO_HELP = "Portfolio ID."
@@ -164,7 +165,7 @@ def calculate_modification(
     calculated = client.order_modifications.calculate_modification(
         portfolio_id, order_id, request
     )
-    render_json(calculated)
+    render_detail(cli_ctx, calculated, view=CALCULATED_ORDER_VIEW)
 
 
 @orders_modification_app.command(name="modify")
@@ -207,4 +208,4 @@ def modify_order(
 
     client = make_client(cli_ctx, two_factor_source=tfa_source)
     order = client.order_modifications.modify_order(portfolio_id, order_id, request)
-    render_json(order)
+    render_detail(cli_ctx, order, view=ORDER_VIEW)
