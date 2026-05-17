@@ -100,7 +100,9 @@ class TestCalculateRendersDefaultTable:
         fake_orders = _FakeOrdersCalculate(_make_calc_response())
         when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
 
-        output = _capture(lambda: runner.invoke(app, _calculate_argv()))
+        output = _capture(
+            lambda: runner.invoke(app, ["-o", "table", *_calculate_argv()])
+        )
 
         for col in CALCULATED_ORDER_VIEW.standard:
             assert col.header in output, f"Missing standard header: {col.header!r}"

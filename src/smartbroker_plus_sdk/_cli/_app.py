@@ -1,5 +1,6 @@
 """Root CLI application — wires together all command groups."""
 
+import sys
 from typing import Optional
 
 import click
@@ -23,6 +24,10 @@ from smartbroker_plus_sdk._cli._tradeability_cmd import tradeability_app
 from smartbroker_plus_sdk._cli._transactions_cmd import transactions_app
 
 auth_app.add_typer(two_fa_app, name="2fa")
+
+
+def _is_tty() -> bool:
+    return sys.stdout.isatty()
 
 
 def _validate_environment_option(
@@ -145,6 +150,11 @@ def main(
 ) -> None:
     """Global options for the Smartbroker+ CLI."""
     configure_cli_logging(verbose)
+    if (
+        ctx.get_parameter_source("output") == click.core.ParameterSource.DEFAULT
+        and not _is_tty()
+    ):
+        output = OutputFormat.JSON
     ctx.obj = CliContext(
         base_url=base_url,
         environment=environment,

@@ -181,7 +181,9 @@ class TestRealtimeCalculateDefaultTable:
             _FakeClient(fake_orders)
         )
 
-        output = _capture(lambda: runner.invoke(app, _calculate_realtime_argv()))
+        output = _capture(
+            lambda: runner.invoke(app, ["-o", "table", *_calculate_realtime_argv()])
+        )
 
         for col in CALCULATED_ORDER_VIEW.standard:
             assert col.header in output, f"Missing standard header: {col.header!r}"
@@ -222,7 +224,11 @@ class TestRealtimePlaceDefaultTable:
             _FakeClient(fake_orders)
         )
 
-        output = _capture(lambda: runner.invoke(app, _place_realtime_argv(calc_file)))
+        output = _capture(
+            lambda: runner.invoke(
+                app, ["-o", "table", *_place_realtime_argv(calc_file)]
+            )
+        )
 
         assert fake_orders.call_count == 1
         for col in ORDER_VIEW.standard:

@@ -23,7 +23,7 @@ def test_profile_account_numbers_cli() -> None:
         env["SMARTBROKER_AUTH_BASE_URL"] = auth_override
 
     result = subprocess.run(
-        ["sbplus", "profile", "account-numbers"],
+        ["sbplus", "-o", "table", "profile", "account-numbers"],
         capture_output=True,
         text=True,
         env=env,

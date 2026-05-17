@@ -187,6 +187,8 @@ class TestModificationCalculateDefaultTable:
             lambda: runner.invoke(
                 app,
                 [
+                    "-o",
+                    "table",
                     "orders",
                     "modification",
                     "calculate",
@@ -254,6 +256,8 @@ class TestModificationModifyDefaultTable:
             lambda: runner.invoke(
                 app,
                 [
+                    "-o",
+                    "table",
                     "orders",
                     "modification",
                     "modify",

@@ -126,7 +126,9 @@ class TestPlaceRendersDefaultTable:
         fake_orders = _FakeOrdersPlace(_make_order())
         when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
 
-        output = _capture(lambda: runner.invoke(app, _place_argv(calc_file)))
+        output = _capture(
+            lambda: runner.invoke(app, ["-o", "table", *_place_argv(calc_file)])
+        )
 
         assert fake_orders.call_count == 1
         for col in ORDER_VIEW.standard:

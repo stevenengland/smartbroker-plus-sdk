@@ -443,6 +443,8 @@ class TestModifyOrder:
         result = runner.invoke(
             app,
             [
+                "-o",
+                "table",
                 "orders",
                 "modification",
                 "modify",
