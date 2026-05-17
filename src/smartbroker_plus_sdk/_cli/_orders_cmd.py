@@ -21,7 +21,6 @@ from smartbroker_plus_sdk._cli._output import (
     render_list,
 )
 from smartbroker_plus_sdk._cli._orders_modification_cmd import orders_modification_app
-from smartbroker_plus_sdk._cli._orders_realtime_cmd import realtime_app
 from smartbroker_plus_sdk._cli._payload_loader import extract_order_data, load_payload
 from smartbroker_plus_sdk._cli._two_factor_resolver import resolve_two_factor_source
 from smartbroker_plus_sdk._exceptions import NotFoundError
@@ -41,7 +40,6 @@ from smartbroker_plus_sdk.trading import (  # noqa: WPS235
 )
 
 orders_app = make_group(help="Order management commands.")
-orders_app.add_typer(realtime_app, name="realtime")
 orders_app.add_typer(orders_modification_app, name="modification")
 
 _EMPTY_MARKER = "-"
@@ -165,6 +163,10 @@ CALCULATED_ORDER_VIEW: ListView[CalculatedOrder] = ListView(
     ),
     detail=_render_calculated_order_detail,
 )
+
+from smartbroker_plus_sdk._cli._orders_realtime_cmd import realtime_app
+
+orders_app.add_typer(realtime_app, name="realtime")
 
 
 @dataclass

@@ -12,7 +12,7 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._order_confirm import confirm_place
-from smartbroker_plus_sdk._cli._output import render_json
+from smartbroker_plus_sdk._cli._output import render_detail
 from smartbroker_plus_sdk._cli._payload_loader import extract_order_data, load_payload
 from smartbroker_plus_sdk._cli._two_factor_resolver import resolve_two_factor_source
 from smartbroker_plus_sdk._models._orders import CalculatedRealtimeOrder
@@ -24,6 +24,8 @@ from smartbroker_plus_sdk.trading import (
 )
 
 realtime_app = make_group(help="Realtime order commands.")
+
+from smartbroker_plus_sdk._cli._orders_cmd import CALCULATED_ORDER_VIEW, ORDER_VIEW
 
 _CALCULATE_EPILOG = (
     "Model rules: QUOTE sends a realtime quote request. "
@@ -69,7 +71,7 @@ def calculate_realtime_order(
         custody_country=custody_country,
     )
     calculation = client.orders.calculate_realtime(portfolio, request)
-    render_json(calculation)
+    render_detail(cli_ctx, calculation, view=CALCULATED_ORDER_VIEW)
 
 
 @realtime_app.command(name="place")
@@ -104,4 +106,4 @@ def place_realtime_order(
     client = make_client(cli_ctx, two_factor_source=tfa_source)
     calculated_order = CalculatedRealtimeOrder.model_validate(order_data)
     order = client.orders.place_realtime(portfolio, calculated_order, customer_id)
-    render_json(order)
+    render_detail(cli_ctx, order, view=ORDER_VIEW)

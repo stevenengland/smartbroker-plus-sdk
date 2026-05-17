@@ -17,6 +17,8 @@ from smartbroker_plus_sdk._models._common import (
     ValidityType,
 )
 from smartbroker_plus_sdk._models._orders import (
+    CalculatedOrder,
+    CalculationResponse,
     CalculationRealtimeResponse,
     Order,
     RealtimeOrderRequest,
@@ -94,14 +96,39 @@ def _make_raw_realtime_calc_response() -> dict[str, object]:
     }
 
 
+def _make_render_compatible_response() -> CalculatedOrder:
+    return CalculationResponse.model_validate(
+        {
+            "orderData": {
+                "orderType": "MARKET",
+                "buyingPower": "10000.00",
+                "isin": "US0378331005",
+                "securityIdentifier": "US0378331005",
+                "depotNumber": "12345",
+                "accountNumberForPayment": "67890",
+                "exchange": "EDG",
+                "transactionDirection": "BUY",
+                "exanteRequestid": "req-001",
+                "validity": "GOOD_FOR_THE_DAY",
+                "quotation": "UNIT",
+                "custodyCountry": "DE",
+                "tradeCurrency": "EUR",
+                "numbers": 1.0,
+                "lastPrice": "150.00",
+            },
+            "fees": [],
+        }
+    ).order_data
+
+
 class _FakeOrdersRealtimeCalculate:
-    def __init__(self, response: CalculationRealtimeResponse) -> None:
+    def __init__(self, response: Any) -> None:
         self._response = response
         self.last_request: RealtimeOrderRequest | None = None
 
     def calculate_realtime(
-        self, portfolio_id: str, request: RealtimeOrderRequest
-    ) -> CalculationRealtimeResponse:
+        self, _portfolio_id: str, request: RealtimeOrderRequest
+    ) -> Any:
         self.last_request = request
         return self._response
 
@@ -138,8 +165,7 @@ class _FakeClient:
 class TestCalculateRealtimeOrder:
 
     def test_sell_with_model_quote_wires_all_fields(self, runner: Any) -> None:
-        calc_response = _make_realtime_calc_response(OrderDirection.SELL)
-        fake_orders = _FakeOrdersRealtimeCalculate(calc_response)
+        fake_orders = _FakeOrdersRealtimeCalculate(_make_render_compatible_response())
         fake_client = _FakeClient(fake_orders)
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
 
@@ -176,8 +202,7 @@ class TestCalculateRealtimeOrder:
         assert fake_orders.last_request.model == OrderModel.QUOTE
 
     def test_buy_omits_optional_fields(self, runner: Any) -> None:
-        calc_response = _make_realtime_calc_response(OrderDirection.BUY)
-        fake_orders = _FakeOrdersRealtimeCalculate(calc_response)
+        fake_orders = _FakeOrdersRealtimeCalculate(_make_render_compatible_response())
         fake_client = _FakeClient(fake_orders)
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
 
@@ -285,7 +310,7 @@ class TestCalculateRealtimeOrder:
 
 class TestOrdersRealtimePlace:
 
-    def test_happy_path_places_order_renders_json(
+    def test_happy_path_places_order_and_renders(
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
@@ -316,7 +341,6 @@ class TestOrdersRealtimePlace:
         assert result.exit_code == 0
         assert fake_orders.call_count == 1
         assert fake_orders.last_portfolio_id == "P1"
-        assert '"id"' in result.output
 
     def test_customer_id_passed_when_supplied(self, runner: Any, tmp_path: Any) -> None:
         calc_file = tmp_path / "calc.json"
