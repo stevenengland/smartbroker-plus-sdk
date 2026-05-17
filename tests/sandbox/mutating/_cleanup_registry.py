@@ -13,6 +13,11 @@ import logging
 from typing import Any, List
 
 from smartbroker_plus_sdk._exceptions import NotFoundError
+from smartbroker_plus_sdk._models._common import (
+    OrderDirectionFilter,
+    OrderStateScope,
+)
+from smartbroker_plus_sdk._resources._orders_requests import OrderListFilters
 
 
 class CleanupRegistry:
@@ -30,7 +35,7 @@ class CleanupRegistry:
         """Cancel every registered order, tolerating 404 and logging other errors."""
         for oid in list(self._ids):
             try:
-                client.trading.orders.cancel(oid)
+                client.orders.cancel(self.portfolio_id, oid)
             except NotFoundError:
                 logger.warning("cleanup_registry: order %s already absent (404)", oid)
             except Exception as exc:
@@ -38,10 +43,17 @@ class CleanupRegistry:
 
     def assert_drained(self, client: Any, logger: logging.Logger) -> None:
         """Raise ``AssertionError`` if any registered id remains in ``orders.list``."""
-        remaining = client.trading.orders.list(portfolio_id=self.portfolio_id)
+        filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
+        remaining = client.orders.list(
+            self.portfolio_id,
+            scope=OrderStateScope.OPEN,
+            filters=filters,
+        )
         registered = set(self._ids)
         leaked = [
-            order for order in remaining if getattr(order, "id", None) in registered
+            order
+            for order in remaining.items
+            if getattr(order, "id", None) in registered
         ]
         if leaked:
             ids = ", ".join(str(order.id) for order in leaked)

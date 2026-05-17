@@ -85,6 +85,31 @@ def _make_account_lookup(
     return lookup
 
 
+def _resolve_account_lookup_or_skip(
+    client: SmartbrokerClient,
+    descriptor: OrderDescriptor,
+) -> Callable[[str], Optional[str]]:
+    """Return the account lookup, skipping when the crypto vertical is unprovisioned.
+
+    For crypto descriptors, eagerly resolves the crypto account number;
+    when no portfolio carries a crypto account with an ``account_number``,
+    skips the test with a documented prerequisite so an unprovisioned
+    sandbox does not surface as a descriptor ``ValueError``. Equity
+    descriptors get the lookup back unchanged.
+    """
+    lookup = _make_account_lookup(client)
+    asset = getattr(descriptor, "asset", None)
+    asset_class = getattr(asset, "asset_class", None)
+    if asset_class == "CRYPTO" and lookup("CRYPTO") is None:
+        pytest.skip(
+            "crypto vertical requires a provisioned crypto account on the "
+            "sandbox portfolio; none present (set SB_SANDBOX_MUTATING_PORTFOLIO_ID "
+            "to a portfolio with a crypto account, or request crypto provisioning "
+            "from the sandbox operator)",
+        )
+    return lookup
+
+
 def _place_market_order(
     client: SmartbrokerClient,
     portfolio_id: str,
@@ -103,7 +128,7 @@ def _place_market_order(
     payload = cast(
         OrderRequest,
         descriptor.build_order_data(
-            account_lookup=_make_account_lookup(client),
+            account_lookup=_resolve_account_lookup_or_skip(client, descriptor),
         ),
     )
     calculated = client.orders.calculate(portfolio_id, payload)
