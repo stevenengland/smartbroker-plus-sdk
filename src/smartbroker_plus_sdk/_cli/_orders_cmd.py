@@ -18,7 +18,6 @@ from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
     render_detail,
-    render_json,
     render_list,
 )
 from smartbroker_plus_sdk._cli._orders_modification_cmd import orders_modification_app
@@ -106,6 +105,65 @@ ORDER_VIEW: ListView[Order] = ListView(
         ),
     ),
     detail=_render_order_detail,
+)
+
+
+def _render_calculated_order_detail(order: CalculatedOrder) -> None:
+    console = Console()
+    console.print("[bold]─── Identity ───[/bold]")
+    console.print(f"  ISIN: {order.isin}")
+    console.print(f"  Security Identifier: {order.security_identifier}")
+    console.print(f"  Depot Number: {order.depot_number}")
+    console.print(f"  Account Number For Payment: {order.account_number_for_payment}")
+    console.print(f"  Exchange: {order.exchange}")
+    console.print(f"  Custody Country: {order.custody_country}")
+    console.print("[bold]─── Order params ───[/bold]")
+    console.print(f"  Type: {order.order_type.value}")
+    console.print(f"  Direction: {order.transaction_direction.value}")
+    console.print(f"  Units: {order.numbers}")
+    console.print(f"  Validity: {order.validity.value}")
+    console.print(f"  Limit: {_EMPTY_MARKER if order.limit is None else order.limit}")
+    console.print(
+        f"  Stop Limit: {_EMPTY_MARKER if order.stop_limit is None else order.stop_limit}"
+    )
+    console.print(
+        f"  Trailing Stop: {_EMPTY_MARKER if order.trailing_stop is None else order.trailing_stop}"
+    )
+    console.print(
+        f"  Trailing Stop Type: "
+        f"{order.trailing_stop_type.value if order.trailing_stop_type else _EMPTY_MARKER}"
+    )
+    console.print(f"  Validity Timestamp: {order.validity_timestamp or _EMPTY_MARKER}")
+    console.print("[bold]─── Fees & costs ───[/bold]")
+    console.print(f"  Total Fee: {order.total_fee or _EMPTY_MARKER}")
+    console.print(f"  Total Tax: {order.total_tax or _EMPTY_MARKER}")
+    console.print(f"  Total Interest: {order.total_interest or _EMPTY_MARKER}")
+    console.print(f"  Settle Amount: {order.settle_amount or _EMPTY_MARKER}")
+    console.print(f"  Trade Amount: {order.trade_amount or _EMPTY_MARKER}")
+    console.print(f"  Buying Power: {order.buying_power}")
+    console.print(f"  Account Balance: {order.account_balance or _EMPTY_MARKER}")
+    console.print(
+        f"  Account Credit Limit: {order.account_credit_limit or _EMPTY_MARKER}"
+    )
+
+
+CALCULATED_ORDER_VIEW: ListView[CalculatedOrder] = ListView(
+    title="Calculated Order",
+    standard=(
+        ColumnDef("ISIN", lambda row: row.isin),
+        ColumnDef("Direction", lambda row: row.transaction_direction.value),
+        ColumnDef("Units", lambda row: row.numbers),
+        ColumnDef("Model", lambda row: row.order_type.value),
+        ColumnDef("Last Price", lambda row: row.last_price or _EMPTY_MARKER),
+    ),
+    wide=(
+        ColumnDef("Total Fee", lambda row: row.total_fee or _EMPTY_MARKER),
+        ColumnDef("Total Tax", lambda row: row.total_tax or _EMPTY_MARKER),
+        ColumnDef("Settle Amount", lambda row: row.settle_amount or _EMPTY_MARKER),
+        ColumnDef("Buying Power", lambda row: row.buying_power),
+        ColumnDef("Account Balance", lambda row: row.account_balance or _EMPTY_MARKER),
+    ),
+    detail=_render_calculated_order_detail,
 )
 
 
@@ -258,8 +316,8 @@ def calculate_order(
         custody_country=custody_country,
         account_number=account_number,
     )
-    calculation = client.orders.calculate(portfolio, request)
-    render_json(calculation)
+    calculation = client.orders.calculate(portfolio, request).order_data
+    render_detail(cli_ctx, calculation, view=CALCULATED_ORDER_VIEW)
 
 
 @orders_app.command(name="place")
@@ -291,7 +349,7 @@ def place_order(
     client = make_client(cli_ctx, two_factor_source=tfa_source)
     calculated_order = CalculatedOrder.model_validate(order_data)
     order = client.orders.place(portfolio, calculated_order)
-    render_json(order)
+    render_detail(cli_ctx, order, view=ORDER_VIEW)
 
 
 @orders_app.command(name="cancel")

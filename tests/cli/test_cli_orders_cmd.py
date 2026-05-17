@@ -734,7 +734,7 @@ class TestCalculateOrder:
 
 
 class TestPlaceOrder:
-    def test_happy_path_places_order_renders_json(
+    def test_happy_path_places_order_renders_output(
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
@@ -764,7 +764,7 @@ class TestPlaceOrder:
         assert result.exit_code == 0
         assert fake_orders.call_count == 1
         assert fake_orders.last_portfolio_id == "P1"
-        assert '"id"' in result.output
+        assert "DE0001234567" in result.output
 
     def test_stdin_input_behaves_like_file(self, runner: Any) -> None:
         raw = json.dumps(_make_raw_calc_response())
