@@ -11,6 +11,7 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._order_confirm import ConfirmResult, confirm_modification
+from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
@@ -19,6 +20,9 @@ from smartbroker_plus_sdk._cli._output import (
 )
 from smartbroker_plus_sdk._cli._payload_loader import load_payload
 from smartbroker_plus_sdk._cli._two_factor_resolver import resolve_two_factor_source
+from smartbroker_plus_sdk._models._modifications import (
+    CalculatedModificationValuesResponse,
+)
 from smartbroker_plus_sdk.trading import (
     ModificationCalculationRequest,
     ModificationHistoryEntry,
@@ -29,8 +33,6 @@ from smartbroker_plus_sdk.trading import (
 _logger = logging.getLogger(__name__)
 
 orders_modification_app = make_group(help="Order modification commands.")
-
-from smartbroker_plus_sdk._cli._orders_cmd import CALCULATED_ORDER_VIEW, ORDER_VIEW
 
 _EMPTY_MARKER = "-"
 _PORTFOLIO_HELP = "Portfolio ID."
@@ -85,6 +87,105 @@ PROPS_VIEW: ListView[ModificationProperties] = ListView(
     ),
     detail=_render_props_detail,
 )
+
+
+def _render_calculated_modification_detail(
+    response: CalculatedModificationValuesResponse,
+) -> None:
+    mod_values = response.modification_values
+    console = Console()
+    console.print("[bold]─── Identity ───[/bold]")
+    console.print(f"  Request ID: {mod_values.exante_request_id or _EMPTY_MARKER}")
+    console.print("[bold]─── Modification params ───[/bold]")
+    console.print(
+        f"  Model: {mod_values.model.value if mod_values.model else _EMPTY_MARKER}"
+    )
+    console.print(
+        f"  Limit: {_EMPTY_MARKER if mod_values.limit is None else mod_values.limit}"
+    )
+    console.print(
+        f"  Stop Limit: {_EMPTY_MARKER if mod_values.stop_limit is None else mod_values.stop_limit}"
+    )
+    console.print(
+        f"  Trailing Stop: "
+        f"{_EMPTY_MARKER if mod_values.trailing_stop is None else mod_values.trailing_stop}"
+    )
+    console.print(
+        f"  Trailing Stop Type: "
+        f"{mod_values.trailing_stop_type.value if mod_values.trailing_stop_type else _EMPTY_MARKER}"
+    )
+    console.print("[bold]─── Validity ───[/bold]")
+    console.print(
+        f"  Type: {mod_values.validity_type.value if mod_values.validity_type else _EMPTY_MARKER}"
+    )
+    console.print(f"  Date Time: {mod_values.validity_date_time or _EMPTY_MARKER}")
+
+
+CALCULATED_MODIFICATION_VIEW: ListView[CalculatedModificationValuesResponse] = ListView(
+    title="Calculated Modification",
+    standard=(
+        ColumnDef(
+            "Model",
+            lambda row: (
+                row.modification_values.model.value
+                if row.modification_values.model
+                else _EMPTY_MARKER
+            ),
+        ),
+        ColumnDef(
+            "Limit",
+            lambda row: (
+                _EMPTY_MARKER
+                if row.modification_values.limit is None
+                else row.modification_values.limit
+            ),
+        ),
+        ColumnDef(
+            "Stop Limit",
+            lambda row: (
+                _EMPTY_MARKER
+                if row.modification_values.stop_limit is None
+                else row.modification_values.stop_limit
+            ),
+        ),
+        ColumnDef(
+            "Validity Type",
+            lambda row: (
+                row.modification_values.validity_type.value
+                if row.modification_values.validity_type
+                else _EMPTY_MARKER
+            ),
+        ),
+    ),
+    wide=(
+        ColumnDef(
+            "Validity Date Time",
+            lambda row: row.modification_values.validity_date_time or _EMPTY_MARKER,
+        ),
+        ColumnDef(
+            "Trailing Stop",
+            lambda row: (
+                _EMPTY_MARKER
+                if row.modification_values.trailing_stop is None
+                else row.modification_values.trailing_stop
+            ),
+        ),
+        ColumnDef(
+            "Trailing Stop Type",
+            lambda row: (
+                row.modification_values.trailing_stop_type.value
+                if row.modification_values.trailing_stop_type
+                else _EMPTY_MARKER
+            ),
+        ),
+        ColumnDef(
+            "Request ID",
+            lambda row: row.modification_values.exante_request_id or _EMPTY_MARKER,
+        ),
+    ),
+    detail=_render_calculated_modification_detail,
+)
+
 
 HISTORY_VIEW: ListView[ModificationHistoryEntry] = ListView(
     title="Modification History",
@@ -165,7 +266,7 @@ def calculate_modification(
     calculated = client.order_modifications.calculate_modification(
         portfolio_id, order_id, request
     )
-    render_detail(cli_ctx, calculated, view=CALCULATED_ORDER_VIEW)
+    render_detail(cli_ctx, calculated, view=CALCULATED_MODIFICATION_VIEW)
 
 
 @orders_modification_app.command(name="modify")

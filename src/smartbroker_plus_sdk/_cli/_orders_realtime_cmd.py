@@ -4,6 +4,7 @@ import logging
 from typing import Optional
 
 import typer
+from rich.console import Console
 
 _logger = logging.getLogger(__name__)
 
@@ -12,10 +13,18 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._order_confirm import confirm_place
-from smartbroker_plus_sdk._cli._output import render_detail
+from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
+from smartbroker_plus_sdk._cli._output import (
+    ColumnDef,
+    ListView,
+    render_detail,
+)
 from smartbroker_plus_sdk._cli._payload_loader import extract_order_data, load_payload
 from smartbroker_plus_sdk._cli._two_factor_resolver import resolve_two_factor_source
-from smartbroker_plus_sdk._models._orders import CalculatedRealtimeOrder
+from smartbroker_plus_sdk._models._orders import (
+    CalculatedRealtimeOrder,
+    CalculationRealtimeResponse,
+)
 from smartbroker_plus_sdk.trading import (
     OrderDirection,
     OrderDirectionInput,
@@ -25,7 +34,59 @@ from smartbroker_plus_sdk.trading import (
 
 realtime_app = make_group(help="Realtime order commands.")
 
-from smartbroker_plus_sdk._cli._orders_cmd import CALCULATED_ORDER_VIEW, ORDER_VIEW
+_EMPTY_MARKER = "-"
+
+
+def _render_calculated_realtime_order_detail(
+    response: CalculationRealtimeResponse,
+) -> None:
+    order = response.order_data
+    console = Console()
+    console.print("[bold]─── Identity ───[/bold]")
+    console.print(f"  Request ID: {order.exante_request_id}")
+    console.print(f"  Transaction Number: {order.transaction_number}")
+    console.print(f"  ISIN: {order.isin}")
+    console.print(f"  Exchange: {order.exchange}")
+    console.print(f"  Direction: {order.transaction_direction.value}")
+    console.print("[bold]─── Order params ───[/bold]")
+    console.print(f"  Units: {order.numbers}")
+    console.print(f"  Realtime Price: {order.realtime_price}")
+    console.print(f"  Quotation: {order.quotation.value}")
+    console.print("[bold]─── Fees & costs ───[/bold]")
+    console.print(f"  Total Fee: {order.total_fee or _EMPTY_MARKER}")
+    console.print(f"  Total Tax: {order.total_tax or _EMPTY_MARKER}")
+    console.print(f"  Total Interest: {order.total_interest or _EMPTY_MARKER}")
+    console.print(f"  Settle Amount: {order.settle_amount or _EMPTY_MARKER}")
+    console.print(f"  Trade Amount: {order.trade_amount or _EMPTY_MARKER}")
+    console.print(f"  Buying Power: {order.buying_power}")
+    console.print(f"  Account Balance: {order.account_balance or _EMPTY_MARKER}")
+
+
+CALCULATED_REALTIME_VIEW: ListView[CalculationRealtimeResponse] = ListView(
+    title="Calculated Realtime Order",
+    standard=(
+        ColumnDef("ISIN", lambda row: row.order_data.isin),
+        ColumnDef("Direction", lambda row: row.order_data.transaction_direction.value),
+        ColumnDef("Units", lambda row: row.order_data.numbers),
+        ColumnDef("Realtime Price", lambda row: row.order_data.realtime_price),
+        ColumnDef("Buying Power", lambda row: row.order_data.buying_power),
+    ),
+    wide=(
+        ColumnDef("Total Fee", lambda row: row.order_data.total_fee or _EMPTY_MARKER),
+        ColumnDef("Total Tax", lambda row: row.order_data.total_tax or _EMPTY_MARKER),
+        ColumnDef(
+            "Settle Amount",
+            lambda row: row.order_data.settle_amount or _EMPTY_MARKER,
+        ),
+        ColumnDef(
+            "Account Balance",
+            lambda row: row.order_data.account_balance or _EMPTY_MARKER,
+        ),
+        ColumnDef("Exchange", lambda row: row.order_data.exchange),
+        ColumnDef("Trade Currency", lambda row: row.order_data.trade_currency),
+    ),
+    detail=_render_calculated_realtime_order_detail,
+)
 
 _CALCULATE_EPILOG = (
     "Model rules: QUOTE sends a realtime quote request. "
@@ -71,7 +132,7 @@ def calculate_realtime_order(
         custody_country=custody_country,
     )
     calculation = client.orders.calculate_realtime(portfolio, request)
-    render_detail(cli_ctx, calculation, view=CALCULATED_ORDER_VIEW)
+    render_detail(cli_ctx, calculation, view=CALCULATED_REALTIME_VIEW)
 
 
 @realtime_app.command(name="place")

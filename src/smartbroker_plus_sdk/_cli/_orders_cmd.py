@@ -14,6 +14,9 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._order_confirm import confirm_place
+from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
+from smartbroker_plus_sdk._cli._orders_modification_cmd import orders_modification_app
+from smartbroker_plus_sdk._cli._orders_realtime_cmd import realtime_app
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
@@ -23,10 +26,9 @@ from smartbroker_plus_sdk._cli._output import (
 from smartbroker_plus_sdk._cli._payload_loader import extract_order_data, load_payload
 from smartbroker_plus_sdk._cli._two_factor_resolver import resolve_two_factor_source
 from smartbroker_plus_sdk._exceptions import NotFoundError
-from smartbroker_plus_sdk._models._orders import CalculatedOrder
+from smartbroker_plus_sdk._models._orders import CalculatedOrder, CalculationResponse
 from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk.trading import (  # noqa: WPS235
-    Order,
     OrderDirection,
     OrderDirectionFilter,
     OrderDirectionInput,
@@ -45,91 +47,23 @@ _PORTFOLIO_OPT = "--portfolio"
 _PORTFOLIO_HELP = "Portfolio ID."
 
 
-def _render_order_detail(order: Order) -> None:
+def _render_calculated_order_detail(response: CalculationResponse) -> None:
+    order = response.order_data
     console = Console()
     console.print("[bold]─── Identity ───[/bold]")
-    console.print(f"  ID: {order.id}")
-    console.print(f"  Number: {order.number}")
-    console.print(f"  Status: {order.status.value}")
-    console.print("[bold]─── Instrument ───[/bold]")
+    console.print(f"  Request ID: {order.exante_request_id}")
     console.print(f"  ISIN: {order.isin}")
-    console.print(f"  Name: {order.asset_name}")
-    console.print(f"  Type: {order.instrument_type.value}")
-    console.print("[bold]─── Pricing ───[/bold]")
-    console.print(f"  Direction: {order.direction.value}")
-    console.print(f"  Model: {order.model.value}")
-    console.print(f"  Units: {order.units}")
-    console.print(f"  Limit: {order.limit or _EMPTY_MARKER}")
-    console.print(f"  Stop Limit: {order.stop_limit or _EMPTY_MARKER}")
-    console.print("[bold]─── Validity ───[/bold]")
-    console.print(f"  Type: {order.validity_type.value}")
-    console.print(f"  DateTime: {order.validity_date_time or _EMPTY_MARKER}")
-    console.print("[bold]─── Fees ───[/bold]")
-    console.print(f"  Fee: {order.fee or _EMPTY_MARKER}")
-
-
-ORDER_VIEW: ListView[Order] = ListView(
-    title="Orders",
-    standard=(
-        ColumnDef("ID", lambda row: row.id),
-        ColumnDef("ISIN", lambda row: row.isin),
-        ColumnDef("Name", lambda row: row.asset_name),
-        ColumnDef("Direction", lambda row: row.direction.value),
-        ColumnDef("Units", lambda row: row.units),
-        ColumnDef("Model", lambda row: row.model.value),
-        ColumnDef("Status", lambda row: row.status.value),
-    ),
-    wide=(
-        ColumnDef("Exchange", lambda row: row.exchange),
-        ColumnDef("Limit", lambda row: row.limit or _EMPTY_MARKER),
-        ColumnDef("Created", lambda row: row.creation_date_time),
-        ColumnDef("Currency", lambda row: row.trade_currency),
-        ColumnDef(
-            "Asset Short Code", lambda row: row.asset_short_code or _EMPTY_MARKER
-        ),
-        ColumnDef("Execution Price", lambda row: row.execution_price or _EMPTY_MARKER),
-        ColumnDef(
-            "Execution Datetime", lambda row: row.execution_date_time or _EMPTY_MARKER
-        ),
-        ColumnDef("Fee", lambda row: row.fee or _EMPTY_MARKER),
-        ColumnDef(
-            "Validity Datetime", lambda row: row.validity_date_time or _EMPTY_MARKER
-        ),
-        ColumnDef(
-            "Status Detail",
-            lambda row: row.status_detail.value if row.status_detail else _EMPTY_MARKER,
-        ),
-    ),
-    detail=_render_order_detail,
-)
-
-
-def _render_calculated_order_detail(order: CalculatedOrder) -> None:
-    console = Console()
-    console.print("[bold]─── Identity ───[/bold]")
-    console.print(f"  ISIN: {order.isin}")
-    console.print(f"  Security Identifier: {order.security_identifier}")
-    console.print(f"  Depot Number: {order.depot_number}")
-    console.print(f"  Account Number For Payment: {order.account_number_for_payment}")
     console.print(f"  Exchange: {order.exchange}")
-    console.print(f"  Custody Country: {order.custody_country}")
-    console.print("[bold]─── Order params ───[/bold]")
-    console.print(f"  Type: {order.order_type.value}")
     console.print(f"  Direction: {order.transaction_direction.value}")
+    console.print("[bold]─── Order params ───[/bold]")
+    console.print(f"  Model: {order.order_type.value}")
     console.print(f"  Units: {order.numbers}")
-    console.print(f"  Validity: {order.validity.value}")
     console.print(f"  Limit: {_EMPTY_MARKER if order.limit is None else order.limit}")
     console.print(
         f"  Stop Limit: {_EMPTY_MARKER if order.stop_limit is None else order.stop_limit}"
     )
-    console.print(
-        f"  Trailing Stop: {_EMPTY_MARKER if order.trailing_stop is None else order.trailing_stop}"
-    )
-    console.print(
-        f"  Trailing Stop Type: "
-        f"{order.trailing_stop_type.value if order.trailing_stop_type else _EMPTY_MARKER}"
-    )
-    console.print(f"  Validity Timestamp: {order.validity_timestamp or _EMPTY_MARKER}")
+    console.print(f"  Validity Type: {order.validity.value}")
+    console.print(f"  Validity Date Time: {order.validity_timestamp or _EMPTY_MARKER}")
     console.print("[bold]─── Fees & costs ───[/bold]")
     console.print(f"  Total Fee: {order.total_fee or _EMPTY_MARKER}")
     console.print(f"  Total Tax: {order.total_tax or _EMPTY_MARKER}")
@@ -138,36 +72,34 @@ def _render_calculated_order_detail(order: CalculatedOrder) -> None:
     console.print(f"  Trade Amount: {order.trade_amount or _EMPTY_MARKER}")
     console.print(f"  Buying Power: {order.buying_power}")
     console.print(f"  Account Balance: {order.account_balance or _EMPTY_MARKER}")
-    console.print(
-        f"  Account Credit Limit: {order.account_credit_limit or _EMPTY_MARKER}"
-    )
 
 
-CALCULATED_ORDER_VIEW: ListView[CalculatedOrder] = ListView(
+CALCULATED_ORDER_VIEW: ListView[CalculationResponse] = ListView(
     title="Calculated Order",
     standard=(
-        ColumnDef("ISIN", lambda row: row.isin),
-        ColumnDef("Direction", lambda row: row.transaction_direction.value),
-        ColumnDef("Units", lambda row: row.numbers),
-        ColumnDef("Model", lambda row: row.order_type.value),
-        ColumnDef("Last Price", lambda row: row.last_price or _EMPTY_MARKER),
+        ColumnDef("ISIN", lambda row: row.order_data.isin),
+        ColumnDef("Direction", lambda row: row.order_data.transaction_direction.value),
+        ColumnDef("Units", lambda row: row.order_data.numbers),
+        ColumnDef("Model", lambda row: row.order_data.order_type.value),
+        ColumnDef("Last Price", lambda row: row.order_data.last_price or _EMPTY_MARKER),
     ),
     wide=(
-        ColumnDef("Total Fee", lambda row: row.total_fee or _EMPTY_MARKER),
-        ColumnDef("Total Tax", lambda row: row.total_tax or _EMPTY_MARKER),
-        ColumnDef("Settle Amount", lambda row: row.settle_amount or _EMPTY_MARKER),
-        ColumnDef("Buying Power", lambda row: row.buying_power),
-        ColumnDef("Account Balance", lambda row: row.account_balance or _EMPTY_MARKER),
+        ColumnDef("Total Fee", lambda row: row.order_data.total_fee or _EMPTY_MARKER),
+        ColumnDef("Total Tax", lambda row: row.order_data.total_tax or _EMPTY_MARKER),
+        ColumnDef(
+            "Settle Amount", lambda row: row.order_data.settle_amount or _EMPTY_MARKER
+        ),
+        ColumnDef("Buying Power", lambda row: row.order_data.buying_power),
+        ColumnDef(
+            "Account Balance",
+            lambda row: row.order_data.account_balance or _EMPTY_MARKER,
+        ),
     ),
     detail=_render_calculated_order_detail,
 )
 
-from smartbroker_plus_sdk._cli._orders_modification_cmd import orders_modification_app
 
 orders_app.add_typer(orders_modification_app, name="modification")
-
-from smartbroker_plus_sdk._cli._orders_realtime_cmd import realtime_app
-
 orders_app.add_typer(realtime_app, name="realtime")
 
 
@@ -320,7 +252,7 @@ def calculate_order(
         custody_country=custody_country,
         account_number=account_number,
     )
-    calculation = client.orders.calculate(portfolio, request).order_data
+    calculation = client.orders.calculate(portfolio, request)
     render_detail(cli_ctx, calculation, view=CALCULATED_ORDER_VIEW)
 
 

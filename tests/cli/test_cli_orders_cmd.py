@@ -8,7 +8,7 @@ from mockito import unstub, verify, when
 from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
-from smartbroker_plus_sdk._cli._orders_cmd import ORDER_VIEW
+from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
 from smartbroker_plus_sdk._cli._output import render_list
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk._cli._two_factor_resolver import TWO_FACTOR_MISSING_POINTER

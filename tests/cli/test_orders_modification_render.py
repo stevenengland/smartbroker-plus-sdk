@@ -1,6 +1,6 @@
 """Render tests for `orders modification calculate` and `orders modification modify`.
 
-Verifies dispatch through CALCULATED_ORDER_VIEW and ORDER_VIEW.
+Verifies dispatch through CALCULATED_MODIFICATION_VIEW and ORDER_VIEW.
 """
 
 from __future__ import annotations
@@ -15,7 +15,10 @@ from rich.console import Console
 import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
 import smartbroker_plus_sdk._cli._output as output_mod
 from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._cli._orders_cmd import CALCULATED_ORDER_VIEW, ORDER_VIEW
+from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
+from smartbroker_plus_sdk._cli._orders_modification_cmd import (
+    CALCULATED_MODIFICATION_VIEW,
+)
 from smartbroker_plus_sdk._cli._output import render_json
 from smartbroker_plus_sdk._models._common import (
     AssetQuotation,
@@ -25,40 +28,27 @@ from smartbroker_plus_sdk._models._common import (
     OrderState,
     ValidityType,
 )
-from smartbroker_plus_sdk._models._orders import (
-    CalculatedOrder,
-    CalculationResponse,
-    Order,
+from smartbroker_plus_sdk._models._modifications import (
+    CalculatedModificationValuesResponse,
+)
+from smartbroker_plus_sdk._models._orders import Order
+from smartbroker_plus_sdk.trading import (
+    ModificationCalculationRequest,
+    ModificationRequest,
 )
 
 
-def _make_calculated_order() -> CalculatedOrder:
-    return CalculationResponse.model_validate(
+def _make_modification_calc_response() -> CalculatedModificationValuesResponse:
+    return CalculatedModificationValuesResponse.model_validate(
         {
-            "orderData": {
-                "orderType": "MARKET",
-                "buyingPower": "10000.00",
-                "isin": "US0378331005",
-                "securityIdentifier": "US0378331005",
-                "depotNumber": "12345",
-                "accountNumberForPayment": "67890",
-                "exchange": "NAD",
-                "transactionDirection": "BUY",
+            "modificationValues": {
+                "model": "LIMIT",
+                "limit": 105.0,
+                "validityType": "GOOD_FOR_THE_DAY",
                 "exanteRequestid": "req-001",
-                "validity": "GOOD_FOR_THE_DAY",
-                "quotation": "UNIT",
-                "custodyCountry": "DE",
-                "tradeCurrency": "EUR",
-                "numbers": 1.0,
-                "totalFee": "0.99",
-                "totalTax": "0.00",
-                "settleAmount": "52.32",
-                "accountBalance": "5000.00",
-                "lastPrice": "151.33",
-            },
-            "fees": [],
+            }
         }
-    ).order_data
+    )
 
 
 def _make_order() -> Order:
@@ -134,10 +124,15 @@ def _modify_request_payload() -> dict[str, object]:
 
 
 class _FakeOrderModificationsCalc:
-    def __init__(self, result: Any) -> None:
+    def __init__(self, result: CalculatedModificationValuesResponse) -> None:
         self._result = result
 
-    def calculate_modification(self, *_: Any) -> Any:
+    def calculate_modification(
+        self,
+        _portfolio_id: str,
+        _order_id: str,
+        _request: ModificationCalculationRequest,
+    ) -> CalculatedModificationValuesResponse:
         return self._result
 
 
@@ -146,7 +141,9 @@ class _FakeOrderModificationsModify:
         self._result = result
         self.call_count = 0
 
-    def modify_order(self, *_: Any) -> Order:
+    def modify_order(
+        self, _portfolio_id: str, _order_id: str, _request: ModificationRequest
+    ) -> Order:
         self.call_count += 1
         return self._result
 
@@ -180,7 +177,7 @@ class TestModificationCalculateDefaultTable:
     ) -> None:
         calc_file = tmp_path / "calc.json"
         calc_file.write_text(json.dumps(_calc_request_payload()))
-        fake_orders = _FakeOrderModificationsCalc(_make_calculated_order())
+        fake_orders = _FakeOrderModificationsCalc(_make_modification_calc_response())
         when(mod).make_client(...).thenReturn(_FakeClient(fake_orders))
 
         output = _capture(
@@ -200,7 +197,7 @@ class TestModificationCalculateDefaultTable:
             )
         )
 
-        for col in CALCULATED_ORDER_VIEW.standard:
+        for col in CALCULATED_MODIFICATION_VIEW.standard:
             assert col.header in output, f"Missing standard header: {col.header!r}"
 
 
@@ -213,8 +210,8 @@ class TestModificationCalculateJsonByteIdentity:
     ) -> None:
         calc_file = tmp_path / "calc.json"
         calc_file.write_text(json.dumps(_calc_request_payload()))
-        calculated_order = _make_calculated_order()
-        fake_orders = _FakeOrderModificationsCalc(calculated_order)
+        calc_response = _make_modification_calc_response()
+        fake_orders = _FakeOrderModificationsCalc(calc_response)
         when(mod).make_client(...).thenReturn(_FakeClient(fake_orders))
 
         post_change = _capture(
@@ -233,7 +230,7 @@ class TestModificationCalculateJsonByteIdentity:
                 ],
             )
         )
-        pre_change = _capture(lambda: render_json(calculated_order))
+        pre_change = _capture(lambda: render_json(calc_response))
 
         assert post_change == pre_change
 

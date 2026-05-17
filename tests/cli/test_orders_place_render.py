@@ -10,7 +10,7 @@ from rich.console import Console
 import smartbroker_plus_sdk._cli._orders_cmd as orders_cmd_mod
 import smartbroker_plus_sdk._cli._output as output_mod
 from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._cli._orders_cmd import ORDER_VIEW
+from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
 from smartbroker_plus_sdk._cli._output import render_json
 from smartbroker_plus_sdk._models._common import (
     AssetQuotation,

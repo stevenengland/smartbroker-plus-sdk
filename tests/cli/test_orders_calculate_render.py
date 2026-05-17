@@ -12,7 +12,6 @@ from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._cli._orders_cmd import CALCULATED_ORDER_VIEW
 from smartbroker_plus_sdk._cli._output import render_json
 from smartbroker_plus_sdk._models._orders import (
-    CalculatedOrder,
     CalculationResponse,
     OrderRequest,
 )
@@ -120,7 +119,7 @@ class TestCalculateJsonByteIdentity:
         post_change = _capture(
             lambda: runner.invoke(app, ["-o", "json", *_calculate_argv()])
         )
-        pre_change = _capture(lambda: render_json(calc_response.order_data))
+        pre_change = _capture(lambda: render_json(calc_response))
 
         assert post_change == pre_change
 
@@ -178,9 +177,9 @@ class TestCalculateWideHeaders:
         ), "wide must not duplicate any standard header"
 
 
-def test_calculated_order_view_is_for_calculated_order() -> None:
-    sample = _make_calc_response().order_data
-    assert isinstance(sample, CalculatedOrder)
+def test_calculated_order_view_is_for_calculation_response() -> None:
+    sample = _make_calc_response()
+    assert isinstance(sample, CalculationResponse)
     for col in CALCULATED_ORDER_VIEW.standard:
         col.accessor(sample)
     for col in CALCULATED_ORDER_VIEW.wide:

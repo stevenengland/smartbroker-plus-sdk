@@ -2,7 +2,7 @@
 
 import json
 from io import StringIO
-from typing import Any
+from typing import Any, Optional
 
 from mockito import unstub, when
 from rich.console import Console
@@ -10,7 +10,8 @@ from rich.console import Console
 import smartbroker_plus_sdk._cli._orders_realtime_cmd as orders_realtime_cmd_mod
 import smartbroker_plus_sdk._cli._output as output_mod
 from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._cli._orders_cmd import CALCULATED_ORDER_VIEW, ORDER_VIEW
+from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
+from smartbroker_plus_sdk._cli._orders_realtime_cmd import CALCULATED_REALTIME_VIEW
 from smartbroker_plus_sdk._cli._output import render_json
 from smartbroker_plus_sdk._models._common import (
     AssetQuotation,
@@ -21,37 +22,37 @@ from smartbroker_plus_sdk._models._common import (
     ValidityType,
 )
 from smartbroker_plus_sdk._models._orders import (
-    CalculatedOrder,
-    CalculationResponse,
+    CalculatedRealtimeOrder,
+    CalculationRealtimeResponse,
     Order,
+    RealtimeOrderRequest,
 )
 
 
-def _make_calculated_order() -> CalculatedOrder:
-    return CalculationResponse.model_validate(
+def _make_realtime_calc_response() -> CalculationRealtimeResponse:
+    return CalculationRealtimeResponse.model_validate(
         {
             "orderData": {
-                "orderType": "MARKET",
-                "buyingPower": "10000.00",
-                "isin": "US0378331005",
-                "securityIdentifier": "US0378331005",
                 "depotNumber": "12345",
                 "accountNumberForPayment": "67890",
-                "exchange": "EDG",
                 "transactionDirection": "BUY",
-                "exanteRequestid": "req-001",
-                "validity": "GOOD_FOR_THE_DAY",
-                "quotation": "UNIT",
+                "isin": "US0378331005",
+                "securityIdentifier": "US0378331005",
                 "custodyCountry": "DE",
+                "exchange": "EDG",
                 "tradeCurrency": "EUR",
+                "exanteRequestid": "req-001",
+                "buyingPower": "10000.00",
+                "transactionNumber": "TXN001",
                 "numbers": 1.0,
+                "realtimePrice": 150.0,
+                "quotation": "UNIT",
                 "totalFee": "0.99",
-                "lastPrice": "151.33",
                 "accountBalance": "5000.00",
             },
             "fees": [],
         }
-    ).order_data
+    )
 
 
 def _make_order() -> Order:
@@ -99,10 +100,12 @@ def _raw_realtime_calc_payload() -> dict[str, object]:
 
 
 class _FakeOrdersCalcRealtime:
-    def __init__(self, result: Any) -> None:
+    def __init__(self, result: CalculationRealtimeResponse) -> None:
         self._result = result
 
-    def calculate_realtime(self, _portfolio_id: str, _request: Any) -> Any:
+    def calculate_realtime(
+        self, _portfolio_id: str, _request: RealtimeOrderRequest
+    ) -> CalculationRealtimeResponse:
         return self._result
 
 
@@ -112,7 +115,10 @@ class _FakeOrdersPlaceRealtime:
         self.call_count = 0
 
     def place_realtime(
-        self, _portfolio_id: str, _order_data: Any, _customer_id: Any = None
+        self,
+        _portfolio_id: str,
+        _order_data: CalculatedRealtimeOrder,
+        _customer_id: Optional[str] = None,
     ) -> Order:
         self.call_count += 1
         return self._result
@@ -176,7 +182,7 @@ class TestRealtimeCalculateDefaultTable:
         unstub()
 
     def test_default_output_emits_standard_headers(self, runner: Any) -> None:
-        fake_orders = _FakeOrdersCalcRealtime(_make_calculated_order())
+        fake_orders = _FakeOrdersCalcRealtime(_make_realtime_calc_response())
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(
             _FakeClient(fake_orders)
         )
@@ -185,7 +191,7 @@ class TestRealtimeCalculateDefaultTable:
             lambda: runner.invoke(app, ["-o", "table", *_calculate_realtime_argv()])
         )
 
-        for col in CALCULATED_ORDER_VIEW.standard:
+        for col in CALCULATED_REALTIME_VIEW.standard:
             assert col.header in output, f"Missing standard header: {col.header!r}"
 
 
@@ -194,8 +200,8 @@ class TestRealtimeCalculateJsonByteIdentity:
         unstub()
 
     def test_json_output_byte_identical_to_render_json(self, runner: Any) -> None:
-        calculated_order = _make_calculated_order()
-        fake_orders = _FakeOrdersCalcRealtime(calculated_order)
+        calc_response = _make_realtime_calc_response()
+        fake_orders = _FakeOrdersCalcRealtime(calc_response)
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(
             _FakeClient(fake_orders)
         )
@@ -203,7 +209,7 @@ class TestRealtimeCalculateJsonByteIdentity:
         post_change = _capture(
             lambda: runner.invoke(app, ["-o", "json", *_calculate_realtime_argv()])
         )
-        pre_change = _capture(lambda: render_json(calculated_order))
+        pre_change = _capture(lambda: render_json(calc_response))
 
         assert post_change == pre_change
 
