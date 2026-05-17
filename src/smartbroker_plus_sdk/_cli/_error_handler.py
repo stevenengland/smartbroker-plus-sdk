@@ -1,5 +1,6 @@
 """CLI error handler — maps SDK exceptions to Rich error blocks and exit codes."""
 
+import contextlib
 import functools
 import logging
 import sys
@@ -118,10 +119,8 @@ def _persist_session_if_active() -> None:
     session = _factory.get_active_session()
     if session is None:
         return
-    try:
+    with contextlib.suppress(Exception):
         _factory.persist_tokens(*session)
-    except Exception:
-        pass
 
 
 def _reauth_oauth() -> None:

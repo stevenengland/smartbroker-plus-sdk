@@ -11,7 +11,7 @@ _CALLBACK_TIMEOUT = 120.0
 _LOOPBACK_HOSTS = frozenset(("127.0.0.1", "localhost", "::1"))
 
 
-def wait_for_authorization_code(
+def wait_for_authorization_code(  # noqa: WPS213, WPS231
     redirect_uri: str,
     state: str,
     auth_url: str,
@@ -39,13 +39,13 @@ def wait_for_authorization_code(
             f"redirect_uri host '{host}' is not a loopback address; "
             "expected 127.0.0.1, localhost, or ::1"
         )
-    port = parsed.port or 8765
+    port = parsed.port or 8765  # noqa: WPS432
     callback_result: dict[str, Optional[str]] = {
-        "auth_code": None,
-        "auth_error": None,
+        "auth_code": None,  # noqa: WPS226
+        "auth_error": None,  # noqa: WPS226
     }
 
-    class _CallbackHandler(BaseHTTPRequestHandler):
+    class _CallbackHandler(BaseHTTPRequestHandler):  # noqa: WPS338, WPS431
 
         def do_GET(self) -> None:  # noqa: N802
             query = parse_qs(urlparse(self.path).query)
@@ -69,7 +69,7 @@ def wait_for_authorization_code(
                 self._send_html("No code received. Authentication failed.")
 
         def _send_html(self, message: str) -> None:
-            self.send_response(200)
+            self.send_response(200)  # noqa: WPS432
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             body = f"<html><body><p>{message}</p></body></html>"
@@ -80,7 +80,7 @@ def wait_for_authorization_code(
             format: str,
             *args: object,
         ) -> None:
-            pass
+            """Silence default HTTP server logging."""
 
     server = HTTPServer((host, port), _CallbackHandler)
     server.timeout = timeout

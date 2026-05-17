@@ -168,7 +168,7 @@ def _build_logout_form(
     }
 
 
-class OAuthClient:
+class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + session state share state via get_valid_access_token
     """Sync OAuth2 Authorization Code + PKCE client.
 
     Manages token exchange, refresh, and logout against an OpenID
@@ -351,7 +351,7 @@ class OAuthClient:
         return token
 
 
-class AsyncOAuthClient:
+class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + session state share state via get_valid_access_token
     """Async OAuth2 Authorization Code + PKCE client.
 
     Async counterpart to :class:`OAuthClient`.

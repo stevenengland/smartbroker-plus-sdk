@@ -23,7 +23,9 @@ def _read_raw(path: str) -> str:
     return file_path.read_text(encoding="utf-8")
 
 
-def load_payload(path: str) -> dict[str, object]:
+def load_payload(  # noqa: WPS238  -- payload validation legitimately raises for each distinct input-shape error
+    path: str,
+) -> dict[str, object]:
     """Load a JSON object from a file path or stdin.
 
     Args:

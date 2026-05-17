@@ -1,5 +1,6 @@
 """Auth CLI subcommands — login, logout, status, use, list."""
 
+import contextlib
 import dataclasses
 import logging
 import time
@@ -209,9 +210,9 @@ def _save_prefs(
 
 @auth_app.command()
 @cli_error_handler
-def login(
+def login(  # noqa: WPS231
     ctx: typer.Context,
-    env: Environment | None = typer.Option(
+    env: Environment | None = typer.Option(  # noqa: WPS404
         None,
         "--env",
         help="Deployment environment (sand or prod). Overrides the global --env option.",
@@ -422,9 +423,9 @@ def _set_active(stores: _AuthStores, entry: AccountEntry) -> None:
 
 @auth_app.command()
 @cli_error_handler
-def logout(
+def logout(  # noqa: WPS213
     ctx: typer.Context,
-    all_accounts: bool = typer.Option(
+    all_accounts: bool = typer.Option(  # noqa: WPS404
         False, "--all", help="Log out all cached accounts."
     ),
 ) -> None:
@@ -447,14 +448,14 @@ def logout(
         raise typer.Exit(1)
 
     key = cache_key_for(account)
-    if cache.load(key) is None:
+    if cache.load(key) is None:  # noqa: WPS441
         print_error(
             f"No cached credentials for {account.client_id} @ {account.base_url}"
         )
         raise typer.Exit(1)
 
     _try_server_revoke(cli_ctx)
-    cache.delete(key)
+    cache.delete(key)  # noqa: WPS441
 
     active = store.load()
     if (
@@ -469,9 +470,11 @@ def logout(
 
 @auth_app.command()
 @cli_error_handler
-def status(
+def status(  # noqa: WPS213, WPS231
     ctx: typer.Context,
-    all_accounts: bool = typer.Option(False, "--all", help="Show all cached accounts."),
+    all_accounts: bool = typer.Option(  # noqa: WPS404
+        False, "--all", help="Show all cached accounts."
+    ),
 ) -> None:
     """Show authentication status."""
     cli_ctx: CliContext = ctx.obj
@@ -508,7 +511,7 @@ def status(
     key = cache_key_for(
         ResolvedAccount(base_url=active.base_url, client_id=active.client_id)
     )
-    token = cache.load(key)
+    token = cache.load(key)  # noqa: WPS441
     if token is None:
         _console.print(f"[bold]{active.client_id} @ {active.base_url}[/bold]")
         _console.print(
@@ -526,7 +529,7 @@ def status(
 @cli_error_handler
 def use_account(
     ctx: typer.Context,
-    selector: str = typer.Argument(
+    selector: str = typer.Argument(  # noqa: WPS404
         help="Account key (base_url|client_id) to switch to."
     ),
 ) -> None:
@@ -584,7 +587,5 @@ def _expires_text(token: CachedToken, now: float) -> str:
 
 
 def _try_server_revoke(ctx: CliContext) -> None:
-    try:
+    with contextlib.suppress(Exception):
         make_client(ctx).logout()
-    except Exception:
-        pass
