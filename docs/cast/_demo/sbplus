@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Fake sbplus for VHS demo rendering. Mimics CLI output shape with anonymized
+# values pulled from docs/api_official/captured_responses/. Never hits the
+# real API; safe to record without leaking real portfolio/account IDs.
+set -uo pipefail
+
+print_portfolios() {
+  cat <<'EOF'
+┏━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━┓
+┃ portfolioId  ┃ portfolioName  ┃ portfolioType  ┃
+┡━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━┩
+│ 8000000001   │ Trading-Depot  │ TRADING        │
+│ 8000000002   │ Zinskonto      │ INTEREST       │
+└──────────────┴────────────────┴────────────────┘
+EOF
+}
+
+print_status() {
+  cat <<'EOF'
+environment: prod
+logged in:   yes
+expires in:  58m12s
+EOF
+}
+
+handle_login() {
+  read -rp "Environment [sand/prod] (prod): " _env
+  read -rp "Credentials will be stored at ~/.cache/smartbroker-plus-sdk/tokens.json. Continue? [Y/n]: " _cont
+  echo "Opening browser for PKCE flow..."
+  sleep 1
+  echo "Login successful. Tokens cached."
+}
+
+handle_2fa() {
+  echo "Creating 2FA token  id=64aedd1b-0fbb-4304-83cb-f4bbb43e5d4d  status=PENDING"
+  sleep 1
+  echo "Awaiting approval in your app..."
+  sleep 1
+  echo "status=APPROVED"
+}
+
+print_calc_json() {
+  cat <<'EOF'
+{
+  "fees": [
+    {"feeTypeId": "TRADINGFEE",  "feeInPaymentCurrency": "4",    "feeInTradeCurrency": "4.65"},
+    {"feeTypeId": "EXCHANGEFEE", "feeInPaymentCurrency": "6.88", "feeInTradeCurrency": "8"}
+  ],
+  "orderData": {
+    "accountNumberForPayment": "8000000007",
+    "depotNumber": "8000000001",
+    "exchange": "NAD",
+    "isin": "US67066G1040",
+    "numbers": 1.0,
+    "orderType": "MARKET",
+    "paymentCurrency": "EUR",
+    "settleAmount": "203.91",
+    "totalFee": "10.88",
+    "totalTax": "0",
+    "tradeAmount": "193.03",
+    "tradeCurrency": "USD",
+    "transactionDirection": "BUY",
+    "validity": "GOOD_FOR_THE_DAY"
+  }
+}
+EOF
+}
+
+handle_place() {
+  echo "About to place: BUY 1.0 ISIN US67066G1040 @ exchange NAD model MARKET totalFee 10.88, totalTax 0, settleAmount 203.91"
+  read -rp "Proceed? [y/N]: " answer
+  if [[ "${answer,,}" == "y" ]]; then
+    echo "order placed"
+  else
+    echo "aborted by user"
+  fi
+}
+
+case "${1:-}:${2:-}:${3:-}" in
+  auth:login:*)       handle_login ;;
+  auth:status:*)      print_status ;;
+  auth:2fa:create)    handle_2fa ;;
+  portfolios:list:*)  print_portfolios ;;
+  orders:calculate:*) print_calc_json ;;
+  orders:place:*)     handle_place ;;
+  *) echo "fake-sbplus: unknown command: $*"; exit 1 ;;
+esac
