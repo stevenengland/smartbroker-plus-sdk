@@ -33,7 +33,7 @@ from tests.sandbox.mutating._descriptors import OrderDescriptor, TrailingStopDes
 CREATE_DESCRIPTORS: list[OrderDescriptor] = [
     TrailingStopDescriptor(
         name="trailing_stop_loss_basic",
-        direction="BUY",
+        direction="SELL",
         units=1.0,
         asset=APPLE_EQUITY,
         trailing_stop=10.0,

@@ -36,7 +36,7 @@ from tests.sandbox.mutating._descriptors import OrderDescriptor, StopLossDescrip
 CREATE_DESCRIPTORS: list[OrderDescriptor] = [
     StopLossDescriptor(
         name="stop_loss_basic",
-        direction="BUY",
+        direction="SELL",
         units=1.0,
         asset=APPLE_EQUITY,
         stop_limit=100.0,
