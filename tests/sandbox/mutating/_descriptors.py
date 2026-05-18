@@ -22,13 +22,26 @@ from smartbroker_plus_sdk.trading import (
     ValidityType,
 )
 
-from tests.sandbox._guards import PriceIntent, resolve_intent
+from tests.sandbox._guards import PriceIntent, SpotOffset, resolve_intent
 from tests.sandbox.mutating._assets import _AssetRef
 
 AccountLookup = Callable[[str], Optional[str]]
 SpotResolver = Callable[[str, str, Decimal], Decimal]
 
 OrderPayload = Union[OrderRequest, RealtimeOrderRequest]
+
+
+def _trailing_stop_wire(intent: SpotOffset) -> tuple[Decimal, TrailingStopType]:
+    """Map a ``SpotOffset`` onto the vendor's trailing-stop wire pair.
+
+    ``abs`` selects the absolute mode and passes through verbatim.
+    ``pct`` (a fraction such as ``Decimal("0.10")``) selects the
+    percentage mode and is sent as a percentage number (``10.0``).
+    """
+    if intent.abs is not None:
+        return intent.abs, TrailingStopType.ABSOLUTE
+    assert intent.pct is not None
+    return intent.pct * Decimal("100"), TrailingStopType.PERCENTAGE
 
 
 class OrderDescriptor(Protocol):
@@ -198,8 +211,8 @@ class StopLossDescriptor:
         direction: ``"BUY"`` or ``"SELL"``.
         units: Number of units / nominal amount.
         asset: Curated asset reference (equity only).
-        stop_limit: Stop trigger price. Should be well below market so
-            the trigger does not fire immediately.
+        stop_limit: Stop trigger price intent. Resolved against the
+            realtime spot via the supplied ``spot_resolver``.
         validity_type: Order validity period. Defaults to
             ``"GOOD_FOR_THE_DAY"``.
     """
@@ -208,8 +221,9 @@ class StopLossDescriptor:
     direction: str
     units: float
     asset: _AssetRef
-    stop_limit: float
+    stop_limit: PriceIntent
     validity_type: str = "GOOD_FOR_THE_DAY"
+    tick: Decimal = Decimal("0.01")
 
     def build_order_data(
         self,
@@ -222,18 +236,37 @@ class StopLossDescriptor:
         Args:
             account_lookup: Unused for equity-only STOP_LOSS descriptors;
                 accepted for protocol compatibility.
+            spot_resolver: Required — invoked once with this descriptor's
+                ``(isin, exchange, units)`` to discover the realtime spot,
+                which the resolver materialises into the concrete stop
+                trigger price.
 
         Returns:
             A populated ``OrderRequest`` ready to feed into
             ``client.orders.calculate``.
+
+        Raises:
+            ValueError: If ``spot_resolver`` is not supplied.
         """
+        if spot_resolver is None:
+            raise ValueError("StopLossDescriptor requires a spot_resolver")
+        spot = spot_resolver(
+            self.asset.isin, self.asset.exchange, Decimal(str(self.units))
+        )
+        direction = OrderDirection(self.direction)
+        stop_limit_price = resolve_intent(
+            self.stop_limit,
+            spot=spot,
+            direction=direction,
+            tick=self.tick,
+        )
         return OrderRequest(
-            direction=OrderDirection(self.direction),
+            direction=direction,
             isin=self.asset.isin,
             exchange=self.asset.exchange,
             model=OrderModel.STOP_MARKET,
             units=self.units,
-            stop_limit=self.stop_limit,
+            stop_limit=float(stop_limit_price),
             validity_type=ValidityType(self.validity_type),
         )
 
@@ -247,8 +280,8 @@ class StopLimitDescriptor:
         direction: ``"BUY"`` or ``"SELL"``.
         units: Number of units / nominal amount.
         asset: Curated asset reference (equity only).
-        stop_limit: Stop trigger price.
-        limit: Limit price for the order triggered at stop.
+        stop_limit: Stop trigger price intent.
+        limit: Limit price intent for the order triggered at stop.
         validity_type: Order validity period. Defaults to
             ``"GOOD_FOR_THE_DAY"``.
     """
@@ -257,9 +290,10 @@ class StopLimitDescriptor:
     direction: str
     units: float
     asset: _AssetRef
-    stop_limit: float
-    limit: float
+    stop_limit: PriceIntent
+    limit: PriceIntent
     validity_type: str = "GOOD_FOR_THE_DAY"
+    tick: Decimal = Decimal("0.01")
 
     def build_order_data(
         self,
@@ -272,19 +306,43 @@ class StopLimitDescriptor:
         Args:
             account_lookup: Unused for equity-only STOP_LIMIT descriptors;
                 accepted for protocol compatibility.
+            spot_resolver: Required — invoked exactly once to discover
+                the realtime spot shared by both the stop trigger and
+                limit price intents.
 
         Returns:
             A populated ``OrderRequest`` ready to feed into
             ``client.orders.calculate``.
+
+        Raises:
+            ValueError: If ``spot_resolver`` is not supplied.
         """
+        if spot_resolver is None:
+            raise ValueError("StopLimitDescriptor requires a spot_resolver")
+        spot = spot_resolver(
+            self.asset.isin, self.asset.exchange, Decimal(str(self.units))
+        )
+        direction = OrderDirection(self.direction)
+        stop_limit_price = resolve_intent(
+            self.stop_limit,
+            spot=spot,
+            direction=direction,
+            tick=self.tick,
+        )
+        limit_price = resolve_intent(
+            self.limit,
+            spot=spot,
+            direction=direction,
+            tick=self.tick,
+        )
         return OrderRequest(
-            direction=OrderDirection(self.direction),
+            direction=direction,
             isin=self.asset.isin,
             exchange=self.asset.exchange,
             model=OrderModel.STOP_LIMIT,
             units=self.units,
-            stop_limit=self.stop_limit,
-            limit=self.limit,
+            stop_limit=float(stop_limit_price),
+            limit=float(limit_price),
             validity_type=ValidityType(self.validity_type),
         )
 
@@ -298,11 +356,12 @@ class OcoDescriptor:
         direction: ``"BUY"`` or ``"SELL"``.
         units: Number of units / nominal amount.
         asset: Curated asset reference (equity only).
-        limit: Limit price. For a BUY, should be well below market so
-            the limit leg queues rather than fills immediately.
-        stop_limit: Stop-limit price. For a BUY, should be well above
-            market so the stop leg queues rather than triggers
+        limit: Limit price intent. For a BUY, typically a
+            :class:`BelowSpot` so the limit leg queues rather than fills
             immediately.
+        stop_limit: Stop-limit price intent. For a BUY, typically an
+            :class:`AboveSpot` so the stop leg queues rather than
+            triggers immediately.
         validity_type: Order validity period. Defaults to
             ``"GOOD_FOR_THE_DAY"``.
     """
@@ -311,9 +370,10 @@ class OcoDescriptor:
     direction: str
     units: float
     asset: _AssetRef
-    limit: float
-    stop_limit: float
+    limit: PriceIntent
+    stop_limit: PriceIntent
     validity_type: str = "GOOD_FOR_THE_DAY"
+    tick: Decimal = Decimal("0.01")
 
     def build_order_data(
         self,
@@ -326,19 +386,43 @@ class OcoDescriptor:
         Args:
             account_lookup: Unused for equity-only OCO descriptors;
                 accepted for protocol compatibility.
+            spot_resolver: Required — invoked exactly once to discover
+                the realtime spot shared by both the limit and stop-limit
+                intents.
 
         Returns:
             A populated ``OrderRequest`` ready to feed into
             ``client.orders.calculate``.
+
+        Raises:
+            ValueError: If ``spot_resolver`` is not supplied.
         """
+        if spot_resolver is None:
+            raise ValueError("OcoDescriptor requires a spot_resolver")
+        spot = spot_resolver(
+            self.asset.isin, self.asset.exchange, Decimal(str(self.units))
+        )
+        direction = OrderDirection(self.direction)
+        limit_price = resolve_intent(
+            self.limit,
+            spot=spot,
+            direction=direction,
+            tick=self.tick,
+        )
+        stop_limit_price = resolve_intent(
+            self.stop_limit,
+            spot=spot,
+            direction=direction,
+            tick=self.tick,
+        )
         return OrderRequest(
-            direction=OrderDirection(self.direction),
+            direction=direction,
             isin=self.asset.isin,
             exchange=self.asset.exchange,
             model=OrderModel.ONE_CANCELS_THE_OTHER,
             units=self.units,
-            limit=self.limit,
-            stop_limit=self.stop_limit,
+            limit=float(limit_price),
+            stop_limit=float(stop_limit_price),
             validity_type=ValidityType(self.validity_type),
         )
 
@@ -394,14 +478,19 @@ class QuoteDescriptor:
 class TrailingStopDescriptor:
     """Happy-path TRAILING_STOP_LOSS order descriptor.
 
+    The trailing-stop distance is declared as a :class:`SpotOffset`:
+    ``abs`` selects the absolute-distance vendor mode and passes
+    through verbatim as the wire ``trailing_stop`` value; ``pct``
+    selects the percentage vendor mode and is sent as a percentage
+    number (``Decimal("0.10")`` → ``10.0`` on the wire).
+
     Args:
         name: Stable identifier used in test ids and logs.
         direction: ``"BUY"`` or ``"SELL"``.
         units: Number of units / nominal amount.
         asset: Curated asset reference (equity only).
-        trailing_stop: Trailing distance (absolute or percentage).
-        trailing_stop_type: ``"ABSOLUTE"`` or ``"PERCENTAGE"``.
-        stop_limit: Floor price for the trailing stop order.
+        trailing_stop: Trailing distance intent.
+        stop_limit: Floor price intent for the trailing stop order.
         validity_type: Order validity period. Defaults to
             ``"GOOD_FOR_THE_DAY"``.
     """
@@ -410,10 +499,10 @@ class TrailingStopDescriptor:
     direction: str
     units: float
     asset: _AssetRef
-    trailing_stop: float
-    trailing_stop_type: str
-    stop_limit: float
+    trailing_stop: SpotOffset
+    stop_limit: PriceIntent
     validity_type: str = "GOOD_FOR_THE_DAY"
+    tick: Decimal = Decimal("0.01")
 
     def build_order_data(
         self,
@@ -426,19 +515,39 @@ class TrailingStopDescriptor:
         Args:
             account_lookup: Unused for equity-only TRAILING_STOP_LOSS
                 descriptors; accepted for protocol compatibility.
+            spot_resolver: Required — invoked exactly once to discover
+                the realtime spot used to materialise the
+                ``stop_limit`` floor intent. The trailing-stop distance
+                itself is direction-agnostic and bypasses the resolver.
 
         Returns:
             A populated ``OrderRequest`` ready to feed into
             ``client.orders.calculate``.
+
+        Raises:
+            ValueError: If ``spot_resolver`` is not supplied.
         """
+        if spot_resolver is None:
+            raise ValueError("TrailingStopDescriptor requires a spot_resolver")
+        spot = spot_resolver(
+            self.asset.isin, self.asset.exchange, Decimal(str(self.units))
+        )
+        direction = OrderDirection(self.direction)
+        stop_limit_price = resolve_intent(
+            self.stop_limit,
+            spot=spot,
+            direction=direction,
+            tick=self.tick,
+        )
+        trailing_distance, trailing_type = _trailing_stop_wire(self.trailing_stop)
         return OrderRequest(
-            direction=OrderDirection(self.direction),
+            direction=direction,
             isin=self.asset.isin,
             exchange=self.asset.exchange,
             model=OrderModel.TRAILING_STOP_LOSS,
             units=self.units,
-            trailing_stop=self.trailing_stop,
-            trailing_stop_type=TrailingStopType(self.trailing_stop_type),
-            stop_limit=self.stop_limit,
+            trailing_stop=float(trailing_distance),
+            trailing_stop_type=trailing_type,
+            stop_limit=float(stop_limit_price),
             validity_type=ValidityType(self.validity_type),
         )

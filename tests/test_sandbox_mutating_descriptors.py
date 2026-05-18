@@ -7,13 +7,21 @@ import pytest
 from decimal import Decimal
 
 from smartbroker_plus_sdk.trading import OrderModel, RealtimeOrderRequest
-from tests.sandbox._guards import BelowSpot
-from tests.sandbox.mutating._assets import APPLE_EQUITY, BITCOIN_CRYPTO
+from tests.sandbox._guards import AboveSpot, BelowSpot, SpotOffset
+from tests.sandbox.mutating._assets import (
+    APPLE_EQUITY,
+    APPLE_EQUITY_GETTEX,
+    BITCOIN_CRYPTO,
+)
 from tests.sandbox.mutating._descriptors import (
     LimitDescriptor,
     MarketDescriptor,
+    OcoDescriptor,
     OrderDescriptor,
     QuoteDescriptor,
+    StopLimitDescriptor,
+    StopLossDescriptor,
+    TrailingStopDescriptor,
 )
 
 
@@ -108,6 +116,177 @@ def test_limit_descriptor_requires_spot_resolver() -> None:
         units=1.0,
         asset=APPLE_EQUITY,
         limit=BelowSpot(pct=Decimal("0.20")),
+    )
+    with pytest.raises(ValueError):
+        desc.build_order_data(account_lookup=lambda _cls: None)
+
+
+def test_stop_loss_descriptor_resolves_intent_via_spot_resolver() -> None:
+    desc = StopLossDescriptor(
+        name="stop_loss_basic",
+        direction="SELL",
+        units=1.0,
+        asset=APPLE_EQUITY,
+        stop_limit=BelowSpot(pct=Decimal("0.20")),
+    )
+    seen: list[tuple[str, str, Decimal]] = []
+
+    def _resolver(isin: str, exchange: str, units: Decimal) -> Decimal:
+        seen.append((isin, exchange, units))
+        return Decimal("100")
+
+    payload = desc.build_order_data(
+        account_lookup=lambda _cls: None,
+        spot_resolver=_resolver,
+    )
+    assert payload.model == OrderModel.STOP_MARKET
+    assert payload.stop_limit == pytest.approx(80.0)
+    assert seen == [("US67066G1040", "NAD", Decimal("1"))]
+
+
+def test_stop_loss_descriptor_requires_spot_resolver() -> None:
+    desc = StopLossDescriptor(
+        name="stop_loss_basic",
+        direction="SELL",
+        units=1.0,
+        asset=APPLE_EQUITY,
+        stop_limit=BelowSpot(pct=Decimal("0.20")),
+    )
+    with pytest.raises(ValueError):
+        desc.build_order_data(account_lookup=lambda _cls: None)
+
+
+def test_stop_limit_descriptor_resolves_both_intents_one_spot_call() -> None:
+    desc = StopLimitDescriptor(
+        name="stop_limit_basic",
+        direction="BUY",
+        units=1.0,
+        asset=APPLE_EQUITY,
+        stop_limit=BelowSpot(pct=Decimal("0.30")),
+        limit=BelowSpot(pct=Decimal("0.35")),
+    )
+    seen: list[tuple[str, str, Decimal]] = []
+
+    def _resolver(isin: str, exchange: str, units: Decimal) -> Decimal:
+        seen.append((isin, exchange, units))
+        return Decimal("100")
+
+    payload = desc.build_order_data(
+        account_lookup=lambda _cls: None,
+        spot_resolver=_resolver,
+    )
+    assert payload.model == OrderModel.STOP_LIMIT
+    assert payload.stop_limit == pytest.approx(70.0)
+    assert payload.limit == pytest.approx(65.0)
+    assert seen == [("US67066G1040", "NAD", Decimal("1"))]
+
+
+def test_stop_limit_descriptor_requires_spot_resolver() -> None:
+    desc = StopLimitDescriptor(
+        name="stop_limit_basic",
+        direction="BUY",
+        units=1.0,
+        asset=APPLE_EQUITY,
+        stop_limit=BelowSpot(pct=Decimal("0.30")),
+        limit=BelowSpot(pct=Decimal("0.35")),
+    )
+    with pytest.raises(ValueError):
+        desc.build_order_data(account_lookup=lambda _cls: None)
+
+
+def test_oco_descriptor_resolves_two_straddling_intents_one_spot_call() -> None:
+    desc = OcoDescriptor(
+        name="oco_basic",
+        direction="BUY",
+        units=1.0,
+        asset=APPLE_EQUITY_GETTEX,
+        limit=BelowSpot(pct=Decimal("0.10")),
+        stop_limit=AboveSpot(pct=Decimal("0.80")),
+    )
+    seen: list[tuple[str, str, Decimal]] = []
+
+    def _resolver(isin: str, exchange: str, units: Decimal) -> Decimal:
+        seen.append((isin, exchange, units))
+        return Decimal("150")
+
+    payload = desc.build_order_data(
+        account_lookup=lambda _cls: None,
+        spot_resolver=_resolver,
+    )
+    assert payload.model == OrderModel.ONE_CANCELS_THE_OTHER
+    assert payload.limit == pytest.approx(135.0)
+    assert payload.stop_limit == pytest.approx(270.0)
+    assert seen == [("US67066G1040", "GETTEX", Decimal("1"))]
+
+
+def test_oco_descriptor_requires_spot_resolver() -> None:
+    desc = OcoDescriptor(
+        name="oco_basic",
+        direction="BUY",
+        units=1.0,
+        asset=APPLE_EQUITY_GETTEX,
+        limit=BelowSpot(pct=Decimal("0.10")),
+        stop_limit=AboveSpot(pct=Decimal("0.80")),
+    )
+    with pytest.raises(ValueError):
+        desc.build_order_data(account_lookup=lambda _cls: None)
+
+
+def test_trailing_stop_descriptor_resolves_stop_limit_and_passes_abs_distance() -> None:
+    desc = TrailingStopDescriptor(
+        name="trailing_stop_loss_basic",
+        direction="SELL",
+        units=1.0,
+        asset=APPLE_EQUITY,
+        trailing_stop=SpotOffset(abs=Decimal("10")),
+        stop_limit=BelowSpot(pct=Decimal("0.90")),
+    )
+    seen: list[tuple[str, str, Decimal]] = []
+
+    def _resolver(isin: str, exchange: str, units: Decimal) -> Decimal:
+        seen.append((isin, exchange, units))
+        return Decimal("150")
+
+    payload = desc.build_order_data(
+        account_lookup=lambda _cls: None,
+        spot_resolver=_resolver,
+    )
+    assert payload.model == OrderModel.TRAILING_STOP_LOSS
+    assert payload.trailing_stop == pytest.approx(10.0)
+    assert payload.trailing_stop_type == "ABSOLUTE"
+    assert payload.stop_limit == pytest.approx(15.0)
+    assert seen == [("US67066G1040", "NAD", Decimal("1"))]
+
+
+def test_trailing_stop_descriptor_pct_offset_passes_percentage_distance() -> None:
+    desc = TrailingStopDescriptor(
+        name="trailing_stop_loss_pct",
+        direction="SELL",
+        units=1.0,
+        asset=APPLE_EQUITY,
+        trailing_stop=SpotOffset(pct=Decimal("0.10")),
+        stop_limit=BelowSpot(pct=Decimal("0.90")),
+    )
+
+    def _resolver(_isin: str, _exchange: str, _units: Decimal) -> Decimal:
+        return Decimal("150")
+
+    payload = desc.build_order_data(
+        account_lookup=lambda _cls: None,
+        spot_resolver=_resolver,
+    )
+    assert payload.trailing_stop == pytest.approx(10.0)
+    assert payload.trailing_stop_type == "PERCENTAGE"
+
+
+def test_trailing_stop_descriptor_requires_spot_resolver() -> None:
+    desc = TrailingStopDescriptor(
+        name="trailing_stop_loss_basic",
+        direction="SELL",
+        units=1.0,
+        asset=APPLE_EQUITY,
+        trailing_stop=SpotOffset(abs=Decimal("10")),
+        stop_limit=BelowSpot(pct=Decimal("0.90")),
     )
     with pytest.raises(ValueError):
         desc.build_order_data(account_lookup=lambda _cls: None)

@@ -14,6 +14,7 @@ zero cases (empty modifiable-fields ⇒ no parametrize ids).
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any, Callable, Optional, cast
 
 import pytest
@@ -26,6 +27,7 @@ from smartbroker_plus_sdk.trading import (
     ModificationValues,
     OrderRequest,
 )
+from tests.sandbox._guards import BelowSpot, resolve_spot
 from tests.sandbox.mutating._assets import APPLE_EQUITY
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import OrderDescriptor, StopLimitDescriptor
@@ -36,8 +38,8 @@ CREATE_DESCRIPTORS: list[OrderDescriptor] = [
         direction="BUY",
         units=1.0,
         asset=APPLE_EQUITY,
-        stop_limit=100.0,
-        limit=95.0,
+        stop_limit=BelowSpot(pct=Decimal("0.30")),
+        limit=BelowSpot(pct=Decimal("0.35")),
     ),
 ]
 
@@ -96,10 +98,23 @@ def _place_stop_limit_order(
     Returns:
         The :class:`Order` returned by the place endpoint.
     """
+    spot_cache: dict[tuple[str, str], Decimal] = {}
+
+    def _spot_resolver(isin: str, exchange: str, units: Decimal) -> Decimal:
+        return resolve_spot(
+            client,
+            isin=isin,
+            exchange=exchange,
+            units=units,
+            portfolio_id=portfolio_id,
+            cache=spot_cache,
+        )
+
     payload = cast(
         OrderRequest,
         descriptor.build_order_data(
             account_lookup=_make_account_lookup(client),
+            spot_resolver=_spot_resolver,
         ),
     )
     calculated = client.orders.calculate(portfolio_id, payload)

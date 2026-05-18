@@ -37,7 +37,7 @@ from pydantic import ValidationError
 from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
 from smartbroker_plus_sdk.trading import RealtimeOrderRequest
-from tests.sandbox._guards import BelowSpot, resolve_spot
+from tests.sandbox._guards import AboveSpot, BelowSpot, SpotOffset, resolve_spot
 from tests.sandbox._response_recorder import record_response
 from tests.sandbox._response_redactor import load_redaction_config, redact
 from tests.sandbox._sandbox_client import (
@@ -126,7 +126,7 @@ _CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
             direction="BUY",
             units=1.0,
             asset=APPLE_EQUITY,
-            stop_limit=100.0,
+            stop_limit=BelowSpot(pct=Decimal("0.20")),
         ),
     ),
     (
@@ -136,8 +136,8 @@ _CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
             direction="BUY",
             units=1.0,
             asset=APPLE_EQUITY,
-            stop_limit=100.0,
-            limit=95.0,
+            stop_limit=BelowSpot(pct=Decimal("0.30")),
+            limit=BelowSpot(pct=Decimal("0.35")),
         ),
     ),
     (
@@ -147,8 +147,8 @@ _CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
             direction="BUY",
             units=1.0,
             asset=APPLE_EQUITY_GETTEX,
-            limit=135.0,
-            stop_limit=280.0,
+            limit=BelowSpot(pct=Decimal("0.10")),
+            stop_limit=AboveSpot(pct=Decimal("0.80")),
         ),
     ),
     (
@@ -167,9 +167,8 @@ _CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
             direction="BUY",
             units=1.0,
             asset=APPLE_EQUITY,
-            trailing_stop=10.0,
-            trailing_stop_type="ABSOLUTE",
-            stop_limit=15.0,
+            trailing_stop=SpotOffset(abs=Decimal("10")),
+            stop_limit=BelowSpot(pct=Decimal("0.90")),
         ),
     ),
 ]
