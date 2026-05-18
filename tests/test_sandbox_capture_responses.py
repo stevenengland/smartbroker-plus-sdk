@@ -27,7 +27,9 @@ from tests.sandbox.mutating._descriptors import (
 
 
 class TestSandGuard:
-    def test_aborts_when_base_url_lacks_sand(self) -> None:
+    def test_aborts_when_base_url_lacks_sand(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         env = {
             "SB_SANDBOX_BASE_URL": "https://api.example.com",
             "SB_SANDBOX_CLIENT_ID": "cid",
@@ -36,13 +38,17 @@ class TestSandGuard:
         }
         with pytest.raises(SystemExit) as exc:
             capture_responses._run_from_env(env=env)
-        assert "api.example.com" in str(exc.value)
+        assert exc.value.code == 2
+        assert "api.example.com" in capsys.readouterr().err
 
-    def test_missing_env_var_aborts_with_clear_message(self) -> None:
+    def test_missing_env_var_aborts_with_clear_message(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         env = {"SB_SANDBOX_BASE_URL": "https://api.sand.example.com"}
         with pytest.raises(SystemExit) as exc:
             capture_responses._run_from_env(env=env)
-        assert "SB_SANDBOX_CLIENT_ID" in str(exc.value)
+        assert exc.value.code == 2
+        assert "SB_SANDBOX_CLIENT_ID" in capsys.readouterr().err
 
 
 def test_classify_endpoint_maps_order_flow_filenames() -> None:

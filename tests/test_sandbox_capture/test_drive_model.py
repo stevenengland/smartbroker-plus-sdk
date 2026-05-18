@@ -1,0 +1,422 @@
+"""Behaviour tests for ``capture_responses._drive_model`` + entry point.
+
+Covers PRD #320 / slice #323:
+
+- ``__main__`` exit codes 0 / 1 / 2.
+- Bounded retry on ``StopLimitTooLowError`` / ``InvalidLimitStepError``.
+- Failure collection on ``CaptureSession.failures``.
+- ``ERROR``-level log lines carrying the vendor ``messageKey``.
+- Run-continues semantics across the descriptor manifest.
+"""
+
+from __future__ import annotations
+
+import logging
+from decimal import Decimal
+from types import SimpleNamespace
+from typing import cast
+from unittest.mock import ANY
+
+import pytest
+from mockito import mock, unstub, verify, when
+
+from smartbroker_plus_sdk import SmartbrokerClient
+from smartbroker_plus_sdk._models._common import ProblemDetail
+from smartbroker_plus_sdk.exceptions import (
+    InvalidLimitStepError,
+    StopLimitTooLowError,
+)
+from tests.sandbox import capture_responses
+from tests.sandbox._guards import BelowSpot
+from tests.sandbox.mutating._assets import APPLE_EQUITY
+from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
+from tests.sandbox.mutating._descriptors import (
+    LimitDescriptor,
+    MarketDescriptor,
+)
+
+
+def _problem(message_key: str) -> ProblemDetail:
+    return ProblemDetail(status=400, properties={"messageKey": message_key})
+
+
+def _stop_limit_low() -> StopLimitTooLowError:
+    return StopLimitTooLowError(
+        "stop-limit too low", problem_detail=_problem("STOPLIMIT_LOW")
+    )
+
+
+def _false_limit_step() -> InvalidLimitStepError:
+    return InvalidLimitStepError(
+        "invalid step", problem_detail=_problem("FALSELIMITSTEP")
+    )
+
+
+def _client_stub() -> SimpleNamespace:
+    return SimpleNamespace(orders=mock(), order_modifications=mock())
+
+
+def _market_descriptor(name: str = "market_buy_equity") -> MarketDescriptor:
+    return MarketDescriptor(
+        name=name,
+        direction="BUY",
+        units=1.0,
+        asset=APPLE_EQUITY,
+    )
+
+
+def _limit_descriptor(name: str = "limit_buy_basic") -> LimitDescriptor:
+    return LimitDescriptor(
+        name=name,
+        direction="BUY",
+        units=1.0,
+        asset=APPLE_EQUITY,
+        limit=BelowSpot(pct=Decimal("0.20")),
+    )
+
+
+class TestDescriptorFailureModel:
+    """AC7 — structural contract on the failure record."""
+
+    def test_descriptor_failure_is_frozen_dataclass_with_required_fields(self) -> None:
+        from dataclasses import fields, is_dataclass
+
+        failure_cls = capture_responses.DescriptorFailure
+        assert is_dataclass(failure_cls)
+        field_names = {field.name for field in fields(failure_cls)}
+        assert field_names == {"descriptor", "stage", "message_key", "detail"}
+
+        with pytest.raises(Exception):
+            failure = failure_cls(
+                descriptor="d",
+                stage="resolve",
+                message_key=None,
+                detail="oops",
+            )
+            failure.detail = "mutated"  # type: ignore[misc]
+
+    def test_capture_session_starts_with_empty_failures_list(self) -> None:
+        session = capture_responses.CaptureSession()
+        assert session.failures == []
+
+
+class TestEntryPointExitCodes:
+    """AC1-3 — ``python -m tests.sandbox.capture_responses`` exit codes."""
+
+    def teardown_method(self) -> None:
+        unstub()
+
+    def _good_env(self) -> dict[str, str]:
+        return {
+            "SB_SANDBOX_BASE_URL": "https://api.sand.example.com",
+            "SB_SANDBOX_CLIENT_ID": "cid",
+            "SB_SANDBOX_CLIENT_SECRET": "secret",
+            "SB_SANDBOX_MUTATING_PORTFOLIO_ID": "P-MUT",
+        }
+
+    def test_exits_0_when_all_descriptors_succeed(self) -> None:
+        env = self._good_env()
+        when(capture_responses)._capture_all(env).thenReturn(0)
+
+        assert capture_responses._run_from_env(env=env) == 0
+
+    def test_exits_1_when_any_descriptor_fails(self) -> None:
+        env = self._good_env()
+
+        def _fake_capture(_env: dict[str, str]) -> int:
+            return 1
+
+        when(capture_responses)._capture_all(env).thenAnswer(_fake_capture)
+
+        assert capture_responses._run_from_env(env=env) == 1
+
+    def test_exits_2_on_missing_env_var(self) -> None:
+        env = {"SB_SANDBOX_BASE_URL": "https://api.sand.example.com"}
+        with pytest.raises(SystemExit) as exc_info:
+            capture_responses._run_from_env(env=env)
+        assert exc_info.value.code == 2
+
+    def test_exits_2_when_base_url_lacks_sand(self) -> None:
+        env = {
+            "SB_SANDBOX_BASE_URL": "https://api.example.com",
+            "SB_SANDBOX_CLIENT_ID": "cid",
+            "SB_SANDBOX_CLIENT_SECRET": "secret",
+            "SB_SANDBOX_MUTATING_PORTFOLIO_ID": "P-MUT",
+        }
+        with pytest.raises(SystemExit) as exc_info:
+            capture_responses._run_from_env(env=env)
+        assert exc_info.value.code == 2
+
+
+class TestDriveModelRetry:
+    """AC4 — bounded retry on STOPLIMIT_LOW / FALSELIMITSTEP after resolve."""
+
+    def teardown_method(self) -> None:
+        unstub()
+
+    def test_retries_once_on_stop_limit_too_low_then_succeeds(self) -> None:
+        client = _client_stub()
+        descriptor = _limit_descriptor()
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+
+        when(capture_responses).resolve_spot(
+            ANY,
+            isin=APPLE_EQUITY.isin,
+            exchange=APPLE_EQUITY.exchange,
+            units=Decimal("1"),
+            portfolio_id="P-MUT",
+            cache=session.spot_cache,
+        ).thenAnswer(
+            lambda *a, **kw: kw["cache"].setdefault(
+                (kw["isin"], kw["exchange"]),
+                Decimal("100"),
+            ),
+        )
+
+        calculated = SimpleNamespace(order_data=mock())
+        when(client.orders).calculate(...).thenRaise(_stop_limit_low()).thenReturn(
+            calculated,
+        )
+        when(client.orders).place(...).thenReturn(SimpleNamespace(id="o-1"))
+        when(client.order_modifications).get_modification_properties(...).thenReturn(
+            mock(),
+        )
+
+        capture_responses._drive_model(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            descriptor,
+            "limit",
+            registry,
+            session,
+        )
+
+        verify(client.orders, times=2).calculate(...)
+        verify(client.orders, times=1).place(...)
+        assert session.failures == []
+
+    def test_retries_once_on_invalid_limit_step_then_succeeds(self) -> None:
+        client = _client_stub()
+        descriptor = _limit_descriptor()
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+
+        when(capture_responses).resolve_spot(
+            ANY,
+            isin=APPLE_EQUITY.isin,
+            exchange=APPLE_EQUITY.exchange,
+            units=Decimal("1"),
+            portfolio_id="P-MUT",
+            cache=session.spot_cache,
+        ).thenAnswer(
+            lambda *a, **kw: kw["cache"].setdefault(
+                (kw["isin"], kw["exchange"]),
+                Decimal("100"),
+            ),
+        )
+
+        calculated = SimpleNamespace(order_data=mock())
+        when(client.orders).calculate(...).thenRaise(_false_limit_step()).thenReturn(
+            calculated,
+        )
+        when(client.orders).place(...).thenReturn(SimpleNamespace(id="o-1"))
+        when(client.order_modifications).get_modification_properties(...).thenReturn(
+            mock(),
+        )
+
+        capture_responses._drive_model(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            descriptor,
+            "limit",
+            registry,
+            session,
+        )
+
+        verify(client.orders, times=2).calculate(...)
+        assert session.failures == []
+
+    def test_evicts_cache_entry_before_retry(self) -> None:
+        client = _client_stub()
+        descriptor = _limit_descriptor()
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+
+        observed_cache_misses: list[bool] = []
+
+        def _resolve(*_args: object, **kwargs: object) -> Decimal:
+            cache = cast(dict[tuple[str, str], Decimal], kwargs["cache"])
+            key = (cast(str, kwargs["isin"]), cast(str, kwargs["exchange"]))
+            observed_cache_misses.append(key not in cache)
+            cache[key] = Decimal("100")
+            return Decimal("100")
+
+        when(capture_responses).resolve_spot(
+            ANY,
+            isin=APPLE_EQUITY.isin,
+            exchange=APPLE_EQUITY.exchange,
+            units=Decimal("1"),
+            portfolio_id="P-MUT",
+            cache=session.spot_cache,
+        ).thenAnswer(_resolve)
+
+        calculated = SimpleNamespace(order_data=mock())
+        when(client.orders).calculate(...).thenRaise(_stop_limit_low()).thenReturn(
+            calculated,
+        )
+        when(client.orders).place(...).thenReturn(SimpleNamespace(id="o-1"))
+        when(client.order_modifications).get_modification_properties(...).thenReturn(
+            mock(),
+        )
+
+        capture_responses._drive_model(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            descriptor,
+            "limit",
+            registry,
+            session,
+        )
+
+        assert observed_cache_misses == [True, True]
+
+    def test_second_consecutive_rejection_aborts_descriptor_and_records_failure(
+        self,
+    ) -> None:
+        client = _client_stub()
+        descriptor = _limit_descriptor(name="limit_buy_basic")
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+
+        when(capture_responses).resolve_spot(
+            ANY,
+            isin=APPLE_EQUITY.isin,
+            exchange=APPLE_EQUITY.exchange,
+            units=Decimal("1"),
+            portfolio_id="P-MUT",
+            cache=session.spot_cache,
+        ).thenAnswer(
+            lambda *a, **kw: kw["cache"].setdefault(
+                (kw["isin"], kw["exchange"]),
+                Decimal("100"),
+            ),
+        )
+
+        when(client.orders).calculate(...).thenRaise(_stop_limit_low()).thenRaise(
+            _stop_limit_low(),
+        )
+
+        capture_responses._drive_model(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            descriptor,
+            "limit",
+            registry,
+            session,
+        )
+
+        verify(client.orders, times=2).calculate(...)
+        verify(client.orders, times=0).place(...)
+        assert len(session.failures) == 1
+        failure = session.failures[0]
+        assert failure.descriptor == "limit_buy_basic"
+        assert failure.stage == "calculate"
+        assert failure.message_key == "STOPLIMIT_LOW"
+
+
+class TestFailureLogging:
+    """AC5 — per-failure log line at ERROR level, carrying message_key."""
+
+    def teardown_method(self) -> None:
+        unstub()
+
+    def test_logs_at_error_level_with_message_key(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        client = _client_stub()
+        descriptor = _market_descriptor(name="market_buy_equity")
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+
+        when(client.orders).calculate(...).thenRaise(
+            StopLimitTooLowError(
+                "stop-limit too low",
+                problem_detail=_problem("STOPLIMIT_LOW"),
+            ),
+        ).thenRaise(
+            StopLimitTooLowError(
+                "stop-limit too low",
+                problem_detail=_problem("STOPLIMIT_LOW"),
+            ),
+        )
+
+        with caplog.at_level(logging.ERROR, logger="sandbox.capture"):
+            capture_responses._drive_model(
+                cast(SmartbrokerClient, client),
+                "P-MUT",
+                descriptor,
+                "market",
+                registry,
+                session,
+            )
+
+        error_records = [
+            record for record in caplog.records if record.levelno == logging.ERROR
+        ]
+        assert error_records, "expected at least one ERROR log line"
+        joined = " ".join(record.getMessage() for record in error_records)
+        assert "STOPLIMIT_LOW" in joined
+        assert "market_buy_equity" in joined
+        assert "calculate" in joined
+
+
+class TestRunContinuesAfterFailure:
+    """AC6 — one descriptor failing must not abort subsequent descriptors."""
+
+    def teardown_method(self) -> None:
+        unstub()
+
+    def test_drive_descriptors_attempts_every_entry_when_first_fails(self) -> None:
+        client = _client_stub()
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+
+        attempted: list[str] = []
+
+        def _fake_drive_model(
+            _client: object,
+            _portfolio_id: str,
+            descriptor: object,
+            model: str,
+            _registry: object,
+            sess: capture_responses.CaptureSession,
+        ) -> None:
+            attempted.append(model)
+            if model == "first":
+                sess.failures.append(
+                    capture_responses.DescriptorFailure(
+                        descriptor=cast(MarketDescriptor, descriptor).name,
+                        stage="calculate",
+                        message_key="STOPLIMIT_LOW",
+                        detail="oops",
+                    ),
+                )
+
+        when(capture_responses)._drive_model(...).thenAnswer(_fake_drive_model)
+
+        descriptors = [
+            ("first", _market_descriptor(name="d1")),
+            ("second", _market_descriptor(name="d2")),
+            ("third", _market_descriptor(name="d3")),
+        ]
+        capture_responses._drive_descriptors(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            descriptors,
+            registry,
+            session,
+        )
+
+        assert attempted == ["first", "second", "third"]
+        assert len(session.failures) == 1

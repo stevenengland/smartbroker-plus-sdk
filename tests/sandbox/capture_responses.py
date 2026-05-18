@@ -30,14 +30,24 @@ import tempfile
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
-from typing import Callable, Mapping, Optional
+from typing import Callable, Literal, Mapping, Optional, Sequence
 
 from pydantic import ValidationError
 
 from smartbroker_plus_sdk import SmartbrokerClient
-from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
+from smartbroker_plus_sdk.exceptions import (
+    InvalidLimitStepError,
+    SmartbrokerApiError,
+    StopLimitTooLowError,
+)
 from smartbroker_plus_sdk.trading import RealtimeOrderRequest
-from tests.sandbox._guards import AboveSpot, BelowSpot, SpotOffset, resolve_spot
+from tests.sandbox._guards import (
+    AboveSpot,
+    BelowSpot,
+    SpotOffset,
+    SpotResolutionError,
+    resolve_spot,
+)
 from tests.sandbox._response_recorder import record_response
 from tests.sandbox._response_redactor import load_redaction_config, redact
 from tests.sandbox._sandbox_client import (
@@ -82,6 +92,28 @@ _ENDPOINT_STEM_MARKERS: tuple[tuple[str, str], ...] = (
 _logger = logging.getLogger("sandbox.capture")
 
 
+Stage = Literal["resolve", "calculate", "place"]
+
+
+@dataclass(frozen=True)
+class DescriptorFailure:
+    """One descriptor's recorded failure within a capture run.
+
+    Attributes:
+        descriptor: Stable descriptor name (e.g. ``"limit_buy_basic"``).
+        stage: Where the failure was observed —
+            ``"resolve"``, ``"calculate"``, or ``"place"``.
+        message_key: Vendor ``messageKey`` when the SDK exception
+            carried one, else ``None``.
+        detail: Human-readable detail (``str(exc)``).
+    """
+
+    descriptor: str
+    stage: Stage
+    message_key: Optional[str]
+    detail: str
+
+
 @dataclass
 class CaptureSession:
     """Per-run state shared across descriptors.
@@ -90,13 +122,18 @@ class CaptureSession:
     ``tests.sandbox._guards.resolve_spot``, keyed by
     ``(isin, exchange)``. Bounded by the run, dropped on teardown — no
     TTL, no module-level global (PRD #320 D7).
+
+    ``failures`` collects per-descriptor failures so the entry point
+    can return a non-zero exit code without aborting the run.
     """
 
     spot_cache: dict[tuple[str, str], Decimal] = field(default_factory=dict)
+    failures: list[DescriptorFailure] = field(default_factory=list)
 
     def clear(self) -> None:
         """Drop all memoised state on session teardown."""
         self.spot_cache.clear()
+        self.failures.clear()
 
 
 _CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
@@ -175,19 +212,24 @@ _CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
 
 
 def validate_env_vars(env: Optional[dict[str, str]] = None) -> None:
-    """Abort if required sandbox env vars are unset.
+    """Abort with exit code ``2`` if required sandbox env vars are unset.
 
     Args:
         env: Environment mapping to check; defaults to os.environ.
 
     Raises:
-        SystemExit: With a clear message naming the first missing variable.
+        SystemExit: Exit code ``2`` after printing a clear message
+            naming the first missing variable to stderr.
     """
     if env is None:
         env = dict(os.environ)
     for var in _REQUIRED_ENV_VARS:
         if not env.get(var):
-            sys.exit(f"Error: {var} is not set. Export it or add it to .env.sandbox.")
+            print(
+                f"Error: {var} is not set. Export it or add it to .env.sandbox.",
+                file=sys.stderr,
+            )
+            sys.exit(2)
 
 
 def _classify_endpoint(raw_filename: str) -> Optional[str]:
@@ -254,18 +296,19 @@ def _capture_all(env: dict[str, str]) -> int:
 
     For each ``(model, descriptor)`` pair, best-effort drives
     ``calculate`` -> ``place`` -> ``modification-properties`` into a
-    fresh temp capture dir, then writes the redacted corpus. Endpoint
-    failures are logged and never abort; only a total absence of
-    captured files is a hard failure.
+    fresh temp capture dir, then writes the redacted corpus. Per-
+    descriptor failures are collected on ``session.failures``; a
+    failing descriptor never aborts the run. Total absence of
+    captured files surfaces as exit code ``1`` (treated as a run-
+    level failure, not an invocation error).
 
     Args:
         env: Resolved environment mapping.
 
     Returns:
-        ``0`` on success.
-
-    Raises:
-        SystemExit: When the capture produced no corpus files at all.
+        ``0`` when every descriptor succeeded and at least one corpus
+        file was written; ``1`` when any descriptor failed or no
+        corpus files were produced.
     """
     portfolio_id = env["SB_SANDBOX_MUTATING_PORTFOLIO_ID"]
     corpus_root = (
@@ -288,31 +331,53 @@ def _capture_all(env: dict[str, str]) -> int:
     registry = CleanupRegistry(portfolio_id=portfolio_id)
     session = CaptureSession()
 
-    written: list[Path] = []
-    captured: dict[str, list[str]] = {}
+    raw_dirs: dict[str, str] = {}
     try:
-        for model, descriptor in _CAPTURE_DESCRIPTORS:
-            model_paths = _capture_model(
-                client,
-                portfolio_id,
-                descriptor,
+        _drive_descriptors(
+            client,
+            portfolio_id,
+            _CAPTURE_DESCRIPTORS,
+            registry,
+            session,
+            capture_dir_factory=lambda model: raw_dirs.setdefault(
                 model,
-                registry,
-                corpus_root,
-                config,
-                session,
-            )
-            written.extend(model_paths)
-            captured[model] = [path.stem for path in model_paths]
+                tempfile.mkdtemp(),
+            ),
+        )
     finally:
         _teardown_capture_run(session, registry, client, httpx_client)
 
+    written, captured = _write_redacted_corpora(raw_dirs, corpus_root, config)
+
     if not written:
-        sys.exit("Error: capture produced no corpus files.")
+        print("Error: capture produced no corpus files.", file=sys.stderr)
+        return 1
 
     for model, stems in captured.items():
         print(f"{model}: {', '.join(stems) or '(none)'}")
-    return 0
+
+    total = len(_CAPTURE_DESCRIPTORS)
+    ok = total - len(session.failures)
+    _logger.info("capture: %d/%d descriptors ok", ok, total)
+    return 1 if session.failures else 0
+
+
+_CorporaSummary = tuple[list[Path], dict[str, list[str]]]
+
+
+def _write_redacted_corpora(
+    raw_dirs: Mapping[str, str],
+    corpus_root: Path,
+    config: Mapping[str, str],
+) -> _CorporaSummary:
+    """Fan out per-model raw dirs through :func:`write_redacted_corpus`."""
+    written: list[Path] = []
+    captured: dict[str, list[str]] = {}
+    for model, raw_dir in raw_dirs.items():
+        paths = write_redacted_corpus(Path(raw_dir), model, corpus_root, config)
+        written.extend(paths)
+        captured[model] = [path.stem for path in paths]
+    return written, captured
 
 
 def _make_spot_resolver(
@@ -375,43 +440,42 @@ def _teardown_capture_run(
         closer()
 
 
-def _capture_model(
+def _drive_descriptors(
     client: SmartbrokerClient,
     portfolio_id: str,
-    descriptor: OrderDescriptor,
-    model: str,
+    descriptors: Sequence[tuple[str, OrderDescriptor]],
     registry: CleanupRegistry,
-    corpus_root: Path,
-    config: Mapping[str, str],
     session: CaptureSession,
-) -> list[Path]:
-    """Drive one model into a fresh capture dir and write its corpus.
+    capture_dir_factory: Optional[Callable[[str], str]] = None,
+) -> None:
+    """Iterate descriptors via :func:`_drive_model`.
 
-    The capture dir is wired via ``SB_SANDBOX_CAPTURE_DIR`` for the
-    duration of the drive and removed from the environment afterwards so
-    a stale value cannot leak into the next model.
+    A failing descriptor records onto ``session.failures`` and never
+    aborts the loop — every entry is attempted (PRD #320 D5).
+
+    When ``capture_dir_factory`` is supplied, it is invoked per
+    descriptor to obtain a fresh raw-capture directory; the path is
+    wired via ``SB_SANDBOX_CAPTURE_DIR`` for the duration of the drive
+    and removed from the environment afterwards.
 
     Args:
         client: The recorder-hooked ``SmartbrokerClient``.
         portfolio_id: Mutating-tier portfolio id.
-        descriptor: The order descriptor for this model.
-        model: Order-model corpus directory name.
+        descriptors: ``(model, descriptor)`` pairs to drive.
         registry: Cleanup registry to register placed orders with.
-        corpus_root: Root of the captured-responses corpus tree.
-        config: Field-to-placeholder redaction mapping.
-        session: Per-run state; consulted by descriptors that resolve
-            realtime spot prices.
-
-    Returns:
-        The corpus file paths written for this model.
+        session: Per-run state; ``failures`` is mutated in place.
+        capture_dir_factory: Optional ``model -> raw_dir`` callback.
     """
-    temp_dir = tempfile.mkdtemp()
-    os.environ[_ENV_CAPTURE_DIR] = temp_dir
-    try:
-        _drive_model(client, portfolio_id, descriptor, model, registry, session)
-    finally:
-        os.environ.pop(_ENV_CAPTURE_DIR, None)
-    return write_redacted_corpus(Path(temp_dir), model, corpus_root, config)
+    for model, descriptor in descriptors:
+        if capture_dir_factory is None:
+            _drive_model(client, portfolio_id, descriptor, model, registry, session)
+            continue
+        raw_dir = capture_dir_factory(model)
+        os.environ[_ENV_CAPTURE_DIR] = raw_dir
+        try:
+            _drive_model(client, portfolio_id, descriptor, model, registry, session)
+        finally:
+            os.environ.pop(_ENV_CAPTURE_DIR, None)
 
 
 def _drive_model(
@@ -422,11 +486,20 @@ def _drive_model(
     registry: CleanupRegistry,
     session: CaptureSession,
 ) -> None:
-    """Best-effort drive a single model through the order-flow chain.
+    """Drive a single model through the order-flow chain.
 
-    Each step is independently guarded: a ``SmartbrokerApiError`` is
-    logged and the chain stops, leaving whatever the recorder captured
-    (including the error body) intact.
+    Stages: ``resolve`` (build payload, which may resolve realtime
+    spot), ``calculate``, ``place``. Per-descriptor failures are
+    appended to ``session.failures`` and logged at ``ERROR`` with the
+    vendor ``messageKey`` when present (PRD #320).
+
+    Bounded retry: if ``calculate`` or ``place`` raises
+    :class:`~smartbroker_plus_sdk.exceptions.StopLimitTooLowError` or
+    :class:`~smartbroker_plus_sdk.exceptions.InvalidLimitStepError`
+    after a successful resolve, the dispatcher evicts the
+    ``(isin, exchange)`` entry from ``session.spot_cache`` and
+    re-issues the build+calc+place chain once. A second consecutive
+    rejection aborts the descriptor and registers a failure.
 
     Args:
         client: The recorder-hooked ``SmartbrokerClient``.
@@ -434,40 +507,147 @@ def _drive_model(
         descriptor: The order descriptor for this model.
         model: Order-model name, used in log lines.
         registry: Cleanup registry to register placed orders with.
-        session: Per-run state, exposing the ``spot_cache`` consulted
-            by descriptors that resolve realtime spot prices.
+        session: Per-run state, exposing ``spot_cache`` and
+            ``failures``.
     """
     spot_resolver = _make_spot_resolver(client, portfolio_id, session)
-    try:
-        payload = descriptor.build_order_data(
-            account_lookup=lambda _cls: None,
-            spot_resolver=spot_resolver,
-        )
-    except (SmartbrokerApiError, ValidationError, ValueError) as exc:
-        _logger.warning("%s: build failed: %s", model, exc)
+    order, err = _try_descriptor(client, portfolio_id, descriptor, spot_resolver)
+    if err is not None and _is_retriable(err):
+        _evict_spot_cache(session, descriptor)
+        order, err = _try_descriptor(client, portfolio_id, descriptor, spot_resolver)
+    if err is not None:
+        stage, exc = err
+        _record_failure(session, descriptor.name, stage, exc)
         return
-    try:
-        if isinstance(payload, RealtimeOrderRequest):
-            rt_calc = client.orders.calculate_realtime(portfolio_id, payload)
-            order = client.orders.place_realtime(portfolio_id, rt_calc.order_data)
-        else:
-            calc = client.orders.calculate(portfolio_id, payload)
-            order = client.orders.place(portfolio_id, calc.order_data)
-    except (SmartbrokerApiError, ValidationError) as exc:
-        _logger.warning("%s: calculate/place failed: %s", model, exc)
-        return
-    registry.register(str(order.id))
+    assert order is not None  # err is None ⇒ order is set  # noqa: S101
+    registry.register(str(order.id))  # type: ignore[attr-defined]
     try:
         client.order_modifications.get_modification_properties(
             portfolio_id=portfolio_id,
-            order_number=str(order.id),
+            order_number=str(order.id),  # type: ignore[attr-defined]
         )
     except (SmartbrokerApiError, ValidationError) as exc:
         _logger.warning("%s: modification-properties failed: %s", model, exc)
 
 
-def _run_from_env(env: Optional[dict[str, str]] = None) -> None:
-    """Entry point: read config from environment and run the capture driver."""
+_AttemptResult = tuple[Optional[object], Optional[tuple[Stage, Exception]]]
+
+
+def _try_descriptor(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    descriptor: OrderDescriptor,
+    spot_resolver: Callable[[str, str, Decimal], Decimal],
+) -> _AttemptResult:
+    """Run one resolve→calculate→place attempt; classify failures by stage."""
+    try:
+        payload = descriptor.build_order_data(
+            account_lookup=lambda _cls: None,
+            spot_resolver=spot_resolver,
+        )
+    except _RESOLVE_ERRORS as exc:
+        return None, ("resolve", exc)
+    if isinstance(payload, RealtimeOrderRequest):
+        return _calc_place_realtime(client, portfolio_id, payload)
+    return _calc_place_basic(client, portfolio_id, payload)
+
+
+def _calc_place_basic(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    payload: object,
+) -> _AttemptResult:
+    """Drive the basic ``calculate`` → ``place`` chain."""
+    try:
+        calc = client.orders.calculate(portfolio_id, payload)  # type: ignore[arg-type]
+    except (SmartbrokerApiError, ValidationError) as exc:
+        return None, ("calculate", exc)
+    try:
+        order = client.orders.place(portfolio_id, calc.order_data)
+    except (SmartbrokerApiError, ValidationError) as exc:
+        return None, ("place", exc)
+    return order, None
+
+
+def _calc_place_realtime(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    payload: RealtimeOrderRequest,
+) -> _AttemptResult:
+    """Drive the realtime ``calculate_realtime`` → ``place_realtime`` chain."""
+    try:
+        rt_calc = client.orders.calculate_realtime(portfolio_id, payload)
+    except (SmartbrokerApiError, ValidationError) as exc:
+        return None, ("calculate", exc)
+    try:
+        order = client.orders.place_realtime(portfolio_id, rt_calc.order_data)
+    except (SmartbrokerApiError, ValidationError) as exc:
+        return None, ("place", exc)
+    return order, None
+
+
+_RESOLVE_ERRORS: tuple[type[Exception], ...] = (
+    SmartbrokerApiError,
+    ValidationError,
+    ValueError,
+    SpotResolutionError,
+)
+
+
+def _is_retriable(err: tuple[Stage, Exception]) -> bool:
+    """Return True iff this failure triggers the bounded retry path."""
+    stage, exc = err
+    return stage in ("calculate", "place") and isinstance(
+        exc,
+        (StopLimitTooLowError, InvalidLimitStepError),
+    )
+
+
+def _evict_spot_cache(session: CaptureSession, descriptor: OrderDescriptor) -> None:
+    """Drop the ``(isin, exchange)`` entry from the session cache.
+
+    Used by the retry path so the next ``build_order_data`` call
+    re-resolves the spot via the vendor rather than reusing the
+    rejected price.
+    """
+    asset = getattr(descriptor, "asset", None)
+    if asset is None:
+        return
+    session.spot_cache.pop((asset.isin, asset.exchange), None)
+
+
+def _record_failure(
+    session: CaptureSession,
+    descriptor_name: str,
+    stage: Stage,
+    exc: Exception,
+) -> None:
+    """Append a :class:`DescriptorFailure` and emit the ERROR log line."""
+    message_key: Optional[str] = None
+    problem_detail = getattr(exc, "problem_detail", None)
+    if problem_detail is not None:
+        message_key = getattr(problem_detail, "message_key", None)
+    failure = DescriptorFailure(
+        descriptor=descriptor_name,
+        stage=stage,
+        message_key=message_key,
+        detail=str(exc),
+    )
+    session.failures.append(failure)
+    key_or_exc = message_key or type(exc).__name__
+    _logger.error("%s: %s: %s: %s", descriptor_name, stage, key_or_exc, exc)
+
+
+def _run_from_env(env: Optional[dict[str, str]] = None) -> int:
+    """Entry point: read config from environment and run the capture driver.
+
+    Returns:
+        ``0`` on full success, ``1`` when any descriptor failed.
+
+    Raises:
+        SystemExit: Code ``2`` on invocation errors (missing required
+            env var, sandbox URL guard violation).
+    """
     if env is None:
         env = dict(os.environ)
         env_file = Path(__file__).parent.parent.parent / ".env.sandbox"
@@ -475,10 +655,17 @@ def _run_from_env(env: Optional[dict[str, str]] = None) -> None:
             _load_env_file(env_file, env)
 
     validate_env_vars(env)
-    check_sand_guard(env.get("SB_SANDBOX_BASE_URL", ""))
-    _capture_all(env)
+    try:
+        check_sand_guard(env.get("SB_SANDBOX_BASE_URL", ""))
+    except SystemExit as exc:
+        code = exc.code
+        if isinstance(code, str):
+            print(code, file=sys.stderr)
+            sys.exit(2)
+        raise
+    return _capture_all(env)
 
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    _run_from_env()
+    sys.exit(_run_from_env())
