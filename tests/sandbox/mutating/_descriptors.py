@@ -10,6 +10,7 @@ declarative — adding a new case is appending to ``CREATE_DESCRIPTORS``.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Callable, Optional, Protocol, Union
 
 from smartbroker_plus_sdk.trading import (
@@ -21,9 +22,11 @@ from smartbroker_plus_sdk.trading import (
     ValidityType,
 )
 
+from tests.sandbox._guards import PriceIntent, resolve_intent
 from tests.sandbox.mutating._assets import _AssetRef
 
 AccountLookup = Callable[[str], Optional[str]]
+SpotResolver = Callable[[str, str, Decimal], Decimal]
 
 OrderPayload = Union[OrderRequest, RealtimeOrderRequest]
 
@@ -36,7 +39,12 @@ class OrderDescriptor(Protocol):
         """Stable identifier used in test ids and logs."""
         ...
 
-    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderPayload:
+    def build_order_data(
+        self,
+        *,
+        account_lookup: AccountLookup,
+        spot_resolver: Optional[SpotResolver] = None,
+    ) -> OrderPayload:
         """Materialise the SDK request model for this descriptor.
 
         Returns either an :class:`OrderRequest` for basic-tier endpoints
@@ -65,7 +73,12 @@ class MarketDescriptor:
     asset: _AssetRef
     validity_type: str = "GOOD_FOR_THE_DAY"
 
-    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+    def build_order_data(
+        self,
+        *,
+        account_lookup: AccountLookup,
+        spot_resolver: Optional[SpotResolver] = None,
+    ) -> OrderRequest:
         """Build the SDK request for this descriptor.
 
         Args:
@@ -121,27 +134,53 @@ class LimitDescriptor:
     direction: str
     units: float
     asset: _AssetRef
-    limit: float
+    limit: PriceIntent
     validity_type: str = "GOOD_FOR_THE_DAY"
+    tick: Decimal = Decimal("0.01")
 
-    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+    def build_order_data(
+        self,
+        *,
+        account_lookup: AccountLookup,
+        spot_resolver: Optional[SpotResolver] = None,
+    ) -> OrderRequest:
         """Build the SDK request for this descriptor.
 
         Args:
             account_lookup: Unused for equity-only LIMIT descriptors;
                 accepted for protocol compatibility.
+            spot_resolver: Required for LIMIT — invoked once with this
+                descriptor's ``(isin, exchange, units)`` to discover the
+                realtime spot, which the resolver materialises into the
+                concrete limit price.
 
         Returns:
             A populated ``OrderRequest`` ready to feed into
             ``client.orders.calculate``.
+
+        Raises:
+            ValueError: If ``spot_resolver`` is not supplied; LIMIT
+                descriptors cannot stamp a price without it.
         """
+        if spot_resolver is None:
+            raise ValueError("LimitDescriptor requires a spot_resolver")
+        spot = spot_resolver(
+            self.asset.isin, self.asset.exchange, Decimal(str(self.units))
+        )
+        direction = OrderDirection(self.direction)
+        limit_price = resolve_intent(
+            self.limit,
+            spot=spot,
+            direction=direction,
+            tick=self.tick,
+        )
         return OrderRequest(
-            direction=OrderDirection(self.direction),
+            direction=direction,
             isin=self.asset.isin,
             exchange=self.asset.exchange,
             model=OrderModel.LIMIT,
             units=self.units,
-            limit=self.limit,
+            limit=float(limit_price),
             validity_type=ValidityType(self.validity_type),
         )
 
@@ -172,7 +211,12 @@ class StopLossDescriptor:
     stop_limit: float
     validity_type: str = "GOOD_FOR_THE_DAY"
 
-    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+    def build_order_data(
+        self,
+        *,
+        account_lookup: AccountLookup,
+        spot_resolver: Optional[SpotResolver] = None,
+    ) -> OrderRequest:
         """Build the SDK request for this descriptor.
 
         Args:
@@ -217,7 +261,12 @@ class StopLimitDescriptor:
     limit: float
     validity_type: str = "GOOD_FOR_THE_DAY"
 
-    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+    def build_order_data(
+        self,
+        *,
+        account_lookup: AccountLookup,
+        spot_resolver: Optional[SpotResolver] = None,
+    ) -> OrderRequest:
         """Build the SDK request for this descriptor.
 
         Args:
@@ -266,7 +315,12 @@ class OcoDescriptor:
     stop_limit: float
     validity_type: str = "GOOD_FOR_THE_DAY"
 
-    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+    def build_order_data(
+        self,
+        *,
+        account_lookup: AccountLookup,
+        spot_resolver: Optional[SpotResolver] = None,
+    ) -> OrderRequest:
         """Build the SDK request for this descriptor.
 
         Args:
@@ -312,7 +366,10 @@ class QuoteDescriptor:
     asset: _AssetRef
 
     def build_order_data(
-        self, *, account_lookup: AccountLookup
+        self,
+        *,
+        account_lookup: AccountLookup,
+        spot_resolver: Optional[SpotResolver] = None,
     ) -> RealtimeOrderRequest:
         """Build the SDK request for this descriptor.
 
@@ -358,7 +415,12 @@ class TrailingStopDescriptor:
     stop_limit: float
     validity_type: str = "GOOD_FOR_THE_DAY"
 
-    def build_order_data(self, *, account_lookup: AccountLookup) -> OrderRequest:
+    def build_order_data(
+        self,
+        *,
+        account_lookup: AccountLookup,
+        spot_resolver: Optional[SpotResolver] = None,
+    ) -> OrderRequest:
         """Build the SDK request for this descriptor.
 
         Args:

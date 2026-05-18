@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import pytest
 
+from decimal import Decimal
+
 from smartbroker_plus_sdk.trading import OrderModel, RealtimeOrderRequest
+from tests.sandbox._guards import BelowSpot
 from tests.sandbox.mutating._assets import APPLE_EQUITY, BITCOIN_CRYPTO
 from tests.sandbox.mutating._descriptors import (
+    LimitDescriptor,
     MarketDescriptor,
     OrderDescriptor,
     QuoteDescriptor,
@@ -72,6 +76,41 @@ def test_descriptor_protocol_satisfied_by_market_descriptor() -> None:
     )
     assert hasattr(desc, "build_order_data") and callable(desc.build_order_data)
     assert desc.name == "x"
+
+
+def test_limit_descriptor_resolves_intent_via_spot_resolver() -> None:
+    desc = LimitDescriptor(
+        name="limit_buy_basic",
+        direction="SELL",
+        units=1.0,
+        asset=APPLE_EQUITY,
+        limit=BelowSpot(pct=Decimal("0.20")),
+    )
+    seen: list[tuple[str, str, Decimal]] = []
+
+    def _resolver(isin: str, exchange: str, units: Decimal) -> Decimal:
+        seen.append((isin, exchange, units))
+        return Decimal("100")
+
+    payload = desc.build_order_data(
+        account_lookup=lambda _cls: None,
+        spot_resolver=_resolver,
+    )
+    assert payload.model == OrderModel.LIMIT
+    assert payload.limit == pytest.approx(80.0)
+    assert seen == [("US67066G1040", "NAD", Decimal("1"))]
+
+
+def test_limit_descriptor_requires_spot_resolver() -> None:
+    desc = LimitDescriptor(
+        name="limit_buy_basic",
+        direction="SELL",
+        units=1.0,
+        asset=APPLE_EQUITY,
+        limit=BelowSpot(pct=Decimal("0.20")),
+    )
+    with pytest.raises(ValueError):
+        desc.build_order_data(account_lookup=lambda _cls: None)
 
 
 def test_quote_descriptor_builds_realtime_request() -> None:

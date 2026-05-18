@@ -106,6 +106,7 @@ class TestDriveModelDispatch:
             descriptor,
             "market",
             registry,
+            capture_responses.CaptureSession(),
         )
 
         verify(client.orders, times=1).calculate(...)
@@ -138,6 +139,7 @@ class TestDriveModelDispatch:
             descriptor,
             "quote",
             registry,
+            capture_responses.CaptureSession(),
         )
 
         verify(client.orders, times=1).calculate_realtime(...)
@@ -173,3 +175,25 @@ def test_write_redacted_corpus_lays_out_and_redacts(tmp_path: Path) -> None:
     assert not (
         corpus_root / "market" / "GET_b2b_api_v1_portfolios_8904485001.json"
     ).exists()
+
+
+class TestCaptureSession:
+    def test_spot_cache_defaults_to_empty_dict(self) -> None:
+        session = capture_responses.CaptureSession()
+        assert session.spot_cache == {}
+
+    def test_clear_drops_cached_state(self) -> None:
+        from decimal import Decimal
+
+        session = capture_responses.CaptureSession()
+        session.spot_cache[("US67066G1040", "NAD")] = Decimal("100")
+        session.clear()
+        assert session.spot_cache == {}
+
+    def test_each_session_holds_independent_cache(self) -> None:
+        from decimal import Decimal
+
+        first = capture_responses.CaptureSession()
+        second = capture_responses.CaptureSession()
+        first.spot_cache[("US67066G1040", "NAD")] = Decimal("100")
+        assert second.spot_cache == {}

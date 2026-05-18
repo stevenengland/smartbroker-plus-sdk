@@ -27,14 +27,17 @@ import logging
 import os
 import sys
 import tempfile
+from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
-from typing import Mapping, Optional
+from typing import Callable, Mapping, Optional
 
 from pydantic import ValidationError
 
 from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
 from smartbroker_plus_sdk.trading import RealtimeOrderRequest
+from tests.sandbox._guards import BelowSpot, resolve_spot
 from tests.sandbox._response_recorder import record_response
 from tests.sandbox._response_redactor import load_redaction_config, redact
 from tests.sandbox._sandbox_client import (
@@ -78,6 +81,24 @@ _ENDPOINT_STEM_MARKERS: tuple[tuple[str, str], ...] = (
 
 _logger = logging.getLogger("sandbox.capture")
 
+
+@dataclass
+class CaptureSession:
+    """Per-run state shared across descriptors.
+
+    The ``spot_cache`` memoises realtime spot prices discovered via
+    ``tests.sandbox._guards.resolve_spot``, keyed by
+    ``(isin, exchange)``. Bounded by the run, dropped on teardown — no
+    TTL, no module-level global (PRD #320 D7).
+    """
+
+    spot_cache: dict[tuple[str, str], Decimal] = field(default_factory=dict)
+
+    def clear(self) -> None:
+        """Drop all memoised state on session teardown."""
+        self.spot_cache.clear()
+
+
 _CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
     (
         "market",
@@ -95,7 +116,7 @@ _CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
             direction="BUY",
             units=1.0,
             asset=APPLE_EQUITY,
-            limit=150.0,
+            limit=BelowSpot(pct=Decimal("0.20")),
         ),
     ),
     (
@@ -266,19 +287,26 @@ def _capture_all(env: dict[str, str]) -> int:
         client_id=env.get("SB_SANDBOX_CLIENT_ID", ""),
     )
     registry = CleanupRegistry(portfolio_id=portfolio_id)
+    session = CaptureSession()
 
     written: list[Path] = []
     captured: dict[str, list[str]] = {}
     try:
         for model, descriptor in _CAPTURE_DESCRIPTORS:
             model_paths = _capture_model(
-                client, portfolio_id, descriptor, model, registry, corpus_root, config
+                client,
+                portfolio_id,
+                descriptor,
+                model,
+                registry,
+                corpus_root,
+                config,
+                session,
             )
             written.extend(model_paths)
             captured[model] = [path.stem for path in model_paths]
     finally:
-        registry.cancel_all(client, _logger)
-        httpx_client.close()
+        _teardown_capture_run(session, registry, client, httpx_client)
 
     if not written:
         sys.exit("Error: capture produced no corpus files.")
@@ -286,6 +314,66 @@ def _capture_all(env: dict[str, str]) -> int:
     for model, stems in captured.items():
         print(f"{model}: {', '.join(stems) or '(none)'}")
     return 0
+
+
+def _make_spot_resolver(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    session: CaptureSession,
+) -> Callable[[str, str, Decimal], Decimal]:
+    """Bind a session-scoped spot resolver to a sync client.
+
+    The returned callable matches the ``SpotResolver`` shape consumed
+    by descriptors. Each invocation either reads from
+    ``session.spot_cache`` or drives a QUOTE-calc against the vendor
+    via ``tests.sandbox._guards.resolve_spot``.
+
+    Args:
+        client: The recorder-hooked sync client.
+        portfolio_id: Mutating-tier portfolio id passed to the QUOTE
+            calculation.
+        session: Per-run state that owns the ``spot_cache`` dict.
+
+    Returns:
+        A ``(isin, exchange, units) -> Decimal`` callable suitable for
+        the descriptor ``spot_resolver`` kwarg.
+    """
+
+    def resolver(isin: str, exchange: str, units: Decimal) -> Decimal:
+        return resolve_spot(
+            client,
+            isin=isin,
+            exchange=exchange,
+            units=units,
+            portfolio_id=portfolio_id,
+            cache=session.spot_cache,
+        )
+
+    return resolver
+
+
+def _teardown_capture_run(
+    session: CaptureSession,
+    registry: CleanupRegistry,
+    client: SmartbrokerClient,
+    httpx_client: object,
+) -> None:
+    """Drop per-run state, cancel placed orders, and close the client.
+
+    Bundles the three teardown steps so the ``finally`` block in
+    :func:`_capture_all` stays short enough to satisfy WPS243.
+
+    Args:
+        session: Per-run state; ``spot_cache`` is dropped.
+        registry: Cleanup registry whose registered orders are cancelled.
+        client: The recorder-hooked sync client used by the cancellation.
+        httpx_client: The owning ``httpx`` client to close.
+    """
+    session.clear()
+    registry.cancel_all(client, _logger)
+    closer = getattr(httpx_client, "close", None)
+    if callable(closer):
+        closer()
 
 
 def _capture_model(
@@ -296,6 +384,7 @@ def _capture_model(
     registry: CleanupRegistry,
     corpus_root: Path,
     config: Mapping[str, str],
+    session: CaptureSession,
 ) -> list[Path]:
     """Drive one model into a fresh capture dir and write its corpus.
 
@@ -311,6 +400,8 @@ def _capture_model(
         registry: Cleanup registry to register placed orders with.
         corpus_root: Root of the captured-responses corpus tree.
         config: Field-to-placeholder redaction mapping.
+        session: Per-run state; consulted by descriptors that resolve
+            realtime spot prices.
 
     Returns:
         The corpus file paths written for this model.
@@ -318,7 +409,7 @@ def _capture_model(
     temp_dir = tempfile.mkdtemp()
     os.environ[_ENV_CAPTURE_DIR] = temp_dir
     try:
-        _drive_model(client, portfolio_id, descriptor, model, registry)
+        _drive_model(client, portfolio_id, descriptor, model, registry, session)
     finally:
         os.environ.pop(_ENV_CAPTURE_DIR, None)
     return write_redacted_corpus(Path(temp_dir), model, corpus_root, config)
@@ -330,6 +421,7 @@ def _drive_model(
     descriptor: OrderDescriptor,
     model: str,
     registry: CleanupRegistry,
+    session: CaptureSession,
 ) -> None:
     """Best-effort drive a single model through the order-flow chain.
 
@@ -343,8 +435,18 @@ def _drive_model(
         descriptor: The order descriptor for this model.
         model: Order-model name, used in log lines.
         registry: Cleanup registry to register placed orders with.
+        session: Per-run state, exposing the ``spot_cache`` consulted
+            by descriptors that resolve realtime spot prices.
     """
-    payload = descriptor.build_order_data(account_lookup=lambda _cls: None)
+    spot_resolver = _make_spot_resolver(client, portfolio_id, session)
+    try:
+        payload = descriptor.build_order_data(
+            account_lookup=lambda _cls: None,
+            spot_resolver=spot_resolver,
+        )
+    except (SmartbrokerApiError, ValidationError, ValueError) as exc:
+        _logger.warning("%s: build failed: %s", model, exc)
+        return
     try:
         if isinstance(payload, RealtimeOrderRequest):
             rt_calc = client.orders.calculate_realtime(portfolio_id, payload)
