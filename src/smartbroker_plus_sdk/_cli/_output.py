@@ -138,6 +138,7 @@ def render_list(
 def render_detail(
     cli_ctx: "CliContext",
     record: Any,
+    *,
     view: "ListView[Any]",
 ) -> None:
     """Render a single item using a ListView declaration."""

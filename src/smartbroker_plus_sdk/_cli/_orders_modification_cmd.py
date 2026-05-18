@@ -228,7 +228,7 @@ def show_properties(
     props = client.order_modifications.get_modification_properties(
         portfolio_id, order_id
     )
-    render_detail(cli_ctx, props, PROPS_VIEW)
+    render_detail(cli_ctx, props, view=PROPS_VIEW)
 
 
 @orders_modification_app.command(name="history")

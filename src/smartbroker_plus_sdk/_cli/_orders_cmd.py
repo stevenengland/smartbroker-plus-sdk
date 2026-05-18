@@ -303,4 +303,4 @@ def cancel_order(
     tfa_source = resolve_two_factor_source(cli_ctx, override=two_fa_token)
     client = make_client(cli_ctx, two_factor_source=tfa_source)
     client.orders.cancel(portfolio, order_id)
-    render_detail(cli_ctx, _CancelledOrder(order_id=order_id), _CANCEL_VIEW)
+    render_detail(cli_ctx, _CancelledOrder(order_id=order_id), view=_CANCEL_VIEW)

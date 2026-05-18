@@ -99,7 +99,7 @@ def test_render_detail_invokes_detail_callable(
         detail=lambda rec: called.append(rec["id"]),
     )
 
-    render_detail(cli_ctx, {"id": 9}, view)
+    render_detail(cli_ctx, {"id": 9}, view=view)
 
     assert called == [9]
 
@@ -126,7 +126,7 @@ def test_render_detail_pydantic_model_no_renderer(
         title="X", standard=(ColumnDef("V", lambda r: r.value),)
     )
 
-    render_detail(cli_ctx, _PydanticValueModel(value="hello"), view)
+    render_detail(cli_ctx, _PydanticValueModel(value="hello"), view=view)
 
     captured = capsys.readouterr()
     assert "hello" in captured.out
@@ -138,7 +138,7 @@ def test_render_detail_dict_no_renderer(capsys: pytest.CaptureFixture[str]) -> N
         title="X", standard=(ColumnDef("K", lambda r: r["k"]),)
     )
 
-    render_detail(cli_ctx, {"k": "v"}, view)
+    render_detail(cli_ctx, {"k": "v"}, view=view)
 
     captured = capsys.readouterr()
     assert "v" in captured.out

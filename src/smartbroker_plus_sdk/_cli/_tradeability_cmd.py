@@ -69,4 +69,4 @@ def check_tradeability(
         isin=isin,
         account_id=account,
     )
-    render_detail(cli_ctx, tradeability, TRADEABILITY_VIEW)
+    render_detail(cli_ctx, tradeability, view=TRADEABILITY_VIEW)

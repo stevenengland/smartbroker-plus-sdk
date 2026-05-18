@@ -128,3 +128,47 @@ def test_marketstate_crypto_prices_wide_new_columns() -> None:
         "Quality",
     ):
         assert header in output, f"Missing wide column header: {header!r}"
+
+
+def test_marketstate_crypto_prices_detail_renders_labelled_fields(
+    runner: Any,
+) -> None:
+    isin = "XC000A2YY6Q6"
+    when(marketstate_cmd_mod).make_client(...).thenReturn(
+        _FakeClient(_make_marketstate_wide())
+    )
+
+    result = runner.invoke(
+        app, ["--output", "detail", "marketstate", "crypto-prices", isin]
+    )
+
+    assert result.exit_code == 0
+    for label in (
+        "ISIN:",
+        "Currency:",
+        "Quality:",
+        "Value:",
+        "Quantity:",
+        "Datetime:",
+    ):
+        assert label in result.output, f"Missing label: {label!r}"
+    assert "REALTIME" in result.output
+    assert "85000.0" in result.output
+    assert "85050.0" in result.output
+
+
+def test_marketstate_crypto_prices_detail_does_not_dump_raw_nested_dict(
+    runner: Any,
+) -> None:
+    isin = "XC000A2YY6Q6"
+    when(marketstate_cmd_mod).make_client(...).thenReturn(
+        _FakeClient(_make_marketstate_wide())
+    )
+
+    result = runner.invoke(
+        app, ["--output", "detail", "marketstate", "crypto-prices", isin]
+    )
+
+    assert result.exit_code == 0
+    assert "'value':" not in result.output
+    assert "{'datetime'" not in result.output

@@ -89,4 +89,4 @@ def show_portfolio(
         from smartbroker_plus_sdk._exceptions import NotFoundError
 
         raise NotFoundError(f"Portfolio {portfolio_id} not found")
-    render_detail(cli_ctx, match, PORTFOLIO_VIEW)
+    render_detail(cli_ctx, match, view=PORTFOLIO_VIEW)

@@ -75,4 +75,4 @@ def show_status(
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
     txn_status = client.transactions.get_status(transaction_id)
-    render_detail(cli_ctx, txn_status, STATUS_VIEW)
+    render_detail(cli_ctx, txn_status, view=STATUS_VIEW)

@@ -80,7 +80,7 @@ def estimate(
         exante_request_id=exante_request_id,
     )
     if cli_ctx.output_format in (OutputFormat.JSON, OutputFormat.DETAIL):
-        render_detail(cli_ctx, report, COST_REPORT_VIEW)
+        render_detail(cli_ctx, report, view=COST_REPORT_VIEW)
     else:
         render_list(
             cli_ctx,
