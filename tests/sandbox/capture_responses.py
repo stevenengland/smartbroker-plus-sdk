@@ -42,7 +42,11 @@ from tests.sandbox._sandbox_client import (
     install_two_factor_source,
 )
 from tests.sandbox.bootstrap_token import _load_env_file, check_sand_guard
-from tests.sandbox.mutating._assets import APPLE_EQUITY, APPLE_EQUITY_GETTEX
+from tests.sandbox.mutating._assets import (
+    APPLE_EQUITY,
+    APPLE_EQUITY_GETTEX,
+    MERCEDES_BENZ_EDG,
+)
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import (
     LimitDescriptor,
@@ -132,7 +136,7 @@ _CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
             name="quote_basic",
             direction="BUY",
             units=1.0,
-            asset=APPLE_EQUITY,
+            asset=MERCEDES_BENZ_EDG,
         ),
     ),
     (

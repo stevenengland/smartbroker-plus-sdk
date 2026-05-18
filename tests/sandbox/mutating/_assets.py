@@ -40,6 +40,12 @@ APPLE_EQUITY_GETTEX = _AssetRef(
     asset_class="EQUITY",
 )
 
+MERCEDES_BENZ_EDG = _AssetRef(
+    isin="DE0007100000",
+    exchange="EDG",
+    asset_class="EQUITY",
+)
+
 
 BITCOIN_CRYPTO = _AssetRef(
     isin="XC000A2YY6Q6",
