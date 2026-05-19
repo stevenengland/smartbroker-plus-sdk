@@ -9,6 +9,7 @@ assert the emitted action sequence for each canned status scenario.
 import time
 
 import pytest
+from mockito import when
 
 from smartbroker_plus_sdk._auth._two_factor_poll import (
     Poll,
@@ -133,20 +134,14 @@ class TestPollFlowExpiry:
 class TestPollFlowTimeout:
     """Deadline check runs before each Poll and raises when exceeded."""
 
-    def test_raises_on_timeout_before_first_poll(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        times = iter([0, 11.0])
-        monkeypatch.setattr(time, "monotonic", lambda: next(times))
+    def test_raises_on_timeout_before_first_poll(self) -> None:
+        when(time).monotonic().thenReturn(0, 11.0)
         gen = poll_flow(_future_token(), poll_interval=1, timeout=10)
         with pytest.raises(TwoFactorError, match="timed out"):
             next(gen)
 
-    def test_raises_on_timeout_after_pending(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        times = iter([0, 1.0, 99.0])
-        monkeypatch.setattr(time, "monotonic", lambda: next(times))
+    def test_raises_on_timeout_after_pending(self) -> None:
+        when(time).monotonic().thenReturn(0, 1.0, 99.0)
         gen = poll_flow(_future_token(), poll_interval=1, timeout=10)
         assert next(gen) == Poll(_TOKEN_ID)
         assert gen.send(TokenStatus.PENDING) == Sleep(1.0)

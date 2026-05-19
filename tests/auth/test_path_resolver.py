@@ -3,6 +3,7 @@
 from pathlib import Path
 
 import pytest
+from mockito import when
 
 from smartbroker_plus_sdk._auth._token_cache._path_resolver import (
     resolve_cache_dir,
@@ -58,6 +59,6 @@ class TestDefaultFallback:
     ) -> None:
         monkeypatch.delenv("SMARTBROKER_CACHE_DIR", raising=False)
         monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
-        monkeypatch.setattr(Path, "home", staticmethod(lambda: Path("/home/user")))
+        when(Path).home().thenReturn(Path("/home/user"))
         result = resolve_cache_dir()
         assert result == Path("/home/user/.cache/smartbroker-plus")

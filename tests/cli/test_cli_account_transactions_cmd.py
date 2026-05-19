@@ -3,7 +3,6 @@
 from io import StringIO
 from typing import Any, Optional
 
-import pytest
 import smartbroker_plus_sdk._cli._account_transactions_cmd as at_cmd_mod
 from mockito import when
 from rich.console import Console
@@ -159,13 +158,13 @@ def test_account_transactions_list_total_rows_none_uses_list_length(
     assert "txn-001" in result.output
 
 
-def test_prompt_if_missing_returns_tty_input(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_prompt_if_missing_returns_tty_input() -> None:
     import sys
     import typer as typer_mod
 
     from smartbroker_plus_sdk._cli._prompts import prompt_if_missing
 
-    monkeypatch.setattr(sys.stdin, "isatty", lambda: True)
+    when(sys.stdin).isatty().thenReturn(True)
     when(typer_mod).prompt("Portfolio ID", hide_input=False).thenReturn("pid-tty")
 
     assert prompt_if_missing(None, "Portfolio ID") == "pid-tty"

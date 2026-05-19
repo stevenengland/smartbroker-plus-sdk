@@ -15,6 +15,7 @@ from typing import Optional
 
 import httpx
 import pytest
+from mockito import when
 
 from smartbroker_plus_sdk._transport import _log_formatting as lf
 from smartbroker_plus_sdk._transport._auth_policy import AsyncApiKeyBearerPolicy
@@ -182,15 +183,8 @@ class TestFormattingFailureSuppressed:
     async def test_format_exception_does_not_propagate(
         self,
         caplog: pytest.LogCaptureFixture,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        def boom(*_args: object, **_kwargs: object) -> str:
-            raise RuntimeError("kaboom")
-
-        monkeypatch.setattr(
-            "smartbroker_plus_sdk._transport._log_formatting.format_request_dump",
-            boom,
-        )
+        when(lf).format_request_dump(...).thenRaise(RuntimeError("kaboom"))
         async with _async_client_with(_ok_handler({"ok": True})) as client:
             with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):
                 response = await client.get("/health")

@@ -2,8 +2,9 @@
 
 # Exercises internal transport layer; retains internal imports per public-surface exception rule (see issue #45).
 
+import asyncio
+import time
 from typing import Any, cast
-from unittest.mock import patch
 
 import httpx
 import pytest
@@ -497,11 +498,10 @@ class TestRetrySafeMethods:
         when(raw).request(...).thenReturn(_make_error(500), _make_sync_ok())
         policy = RetryPolicy(max_retries=2, base_delay=1.0, max_delay=60.0)
         slept: list[float] = []
-        with patch("smartbroker_plus_sdk._transport._http_transport.time.sleep") as m:
-            m.side_effect = lambda d: slept.append(d)
-            _b2b_transport(raw, retry=policy).request(
-                "GET", _URL, response_model=SampleModel
-            )
+        when(time).sleep(...).thenAnswer(lambda d: slept.append(d))
+        _b2b_transport(raw, retry=policy).request(
+            "GET", _URL, response_model=SampleModel
+        )
         assert len(slept) == 1
         assert slept[0] == 1
 
@@ -539,11 +539,9 @@ class TestRetrySafeMethods:
         async def mock_sleep(delay: float) -> None:
             slept.append(delay)
 
-        with patch(
-            "smartbroker_plus_sdk._transport._http_transport.asyncio.sleep", mock_sleep
-        ):
-            await _async_b2b_transport(raw, retry=policy).request(
-                "GET", _URL, response_model=SampleModel
-            )
+        when(asyncio).sleep(...).thenAnswer(mock_sleep)
+        await _async_b2b_transport(raw, retry=policy).request(
+            "GET", _URL, response_model=SampleModel
+        )
         assert len(slept) == 1
         assert slept[0] == 1

@@ -178,7 +178,9 @@ class TestSandboxMarkers:
         """The per-test 60s timeout is scoped func_only so a session
         fixture (which mints a 2FA token by polling for human push
         approval) runs setup uncapped instead of being killed at 60s."""
-        monkeypatch.setattr(sandbox_conftest, "_env_absent", False)
+        # mockito.patch wraps non-callable module attrs; monkeypatch needed.
+        attr = "_env_absent"
+        monkeypatch.setattr(sandbox_conftest, attr, False)  # mockito-allow: module attr
         item = _FakeMarkerItem()
 
         sandbox_conftest._apply_sandbox_markers(cast("pytest.Item", item), "mutating")

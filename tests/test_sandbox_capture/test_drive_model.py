@@ -15,10 +15,9 @@ import logging
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
-from unittest.mock import ANY
 
 import pytest
-from mockito import mock, unstub, verify, when
+from mockito import ANY, mock, unstub, verify, when
 
 from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk._models._common import ProblemDetail

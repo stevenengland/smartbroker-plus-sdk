@@ -33,3 +33,11 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
+
+      - id: check_mocking
+        name: check_mocking
+        entry: |
+          python3 ./tools/checks.py check_mocking
+        language: system
+        types: [python]
+        pass_filenames: false

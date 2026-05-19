@@ -13,6 +13,7 @@ from typing import Optional
 
 import httpx
 import pytest
+from mockito import when
 
 from smartbroker_plus_sdk._transport import _log_formatting as lf
 from smartbroker_plus_sdk._transport._auth_policy import ApiKeyBearerPolicy
@@ -160,19 +161,10 @@ class TestFormattingFailureSuppressed:
     def test_format_exception_does_not_propagate(
         self,
         caplog: pytest.LogCaptureFixture,
-        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         # Force the request formatter to raise; the transport must still
         # return the underlying response unchanged.
-        def boom(*_args: object, **_kwargs: object) -> str:
-            raise RuntimeError("kaboom")
-
-        # Patch the helper module the transport imports from so the
-        # bound reference inside ``_emit_request`` raises.
-        monkeypatch.setattr(
-            "smartbroker_plus_sdk._transport._log_formatting.format_request_dump",
-            boom,
-        )
+        when(lf).format_request_dump(...).thenRaise(RuntimeError("kaboom"))
         client = _client_with(_ok_handler({"ok": True}))
         with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):
             response = client.get("/health")

@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 import pytest
-from mockito import mock, verify
+from mockito import mock, verify, when
 
 from smartbroker_plus_sdk import FileTokenCache, InteractiveApprovalRequired
 from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
@@ -64,13 +64,9 @@ def test_non_interactive_without_env_token_raises(tmp_path: Path) -> None:
     verify(tfa_client, times=0).create_token(...)
 
 
-def _not_a_tty() -> bool:
-    return False
-
-
-def test_interactive_defaults_to_isatty(monkeypatch, tmp_path: Path) -> None:
+def test_interactive_defaults_to_isatty(tmp_path: Path) -> None:
     """When interactive is None, sys.stderr.isatty() determines interactivity."""
-    monkeypatch.setattr(sys.stderr, "isatty", _not_a_tty)
+    when(sys.stderr).isatty().thenReturn(False)
     cache = FileTokenCache(tmp_path)
     cache.save(
         _CACHE_KEY,
