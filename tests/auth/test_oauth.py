@@ -251,6 +251,7 @@ class TestOAuthRefreshToken:
             },
         )
 
+    @pytest.mark.allow_logs
     def test_refresh_raises_without_stored_token(self) -> None:
         raw_client = cast(httpx.Client, mock(httpx.Client))
         oauth = make_oauth_client(raw_client)
@@ -343,6 +344,7 @@ class TestOAuthAutoRefresh:
         assert result == "refreshed_access"
         assert oauth.access_token == "refreshed_access"
 
+    @pytest.mark.allow_logs
     def test_get_valid_access_token_raises_when_unauthenticated(self) -> None:
         raw_client = cast(httpx.Client, mock(httpx.Client))
         oauth = make_oauth_client(raw_client)
@@ -383,6 +385,7 @@ class TestOAuthLogout:
             },
         )
 
+    @pytest.mark.allow_logs
     def test_logout_raises_without_tokens(self) -> None:
         raw_client = cast(httpx.Client, mock(httpx.Client))
         oauth = make_oauth_client(raw_client)
@@ -533,6 +536,7 @@ class TestAsyncOAuthRefresh:
         )
 
     @pytest.mark.asyncio()
+    @pytest.mark.allow_logs
     async def test_refresh_raises_without_stored_token(self) -> None:
         raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         oauth = make_async_oauth_client(raw_client)
@@ -561,6 +565,7 @@ class TestAsyncOAuthLogout:
         assert oauth.refresh_token is None
 
     @pytest.mark.asyncio()
+    @pytest.mark.allow_logs
     async def test_logout_raises_without_tokens(self) -> None:
         raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         oauth = make_async_oauth_client(raw_client)
@@ -659,6 +664,7 @@ class TestAsyncOAuthAutoRefresh:
         assert result == "refreshed_access"
 
     @pytest.mark.asyncio()
+    @pytest.mark.allow_logs
     async def test_get_valid_access_token_raises_when_unauthenticated(
         self,
     ) -> None:

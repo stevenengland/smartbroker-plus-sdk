@@ -378,6 +378,7 @@ class TestRequestVoid:
         with pytest.raises(AuthenticationError):
             await _async_b2b_transport(raw).request_void("DELETE", _URL)
 
+    @pytest.mark.allow_logs
     def test_void_retries_get_on_server_error(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).request(...).thenReturn(
@@ -388,6 +389,7 @@ class TestRequestVoid:
         _b2b_transport(raw, retry=policy).request_void("GET", _URL)
 
     @pytest.mark.asyncio()
+    @pytest.mark.allow_logs
     async def test_async_void_retries_get_on_server_error(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenReturn(
@@ -430,6 +432,7 @@ class TestErrorMapping:
 
 
 class TestRetrySafeMethods:
+    @pytest.mark.allow_logs
     def test_retries_get_on_server_error(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).request(...).thenReturn(
@@ -443,6 +446,7 @@ class TestRetrySafeMethods:
         )
         assert result.name == "test"
 
+    @pytest.mark.allow_logs
     def test_exhausts_retries_and_raises(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).request(...).thenReturn(_make_error(500))
@@ -465,6 +469,7 @@ class TestRetrySafeMethods:
         assert _SAFE_METHODS == frozenset({"GET", "HEAD", "OPTIONS"})
 
     @pytest.mark.asyncio()
+    @pytest.mark.allow_logs
     async def test_async_retries_get_on_connect_error(self) -> None:
         call_count = [0]
         ok = _make_sync_ok()
@@ -493,6 +498,7 @@ class TestRetrySafeMethods:
                 "POST", _URL, response_model=SampleModel
             )
 
+    @pytest.mark.allow_logs
     def test_retry_uses_backoff_delay(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).request(...).thenReturn(_make_error(500), _make_sync_ok())
@@ -505,6 +511,7 @@ class TestRetrySafeMethods:
         assert len(slept) == 1
         assert slept[0] == 1
 
+    @pytest.mark.allow_logs
     def test_retry_exhausted_error_has_cause(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).request(...).thenReturn(_make_error(500))
@@ -516,6 +523,7 @@ class TestRetrySafeMethods:
         assert isinstance(exc_info.value.__cause__, ServerError)
 
     @pytest.mark.asyncio()
+    @pytest.mark.allow_logs
     async def test_async_retry_exhausted_error_has_cause(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenReturn(_make_error(500))
@@ -527,6 +535,7 @@ class TestRetrySafeMethods:
         assert isinstance(exc_info.value.__cause__, ServerError)
 
     @pytest.mark.asyncio()
+    @pytest.mark.allow_logs
     async def test_async_retry_uses_backoff_delay(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenReturn(

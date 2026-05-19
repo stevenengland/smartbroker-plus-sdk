@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
 from smartbroker_plus_sdk._auth._active_account._active_account_store import (
     ActiveAccountStore,
@@ -19,6 +21,7 @@ def test_load_missing_returns_none(tmp_path: Path) -> None:
     assert store.load() is None
 
 
+@pytest.mark.allow_logs
 def test_load_corrupt_returns_none(tmp_path: Path) -> None:
     store = ActiveAccountStore(tmp_path)
     (tmp_path / "active_account.json").write_text("not json!", encoding="utf-8")

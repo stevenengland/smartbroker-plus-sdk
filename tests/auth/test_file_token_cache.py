@@ -58,6 +58,7 @@ class TestLoadEdgeCases:
         cache.save("other", _make_token())
         assert cache.load("nonexistent") is None
 
+    @pytest.mark.allow_logs
     def test_load_corrupt_json_returns_none(
         self,
         tmp_path: Path,

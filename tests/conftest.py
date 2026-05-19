@@ -4,6 +4,27 @@ from collections.abc import Generator
 import pytest
 from mockito import unstub as mockito_unstub
 
+from tests._strict_log_guard import (
+    install as _install_strict_log_guard,
+)
+from tests._strict_log_guard import (
+    strict_log_guard as strict_log_guard,  # autouse re-export
+)
+from tests._strict_log_guard import (
+    uninstall as _uninstall_strict_log_guard,
+)
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    """Install the strict-log guard handler and register markers."""
+    _install_strict_log_guard(config)
+
+
+def pytest_unconfigure() -> None:
+    """Detach the strict-log guard handler at session end."""
+    _uninstall_strict_log_guard()
+
+
 # ── collection guards ──
 _collect_ignore: list[str] = []
 if not os.environ.get("E2E_COLLECT"):

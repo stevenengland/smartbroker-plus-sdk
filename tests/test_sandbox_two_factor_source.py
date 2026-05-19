@@ -39,6 +39,7 @@ def test_env_var_returns_token_id_verbatim(tmp_path: Path) -> None:
     verify(tfa_client, times=0).create_token(...)
 
 
+@pytest.mark.allow_logs
 def test_non_interactive_without_env_token_raises(tmp_path: Path) -> None:
     """interactive=False with no env token raises InteractiveApprovalRequired."""
     cache = FileTokenCache(tmp_path)
@@ -64,6 +65,7 @@ def test_non_interactive_without_env_token_raises(tmp_path: Path) -> None:
     verify(tfa_client, times=0).create_token(...)
 
 
+@pytest.mark.allow_logs
 def test_interactive_defaults_to_isatty(tmp_path: Path) -> None:
     """When interactive is None, sys.stderr.isatty() determines interactivity."""
     when(sys.stderr).isatty().thenReturn(False)

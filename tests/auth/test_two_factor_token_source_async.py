@@ -183,6 +183,7 @@ class TestAsyncInteractiveKnob:
     """interactive=False raises InteractiveApprovalRequired at async mint branch."""
 
     @pytest.mark.asyncio
+    @pytest.mark.allow_logs
     async def test_raises_when_non_interactive_and_mint_required(self, unstub):
         client = mock(AsyncTwoFactorClient)
         cache = mock(TokenCache)
@@ -200,6 +201,7 @@ class TestAsyncInteractiveKnob:
         verify(client, times=0).create_token(...)
 
     @pytest.mark.asyncio
+    @pytest.mark.allow_logs
     async def test_raises_when_non_interactive_and_refresh_404(self, unstub):
         """interactive=False must raise when refresh-404 falls through to the mint branch."""
         client = mock(AsyncTwoFactorClient)

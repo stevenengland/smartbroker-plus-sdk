@@ -203,6 +203,7 @@ class TestPreApprovedTokenId:
 class TestInteractiveKnob:
     """interactive=False raises InteractiveApprovalRequired at mint branch."""
 
+    @pytest.mark.allow_logs
     def test_raises_when_non_interactive_and_mint_required(self, unstub):
         client = mock(TwoFactorClient)
         cache = mock(TokenCache)
@@ -219,6 +220,7 @@ class TestInteractiveKnob:
 
         verify(client, times=0).create_token(...)
 
+    @pytest.mark.allow_logs
     def test_raises_when_non_interactive_and_refresh_404(self, unstub):
         """interactive=False must raise when refresh-404 falls through to the mint branch."""
         client = mock(TwoFactorClient)

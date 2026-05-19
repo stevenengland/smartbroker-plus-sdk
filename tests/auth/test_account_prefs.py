@@ -91,6 +91,7 @@ class TestAccountPreferencesStoreLoad:
         store = AccountPreferencesStore(tmp_path)
         assert store.load("no-such-key") is None
 
+    @pytest.mark.allow_logs
     def test_returns_none_for_corrupt_json(self, tmp_path: Path) -> None:
         store = AccountPreferencesStore(tmp_path)
         prefs_file = tmp_path / "account_prefs.json"
@@ -105,6 +106,7 @@ class TestAccountPreferencesStoreLoad:
         store.save("key-a", prefs)
         assert store.load("key-b") is None
 
+    @pytest.mark.allow_logs
     def test_returns_none_for_malformed_entry(self, tmp_path: Path) -> None:
         import json
 

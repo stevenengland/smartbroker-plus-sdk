@@ -287,6 +287,7 @@ class TestDriveModelRetry:
 
         assert observed_cache_misses == [True, True]
 
+    @pytest.mark.allow_logs
     def test_second_consecutive_rejection_aborts_descriptor_and_records_failure(
         self,
     ) -> None:
