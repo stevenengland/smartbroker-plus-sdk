@@ -35,19 +35,14 @@ from typing import Callable, Literal, Mapping, Optional, Sequence
 from pydantic import ValidationError
 
 from smartbroker_plus_sdk import SmartbrokerClient
+from smartbroker_plus_sdk._exceptions import NotFoundError
 from smartbroker_plus_sdk.exceptions import (
     InvalidLimitStepError,
     SmartbrokerApiError,
     StopLimitTooLowError,
 )
 from smartbroker_plus_sdk.trading import RealtimeOrderRequest
-from tests.sandbox._guards import (
-    AboveSpot,
-    BelowSpot,
-    SpotOffset,
-    SpotResolutionError,
-    resolve_spot,
-)
+from tests.sandbox._guards import SpotResolutionError, resolve_spot
 from tests.sandbox._response_recorder import record_response
 from tests.sandbox._response_redactor import load_redaction_config, redact
 from tests.sandbox._sandbox_client import (
@@ -55,21 +50,12 @@ from tests.sandbox._sandbox_client import (
     install_two_factor_source,
 )
 from tests.sandbox.bootstrap_token import _load_env_file, check_sand_guard
-from tests.sandbox.mutating._assets import (
-    APPLE_EQUITY,
-    APPLE_EQUITY_GETTEX,
-    MERCEDES_BENZ_EDG,
-)
+from tests.sandbox.mutating._assets import APPLE_EQUITY, MERCEDES_BENZ_EDG
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import (
-    LimitDescriptor,
     MarketDescriptor,
-    OcoDescriptor,
     OrderDescriptor,
     QuoteDescriptor,
-    StopLimitDescriptor,
-    StopLossDescriptor,
-    TrailingStopDescriptor,
 )
 
 _REQUIRED_ENV_VARS = (
@@ -92,7 +78,9 @@ _ENDPOINT_STEM_MARKERS: tuple[tuple[str, str], ...] = (
 _logger = logging.getLogger("sandbox.capture")
 
 
-Stage = Literal["resolve", "calculate", "place"]
+Stage = Literal["resolve", "calculate", "place", "modify"]
+
+_MOD_PROPS_OPTIONAL: frozenset[str] = frozenset({"quote"})
 
 
 @dataclass(frozen=True)
@@ -100,18 +88,30 @@ class DescriptorFailure:
     """One descriptor's recorded failure within a capture run.
 
     Attributes:
-        descriptor: Stable descriptor name (e.g. ``"limit_buy_basic"``).
+        descriptor: Stable descriptor name (e.g. ``"limit_sell_basic"``).
         stage: Where the failure was observed —
-            ``"resolve"``, ``"calculate"``, or ``"place"``.
+            ``"resolve"``, ``"calculate"``, ``"place"``, or ``"modify"``.
         message_key: Vendor ``messageKey`` when the SDK exception
             carried one, else ``None``.
         detail: Human-readable detail (``str(exc)``).
+        resolved_spot: The realtime spot returned by the discovery
+            primitive on the failed attempt, or ``None`` when no spot
+            was resolved (resolver-less descriptors, or a failure
+            before the resolver was invoked).
+        submitted_price: The price literal stamped onto the rejected
+            order payload (``stop_limit`` for stop variants, ``limit``
+            for plain LIMIT, ``trailing_stop`` for trailing distance,
+            ``None`` for MARKET/QUOTE). Distinguishes a resolve-to-place
+            race from a framework defect when paired with
+            ``resolved_spot``.
     """
 
     descriptor: str
     stage: Stage
     message_key: Optional[str]
     detail: str
+    resolved_spot: Optional[Decimal] = None
+    submitted_price: Optional[Decimal] = None
 
 
 @dataclass
@@ -147,48 +147,6 @@ _CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
         ),
     ),
     (
-        "limit",
-        LimitDescriptor(
-            name="limit_buy_basic",
-            direction="BUY",
-            units=1.0,
-            asset=APPLE_EQUITY,
-            limit=BelowSpot(pct=Decimal("0.20")),
-        ),
-    ),
-    (
-        "stop_loss",
-        StopLossDescriptor(
-            name="stop_loss_basic",
-            direction="BUY",
-            units=1.0,
-            asset=APPLE_EQUITY,
-            stop_limit=BelowSpot(pct=Decimal("0.20")),
-        ),
-    ),
-    (
-        "stop_limit",
-        StopLimitDescriptor(
-            name="stop_limit_basic",
-            direction="BUY",
-            units=1.0,
-            asset=APPLE_EQUITY,
-            stop_limit=BelowSpot(pct=Decimal("0.30")),
-            limit=BelowSpot(pct=Decimal("0.35")),
-        ),
-    ),
-    (
-        "oco",
-        OcoDescriptor(
-            name="oco_basic",
-            direction="BUY",
-            units=1.0,
-            asset=APPLE_EQUITY_GETTEX,
-            limit=BelowSpot(pct=Decimal("0.10")),
-            stop_limit=AboveSpot(pct=Decimal("0.80")),
-        ),
-    ),
-    (
         "quote",
         QuoteDescriptor(
             name="quote_basic",
@@ -197,18 +155,18 @@ _CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
             asset=MERCEDES_BENZ_EDG,
         ),
     ),
-    (
-        "trailing_stop_loss",
-        TrailingStopDescriptor(
-            name="trailing_stop_loss_basic",
-            direction="BUY",
-            units=1.0,
-            asset=APPLE_EQUITY,
-            trailing_stop=SpotOffset(abs=Decimal("10")),
-            stop_limit=BelowSpot(pct=Decimal("0.90")),
-        ),
-    ),
 ]
+# LIMIT / STOP_LOSS / STOP_LIMIT / OCO / TRAILING_STOP_LOSS descriptors
+# are temporarily pruned (tracked in #335). The price-bearing SELL flow
+# is blocked on two sandbox-side defects: (i) vendor order cancellation
+# is broken, so reservations from a placed SELL never release;
+# (ii) the only EDG-listed equity confirmed to accept SELL calc (MBG)
+# is currently reservation-stuck and other EDG-listed equities probed
+# in 2026-05-19 return ValidationError "Order invalid" on SELL or fail
+# QUOTE-realtime spot discovery. Restore these descriptors once either
+# vendor cancellation works again (releases the MBG reservation) or
+# vendor admin clears it manually. See decisions.md entry on D2
+# narrowing for the architectural context.
 
 
 def validate_env_vars(env: Optional[dict[str, str]] = None) -> None:
@@ -516,21 +474,94 @@ def _drive_model(
         _evict_spot_cache(session, descriptor)
         order, err = _try_descriptor(client, portfolio_id, descriptor, spot_resolver)
     if err is not None:
-        stage, exc = err
-        _record_failure(session, descriptor.name, stage, exc)
+        _record_failure(session, descriptor.name, err)
         return
     assert order is not None  # err is None ⇒ order is set  # noqa: S101
-    registry.register(str(order.id))  # type: ignore[attr-defined]
+    order_id = str(order.id)  # type: ignore[attr-defined]
+    registry.register(order_id)
     try:
         client.order_modifications.get_modification_properties(
             portfolio_id=portfolio_id,
-            order_number=str(order.id),  # type: ignore[attr-defined]
+            order_number=order_id,
         )
     except (SmartbrokerApiError, ValidationError) as exc:
-        _logger.warning("%s: modification-properties failed: %s", model, exc)
+        if model in _MOD_PROPS_OPTIONAL:
+            _logger.debug(
+                "%s: modification-properties unavailable (immutable model): %s",
+                model,
+                exc,
+            )
+        else:
+            _record_failure(
+                session,
+                descriptor.name,
+                _AttemptFailure(stage="modify", exc=exc),
+            )
+    _cancel_placed_order(client, portfolio_id, order_id, descriptor.name)
 
 
-_AttemptResult = tuple[Optional[object], Optional[tuple[Stage, Exception]]]
+def _cancel_placed_order(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    order_id: str,
+    descriptor_name: str,
+) -> None:
+    """Cancel a freshly placed order so it does not block the next descriptor.
+
+    Each placed SELL reserves the order's units on the sandbox account; if
+    those reservations are not released between descriptors, subsequent
+    SELL calcs reject with ``INSUFFICIENT_BALANCE`` even though the
+    descriptor itself is well-formed. Inline cancellation runs after
+    mod-props capture so the next descriptor sees a fresh balance. The
+    registry's run-final ``cancel_all`` remains as a safety net, idempotent
+    on 404.
+    """
+    try:
+        client.orders.cancel(portfolio_id, order_id)
+    except NotFoundError:
+        _logger.debug("%s: cancel %s already absent (404)", descriptor_name, order_id)
+    except (SmartbrokerApiError, ValidationError) as exc:
+        _logger.warning(
+            "%s: inline cancel of %s failed: %s",
+            descriptor_name,
+            order_id,
+            exc,
+        )
+
+
+@dataclass(frozen=True)
+class _AttemptFailure:
+    """In-flight failure record carrying telemetry for the failure log.
+
+    ``resolved_spot`` and ``submitted_price`` are captured per attempt
+    so the bounded-retry path naturally reports the second attempt's
+    values, not the rejected first attempt's.
+    """
+
+    stage: Stage
+    exc: Exception
+    resolved_spot: Optional[Decimal] = None
+    submitted_price: Optional[Decimal] = None
+
+
+_AttemptResult = tuple[Optional[object], Optional[_AttemptFailure]]
+
+
+def _extract_submitted_price(payload: object) -> Optional[Decimal]:
+    """Return the price literal stamped onto the rejected payload, if any.
+
+    Precedence — ``stop_limit`` > ``limit`` > ``trailing_stop`` — picks
+    the field a vendor STOPLIMIT_LOW / FALSELIMITSTEP rejection most
+    likely refers to (stop-trigger for stop variants, limit for LIMIT,
+    trailing distance as a last fallback). MARKET and QUOTE payloads
+    carry none of these fields and return ``None``.
+    """
+    for attr in ("stop_limit", "limit", "trailing_stop"):
+        value = getattr(payload, attr, None)
+        if value is None:
+            continue
+        return Decimal(str(value))
+    return None
 
 
 def _try_descriptor(
@@ -540,23 +571,49 @@ def _try_descriptor(
     spot_resolver: Callable[[str, str, Decimal], Decimal],
 ) -> _AttemptResult:
     """Run one resolve→calculate→place attempt; classify failures by stage."""
+    spot_box: list[Decimal] = []
+
+    def _recording(isin: str, exchange: str, units: Decimal) -> Decimal:
+        spot = spot_resolver(isin, exchange, units)
+        spot_box.append(spot)
+        return spot
+
     try:
         payload = descriptor.build_order_data(
             account_lookup=lambda _cls: None,
-            spot_resolver=spot_resolver,
+            spot_resolver=_recording,
         )
     except _RESOLVE_ERRORS as exc:
-        return None, ("resolve", exc)
+        return None, _AttemptFailure(
+            stage="resolve",
+            exc=exc,
+            resolved_spot=spot_box[-1] if spot_box else None,
+        )
+    resolved_spot = spot_box[-1] if spot_box else None
+    submitted_price = _extract_submitted_price(payload)
     if isinstance(payload, RealtimeOrderRequest):
-        return _calc_place_realtime(client, portfolio_id, payload)
-    return _calc_place_basic(client, portfolio_id, payload)
+        order, raw_err = _calc_place_realtime(client, portfolio_id, payload)
+    else:
+        order, raw_err = _calc_place_basic(client, portfolio_id, payload)
+    if raw_err is None:
+        return order, None
+    stage, raw_exc = raw_err
+    return None, _AttemptFailure(
+        stage=stage,
+        exc=raw_exc,
+        resolved_spot=resolved_spot,
+        submitted_price=submitted_price,
+    )
+
+
+_RawAttemptResult = tuple[Optional[object], Optional[tuple[Stage, Exception]]]
 
 
 def _calc_place_basic(
     client: SmartbrokerClient,
     portfolio_id: str,
     payload: object,
-) -> _AttemptResult:
+) -> _RawAttemptResult:
     """Drive the basic ``calculate`` → ``place`` chain."""
     try:
         calc = client.orders.calculate(portfolio_id, payload)  # type: ignore[arg-type]
@@ -573,7 +630,7 @@ def _calc_place_realtime(
     client: SmartbrokerClient,
     portfolio_id: str,
     payload: RealtimeOrderRequest,
-) -> _AttemptResult:
+) -> _RawAttemptResult:
     """Drive the realtime ``calculate_realtime`` → ``place_realtime`` chain."""
     try:
         rt_calc = client.orders.calculate_realtime(portfolio_id, payload)
@@ -594,11 +651,10 @@ _RESOLVE_ERRORS: tuple[type[Exception], ...] = (
 )
 
 
-def _is_retriable(err: tuple[Stage, Exception]) -> bool:
+def _is_retriable(failure: _AttemptFailure) -> bool:
     """Return True iff this failure triggers the bounded retry path."""
-    stage, exc = err
-    return stage in ("calculate", "place") and isinstance(
-        exc,
+    return failure.stage in ("calculate", "place") and isinstance(
+        failure.exc,
         (StopLimitTooLowError, InvalidLimitStepError),
     )
 
@@ -619,10 +675,17 @@ def _evict_spot_cache(session: CaptureSession, descriptor: OrderDescriptor) -> N
 def _record_failure(
     session: CaptureSession,
     descriptor_name: str,
-    stage: Stage,
-    exc: Exception,
+    attempt: _AttemptFailure,
 ) -> None:
-    """Append a :class:`DescriptorFailure` and emit the ERROR log line."""
+    """Append a :class:`DescriptorFailure` and emit the ERROR log line.
+
+    The log line carries the resolved spot and the submitted price
+    literal when either is available, so a resolve-to-place race is
+    distinguishable from a framework defect from the log alone
+    (PRD #320 US5).
+    """
+    exc = attempt.exc
+    stage = attempt.stage
     message_key: Optional[str] = None
     problem_detail = getattr(exc, "problem_detail", None)
     if problem_detail is not None:
@@ -632,10 +695,28 @@ def _record_failure(
         stage=stage,
         message_key=message_key,
         detail=str(exc),
+        resolved_spot=attempt.resolved_spot,
+        submitted_price=attempt.submitted_price,
     )
     session.failures.append(failure)
     key_or_exc = message_key or type(exc).__name__
-    _logger.error("%s: %s: %s: %s", descriptor_name, stage, key_or_exc, exc)
+    if attempt.resolved_spot is None and attempt.submitted_price is None:
+        _logger.error("%s: %s: %s: %s", descriptor_name, stage, key_or_exc, exc)
+        return
+    _logger.error(
+        "%s: %s: %s: %s | spot=%s price=%s",
+        descriptor_name,
+        stage,
+        key_or_exc,
+        exc,
+        _fmt_optional_decimal(attempt.resolved_spot),
+        _fmt_optional_decimal(attempt.submitted_price),
+    )
+
+
+def _fmt_optional_decimal(value: Optional[Decimal]) -> str:
+    """Render ``Decimal`` or ``-`` for the failure log line."""
+    return "-" if value is None else str(value)
 
 
 def _run_from_env(env: Optional[dict[str, str]] = None) -> int:

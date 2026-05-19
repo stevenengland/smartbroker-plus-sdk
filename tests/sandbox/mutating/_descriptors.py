@@ -37,6 +37,17 @@ def _trailing_stop_wire(intent: SpotOffset) -> tuple[Decimal, TrailingStopType]:
     ``abs`` selects the absolute mode and passes through verbatim.
     ``pct`` (a fraction such as ``Decimal("0.10")``) selects the
     percentage mode and is sent as a percentage number (``10.0``).
+
+    Note:
+        ``SpotOffset`` is double-purposed across the descriptor layer.
+        For LIMIT/STOP_LOSS/STOP_LIMIT/OCO it flows through
+        ``resolve_intent`` as a true price-relative-to-spot intent. Here
+        in TRAILING_STOP_LOSS it acts as a vendor wire-mode selector:
+        the leaf bypasses the resolver because the trailing distance is
+        direction-agnostic. Keep the special-case scoped to this
+        function — a future model that needs a percentage-distance
+        abstraction should add a distinct leaf rather than copy the
+        bypass.
     """
     if intent.abs is not None:
         return intent.abs, TrailingStopType.ABSOLUTE
@@ -195,6 +206,7 @@ class LimitDescriptor:
             units=self.units,
             limit=float(limit_price),
             validity_type=ValidityType(self.validity_type),
+            custody_country=self.asset.custody_country,
         )
 
 
@@ -268,6 +280,7 @@ class StopLossDescriptor:
             units=self.units,
             stop_limit=float(stop_limit_price),
             validity_type=ValidityType(self.validity_type),
+            custody_country=self.asset.custody_country,
         )
 
 
@@ -344,6 +357,7 @@ class StopLimitDescriptor:
             stop_limit=float(stop_limit_price),
             limit=float(limit_price),
             validity_type=ValidityType(self.validity_type),
+            custody_country=self.asset.custody_country,
         )
 
 
@@ -424,6 +438,7 @@ class OcoDescriptor:
             limit=float(limit_price),
             stop_limit=float(stop_limit_price),
             validity_type=ValidityType(self.validity_type),
+            custody_country=self.asset.custody_country,
         )
 
 
@@ -550,4 +565,5 @@ class TrailingStopDescriptor:
             trailing_stop_type=trailing_type,
             stop_limit=float(stop_limit_price),
             validity_type=ValidityType(self.validity_type),
+            custody_country=self.asset.custody_country,
         )

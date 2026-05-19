@@ -44,6 +44,7 @@ MERCEDES_BENZ_EDG = _AssetRef(
     isin="DE0007100000",
     exchange="EDG",
     asset_class="EQUITY",
+    custody_country="DE",
 )
 
 

@@ -83,7 +83,14 @@ class TestDescriptorFailureModel:
         failure_cls = capture_responses.DescriptorFailure
         assert is_dataclass(failure_cls)
         field_names = {field.name for field in fields(failure_cls)}
-        assert field_names == {"descriptor", "stage", "message_key", "detail"}
+        assert field_names == {
+            "descriptor",
+            "stage",
+            "message_key",
+            "detail",
+            "resolved_spot",
+            "submitted_price",
+        }
 
         with pytest.raises(Exception):
             failure = failure_cls(
@@ -322,6 +329,8 @@ class TestDriveModelRetry:
         assert failure.descriptor == "limit_buy_basic"
         assert failure.stage == "calculate"
         assert failure.message_key == "STOPLIMIT_LOW"
+        assert failure.resolved_spot == Decimal("100")
+        assert failure.submitted_price == Decimal("80")
 
 
 class TestFailureLogging:
@@ -368,6 +377,125 @@ class TestFailureLogging:
         assert "STOPLIMIT_LOW" in joined
         assert "market_buy_equity" in joined
         assert "calculate" in joined
+
+    def test_log_line_carries_resolved_spot_and_submitted_price(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        client = _client_stub()
+        descriptor = _limit_descriptor(name="limit_buy_basic")
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+
+        when(capture_responses).resolve_spot(
+            ANY,
+            isin=APPLE_EQUITY.isin,
+            exchange=APPLE_EQUITY.exchange,
+            units=Decimal("1"),
+            portfolio_id="P-MUT",
+            cache=session.spot_cache,
+        ).thenAnswer(
+            lambda *a, **kw: kw["cache"].setdefault(
+                (kw["isin"], kw["exchange"]),
+                Decimal("100"),
+            ),
+        )
+        when(client.orders).calculate(...).thenRaise(_stop_limit_low()).thenRaise(
+            _stop_limit_low(),
+        )
+
+        with caplog.at_level(logging.ERROR, logger="sandbox.capture"):
+            capture_responses._drive_model(
+                cast(SmartbrokerClient, client),
+                "P-MUT",
+                descriptor,
+                "limit",
+                registry,
+                session,
+            )
+
+        joined = " ".join(
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno == logging.ERROR
+        )
+        assert "spot=100" in joined
+        assert "price=80" in joined
+
+
+class TestModifyStageFailure:
+    """F8 — modification-properties failures must surface, not be swallowed."""
+
+    def teardown_method(self) -> None:
+        unstub()
+
+    def test_records_modify_failure_when_mod_props_raises(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        client = _client_stub()
+        descriptor = _market_descriptor(name="market_buy_equity")
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+
+        calculated = SimpleNamespace(order_data=mock())
+        when(client.orders).calculate(...).thenReturn(calculated)
+        when(client.orders).place(...).thenReturn(SimpleNamespace(id="o-1"))
+        when(client.order_modifications).get_modification_properties(...).thenRaise(
+            _stop_limit_low(),
+        )
+
+        with caplog.at_level(logging.ERROR, logger="sandbox.capture"):
+            capture_responses._drive_model(
+                cast(SmartbrokerClient, client),
+                "P-MUT",
+                descriptor,
+                "market",
+                registry,
+                session,
+            )
+
+        assert len(session.failures) == 1
+        failure = session.failures[0]
+        assert failure.descriptor == "market_buy_equity"
+        assert failure.stage == "modify"
+        assert failure.message_key == "STOPLIMIT_LOW"
+        joined = " ".join(
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno == logging.ERROR
+        )
+        assert "market_buy_equity" in joined
+        assert "modify" in joined
+
+    def test_skips_modify_failure_for_immutable_quote_model(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        client = _client_stub()
+        descriptor = _market_descriptor(name="quote_basic")
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+
+        calculated = SimpleNamespace(order_data=mock())
+        when(client.orders).calculate(...).thenReturn(calculated)
+        when(client.orders).place(...).thenReturn(SimpleNamespace(id="o-1"))
+        when(client.order_modifications).get_modification_properties(...).thenRaise(
+            _stop_limit_low(),
+        )
+
+        with caplog.at_level(logging.DEBUG, logger="sandbox.capture"):
+            capture_responses._drive_model(
+                cast(SmartbrokerClient, client),
+                "P-MUT",
+                descriptor,
+                "quote",
+                registry,
+                session,
+            )
+
+        assert session.failures == []
+        error_records = [
+            record for record in caplog.records if record.levelno == logging.ERROR
+        ]
+        assert error_records == []
 
 
 class TestRunContinuesAfterFailure:

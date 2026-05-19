@@ -12,6 +12,7 @@ from tests.sandbox.mutating._assets import (
     APPLE_EQUITY,
     APPLE_EQUITY_GETTEX,
     BITCOIN_CRYPTO,
+    MERCEDES_BENZ_EDG,
 )
 from tests.sandbox.mutating._descriptors import (
     LimitDescriptor,
@@ -290,6 +291,84 @@ def test_trailing_stop_descriptor_requires_spot_resolver() -> None:
     )
     with pytest.raises(ValueError):
         desc.build_order_data(account_lookup=lambda _cls: None)
+
+
+def test_limit_descriptor_equity_sell_carries_custody_country() -> None:
+    desc = LimitDescriptor(
+        name="limit_sell_basic",
+        direction="SELL",
+        units=1.0,
+        asset=MERCEDES_BENZ_EDG,
+        limit=AboveSpot(pct=Decimal("0.20")),
+    )
+    payload = desc.build_order_data(
+        account_lookup=lambda _cls: None,
+        spot_resolver=lambda _i, _e, _u: Decimal("100"),
+    )
+    assert payload.custody_country == "DE"
+
+
+def test_stop_loss_descriptor_equity_sell_carries_custody_country() -> None:
+    desc = StopLossDescriptor(
+        name="stop_loss_basic",
+        direction="SELL",
+        units=1.0,
+        asset=MERCEDES_BENZ_EDG,
+        stop_limit=BelowSpot(pct=Decimal("0.20")),
+    )
+    payload = desc.build_order_data(
+        account_lookup=lambda _cls: None,
+        spot_resolver=lambda _i, _e, _u: Decimal("100"),
+    )
+    assert payload.custody_country == "DE"
+
+
+def test_stop_limit_descriptor_equity_sell_carries_custody_country() -> None:
+    desc = StopLimitDescriptor(
+        name="stop_limit_basic",
+        direction="SELL",
+        units=1.0,
+        asset=MERCEDES_BENZ_EDG,
+        stop_limit=BelowSpot(pct=Decimal("0.30")),
+        limit=BelowSpot(pct=Decimal("0.35")),
+    )
+    payload = desc.build_order_data(
+        account_lookup=lambda _cls: None,
+        spot_resolver=lambda _i, _e, _u: Decimal("100"),
+    )
+    assert payload.custody_country == "DE"
+
+
+def test_oco_descriptor_equity_sell_carries_custody_country() -> None:
+    desc = OcoDescriptor(
+        name="oco_basic",
+        direction="SELL",
+        units=1.0,
+        asset=MERCEDES_BENZ_EDG,
+        limit=AboveSpot(pct=Decimal("0.10")),
+        stop_limit=BelowSpot(pct=Decimal("0.30")),
+    )
+    payload = desc.build_order_data(
+        account_lookup=lambda _cls: None,
+        spot_resolver=lambda _i, _e, _u: Decimal("100"),
+    )
+    assert payload.custody_country == "DE"
+
+
+def test_trailing_stop_descriptor_equity_sell_carries_custody_country() -> None:
+    desc = TrailingStopDescriptor(
+        name="trailing_stop_loss_basic",
+        direction="SELL",
+        units=1.0,
+        asset=MERCEDES_BENZ_EDG,
+        trailing_stop=SpotOffset(abs=Decimal("10")),
+        stop_limit=BelowSpot(pct=Decimal("0.90")),
+    )
+    payload = desc.build_order_data(
+        account_lookup=lambda _cls: None,
+        spot_resolver=lambda _i, _e, _u: Decimal("100"),
+    )
+    assert payload.custody_country == "DE"
 
 
 def test_quote_descriptor_builds_realtime_request() -> None:
