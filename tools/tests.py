@@ -49,6 +49,7 @@ Examples::
 """
 
 import os
+import re
 import subprocess  # noqa: S404
 import sys
 
@@ -134,8 +135,13 @@ def _build_marker_args(argv: list[str], has_targets: bool = False) -> list[str]:
     return extra
 
 
+_LOG_REPLAY = re.compile(r"^ERROR {2,}[\w.]+:[\w./-]+:\d+\b")
+
+
 def _is_relevant_pytest_line(line: str) -> bool:
     if line.startswith("PASSED"):
+        return False
+    if _LOG_REPLAY.match(line):
         return False
     is_coverage = "coverage" in line.lower() and "CoverageWarning" not in line
     is_test_result = "passed" in line or "failed" in line

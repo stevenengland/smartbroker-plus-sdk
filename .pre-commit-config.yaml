@@ -41,3 +41,11 @@ repos:
         language: system
         types: [python]
         pass_filenames: false
+
+      - id: check_no_basic_config
+        name: check_no_basic_config
+        entry: |
+          python3 ./tools/checks.py check_no_basic_config
+        language: system
+        types: [python]
+        pass_filenames: false

@@ -748,5 +748,7 @@ def _run_from_env(env: Optional[dict[str, str]] = None) -> int:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    logging.basicConfig(  # basicconfig-allow: standalone script entrypoint
+        level=logging.INFO, format="%(message)s"
+    )
     sys.exit(_run_from_env())
