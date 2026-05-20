@@ -22,7 +22,7 @@ from smartbroker_plus_sdk._transport._retry import RetryPolicy
 logger = logging.getLogger(__name__)
 
 _LOG_REQUEST = "HTTP %s %s"
-_LOG_RESPONSE = "HTTP %s %s -> %d"
+_LOG_RESPONSE = "HTTP %s %s -> %d (%d ms)"
 _LOG_RETRY = "Retry %d/%d after %.1fs for %s %s (%s)"
 
 _RETRYABLE_EXCEPTIONS = (ServerError, httpx.ConnectError, httpx.TimeoutException)
@@ -208,10 +208,18 @@ class HttpTransport:
         built: dict[str, str] = dict(extra_headers or {})
         self._auth.apply(built)
         logger.debug(_LOG_REQUEST, method, path)
+        start = time.perf_counter()
         response = self._client.request(
             method, path, headers=built, json=json_body, params=query_params
         )
-        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
+        elapsed_ms = round((time.perf_counter() - start) * 1000)
+        logger.debug(
+            _LOG_RESPONSE,
+            method,
+            response.request.url.path,
+            response.status_code,
+            elapsed_ms,
+        )
         return response
 
     def _attempt(  # noqa: WPS211
@@ -454,10 +462,18 @@ class AsyncHttpTransport:
         built: dict[str, str] = dict(extra_headers or {})
         await self._auth.apply(built)
         logger.debug(_LOG_REQUEST, method, path)
+        start = time.perf_counter()
         response = await self._client.request(
             method, path, headers=built, json=json_body, params=query_params
         )
-        logger.debug(_LOG_RESPONSE, method, path, response.status_code)
+        elapsed_ms = round((time.perf_counter() - start) * 1000)
+        logger.debug(
+            _LOG_RESPONSE,
+            method,
+            response.request.url.path,
+            response.status_code,
+            elapsed_ms,
+        )
         return response
 
     async def _attempt(  # noqa: WPS211

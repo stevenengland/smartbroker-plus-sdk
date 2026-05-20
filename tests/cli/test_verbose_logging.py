@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 from collections.abc import Generator
 
 import httpx
@@ -29,6 +30,10 @@ from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
 
 _PARENT = "smartbroker_plus_sdk"
 _TRANSPORT_HTTP_TX = "smartbroker_plus_sdk._transport._http_transport"
+
+# Locked heartbeat format (PRD #299):
+# ``HTTP {METHOD} {path} -> {status} ({elapsed_ms} ms)``.
+_HEARTBEAT_RE = re.compile(r"^HTTP GET \S+ -> \d+ \(\d+ ms\)$", re.MULTILINE)
 
 
 @pytest.fixture(autouse=True)
@@ -89,8 +94,14 @@ class TestVerboseOneOnly:
         with contextlib.suppress(Exception):
             client.portfolios.get_portfolios()
         err = capsys.readouterr().err
-        # Concise lines from _http_transport are present.
-        assert "HTTP GET" in err
+        # Concise heartbeat line from _http_transport, locked format:
+        # exactly one line per request with integer-ms latency.
+        heartbeats = _HEARTBEAT_RE.findall(err)
+        assert len(heartbeats) == 1, err
+        match = re.search(r"HTTP GET (\S+) -> (\d+) \(\d+ ms\)", err)
+        assert match is not None
+        # Status pinned to the 200 the mock returns.
+        assert match.group(2) == "200"
         # Wire-dump arrows are NOT present at -v.
         assert "--> GET" not in err
         assert "<-- " not in err
@@ -281,3 +292,28 @@ class TestEmptyBodyOmission:
         # the "<-- 204" line.
         response_section = err.split("<-- 204", 1)[1]
         assert "    body:" not in response_section
+
+
+# ── AC1: heartbeat emitted on HTTP-status failure ────────────────────────
+
+
+class TestHeartbeatOnFailure:
+    def test_heartbeat_emitted_for_4xx_response(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        configure_cli_logging(1)
+
+        def respond(_request: httpx.Request) -> httpx.Response:
+            return httpx.Response(404, json={"detail": "not found"})
+
+        client = _client_with_mock(httpx.MockTransport(respond))
+        _seed_token(client)
+        with contextlib.suppress(Exception):
+            client.portfolios.get_portfolios()
+        err = capsys.readouterr().err
+        # Exactly one heartbeat line, with the 4xx status pinned.
+        heartbeats = _HEARTBEAT_RE.findall(err)
+        assert len(heartbeats) == 1, err
+        match = re.search(r"HTTP GET \S+ -> (\d+) \(\d+ ms\)", err)
+        assert match is not None
+        assert match.group(1) == "404"
