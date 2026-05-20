@@ -25,14 +25,7 @@ from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-
-
-def _entry_json() -> dict[str, object]:
-    return {"coperitusNaming": "NAD", "arivaNaming": "NASDAQ", "name": "NASDAQ (US)"}
-
-
-def _list_json() -> dict[str, object]:
-    return {"exchangeMappingEntries": [_entry_json()]}
+from tests._exchange_mapping_fixtures import list_json
 
 
 def _make_response(json_body: object) -> httpx.Response:
@@ -53,7 +46,7 @@ class _SyncAdapter:
     def __init__(self, response: httpx.Response | None = None) -> None:
         self.raw = mock(httpx.Client)
         when(self.raw).request(...).thenReturn(
-            _make_response(_list_json()) if response is None else response
+            _make_response(list_json()) if response is None else response
         )
         self.resource = ExchangeMappingResource(
             http=HttpTransport(client=self.raw, auth=BearerOnlyPolicy("tok"))
@@ -67,7 +60,7 @@ class _AsyncAdapter:
     def __init__(self, response: httpx.Response | None = None) -> None:
         self.raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(self.raw).request(...).thenReturn(
-            _make_response(_list_json()) if response is None else response
+            _make_response(list_json()) if response is None else response
         )
         self.resource = AsyncExchangeMappingResource(
             http=AsyncHttpTransport(client=self.raw, auth=AsyncBearerOnlyPolicy("tok"))

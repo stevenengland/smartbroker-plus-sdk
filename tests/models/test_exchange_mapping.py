@@ -4,23 +4,12 @@ from smartbroker_plus_sdk._models._exchange_mapping import (
     ExchangeMapping,
     ExchangeMappingList,
 )
-
-
-def _entry_json() -> dict[str, object]:
-    return {
-        "coperitusNaming": "NAD",
-        "arivaNaming": "NASDAQ",
-        "name": "NASDAQ (US)",
-    }
-
-
-def _list_json() -> dict[str, object]:
-    return {"exchangeMappingEntries": [_entry_json()]}
+from tests._exchange_mapping_fixtures import entry_json, list_json
 
 
 class TestExchangeMapping:
     def test_parses_camel_case_fields(self) -> None:
-        entry = ExchangeMapping.model_validate(_entry_json())
+        entry = ExchangeMapping.model_validate(entry_json())
 
         assert entry.coperitus_naming == "NAD"
         assert entry.ariva_naming == "NASDAQ"
@@ -40,7 +29,7 @@ class TestExchangeMapping:
 
 class TestExchangeMappingList:
     def test_parses_entries_from_wire_key(self) -> None:
-        result = ExchangeMappingList.model_validate(_list_json())
+        result = ExchangeMappingList.model_validate(list_json())
 
         assert len(result.entries) == 1
         assert isinstance(result.entries[0], ExchangeMapping)
@@ -48,7 +37,7 @@ class TestExchangeMappingList:
 
     def test_entries_alias_from_exchange_mapping_entries(self) -> None:
         result = ExchangeMappingList.model_validate(
-            {"exchangeMappingEntries": [_entry_json(), _entry_json()]}
+            list_json(entry_json(), entry_json())
         )
 
         assert len(result.entries) == 2
