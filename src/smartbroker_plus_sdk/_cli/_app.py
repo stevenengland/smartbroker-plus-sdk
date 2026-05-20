@@ -1,11 +1,10 @@
 """Root CLI application — wires together all command groups."""
 
-import sys
-
 import click
 import typer
 
 from smartbroker_plus_sdk._cli._account_transactions_cmd import account_transactions_app
+from smartbroker_plus_sdk._cli._exchange_mapping_cmd import exchange_mapping_app
 from smartbroker_plus_sdk._cli._auth_cmd import auth_app
 from smartbroker_plus_sdk._cli._auth_refresh_cmd import refresh as auth_refresh
 from smartbroker_plus_sdk._cli._auth_two_factor_cmd import two_fa_app
@@ -28,7 +27,7 @@ auth_app.command()(auth_refresh)
 
 
 def _is_tty() -> bool:
-    return sys.stdout.isatty()
+    return click.get_text_stream("stdout").isatty()
 
 
 def _validate_environment_option(
@@ -58,6 +57,7 @@ app = typer.Typer(
 
 app.add_typer(account_transactions_app, name="account-transactions")
 app.add_typer(auth_app, name="auth")
+app.add_typer(exchange_mapping_app, name="exchange-mapping")
 app.add_typer(orders_app, name="orders")
 app.add_typer(portfolios_app, name="portfolios")
 app.add_typer(positions_app, name="positions")
