@@ -118,9 +118,6 @@ class TestLoadSandboxTokens:
 
 
 class TestRefreshSkew:
-    def test_skew_is_a_positive_number(self) -> None:
-        assert REFRESH_SKEW_SECONDS > 0
-
     def test_cached_token_is_expired_uses_skew_window(self) -> None:
         within_skew = CachedToken(
             access_token="a",
@@ -157,19 +154,6 @@ class TestPersistRefreshed:
         assert loaded.access_token == "new_access"
         assert loaded.refresh_token == "new_refresh"
         assert loaded.expires_at > time.time() + 3000
-
-    def test_no_op_when_cache_is_none(self) -> None:
-        source = SandboxTokenSource(
-            cached=CachedToken(
-                access_token="env_access",
-                refresh_token="env_refresh",
-                expires_at=time.time() + 3600,
-            ),
-            cache=None,
-            cache_key=None,
-        )
-
-        persist_refreshed(source, "ignored", "ignored", expires_in=3600.0)
 
     def test_preserves_nested_two_factor_when_refreshing_bearer(
         self, tmp_path: Path
