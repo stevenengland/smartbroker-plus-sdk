@@ -86,7 +86,7 @@ class TestVerboseOneOnly:
     ) -> None:
         configure_cli_logging(1)
 
-        def respond(_request: httpx.Request) -> httpx.Response:
+        def respond(_: httpx.Request) -> httpx.Response:
             return httpx.Response(200, json={"ok": True})
 
         client = _client_with_mock(httpx.MockTransport(respond))
@@ -118,7 +118,7 @@ class TestVerboseTwo:
     ) -> None:
         configure_cli_logging(2)
 
-        def respond(_request: httpx.Request) -> httpx.Response:
+        def respond(_: httpx.Request) -> httpx.Response:
             return httpx.Response(
                 200,
                 headers={"Content-Type": "application/json"},
@@ -151,7 +151,7 @@ class TestVerboseTwo:
         # Build a JSON body whose pretty-printed length exceeds 2000 chars.
         big_value = "x" * 3000
 
-        def respond(_request: httpx.Request) -> httpx.Response:
+        def respond(_: httpx.Request) -> httpx.Response:
             return httpx.Response(
                 200,
                 headers={"Content-Type": "application/json"},
@@ -175,7 +175,7 @@ class TestVerboseThree:
         configure_cli_logging(3)
         big_value = "x" * 3000
 
-        def respond(_request: httpx.Request) -> httpx.Response:
+        def respond(_: httpx.Request) -> httpx.Response:
             return httpx.Response(
                 200,
                 headers={"Content-Type": "application/json"},
@@ -205,7 +205,7 @@ class TestEnvVarOverride:
         configure_cli_logging(2)
         big_value = "x" * 3000
 
-        def respond(_request: httpx.Request) -> httpx.Response:
+        def respond(_: httpx.Request) -> httpx.Response:
             return httpx.Response(
                 200,
                 headers={"Content-Type": "application/json"},
@@ -231,7 +231,7 @@ class TestEnvVarOverride:
         # still takes precedence per the resolver.
         big_value = "y" * 3000
 
-        def respond(_request: httpx.Request) -> httpx.Response:
+        def respond(_: httpx.Request) -> httpx.Response:
             return httpx.Response(
                 200,
                 headers={"Content-Type": "application/json"},
@@ -254,7 +254,7 @@ class TestEnvVarOverride:
         configure_cli_logging(3)  # would normally unlimit
         big_value = "z" * 3000
 
-        def respond(_request: httpx.Request) -> httpx.Response:
+        def respond(_: httpx.Request) -> httpx.Response:
             return httpx.Response(
                 200,
                 headers={"Content-Type": "application/json"},
@@ -278,7 +278,7 @@ class TestEmptyBodyOmission:
     ) -> None:
         configure_cli_logging(2)
 
-        def respond(_request: httpx.Request) -> httpx.Response:
+        def respond(_: httpx.Request) -> httpx.Response:
             return httpx.Response(204)
 
         client = _client_with_mock(httpx.MockTransport(respond))
@@ -303,7 +303,7 @@ class TestHeartbeatOnFailure:
     ) -> None:
         configure_cli_logging(1)
 
-        def respond(_request: httpx.Request) -> httpx.Response:
+        def respond(_: httpx.Request) -> httpx.Response:
             return httpx.Response(404, json={"detail": "not found"})
 
         client = _client_with_mock(httpx.MockTransport(respond))

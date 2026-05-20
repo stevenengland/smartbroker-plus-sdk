@@ -27,7 +27,7 @@ _TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._http_transport"
 _HEARTBEAT_RE = re.compile(r"^HTTP GET /portfolios -> 200 \(\d+ ms\)$")
 
 
-def _ok(_request: httpx.Request) -> httpx.Response:
+def _ok(_: httpx.Request) -> httpx.Response:
     return httpx.Response(200, json={"ok": True})
 
 
