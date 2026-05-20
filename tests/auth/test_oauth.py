@@ -157,6 +157,24 @@ class TestOAuthExchangeAuthorizationCode:
         assert oauth.access_token is None
         assert oauth.refresh_token is None
 
+    def test_exchange_emits_info_on_success(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        when(raw_client).post(...).thenReturn(httpx.Response(200, json=token_json()))
+
+        oauth = make_oauth_client(raw_client)
+        with caplog.at_level(logging.INFO):
+            oauth.exchange_authorization_code(
+                code="auth_code",
+                redirect_uri="https://redirect.example.com",
+                code_verifier="verifier123",
+            )
+
+        info_records = [r for r in caplog.records if r.levelno == logging.INFO]
+        assert len(info_records) == 1
+        assert info_records[0].getMessage() == "OAuth code exchanged, session active"
+
 
 # ── Sync: Error edge cases ──
 
@@ -278,6 +296,22 @@ class TestOAuthRefreshToken:
 
         with pytest.raises(RefreshTokenExpiredError, match="invalid_grant"):
             oauth.refresh_access_token()
+
+    def test_refresh_emits_info_on_success(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw_client)
+        when(raw_client).post(...).thenReturn(httpx.Response(200, json=token_json()))
+
+        with caplog.at_level(logging.INFO):
+            oauth.refresh_access_token()
+
+        info_records = [r for r in caplog.records if r.levelno == logging.INFO]
+        assert len(info_records) == 1
+        assert (
+            info_records[0].getMessage() == "access token refreshed (expires in 300s)"
+        )
 
     @pytest.mark.asyncio()
     async def test_async_refresh_raises_refresh_token_expired_on_invalid_grant(
@@ -444,6 +478,20 @@ class TestOAuthLogout:
             },
         )
 
+    def test_logout_emits_info_on_success(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw_client)
+        when(raw_client).post(...).thenReturn(httpx.Response(204))
+
+        with caplog.at_level(logging.INFO):
+            oauth.logout()
+
+        info_records = [r for r in caplog.records if r.levelno == logging.INFO]
+        assert len(info_records) == 1
+        assert info_records[0].getMessage() == "session terminated"
+
 
 # ── Async: Exchange ──
 
@@ -500,6 +548,24 @@ class TestAsyncOAuthExchange:
 
         with pytest.raises(AuthenticationError, match="invalid_grant"):
             await oauth.exchange_authorization_code("bad", "u", "v")
+
+    @pytest.mark.asyncio()
+    async def test_exchange_emits_info_on_success(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = mock_async_client(httpx.Response(200, json=token_json()))
+        oauth = make_async_oauth_client(raw_client)
+
+        with caplog.at_level(logging.INFO):
+            await oauth.exchange_authorization_code(
+                code="auth_code",
+                redirect_uri="https://redirect.example.com",
+                code_verifier="verifier123",
+            )
+
+        info_records = [r for r in caplog.records if r.levelno == logging.INFO]
+        assert len(info_records) == 1
+        assert info_records[0].getMessage() == "OAuth code exchanged, session active"
 
 
 # ── Async: Refresh ──
@@ -560,6 +626,23 @@ class TestAsyncOAuthRefresh:
                 await oauth.refresh_access_token()
 
         assert "Refresh attempted without refresh token" in caplog.text
+
+    @pytest.mark.asyncio()
+    async def test_refresh_emits_info_on_success(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw_client)
+        when(raw_client).post(...).thenReturn(httpx.Response(200, json=token_json()))
+
+        with caplog.at_level(logging.INFO):
+            await oauth.refresh_access_token()
+
+        info_records = [r for r in caplog.records if r.levelno == logging.INFO]
+        assert len(info_records) == 1
+        assert (
+            info_records[0].getMessage() == "access token refreshed (expires in 300s)"
+        )
 
 
 # ── Async: Logout ──
@@ -638,6 +721,21 @@ class TestAsyncOAuthLogout:
                 "refresh_token": "new_refresh",
             },
         )
+
+    @pytest.mark.asyncio()
+    async def test_logout_emits_info_on_success(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw_client)
+        when(raw_client).post(...).thenReturn(httpx.Response(204))
+
+        with caplog.at_level(logging.INFO):
+            await oauth.logout()
+
+        info_records = [r for r in caplog.records if r.levelno == logging.INFO]
+        assert len(info_records) == 1
+        assert info_records[0].getMessage() == "session terminated"
 
 
 # ── Async: Auto-refresh ──
