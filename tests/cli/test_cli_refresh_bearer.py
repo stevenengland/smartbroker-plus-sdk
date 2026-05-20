@@ -1,7 +1,8 @@
 """Tests for the shared bearer-refresh helper."""
 
+import logging
 import time
-from typing import Optional
+from typing import Optional, cast
 
 import pytest
 from mockito import mock, verify, when
@@ -95,3 +96,69 @@ class TestRefreshBearer:
 
         with pytest.raises(RefreshTokenExpiredError):
             refresh_bearer(_ctx(), _account(), cached, cache)
+
+    def test_context_client_secret_takes_precedence_over_cache(self) -> None:
+        cached = CachedToken(
+            access_token="old-access",
+            refresh_token="old-refresh",
+            expires_at=time.time() - 3600,
+            client_secret=None,
+            two_factor=None,
+        )
+        ctx = CliContext(client_secret="ctx-secret")
+        client = mock(SmartbrokerClient)
+        when(client).set_credentials(...).thenReturn(None)
+        when(client).refresh_access_token().thenReturn(_token_response())
+        seen: dict[str, object] = {}
+
+        def _capture(
+            refresh_ctx: CliContext, _acct: ResolvedAccount
+        ) -> SmartbrokerClient:
+            seen["client_secret"] = refresh_ctx.client_secret
+            return cast(SmartbrokerClient, client)
+
+        when(refresh_mod).make_client_no_auth(...).thenAnswer(_capture)
+        cache = mock()
+        when(cache).save(...).thenReturn(None)
+
+        refresh_bearer(ctx, _account(), cached, cache)
+
+        assert seen["client_secret"] == "ctx-secret"
+
+    def test_cache_client_secret_used_when_context_has_none(self) -> None:
+        cached = _expired_cached()
+        ctx = CliContext()
+        client = mock(SmartbrokerClient)
+        when(client).set_credentials(...).thenReturn(None)
+        when(client).refresh_access_token().thenReturn(_token_response())
+        seen: dict[str, object] = {}
+
+        def _capture(
+            refresh_ctx: CliContext, _acct: ResolvedAccount
+        ) -> SmartbrokerClient:
+            seen["client_secret"] = refresh_ctx.client_secret
+            return cast(SmartbrokerClient, client)
+
+        when(refresh_mod).make_client_no_auth(...).thenAnswer(_capture)
+        cache = mock()
+        when(cache).save(...).thenReturn(None)
+
+        refresh_bearer(ctx, _account(), cached, cache)
+
+        assert seen["client_secret"] == "cli-secret"
+
+    def test_emits_debug_log_on_success(self, caplog: pytest.LogCaptureFixture) -> None:
+        cached = _expired_cached()
+        client = mock(SmartbrokerClient)
+        when(client).set_credentials(...).thenReturn(None)
+        when(client).refresh_access_token().thenReturn(_token_response())
+        when(refresh_mod).make_client_no_auth(...).thenReturn(client)
+        cache = mock()
+        when(cache).save(...).thenReturn(None)
+
+        with caplog.at_level(
+            logging.DEBUG, logger="smartbroker_plus_sdk._cli._refresh_bearer"
+        ):
+            refresh_bearer(_ctx(), _account(), cached, cache)
+
+        assert any("refreshed bearer" in record.message for record in caplog.records)

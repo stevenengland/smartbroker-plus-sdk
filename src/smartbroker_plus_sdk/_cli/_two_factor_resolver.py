@@ -25,6 +25,15 @@ def resolve_two_factor_source(
 ) -> Callable[[str], str]:
     """Return a callable that supplies a 2FA token ID to the HTTP transport.
 
+    Ordering contract: a 2FA-gated command MUST call this resolver
+    before ``make_client``. When the cached bearer is expired this
+    resolver refreshes it in place and writes the renewed token to the
+    cache; ``make_client`` then re-reads that cache entry to seed the
+    client. A caller that builds the client first would seed the stale
+    bearer — and, because the refresh rotates the refresh token, the
+    client's own auto-refresh would later fire with an already-consumed
+    refresh token and raise a spurious ``RefreshTokenExpiredError``.
+
     Args:
         cli_ctx: The CLI context.
         override: Explicit token ID from ``--2fa-token``; skips cache lookup

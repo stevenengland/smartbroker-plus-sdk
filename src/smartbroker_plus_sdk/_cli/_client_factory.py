@@ -165,6 +165,42 @@ def make_client_no_auth(ctx: CliContext, account: ResolvedAccount) -> Smartbroke
     )
 
 
+def rebuild_cached_token(
+    previous: Optional[CachedToken],
+    *,
+    access_token: str,
+    refresh_token: str,
+    expires_at: float,
+    client_secret: Optional[str],
+) -> CachedToken:
+    """Assemble a CachedToken for a freshly-refreshed bearer.
+
+    The renewed bearer fields and ``client_secret`` come from the
+    caller; the nested ``two_factor`` snapshot is carried over from
+    ``previous`` when present. Both refresh-and-persist paths
+    (``refresh_bearer`` and ``persist_tokens``) funnel through here so
+    they cannot drift if ``CachedToken`` gains a nested field.
+
+    Args:
+        previous: The cache entry being replaced, or ``None`` when no
+            prior entry exists. Only its ``two_factor`` field is reused.
+        access_token: The renewed access token.
+        refresh_token: The renewed refresh token.
+        expires_at: Wall-clock expiry of the renewed access token.
+        client_secret: The OAuth client secret to persist, or ``None``.
+
+    Returns:
+        A new ``CachedToken`` ready to be saved.
+    """
+    return CachedToken(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        expires_at=expires_at,
+        client_secret=client_secret,
+        two_factor=None if previous is None else previous.two_factor,
+    )
+
+
 def persist_tokens(
     client: SmartbrokerClient,
     ctx: CliContext,
@@ -188,12 +224,11 @@ def persist_tokens(
     remaining_secs = (expires_at or 0) - time.monotonic()
     wall_clock_expires = time.time() + max(remaining_secs, 0)
     existing = cache.load(key)
-    nested_two_factor = existing.two_factor if existing else None
-    token = CachedToken(
+    token = rebuild_cached_token(
+        existing,
         access_token=access_token,
         refresh_token=refresh_token,
         expires_at=wall_clock_expires,
         client_secret=client._oauth._client_secret or None,
-        two_factor=nested_two_factor,
     )
     cache.save(key, token)
