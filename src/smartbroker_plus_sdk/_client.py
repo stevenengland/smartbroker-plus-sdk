@@ -55,6 +55,10 @@ from smartbroker_plus_sdk._resources._marketstate import (
 )
 from smartbroker_plus_sdk._resources._health import AsyncHealth, Health
 from smartbroker_plus_sdk._resources._profile import AsyncProfile, Profile
+from smartbroker_plus_sdk._resources._exchange_mapping import (
+    AsyncExchangeMappingResource,
+    ExchangeMappingResource,
+)
 from smartbroker_plus_sdk._resources._transactions import (
     AsyncTransactionsResource,
     TransactionsResource,
@@ -76,6 +80,7 @@ class _SyncClientResourcesMixin:  # noqa: WPS214
     _marketstate: Marketstate
     _profile: Profile
     _health: Health
+    _exchange_mapping: ExchangeMappingResource
     _transactions: TransactionsResource
     _two_factor: TwoFactorClient
 
@@ -128,6 +133,11 @@ class _SyncClientResourcesMixin:  # noqa: WPS214
     def health(self) -> Health:
         """Access the Health resource."""
         return self._health
+
+    @property
+    def exchange_mapping(self) -> ExchangeMappingResource:
+        """Access the Exchange Mapping resource."""
+        return self._exchange_mapping
 
     @property
     def transactions(self) -> TransactionsResource:
@@ -220,6 +230,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         self._marketstate = Marketstate(self._http)
         self._profile = Profile(self._http)
         self._health = Health(self._http)
+        self._exchange_mapping = ExchangeMappingResource(http=self._bearer)
         self._transactions = TransactionsResource(http=self._bearer)
 
     def exchange_authorization_code(
@@ -323,6 +334,7 @@ class _AsyncClientResourcesMixin:  # noqa: WPS214
     _marketstate: AsyncMarketstate
     _profile: AsyncProfile
     _health: AsyncHealth
+    _exchange_mapping: AsyncExchangeMappingResource
     _transactions: AsyncTransactionsResource
     _two_factor: AsyncTwoFactorClient
 
@@ -375,6 +387,11 @@ class _AsyncClientResourcesMixin:  # noqa: WPS214
     def health(self) -> AsyncHealth:
         """Access the Health resource."""
         return self._health
+
+    @property
+    def exchange_mapping(self) -> AsyncExchangeMappingResource:
+        """Access the Exchange Mapping resource."""
+        return self._exchange_mapping
 
     @property
     def transactions(self) -> AsyncTransactionsResource:
@@ -466,6 +483,7 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         self._marketstate = AsyncMarketstate(self._http)
         self._profile = AsyncProfile(self._http)
         self._health = AsyncHealth(self._http)
+        self._exchange_mapping = AsyncExchangeMappingResource(http=self._bearer)
         self._transactions = AsyncTransactionsResource(http=self._bearer)
 
     async def exchange_authorization_code(

@@ -4,6 +4,8 @@ Re-exports models, enums and filters related to orders, modifications and positi
 Resource classes remain internal; SmartbrokerClient stays the single entry-point client.
 """
 
+from .._models._exchange_mapping import ExchangeMapping as ExchangeMapping
+from .._models._exchange_mapping import ExchangeMappingList as ExchangeMappingList
 from .._models._common import ModificationRequestStatus as ModificationRequestStatus
 from .._models._common import OrderDirection as OrderDirection
 from .._models._common import OrderDirectionFilter as OrderDirectionFilter
@@ -88,4 +90,6 @@ __all__ = [
     "ModificationRequest",
     "Position",
     "Positions",
+    "ExchangeMapping",
+    "ExchangeMappingList",
 ]

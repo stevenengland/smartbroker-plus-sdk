@@ -103,6 +103,9 @@ EXPECTED_SYMBOLS = frozenset(
         # Models — positions
         "Position",
         "Positions",
+        # Models — exchange mapping
+        "ExchangeMapping",
+        "ExchangeMappingList",
         # Models — tradeability
         "AssetDetails",
         "Exchange",

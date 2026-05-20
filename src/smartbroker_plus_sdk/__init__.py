@@ -66,6 +66,8 @@ from ._models._common import SortDirection as SortDirection
 from ._models._common import TrailingStopType as TrailingStopType
 from ._models._common import TransactionType as TransactionType
 from ._models._common import ValidityType as ValidityType
+from ._models._exchange_mapping import ExchangeMapping as ExchangeMapping
+from ._models._exchange_mapping import ExchangeMappingList as ExchangeMappingList
 from ._models._cost_report import CostReport as CostReport
 from ._models._cost_report import CostReportOrderData as CostReportOrderData
 from ._models._cost_report import CostReportPosition as CostReportPosition
@@ -234,6 +236,9 @@ __all__ = [
     "OrderListFilters",
     "PositionListFilters",
     "AccountTransactionListFilters",
+    # Models — exchange mapping
+    "ExchangeMapping",
+    "ExchangeMappingList",
     # Models — cost report
     "CostReport",
     "CostReportOrderData",

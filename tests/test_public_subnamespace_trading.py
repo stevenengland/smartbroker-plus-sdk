@@ -41,6 +41,8 @@ EXPECTED_SYMBOLS = frozenset(
         "ModificationRequestStatus",
         "Position",
         "Positions",
+        "ExchangeMapping",
+        "ExchangeMappingList",
     }
 )
 
