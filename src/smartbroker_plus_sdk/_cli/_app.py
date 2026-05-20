@@ -1,13 +1,13 @@
 """Root CLI application — wires together all command groups."""
 
 import sys
-from typing import Optional
 
 import click
 import typer
 
 from smartbroker_plus_sdk._cli._account_transactions_cmd import account_transactions_app
 from smartbroker_plus_sdk._cli._auth_cmd import auth_app
+from smartbroker_plus_sdk._cli._auth_refresh_cmd import refresh as auth_refresh
 from smartbroker_plus_sdk._cli._auth_two_factor_cmd import two_fa_app
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._cost_report_cmd import cost_report_app
@@ -24,6 +24,7 @@ from smartbroker_plus_sdk._cli._tradeability_cmd import tradeability_app
 from smartbroker_plus_sdk._cli._transactions_cmd import transactions_app
 
 auth_app.add_typer(two_fa_app, name="2fa")
+auth_app.command()(auth_refresh)
 
 
 def _is_tty() -> bool:
@@ -78,7 +79,7 @@ def main(
         help="Output format.",
         envvar="SMARTBROKER_OUTPUT",
     ),
-    cache_dir: Optional[str] = typer.Option(
+    cache_dir: str | None = typer.Option(
         None,
         "--cache-dir",
         help="Token cache directory.",
