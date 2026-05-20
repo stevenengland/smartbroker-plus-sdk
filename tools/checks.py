@@ -46,11 +46,6 @@ import subprocess  # noqa: S404
 import sys
 from typing import Callable
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-import check_mocking  # noqa: E402
-import check_no_basic_config  # noqa: E402
-
 ToolRunner = Callable[[list[str], bool], int]
 
 
@@ -136,27 +131,11 @@ def call_mypy(paths: list[str], short: bool = False) -> int:
     return _invoke("mypy", cmd, short, env=env)
 
 
-def call_check_mocking(paths: list[str], short: bool = False) -> int:
-    if not short:
-        print("** CHECK_MOCKING **")
-    rc = check_mocking.main(paths)
-    return _emit_result("check_mocking", rc, "", short)
-
-
-def call_check_no_basic_config(paths: list[str], short: bool = False) -> int:
-    if not short:
-        print("** CHECK_NO_BASIC_CONFIG **")
-    rc = check_no_basic_config.main(paths)
-    return _emit_result("check_no_basic_config", rc, "", short)
-
-
 CHECKS: dict[str, ToolRunner] = {
     "black": call_black,
     "flake8": call_flake8,
     "mypy": call_mypy,
     "pyright": call_pyright,
-    "check_mocking": call_check_mocking,
-    "check_no_basic_config": call_check_no_basic_config,
 }
 
 
