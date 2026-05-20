@@ -4,6 +4,7 @@
 
 import asyncio
 import logging
+import re
 import time
 from typing import Any, cast
 
@@ -54,6 +55,30 @@ _ERROR_CASES = [
 
 def _no_delay_policy(max_retries: int) -> RetryPolicy:
     return RetryPolicy(max_retries=max_retries, base_delay=0, max_delay=0)
+
+
+_RETRY_LINE = re.compile(r"^retry \d+/\d+ after \d+ ms \(\w+\)$")
+
+
+def _retry_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+        and record.name == "smartbroker_plus_sdk._transport._http_transport"
+        and record.getMessage().startswith("retry ")
+        and not record.getMessage().startswith("retry exhausted")
+    ]
+
+
+def _exhausted_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING
+        and record.name == "smartbroker_plus_sdk._transport._http_transport"
+        and record.getMessage().startswith("retry exhausted")
+    ]
 
 
 def _make_sync_ok(data: dict[str, Any] | list[Any] | None = None) -> httpx.Response:
@@ -390,7 +415,8 @@ class TestRequestVoid:
         policy = _no_delay_policy(2)
         with caplog.at_level(logging.WARNING):
             _b2b_transport(raw, retry=policy).request_void("GET", _URL)
-        assert "Retry" in caplog.text
+        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
+        assert _retry_warnings(caplog)
 
     @pytest.mark.asyncio()
     async def test_async_void_retries_get_on_server_error(
@@ -404,7 +430,8 @@ class TestRequestVoid:
         policy = _no_delay_policy(2)
         with caplog.at_level(logging.WARNING):
             await _async_b2b_transport(raw, retry=policy).request_void("GET", _URL)
-        assert "Retry" in caplog.text
+        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
+        assert _retry_warnings(caplog)
 
 
 # ── Error mapping ─────────────────────────────────────────────────────────────
@@ -454,7 +481,8 @@ class TestRetrySafeMethods:
                 "GET", _URL, response_model=SampleModel
             )
         assert result.name == "test"
-        assert "Retry" in caplog.text
+        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
+        assert _retry_warnings(caplog)
 
     def test_exhausts_retries_and_raises(
         self, caplog: pytest.LogCaptureFixture
@@ -467,7 +495,8 @@ class TestRetrySafeMethods:
                 _b2b_transport(raw, retry=policy).request(
                     "GET", _URL, response_model=SampleModel
                 )
-        assert "Retry" in caplog.text
+        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
+        assert _retry_warnings(caplog)
 
     def test_retry_only_for_safe_methods(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
@@ -502,7 +531,8 @@ class TestRetrySafeMethods:
                 "GET", _URL, response_model=SampleModel
             )
         assert result.name == "test"
-        assert "Retry" in caplog.text
+        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
+        assert _retry_warnings(caplog)
 
     @pytest.mark.asyncio()
     async def test_async_post_does_not_retry(self) -> None:
@@ -526,7 +556,8 @@ class TestRetrySafeMethods:
             )
         assert len(slept) == 1
         assert slept[0] == 1
-        assert "Retry" in caplog.text
+        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
+        assert _retry_warnings(caplog)
 
     def test_retry_exhausted_error_has_cause(
         self, caplog: pytest.LogCaptureFixture
@@ -540,7 +571,8 @@ class TestRetrySafeMethods:
                     "GET", _URL, response_model=SampleModel
                 )
         assert isinstance(exc_info.value.__cause__, ServerError)
-        assert "Retry" in caplog.text
+        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
+        assert _retry_warnings(caplog)
 
     @pytest.mark.asyncio()
     async def test_async_retry_exhausted_error_has_cause(
@@ -555,7 +587,8 @@ class TestRetrySafeMethods:
                     "GET", _URL, response_model=SampleModel
                 )
         assert isinstance(exc_info.value.__cause__, ServerError)
-        assert "Retry" in caplog.text
+        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
+        assert _retry_warnings(caplog)
 
     @pytest.mark.asyncio()
     async def test_async_retry_uses_backoff_delay(
@@ -579,4 +612,130 @@ class TestRetrySafeMethods:
             )
         assert len(slept) == 1
         assert slept[0] == 1
-        assert "Retry" in caplog.text
+        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
+        assert _retry_warnings(caplog)
+
+
+# ── Retry logging — locked WARNING format (issue #302) ─────────────────────────
+
+
+class TestRetryWarningLogging:
+    def test_each_retry_attempt_emits_one_locked_warning(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(
+            _make_error(500),
+            _make_error(500),
+            _make_sync_ok(),
+        )
+        policy = _no_delay_policy(3)
+        with caplog.at_level(logging.WARNING):
+            _b2b_transport(raw, retry=policy).request(
+                "GET", _URL, response_model=SampleModel
+            )
+        warnings = _retry_warnings(caplog)
+        assert len(warnings) == 2
+        assert warnings == [
+            "retry 1/3 after 0 ms (ServerError)",
+            "retry 2/3 after 0 ms (ServerError)",
+        ]
+
+    @pytest.mark.asyncio()
+    async def test_async_each_retry_attempt_emits_one_locked_warning(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(
+            _make_error(500),
+            _make_error(500),
+            _make_sync_ok(),
+        )
+        policy = _no_delay_policy(3)
+        with caplog.at_level(logging.WARNING):
+            await _async_b2b_transport(raw, retry=policy).request(
+                "GET", _URL, response_model=SampleModel
+            )
+        warnings = _retry_warnings(caplog)
+        assert len(warnings) == 2
+        assert warnings == [
+            "retry 1/3 after 0 ms (ServerError)",
+            "retry 2/3 after 0 ms (ServerError)",
+        ]
+
+    def test_retry_attempt_warning_uses_integer_milliseconds(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_error(500), _make_sync_ok())
+        policy = RetryPolicy(max_retries=2, base_delay=1.5, max_delay=60.0)
+        when(time).sleep(...).thenReturn(None)
+        with caplog.at_level(logging.WARNING):
+            _b2b_transport(raw, retry=policy).request(
+                "GET", _URL, response_model=SampleModel
+            )
+        assert _retry_warnings(caplog) == ["retry 1/2 after 1500 ms (ServerError)"]
+
+    def test_give_up_emits_one_retry_exhausted_warning(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_error(500))
+        policy = _no_delay_policy(2)
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(RetryExhaustedError):
+                _b2b_transport(raw, retry=policy).request(
+                    "GET", _URL, response_model=SampleModel
+                )
+        exhausted = _exhausted_warnings(caplog)
+        assert len(exhausted) == 1
+        assert exhausted[0].startswith("retry exhausted")
+        assert "GET" in exhausted[0]
+        assert _URL in exhausted[0]
+
+    @pytest.mark.asyncio()
+    async def test_async_give_up_emits_one_retry_exhausted_warning(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(_make_error(500))
+        policy = _no_delay_policy(2)
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(RetryExhaustedError):
+                await _async_b2b_transport(raw, retry=policy).request(
+                    "GET", _URL, response_model=SampleModel
+                )
+        exhausted = _exhausted_warnings(caplog)
+        assert len(exhausted) == 1
+        assert exhausted[0].startswith("retry exhausted")
+        assert "GET" in exhausted[0]
+        assert _URL in exhausted[0]
+
+    def test_retry_warnings_surface_at_default_root_level(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_error(500))
+        policy = _no_delay_policy(1)
+        with caplog.at_level(logging.WARNING, logger=""):
+            with pytest.raises(RetryExhaustedError):
+                _b2b_transport(raw, retry=policy).request(
+                    "GET", _URL, response_model=SampleModel
+                )
+        assert _retry_warnings(caplog)
+        assert _exhausted_warnings(caplog)
+
+    @pytest.mark.asyncio()
+    async def test_async_retry_warnings_surface_at_default_root_level(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(_make_error(500))
+        policy = _no_delay_policy(1)
+        with caplog.at_level(logging.WARNING, logger=""):
+            with pytest.raises(RetryExhaustedError):
+                await _async_b2b_transport(raw, retry=policy).request(
+                    "GET", _URL, response_model=SampleModel
+                )
+        assert _retry_warnings(caplog)
+        assert _exhausted_warnings(caplog)

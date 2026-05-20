@@ -23,7 +23,8 @@ logger = logging.getLogger(__name__)
 
 _LOG_REQUEST = "HTTP %s %s"
 _LOG_RESPONSE = "HTTP %s %s -> %d (%d ms)"
-_LOG_RETRY = "Retry %d/%d after %.1fs for %s %s (%s)"
+_LOG_RETRY = "retry %d/%d after %d ms (%s)"
+_LOG_RETRY_EXHAUSTED = "retry exhausted for %s %s after %d attempts"
 
 _RETRYABLE_EXCEPTIONS = (ServerError, httpx.ConnectError, httpx.TimeoutException)
 _SAFE_METHODS = frozenset(("GET", "HEAD", "OPTIONS"))
@@ -277,12 +278,16 @@ class HttpTransport:
                         _LOG_RETRY,
                         attempt + 1,
                         self._retry_policy.max_retries,
-                        delay,
-                        method,
-                        path,
+                        round(delay * 1000),
                         type(exc).__name__,
                     )
                     time.sleep(delay)
+        logger.warning(
+            _LOG_RETRY_EXHAUSTED,
+            method,
+            path,
+            self._retry_policy.max_retries + 1,
+        )
         raise RetryExhaustedError(
             f"All {self._retry_policy.max_retries} retries exhausted"
         ) from last_exc
@@ -535,12 +540,16 @@ class AsyncHttpTransport:
                         _LOG_RETRY,
                         attempt + 1,
                         self._retry_policy.max_retries,
-                        delay,
-                        method,
-                        path,
+                        round(delay * 1000),
                         type(exc).__name__,
                     )
                     await asyncio.sleep(delay)  # noqa: WPS476
+        logger.warning(
+            _LOG_RETRY_EXHAUSTED,
+            method,
+            path,
+            self._retry_policy.max_retries + 1,
+        )
         raise RetryExhaustedError(
             f"All {self._retry_policy.max_retries} retries exhausted"
         ) from last_exc
