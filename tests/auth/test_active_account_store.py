@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 import pytest
@@ -21,11 +22,14 @@ def test_load_missing_returns_none(tmp_path: Path) -> None:
     assert store.load() is None
 
 
-@pytest.mark.allow_logs
-def test_load_corrupt_returns_none(tmp_path: Path) -> None:
+def test_load_corrupt_returns_none(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
     store = ActiveAccountStore(tmp_path)
     (tmp_path / "active_account.json").write_text("not json!", encoding="utf-8")
-    assert store.load() is None
+    with caplog.at_level(logging.WARNING):
+        assert store.load() is None
+    assert "Corrupt active account file" in caplog.text
 
 
 def test_clear_idempotent(tmp_path: Path) -> None:

@@ -16,6 +16,26 @@ rarely-used escape hatch; review should push back on it.
 The guard does not replace ``caplog``, does not touch logger
 ``propagate`` flags, and does not interfere with ``caplog``'s own
 handler attachment.
+
+Assumptions a future change must not silently break:
+
+- **Serial execution within a worker.** The module-global ``_state``
+  singleton holds the current nodeid and ``at_level`` depth for one
+  test at a time. ``pytest-xdist`` is safe because its workers are
+  separate processes, but two tests must never run concurrently in
+  one process.
+- **No in-test threads emitting WARNING+ records.** ``current_nodeid``
+  and ``at_level_depth`` are plain (non-atomic) globals; a background
+  thread logging during a test would attribute records to the wrong
+  nodeid or misjudge the ``at_level`` scope.
+- **Record identity by ``id()``.** ``_GuardRecord.record_id`` stores
+  ``id(record)`` to match guard observations against ``caplog``'s
+  records. This is sound only while the ``LogRecord`` objects stay
+  alive — true within a single test's teardown, but a trap if the
+  comparison is ever deferred past that point.
+- **Session-long ``_state.records`` growth.** The list accumulates
+  every WARNING+ emission for the whole session and is never trimmed;
+  acceptable for current suite sizes but not free.
 """
 
 from __future__ import annotations

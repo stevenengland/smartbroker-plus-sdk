@@ -183,8 +183,7 @@ class TestAsyncInteractiveKnob:
     """interactive=False raises InteractiveApprovalRequired at async mint branch."""
 
     @pytest.mark.asyncio
-    @pytest.mark.allow_logs
-    async def test_raises_when_non_interactive_and_mint_required(self, unstub):
+    async def test_raises_when_non_interactive_and_mint_required(self, unstub, caplog):
         client = mock(AsyncTwoFactorClient)
         cache = mock(TokenCache)
         when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor=None))
@@ -195,14 +194,15 @@ class TestAsyncInteractiveKnob:
             cache_key=_CACHE_KEY,
             interactive=False,
         )
-        with pytest.raises(InteractiveApprovalRequired):
-            await source.get(_BEARER)
+        with caplog.at_level(logging.WARNING, logger=_MINT_LOGGER):
+            with pytest.raises(InteractiveApprovalRequired):
+                await source.get(_BEARER)
 
+        assert "interactive=False" in caplog.text
         verify(client, times=0).create_token(...)
 
     @pytest.mark.asyncio
-    @pytest.mark.allow_logs
-    async def test_raises_when_non_interactive_and_refresh_404(self, unstub):
+    async def test_raises_when_non_interactive_and_refresh_404(self, unstub, caplog):
         """interactive=False must raise when refresh-404 falls through to the mint branch."""
         client = mock(AsyncTwoFactorClient)
         cache = mock(TokenCache)
@@ -219,8 +219,11 @@ class TestAsyncInteractiveKnob:
             cache_key=_CACHE_KEY,
             interactive=False,
         )
-        with pytest.raises(InteractiveApprovalRequired):
-            await source.get(_BEARER)
+        with caplog.at_level(logging.WARNING, logger=_MINT_LOGGER):
+            with pytest.raises(InteractiveApprovalRequired):
+                await source.get(_BEARER)
+
+        assert "interactive=False" in caplog.text
 
         verify(client, times=0).create_token(...)
 

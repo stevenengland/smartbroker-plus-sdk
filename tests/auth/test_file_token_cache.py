@@ -1,6 +1,7 @@
 """Tests for FileTokenCache."""
 
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -58,17 +59,19 @@ class TestLoadEdgeCases:
         cache.save("other", _make_token())
         assert cache.load("nonexistent") is None
 
-    @pytest.mark.allow_logs
     def test_load_corrupt_json_returns_none(
         self,
         tmp_path: Path,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         (tmp_path / "tokens.json").write_text(
             "{{{invalid",
             encoding="utf-8",
         )
         cache = FileTokenCache(tmp_path)
-        assert cache.load("any") is None
+        with caplog.at_level(logging.WARNING):
+            assert cache.load("any") is None
+        assert "Corrupt token cache" in caplog.text
 
     def test_load_schema_version_mismatch_returns_none(
         self,

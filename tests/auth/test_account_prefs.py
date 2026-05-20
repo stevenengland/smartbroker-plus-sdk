@@ -1,5 +1,6 @@
 """Tests for AccountPreferences model and AccountPreferencesStore."""
 
+import logging
 import stat
 import sys
 from pathlib import Path
@@ -91,12 +92,15 @@ class TestAccountPreferencesStoreLoad:
         store = AccountPreferencesStore(tmp_path)
         assert store.load("no-such-key") is None
 
-    @pytest.mark.allow_logs
-    def test_returns_none_for_corrupt_json(self, tmp_path: Path) -> None:
+    def test_returns_none_for_corrupt_json(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         store = AccountPreferencesStore(tmp_path)
         prefs_file = tmp_path / "account_prefs.json"
         prefs_file.write_text("{{not valid json")
-        assert store.load("any-key") is None
+        with caplog.at_level(logging.WARNING):
+            assert store.load("any-key") is None
+        assert "Corrupt account_prefs" in caplog.text
 
     def test_returns_none_for_missing_entry_key(self, tmp_path: Path) -> None:
         store = AccountPreferencesStore(tmp_path)
@@ -106,8 +110,9 @@ class TestAccountPreferencesStoreLoad:
         store.save("key-a", prefs)
         assert store.load("key-b") is None
 
-    @pytest.mark.allow_logs
-    def test_returns_none_for_malformed_entry(self, tmp_path: Path) -> None:
+    def test_returns_none_for_malformed_entry(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         import json
 
         prefs_file = tmp_path / "account_prefs.json"
@@ -116,7 +121,9 @@ class TestAccountPreferencesStoreLoad:
             json.dumps({"some-key": {"schema_version": 99, "environment": "sand"}})
         )
         store = AccountPreferencesStore(tmp_path)
-        assert store.load("some-key") is None
+        with caplog.at_level(logging.WARNING):
+            assert store.load("some-key") is None
+        assert "Malformed account_prefs entry" in caplog.text
 
 
 class TestAccountPreferencesStoreSave:

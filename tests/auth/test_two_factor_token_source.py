@@ -203,8 +203,7 @@ class TestPreApprovedTokenId:
 class TestInteractiveKnob:
     """interactive=False raises InteractiveApprovalRequired at mint branch."""
 
-    @pytest.mark.allow_logs
-    def test_raises_when_non_interactive_and_mint_required(self, unstub):
+    def test_raises_when_non_interactive_and_mint_required(self, unstub, caplog):
         client = mock(TwoFactorClient)
         cache = mock(TokenCache)
         when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor=None))
@@ -215,13 +214,14 @@ class TestInteractiveKnob:
             cache_key=_CACHE_KEY,
             interactive=False,
         )
-        with pytest.raises(InteractiveApprovalRequired):
-            source.get(_BEARER)
+        with caplog.at_level(logging.WARNING, logger=_MINT_LOGGER):
+            with pytest.raises(InteractiveApprovalRequired):
+                source.get(_BEARER)
 
+        assert "interactive=False" in caplog.text
         verify(client, times=0).create_token(...)
 
-    @pytest.mark.allow_logs
-    def test_raises_when_non_interactive_and_refresh_404(self, unstub):
+    def test_raises_when_non_interactive_and_refresh_404(self, unstub, caplog):
         """interactive=False must raise when refresh-404 falls through to the mint branch."""
         client = mock(TwoFactorClient)
         cache = mock(TokenCache)
@@ -238,9 +238,11 @@ class TestInteractiveKnob:
             cache_key=_CACHE_KEY,
             interactive=False,
         )
-        with pytest.raises(InteractiveApprovalRequired):
-            source.get(_BEARER)
+        with caplog.at_level(logging.WARNING, logger=_MINT_LOGGER):
+            with pytest.raises(InteractiveApprovalRequired):
+                source.get(_BEARER)
 
+        assert "interactive=False" in caplog.text
         verify(client, times=0).create_token(...)
 
     def test_no_raise_when_non_interactive_and_cache_approved(self, unstub):
