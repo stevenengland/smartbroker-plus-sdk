@@ -24,6 +24,17 @@ def test_help_lists_global_options(runner: Any) -> None:
     assert "--non-interactive" in result.output
 
 
+def test_verbose_help_mentions_all_tiers_and_sbp_log(runner: Any) -> None:
+    """AC5: -v help enumerates all three tiers and mentions SBP_LOG."""
+    result = runner.invoke(app, ["--help"])
+    assert result.exit_code == 0
+    assert "-vvv" in result.output
+    assert "SBP_LOG" in result.output
+    assert "info" in result.output
+    assert "debug" in result.output
+    assert "trace" in result.output
+
+
 def test_no_args_shows_help(runner: Any) -> None:
     result = runner.invoke(app, [])
     assert "auth" in result.output

@@ -133,6 +133,12 @@ sbplus auth 2fa refresh          # PATCH the cached token, persist new expiry
 | Exit code 6 after `create` | Bearer also expired | `sbplus auth login` then `sbplus auth 2fa create` |
 | `No cached 2FA token. Run 'sbplus auth 2fa create' first.` | `refresh` called before `create` | `sbplus auth 2fa create` |
 
+## Logging
+
+See [docs/logging.md](logging.md) for logger names, the `SBP_LOG`
+environment variable, CLI-vs-library tier mapping, library-mode usage,
+redaction guarantees, and trace-tier guidance.
+
 ## CLI Output Columns
 
 See [docs/dev/wide-column-audit.md](dev/wide-column-audit.md) for the

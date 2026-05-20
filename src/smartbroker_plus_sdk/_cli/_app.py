@@ -90,7 +90,12 @@ def main(
         "-v",
         "--verbose",
         count=True,
-        help="Increase verbosity (-v, -vv).",
+        help=(
+            "Increase verbosity: -v info, -vv debug (full wire dump), "
+            "-vvv trace (unlimited bodies). "
+            "Env var SBP_LOG=info|debug|trace applies the same tiers "
+            "when no -v flag is given; -v count wins when both are set."
+        ),
     ),
     base_url: str = typer.Option(
         "",

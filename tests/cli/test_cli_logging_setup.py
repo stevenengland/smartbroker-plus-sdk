@@ -131,6 +131,57 @@ class TestIdempotent:
         assert _handler_count(parent) == 1
 
 
+class TestVerboseClamp:
+    """AC4: -vvvv+ clamps to tier 3 with no warning."""
+
+    def test_verbose_4_unlimits_bodies_like_3(self) -> None:
+        lf.set_default_body_limit(2000)
+        configure_cli_logging(4)
+        import os
+
+        os.environ.pop("SMARTBROKER_LOG_BODY_LIMIT", None)
+        assert lf.resolve_body_limit() is None
+
+    def test_verbose_100_unlimits_bodies_like_3(self) -> None:
+        lf.set_default_body_limit(2000)
+        configure_cli_logging(100)
+        import os
+
+        os.environ.pop("SMARTBROKER_LOG_BODY_LIMIT", None)
+        assert lf.resolve_body_limit() is None
+
+    def test_verbose_4_sets_parent_debug(self) -> None:
+        configure_cli_logging(4)
+        assert logging.getLogger(_PARENT_LOGGER).level == logging.DEBUG
+
+
+class TestCliEnvPrecedence:
+    """AC2: CLI -v count wins over SBP_LOG when both set."""
+
+    def test_cli_vv_wins_over_sbp_log_info(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SBP_LOG", "info")
+        configure_cli_logging(2)
+        assert logging.getLogger(_PARENT_LOGGER).level == logging.DEBUG
+
+    def test_sbp_log_used_when_verbose_zero(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SBP_LOG", "debug")
+        configure_cli_logging(0)
+        assert logging.getLogger(_PARENT_LOGGER).level == logging.DEBUG
+
+    def test_cli_v1_wins_over_sbp_log_trace(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        lf.set_default_body_limit(2000)
+        monkeypatch.setenv("SBP_LOG", "trace")
+        monkeypatch.delenv("SMARTBROKER_LOG_BODY_LIMIT", raising=False)
+        configure_cli_logging(1)
+        assert lf.resolve_body_limit() == 2000
+
+
 class TestLibraryConsumerParity:
     def test_setting_parent_logger_debug_directly_works_without_cli(
         self, caplog: pytest.LogCaptureFixture
