@@ -11,6 +11,7 @@ from smartbroker_plus_sdk._cli._account_resolver import (
 )
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
+from smartbroker_plus_sdk._cli._refresh_bearer import refresh_bearer
 from smartbroker_plus_sdk._models._auth import TokenStatus
 
 TWO_FACTOR_MISSING_POINTER = (
@@ -35,6 +36,9 @@ def resolve_two_factor_source(
     Raises:
         NotConfiguredError: When no override is given and no APPROVED 2FA token
             is found in the cache. Renders the fixed pointer message.
+        RefreshTokenExpiredError: When the cached bearer is expired and the
+            OAuth server rejects the refresh token during the in-place
+            bearer refresh.
     """
     if override is not None:
         return lambda _: override
@@ -49,12 +53,15 @@ def resolve_two_factor_source(
     key = cache_key_for(account)
     cached: Optional[CachedToken] = cache.load(key)
 
-    if cached is None or cached.is_expired():
+    if cached is None:
         raise NotConfiguredError(TWO_FACTOR_MISSING_POINTER)
 
     two_factor = cached.two_factor
     if two_factor is None or two_factor.status != TokenStatus.APPROVED.value:
         raise NotConfiguredError(TWO_FACTOR_MISSING_POINTER)
+
+    if cached.is_expired():
+        refresh_bearer(cli_ctx, account, cached, cache)
 
     token_id = two_factor.id
     return lambda _: token_id

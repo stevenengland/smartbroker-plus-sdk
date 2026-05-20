@@ -4,7 +4,7 @@ import time
 from dataclasses import dataclass
 
 import pytest
-from mockito import mock, when
+from mockito import mock, verify, when
 
 import smartbroker_plus_sdk._cli._two_factor_resolver as resolver_mod
 from smartbroker_plus_sdk._auth._token_cache._cached_token import (
@@ -17,6 +17,7 @@ from smartbroker_plus_sdk._cli._two_factor_resolver import (
     TWO_FACTOR_MISSING_POINTER,
     resolve_two_factor_source,
 )
+from smartbroker_plus_sdk.exceptions import RefreshTokenExpiredError
 
 
 @dataclass
@@ -153,7 +154,9 @@ class TestResolveFromCache:
 
         assert str(exc_info.value) == TWO_FACTOR_MISSING_POINTER
 
-    def test_expired_bearer_with_approved_2fa_raises_pointer(self) -> None:
+    def test_expired_bearer_with_approved_2fa_refreshes_then_returns_id(
+        self,
+    ) -> None:
         active = _FakeActive()
         mock_store = mock()
         when(mock_store).load().thenReturn(active)
@@ -173,8 +176,36 @@ class TestResolveFromCache:
         mock_cache = mock()
         when(mock_cache).load(...).thenReturn(expired_bearer)
         when(resolver_mod).build_file_cache(...).thenReturn(mock_cache)
+        when(resolver_mod).refresh_bearer(...).thenReturn(expired_bearer)
 
-        with pytest.raises(NotConfiguredError) as exc_info:
+        source = resolve_two_factor_source(_ctx(), override=None)
+
+        assert source("bearer") == "tok-stale"
+        verify(resolver_mod).refresh_bearer(...)
+
+    def test_expired_bearer_propagates_refresh_token_expired(self) -> None:
+        active = _FakeActive()
+        mock_store = mock()
+        when(mock_store).load().thenReturn(active)
+        when(resolver_mod).build_active_store(...).thenReturn(mock_store)
+
+        expired_bearer = CachedToken(
+            access_token="access",
+            refresh_token="refresh",
+            expires_at=time.time() - 3600,
+            two_factor=CachedTwoFactorToken(
+                id="tok-stale",
+                status="APPROVED",
+                iat=int(time.time()) - 7200,
+                exp=int(time.time()) + 3600,
+            ),
+        )
+        mock_cache = mock()
+        when(mock_cache).load(...).thenReturn(expired_bearer)
+        when(resolver_mod).build_file_cache(...).thenReturn(mock_cache)
+        when(resolver_mod).refresh_bearer(...).thenRaise(
+            RefreshTokenExpiredError("refresh token dead")
+        )
+
+        with pytest.raises(RefreshTokenExpiredError):
             resolve_two_factor_source(_ctx(), override=None)
-
-        assert str(exc_info.value) == TWO_FACTOR_MISSING_POINTER
