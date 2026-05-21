@@ -1101,7 +1101,7 @@ class TestAuthLoginPicker:
         assert pref.alias == "My Label"
 
     def test_account_entry_not_exported_from_public_surface(self) -> None:
-        """AC9 (structural): AccountEntry not in smartbroker_plus_sdk public namespace."""
+        """AccountEntry not in smartbroker_plus_sdk public namespace."""
         import smartbroker_plus_sdk
 
         assert not hasattr(smartbroker_plus_sdk, "AccountEntry")

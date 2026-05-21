@@ -25,7 +25,7 @@ def test_help_lists_global_options(runner: Any) -> None:
 
 
 def test_verbose_help_mentions_all_tiers_and_sbp_log(runner: Any) -> None:
-    """AC5: -v help enumerates all three tiers and mentions SBP_LOG."""
+    """-v help enumerates all three tiers and mentions SBP_LOG."""
     result = runner.invoke(app, ["--help"])
     assert result.exit_code == 0
     assert "-vvv" in result.output

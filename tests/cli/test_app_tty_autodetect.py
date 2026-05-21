@@ -71,7 +71,7 @@ _LIST_ARGS = ["orders", "list", "--portfolio", "P1"]
 
 class TestTtyAutodetect:
     def test_non_tty_without_output_flag_emits_json(self, runner: Any) -> None:
-        """AC1: CliRunner (non-TTY stdout), no -o → JSON."""
+        """CliRunner (non-TTY stdout), no -o → JSON."""
         when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient())
 
         result = runner.invoke(app, _LIST_ARGS)
@@ -80,7 +80,7 @@ class TestTtyAutodetect:
         json.loads(result.output)
 
     def test_tty_without_output_flag_emits_table(self, runner: Any) -> None:
-        """AC2: TTY stdout, no -o → table (not JSON)."""
+        """TTY stdout, no -o → table (not JSON)."""
         when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient())
         when(app_mod)._is_tty().thenReturn(True)
 
@@ -91,7 +91,7 @@ class TestTtyAutodetect:
             json.loads(result.output)
 
     def test_explicit_short_flag_table_overrides_non_tty(self, runner: Any) -> None:
-        """AC3: explicit -o table in non-TTY → table (autodetect does not override)."""
+        """Explicit -o table in non-TTY → table (autodetect does not override)."""
         when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient())
 
         result = runner.invoke(app, ["-o", "table", *_LIST_ARGS])
@@ -101,7 +101,7 @@ class TestTtyAutodetect:
             json.loads(result.output)
 
     def test_long_form_equals_flag_treated_as_explicit(self, runner: Any) -> None:
-        """AC4: --output=table (long form, = syntax) in non-TTY → table, same as -o table."""
+        """--output=table (long form, = syntax) in non-TTY → table, same as -o table."""
         when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient())
 
         result = runner.invoke(app, ["--output=table", *_LIST_ARGS])

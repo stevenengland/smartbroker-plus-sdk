@@ -1,7 +1,7 @@
 """Unit tests for sandbox conftest skip guards and skip-not-fail mechanism.
 
-Verifies that credentials are checked with a bootstrap hint (AC4) and that
-reachability failures propagate as skips to downstream tier tests (AC3).
+Verifies that credentials are checked with a bootstrap hint and that
+reachability failures propagate as skips to downstream tier tests.
 """
 
 from __future__ import annotations

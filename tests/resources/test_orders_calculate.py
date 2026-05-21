@@ -130,12 +130,12 @@ def _realtime_calc_response_json() -> dict[str, object]:
 
 
 # ---------------------------------------------------------------------------
-# Basic calculate — sync (AC1-AC7)
+# Basic calculate — sync
 # ---------------------------------------------------------------------------
 
 
 class TestCalculateBasicSync:
-    """AC1-AC7: basic-calculate facade, sync path."""
+    """Basic-calculate facade, sync path."""
 
     @pytest.mark.parametrize("direction", [OrderDirection.BUY, OrderDirection.SELL])
     def test_market_dispatches_to_basic_path(self, direction: OrderDirection) -> None:
@@ -332,12 +332,12 @@ class TestCalculateBasicSync:
 
 
 # ---------------------------------------------------------------------------
-# Basic calculate — async (AC11)
+# Basic calculate — async
 # ---------------------------------------------------------------------------
 
 
 class TestCalculateBasicAsync:
-    """AC11: async parity for basic-calculate cases."""
+    """Async parity for basic-calculate cases."""
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("direction", [OrderDirection.BUY, OrderDirection.SELL])
@@ -538,12 +538,12 @@ class TestCalculateBasicAsync:
 
 
 # ---------------------------------------------------------------------------
-# Realtime calculate — sync (AC9)
+# Realtime calculate — sync
 # ---------------------------------------------------------------------------
 
 
 class TestCalculateRealtimeSync:
-    """AC9: realtime-calculate facade, sync path."""
+    """Realtime-calculate facade, sync path."""
 
     def test_buy_dispatches(self) -> None:
         raw = mock(httpx.Client)
@@ -654,12 +654,12 @@ class TestCalculateRealtimeSync:
 
 
 # ---------------------------------------------------------------------------
-# Realtime calculate — async (AC12)
+# Realtime calculate — async
 # ---------------------------------------------------------------------------
 
 
 class TestCalculateRealtimeAsync:
-    """AC12: async parity for realtime-calculate cases."""
+    """Async parity for realtime-calculate cases."""
 
     @pytest.mark.asyncio
     async def test_buy_dispatches_async(self) -> None:
@@ -773,12 +773,12 @@ class TestCalculateRealtimeAsync:
 
 
 # ---------------------------------------------------------------------------
-# Request validation — per-model (AC8)
+# Request validation — per-model
 # ---------------------------------------------------------------------------
 
 
 class TestCalculateRequestValidation:
-    """AC8: per-model validation at the OrderRequest layer."""
+    """Per-model validation at the OrderRequest layer."""
 
     def test_limit_without_limit_raises(self) -> None:
         with pytest.raises(PydanticValidationError):
@@ -848,12 +848,12 @@ class TestCalculateRequestValidation:
 
 
 # ---------------------------------------------------------------------------
-# Error mapping (AC13-AC16)
+# Error mapping
 # ---------------------------------------------------------------------------
 
 
 class TestCalculateErrorMapping:
-    """AC13-AC16: 4xx messageKey codes mapped to the correct SDK exception."""
+    """4xx messageKey codes mapped to the correct SDK exception."""
 
     def test_falselimitstep_raises_invalid_limit_step_error(self) -> None:
         raw = mock(httpx.Client)

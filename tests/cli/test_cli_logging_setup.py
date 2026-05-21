@@ -7,10 +7,8 @@ from typing import Generator
 
 import pytest
 
-from smartbroker_plus_sdk._cli._logging_setup import (
-    _HANDLER_NAME,
-    configure_cli_logging,
-)
+from smartbroker_plus_sdk._cli._logging_setup import configure_cli_logging
+from smartbroker_plus_sdk._logging import _HANDLER_NAME
 from smartbroker_plus_sdk._transport import _log_formatting as lf
 
 _PARENT_LOGGER = "smartbroker_plus_sdk"
@@ -22,26 +20,29 @@ _HTTPCORE_LOGGER = "httpcore"
 
 @pytest.fixture(autouse=True)
 def reset_loggers_and_body_limit() -> Generator[None, None, None]:
-    """Reset loggers and body-limit module default between tests."""
-    parent = logging.getLogger(_PARENT_LOGGER)
-    transport = logging.getLogger(_TRANSPORT_LOGGER)
-    httpx_logger = logging.getLogger(_HTTPX_LOGGER)
-    httpcore_logger = logging.getLogger(_HTTPCORE_LOGGER)
-    saved_parent_level = parent.level
-    saved_transport_level = transport.level
-    saved_httpx_level = httpx_logger.level
-    saved_httpcore_level = httpcore_logger.level
-    for handler in list(parent.handlers):
-        if getattr(handler, "name", None) == _HANDLER_NAME:
-            parent.removeHandler(handler)
+    """Reset loggers and the body-limit module default between tests."""
+    managed = [
+        logging.getLogger(name)
+        for name in (
+            _PARENT_LOGGER,
+            _TRANSPORT_LOGGER,
+            _HTTPX_LOGGER,
+            _HTTPCORE_LOGGER,
+        )
+    ]
+    saved_levels = {lg.name: lg.level for lg in managed}
+
+    def _strip_handlers() -> None:
+        for lg in managed:
+            for handler in list(lg.handlers):
+                if getattr(handler, "name", None) == _HANDLER_NAME:
+                    lg.removeHandler(handler)
+
+    _strip_handlers()
     yield
-    for handler in list(parent.handlers):
-        if getattr(handler, "name", None) == _HANDLER_NAME:
-            parent.removeHandler(handler)
-    parent.setLevel(saved_parent_level)
-    transport.setLevel(saved_transport_level)
-    httpx_logger.setLevel(saved_httpx_level)
-    httpcore_logger.setLevel(saved_httpcore_level)
+    _strip_handlers()
+    for lg in managed:
+        lg.setLevel(saved_levels[lg.name])
     lf.set_default_body_limit(lf.INTRINSIC_DEFAULT_BODY_LIMIT)
 
 
@@ -140,8 +141,8 @@ class TestIdempotent:
 
 
 class TestThirdPartyLoggersAtVvv:
-    """AC1 + AC3: -vvv raises httpx/httpcore to DEBUG; lower tiers leave
-    them at their library default."""
+    """-vvv raises httpx/httpcore to DEBUG; lower tiers leave them at
+    their library default."""
 
     def test_vvv_sets_httpx_logger_to_debug(self) -> None:
         configure_cli_logging(3)
@@ -183,7 +184,7 @@ class TestThirdPartyLoggersAtVvv:
 
 
 class TestVerboseClamp:
-    """AC4: -vvvv+ clamps to tier 3 with no warning."""
+    """-vvvv+ clamps to tier 3 with no warning."""
 
     def test_verbose_4_unlimits_bodies_like_3(self) -> None:
         lf.set_default_body_limit(2000)
@@ -207,7 +208,7 @@ class TestVerboseClamp:
 
 
 class TestCliEnvPrecedence:
-    """AC2: CLI -v count wins over SBP_LOG when both set."""
+    """CLI -v count wins over SBP_LOG when both set."""
 
     def test_cli_vv_wins_over_sbp_log_info(
         self, monkeypatch: pytest.MonkeyPatch

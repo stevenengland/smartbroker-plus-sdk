@@ -135,8 +135,6 @@ EXPECTED_SYMBOLS = frozenset(
         "TransactionMode",
         "TransactionStatus",
         "TransactionStatusValue",
-        # Logging
-        "configure_library_logging",
     )
 )
 

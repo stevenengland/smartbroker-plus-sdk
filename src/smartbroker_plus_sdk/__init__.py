@@ -1,6 +1,5 @@
 from ._client import AsyncSmartbrokerClient as AsyncSmartbrokerClient
 from ._client import SmartbrokerClient as SmartbrokerClient
-from ._cli._logging_setup import configure_library_logging as configure_library_logging
 from ._auth._active_account._active_account import ActiveAccount as ActiveAccount
 from ._auth._active_account._active_account_store import (
     ActiveAccountStore as ActiveAccountStore,
@@ -132,8 +131,6 @@ __all__ = [
     # Clients
     "SmartbrokerClient",
     "AsyncSmartbrokerClient",
-    # Logging
-    "configure_library_logging",
     # Auth helpers
     "CachedToken",
     "TwoFactorClient",

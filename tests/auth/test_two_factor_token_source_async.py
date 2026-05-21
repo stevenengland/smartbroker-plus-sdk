@@ -1,4 +1,4 @@
-"""Async parity tests for AsyncTwoFactorTokenSource (AC5).
+"""Async parity tests for AsyncTwoFactorTokenSource.
 
 Mirrors test_two_factor_token_source.py; all conditions use the async variant.
 """

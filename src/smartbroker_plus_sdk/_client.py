@@ -7,6 +7,7 @@ from smartbroker_plus_sdk._auth._oauth import (
     OAuthClient,
 )
 from smartbroker_plus_sdk._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_sdk._logging import auto_configure_from_env
 from smartbroker_plus_sdk._models._auth import TokenResponse
 from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
@@ -181,6 +182,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
     ) -> None:
         if not base_url:
             raise TypeError("base_url must not be empty")
+        auto_configure_from_env()
         self._owns_client = httpx_client is None
         self._httpx = httpx_client or httpx.Client(
             base_url=base_url,
@@ -434,6 +436,7 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
     ) -> None:
         if not base_url:
             raise TypeError("base_url must not be empty")
+        auto_configure_from_env()
         self._owns_client = httpx_client is None
         self._httpx = httpx_client or httpx.AsyncClient(
             base_url=base_url,

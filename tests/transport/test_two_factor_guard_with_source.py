@@ -1,4 +1,4 @@
-"""Tests for opt-in two_factor_source callback on guarded transports (AC1)."""
+"""Tests for opt-in two_factor_source callback on guarded transports."""
 
 import pytest
 from mockito import mock, verify, when

@@ -15,6 +15,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import re
+import socketserver
 import threading
 from collections.abc import Generator
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -22,11 +23,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import httpx
 import pytest
 
-from smartbroker_plus_sdk._cli._logging_setup import (
-    _HANDLER_NAME,
-    configure_cli_logging,
-)
+from smartbroker_plus_sdk._cli._logging_setup import configure_cli_logging
 from smartbroker_plus_sdk._client import SmartbrokerClient
+from smartbroker_plus_sdk._logging import _HANDLER_NAME
 from smartbroker_plus_sdk._transport import _log_formatting as lf
 from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
 
@@ -42,23 +41,24 @@ _HEARTBEAT_RE = re.compile(r"^HTTP GET \S+ -> \d+ \(\d+ ms\)$", re.MULTILINE)
 
 @pytest.fixture(autouse=True)
 def reset_loggers() -> Generator[None, None, None]:
-    """Reset SDK loggers and module-level body limit between tests."""
-    parent = logging.getLogger(_PARENT)
-    saved_parent = parent.level
-    saved_xport = logging.getLogger(_TRANSPORT_HTTP_TX).level
-    saved_httpx = logging.getLogger(_HTTPX_LOGGER).level
-    saved_httpcore = logging.getLogger(_HTTPCORE_LOGGER).level
-    for handler in list(parent.handlers):
-        if getattr(handler, "name", None) == _HANDLER_NAME:
-            parent.removeHandler(handler)
+    """Reset SDK + third-party loggers and the body limit between tests."""
+    managed = [
+        logging.getLogger(name)
+        for name in (_PARENT, _TRANSPORT_HTTP_TX, _HTTPX_LOGGER, _HTTPCORE_LOGGER)
+    ]
+    saved_levels = {lg.name: lg.level for lg in managed}
+
+    def _strip_handlers() -> None:
+        for lg in managed:
+            for handler in list(lg.handlers):
+                if getattr(handler, "name", None) == _HANDLER_NAME:
+                    lg.removeHandler(handler)
+
+    _strip_handlers()
     yield
-    for handler in list(parent.handlers):
-        if getattr(handler, "name", None) == _HANDLER_NAME:
-            parent.removeHandler(handler)
-    parent.setLevel(saved_parent)
-    logging.getLogger(_TRANSPORT_HTTP_TX).setLevel(saved_xport)
-    logging.getLogger(_HTTPX_LOGGER).setLevel(saved_httpx)
-    logging.getLogger(_HTTPCORE_LOGGER).setLevel(saved_httpcore)
+    _strip_handlers()
+    for lg in managed:
+        lg.setLevel(saved_levels[lg.name])
     lf.set_default_body_limit(lf.INTRINSIC_DEFAULT_BODY_LIMIT)
 
 
@@ -117,7 +117,7 @@ class TestVerboseOneOnly:
         assert "    body:" not in err
 
 
-# ── AC1 + AC2 (default truncation): -vv emits full wire dump ──────────────────
+# ── -vv emits full wire dump (default truncation) ───────────────────────────
 
 
 class TestVerboseTwo:
@@ -302,7 +302,7 @@ class TestEmptyBodyOmission:
         assert "    body:" not in response_section
 
 
-# ── AC1: heartbeat emitted on HTTP-status failure ────────────────────────
+# ── heartbeat emitted on HTTP-status failure ─────────────────────────────
 
 
 class TestHeartbeatOnFailure:
@@ -360,10 +360,26 @@ class _ListHandler(logging.Handler):
         self.records.append(record)
 
 
+class _LoopbackServer(HTTPServer):
+    """HTTPServer that skips the reverse-DNS lookup in ``server_bind``.
+
+    Plain ``HTTPServer.server_bind`` calls ``socket.getfqdn()``, whose
+    reverse-DNS resolution of ``127.0.0.1`` stalls for several seconds on
+    macOS / Windows CI runners. The resolved name is irrelevant to these
+    loopback tests.
+    """
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        host, port = self.server_address[:2]
+        self.server_name = str(host)
+        self.server_port = int(port)
+
+
 @contextlib.contextmanager
 def _local_server() -> Generator[str, None, None]:
     """Run a throwaway loopback HTTP server; yield its base URL."""
-    server = HTTPServer(("127.0.0.1", 0), _JsonOkHandler)
+    server = _LoopbackServer(("127.0.0.1", 0), _JsonOkHandler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -393,17 +409,21 @@ def _get_once(url: str) -> None:
 
 
 class TestThirdPartyLoggersAtVvv:
-    def test_httpx_and_httpcore_emit_records_at_vvv(self) -> None:
+    def test_httpx_and_httpcore_records_reach_stderr_at_vvv(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         configure_cli_logging(3)
-        with (
-            _local_server() as base_url,
-            _capture(_HTTPX_LOGGER) as httpx_cap,
-            _capture(_HTTPCORE_LOGGER) as httpcore_cap,
-        ):
+        with _local_server() as base_url:
             _get_once(base_url)
-        # AC2: at -vvv a request triggers >= 1 record on each named logger.
-        assert len(httpx_cap.records) >= 1
-        assert len(httpcore_cap.records) >= 1
+        err = capsys.readouterr().err
+        # Third-party DEBUG records must reach the operator's stderr,
+        # not merely have their logger levels raised.
+        assert "HTTP Request:" in err  # httpx INFO request line
+        assert "connect_tcp" in err  # httpcore connection-pool DEBUG
+        # The level-raise is still asserted directly, so the
+        # "loggers emit at DEBUG" coverage is retained.
+        assert logging.getLogger(_HTTPX_LOGGER).level == logging.DEBUG
+        assert logging.getLogger(_HTTPCORE_LOGGER).level == logging.DEBUG
 
     @pytest.mark.parametrize("tier", [0, 1, 2])
     def test_no_third_party_records_below_vvv(
@@ -418,7 +438,7 @@ class TestThirdPartyLoggersAtVvv:
             _capture(_HTTPCORE_LOGGER) as httpcore_cap,
         ):
             _get_once(base_url)
-        # AC3: below -vvv the SDK leaves both loggers untouched, so the
+        # Below -vvv the SDK leaves both loggers untouched, so the
         # same request emits nothing on either.
         assert httpx_cap.records == []
         assert httpcore_cap.records == []

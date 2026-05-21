@@ -75,7 +75,7 @@ def _limit_descriptor(name: str = "limit_buy_basic") -> LimitDescriptor:
 
 
 class TestDescriptorFailureModel:
-    """AC7 — structural contract on the failure record."""
+    """Structural contract on the failure record."""
 
     def test_descriptor_failure_is_frozen_dataclass_with_required_fields(self) -> None:
         from dataclasses import fields, is_dataclass
@@ -107,7 +107,7 @@ class TestDescriptorFailureModel:
 
 
 class TestEntryPointExitCodes:
-    """AC1-3 — ``python -m tests.sandbox.capture_responses`` exit codes."""
+    """``python -m tests.sandbox.capture_responses`` exit codes."""
 
     def teardown_method(self) -> None:
         unstub()
@@ -155,7 +155,7 @@ class TestEntryPointExitCodes:
 
 
 class TestDriveModelRetry:
-    """AC4 — bounded retry on STOPLIMIT_LOW / FALSELIMITSTEP after resolve."""
+    """Bounded retry on STOPLIMIT_LOW / FALSELIMITSTEP after resolve."""
 
     def teardown_method(self) -> None:
         unstub()
@@ -335,7 +335,7 @@ class TestDriveModelRetry:
 
 
 class TestFailureLogging:
-    """AC5 — per-failure log line at ERROR level, carrying message_key."""
+    """Per-failure log line at ERROR level, carrying message_key."""
 
     def teardown_method(self) -> None:
         unstub()
@@ -424,7 +424,7 @@ class TestFailureLogging:
 
 
 class TestModifyStageFailure:
-    """F8 — modification-properties failures must surface, not be swallowed."""
+    """Modification-properties failures must surface, not be swallowed."""
 
     def teardown_method(self) -> None:
         unstub()
@@ -500,7 +500,7 @@ class TestModifyStageFailure:
 
 
 class TestRunContinuesAfterFailure:
-    """AC6 — one descriptor failing must not abort subsequent descriptors."""
+    """One descriptor failing must not abort subsequent descriptors."""
 
     def teardown_method(self) -> None:
         unstub()

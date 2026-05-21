@@ -51,18 +51,25 @@ clamp silently to tier 3.
 
 ## Library-mode usage
 
-Call `configure_library_logging()` once — typically at application
-startup — before making any SDK calls. It reads `SBP_LOG` and configures
-the same handler and level mapping the CLI applies:
+Library consumers enable SDK logging purely by setting `SBP_LOG` in the
+environment — there is no helper to call. The first `SmartbrokerClient`
+or `AsyncSmartbrokerClient` you construct reads `SBP_LOG` and applies the
+same handler and level mapping the CLI uses:
 
 ```python
-from smartbroker_plus_sdk import configure_library_logging
+import os
 
-configure_library_logging()  # no-op if SBP_LOG is unset
+os.environ["SBP_LOG"] = "info"  # or export it in the shell before launch
+
+from smartbroker_plus_sdk import SmartbrokerClient
+
+client = SmartbrokerClient(base_url=..., token_url=...)  # logging now active
 ```
 
-If `SBP_LOG` is unset the call is a no-op and logging remains at whatever
-level the host application configured.
+`SBP_LOG` is read once, at first client construction; setting it later
+has no effect. If `SBP_LOG` is unset, construction leaves logging at
+whatever level the host application configured. When the CLI's `-v` flag
+and `SBP_LOG` are both in play, the CLI flag count wins.
 
 ## Redaction guarantees
 

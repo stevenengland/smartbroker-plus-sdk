@@ -52,7 +52,7 @@ def _make_2fa_app(
 
 
 class TestTtyConfirmRetries:
-    """AC1 — interactive confirm path retries once and exits 0."""
+    """Interactive confirm path retries once and exits 0."""
 
     def test_auth_failed_confirm_retries_and_exits_zero(self, runner: Any) -> None:
         mwhen(client_factory_mod).get_active_session().thenReturn(None)
@@ -86,7 +86,7 @@ class TestTtyConfirmRetries:
 
 
 class TestNonInteractiveFailFast:
-    """AC2 — non-TTY or --non-interactive exits non-zero with actionable message."""
+    """Non-TTY or --non-interactive exits non-zero with actionable message."""
 
     def test_non_interactive_exits_6_with_actionable_message(self, runner: Any) -> None:
         mwhen(client_factory_mod).get_active_session().thenReturn(None)
@@ -112,7 +112,7 @@ class TestNonInteractiveFailFast:
 
 
 class TestRetryBudgetOne:
-    """AC3 — second 2FA failure after retry exits non-zero without re-prompting."""
+    """Second 2FA failure after retry exits non-zero without re-prompting."""
 
     def test_second_failure_exits_6_without_second_prompt(self, runner: Any) -> None:
         mwhen(client_factory_mod).get_active_session().thenReturn(None)
