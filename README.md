@@ -136,6 +136,8 @@ sbplus auth logout
 
 Use `--output` (or `-o`) to change the format: `table` (default), `wide`, `detail`, `json`.
 
+Increase log verbosity with `-v` (info), `-vv` (debug — full HTTP wire dump), or `-vvv` (trace). Setting `SBP_LOG=info|debug|trace` has the same effect without flags. See [docs/logging.md](docs/logging.md).
+
 ### Placing an Order
 
 The `orders calculate` → `orders place` pipeline previews fees before committing:

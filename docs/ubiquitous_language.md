@@ -126,6 +126,24 @@ Vendor errors follow RFC 9457 problem-details (`type`, `title`, `status`,
 surface through the public `SmartbrokerApiError` hierarchy. `httpx` and stdlib
 exceptions must never leak past the public surface.
 
+## Observability
+
+Cross-ref: [`docs/logging.md`](logging.md).
+
+The SDK emits structured logs whose volume is governed by a single
+**logging tier**. Library consumers opt in via `SBP_LOG`; the CLI exposes
+the same tiers through repeated `-v` flags.
+
+| Term                 | Definition                                                                                                       |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| **Logging tier**     | Verbosity level `1`–`3` selecting how much the SDK logs. Tier 1 (`-v` / `SBP_LOG=info`) — INFO lifecycle events; tier 2 (`-vv` / `debug`) — full HTTP wire dump; tier 3 (`-vvv` / `trace`) — unlimited bodies plus `httpx`/`httpcore` DEBUG. The CLI `-v` count wins over `SBP_LOG`. |
+| **HTTP heartbeat**   | The concise one-line-per-request record the transport emits at tier 1+ (`HTTP <method> <path> -> <status> (<n> ms)`); summarises a request and its outcome without the full wire dump. |
+| **Per-call latency** | Wall-clock duration of a single HTTP request, measured around the transport call and reported in milliseconds on the **HTTP heartbeat** line. |
+
+Avoid: *log level* for **Logging tier** (the SDK exposes tiers, not raw
+`logging` levels), *verbose mode* (name the tier), *ping* for **HTTP
+heartbeat**.
+
 ## Relationships
 
 - A **Partner** authenticates a **Customer** via OAuth2, then operates against that customer's **Portfolios**.
