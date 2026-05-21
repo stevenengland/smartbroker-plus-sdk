@@ -13,7 +13,11 @@ Three verbosity tiers:
   ``DEBUG`` so all SDK loggers (including the new ``_logging_transport``)
   emit records, producing the full wire dump.
 * Tier 3 (``-vvv`` / ``SBP_LOG=trace``): also set the module-level
-  body-limit default to ``None`` (unlimited).
+  body-limit default to ``None`` (unlimited), and raise the third-party
+  ``httpx`` and ``httpcore`` loggers to ``DEBUG`` so connection-pool and
+  HTTP/2-frame events surface alongside the SDK's redacted wire dumps.
+  These named loggers are left at their library default at all lower
+  tiers — the SDK never lowers their level below it.
 
 CLI ``-v`` count wins over ``SBP_LOG`` when both are set.  Four or more
 ``-v`` flags clamp silently to tier 3.
@@ -34,6 +38,8 @@ from smartbroker_plus_sdk._transport import _log_formatting
 _HANDLER_NAME = "smartbroker_cli_stderr"
 _PARENT_LOGGER = "smartbroker_plus_sdk"
 _TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._http_transport"
+_HTTPX_LOGGER = "httpx"
+_HTTPCORE_LOGGER = "httpcore"
 
 
 def configure_cli_logging(verbose: int) -> None:
@@ -76,6 +82,8 @@ def _apply_tier(tier: int) -> None:
         parent.setLevel(logging.DEBUG)
     if tier >= 3:
         _log_formatting.set_default_body_limit(None)
+        logging.getLogger(_HTTPX_LOGGER).setLevel(logging.DEBUG)
+        logging.getLogger(_HTTPCORE_LOGGER).setLevel(logging.DEBUG)
 
 
 def _attach_handler_once(parent: logging.Logger) -> None:

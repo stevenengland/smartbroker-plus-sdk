@@ -15,7 +15,9 @@ from __future__ import annotations
 import contextlib
 import logging
 import re
+import threading
 from collections.abc import Generator
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import httpx
 import pytest
@@ -30,6 +32,8 @@ from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
 
 _PARENT = "smartbroker_plus_sdk"
 _TRANSPORT_HTTP_TX = "smartbroker_plus_sdk._transport._http_transport"
+_HTTPX_LOGGER = "httpx"
+_HTTPCORE_LOGGER = "httpcore"
 
 # Locked heartbeat format (PRD #299):
 # ``HTTP {METHOD} {path} -> {status} ({elapsed_ms} ms)``.
@@ -42,6 +46,8 @@ def reset_loggers() -> Generator[None, None, None]:
     parent = logging.getLogger(_PARENT)
     saved_parent = parent.level
     saved_xport = logging.getLogger(_TRANSPORT_HTTP_TX).level
+    saved_httpx = logging.getLogger(_HTTPX_LOGGER).level
+    saved_httpcore = logging.getLogger(_HTTPCORE_LOGGER).level
     for handler in list(parent.handlers):
         if getattr(handler, "name", None) == _HANDLER_NAME:
             parent.removeHandler(handler)
@@ -51,6 +57,8 @@ def reset_loggers() -> Generator[None, None, None]:
             parent.removeHandler(handler)
     parent.setLevel(saved_parent)
     logging.getLogger(_TRANSPORT_HTTP_TX).setLevel(saved_xport)
+    logging.getLogger(_HTTPX_LOGGER).setLevel(saved_httpx)
+    logging.getLogger(_HTTPCORE_LOGGER).setLevel(saved_httpcore)
     lf.set_default_body_limit(lf.INTRINSIC_DEFAULT_BODY_LIMIT)
 
 
@@ -317,3 +325,102 @@ class TestHeartbeatOnFailure:
         match = re.search(r"HTTP GET \S+ -> (\d+) \(\d+ ms\)", err)
         assert match is not None
         assert match.group(1) == "404"
+
+
+# ── -vvv enables third-party httpx / httpcore DEBUG loggers ──────────────
+#
+# These cases need a *real* HTTP round-trip: httpcore only emits records
+# when its connection pool actually runs, which httpx.MockTransport bypasses
+# entirely. A throwaway loopback server gives us genuine httpx + httpcore
+# log activity to capture.
+
+
+class _JsonOkHandler(BaseHTTPRequestHandler):
+    """Loopback request handler: answers every GET with a 200 JSON body."""
+
+    protocol_version = "HTTP/1.1"
+
+    def do_GET(self) -> None:
+        payload = b'{"ok": true}'
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+
+class _ListHandler(logging.Handler):
+    """Logging handler that retains every record it receives."""
+
+    def __init__(self) -> None:
+        super().__init__(level=logging.DEBUG)
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+
+
+@contextlib.contextmanager
+def _local_server() -> Generator[str, None, None]:
+    """Run a throwaway loopback HTTP server; yield its base URL."""
+    server = HTTPServer(("127.0.0.1", 0), _JsonOkHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        port = server.server_address[1]
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@contextlib.contextmanager
+def _capture(logger_name: str) -> Generator[_ListHandler, None, None]:
+    """Attach a capturing handler to a named logger for the block."""
+    logger = logging.getLogger(logger_name)
+    handler = _ListHandler()
+    logger.addHandler(handler)
+    try:
+        yield handler
+    finally:
+        logger.removeHandler(handler)
+
+
+def _get_once(url: str) -> None:
+    """Issue one real HTTP GET so httpx and httpcore actually run."""
+    with httpx.Client() as client:
+        client.get(url)
+
+
+class TestThirdPartyLoggersAtVvv:
+    def test_httpx_and_httpcore_emit_records_at_vvv(self) -> None:
+        configure_cli_logging(3)
+        with (
+            _local_server() as base_url,
+            _capture(_HTTPX_LOGGER) as httpx_cap,
+            _capture(_HTTPCORE_LOGGER) as httpcore_cap,
+        ):
+            _get_once(base_url)
+        # AC2: at -vvv a request triggers >= 1 record on each named logger.
+        assert len(httpx_cap.records) >= 1
+        assert len(httpcore_cap.records) >= 1
+
+    @pytest.mark.parametrize("tier", [0, 1, 2])
+    def test_no_third_party_records_below_vvv(
+        self, tier: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # tier 0 == "no flag, no env var": SBP_LOG must be absent.
+        monkeypatch.delenv("SBP_LOG", raising=False)
+        configure_cli_logging(tier)
+        with (
+            _local_server() as base_url,
+            _capture(_HTTPX_LOGGER) as httpx_cap,
+            _capture(_HTTPCORE_LOGGER) as httpcore_cap,
+        ):
+            _get_once(base_url)
+        # AC3: below -vvv the SDK leaves both loggers untouched, so the
+        # same request emits nothing on either.
+        assert httpx_cap.records == []
+        assert httpcore_cap.records == []
+        assert logging.getLogger(_HTTPX_LOGGER).level == logging.NOTSET
+        assert logging.getLogger(_HTTPCORE_LOGGER).level == logging.NOTSET

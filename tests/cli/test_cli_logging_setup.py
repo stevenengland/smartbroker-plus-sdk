@@ -16,6 +16,8 @@ from smartbroker_plus_sdk._transport import _log_formatting as lf
 _PARENT_LOGGER = "smartbroker_plus_sdk"
 _TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._http_transport"
 _LOGGING_TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._logging_transport"
+_HTTPX_LOGGER = "httpx"
+_HTTPCORE_LOGGER = "httpcore"
 
 
 @pytest.fixture(autouse=True)
@@ -23,8 +25,12 @@ def reset_loggers_and_body_limit() -> Generator[None, None, None]:
     """Reset loggers and body-limit module default between tests."""
     parent = logging.getLogger(_PARENT_LOGGER)
     transport = logging.getLogger(_TRANSPORT_LOGGER)
+    httpx_logger = logging.getLogger(_HTTPX_LOGGER)
+    httpcore_logger = logging.getLogger(_HTTPCORE_LOGGER)
     saved_parent_level = parent.level
     saved_transport_level = transport.level
+    saved_httpx_level = httpx_logger.level
+    saved_httpcore_level = httpcore_logger.level
     for handler in list(parent.handlers):
         if getattr(handler, "name", None) == _HANDLER_NAME:
             parent.removeHandler(handler)
@@ -34,6 +40,8 @@ def reset_loggers_and_body_limit() -> Generator[None, None, None]:
             parent.removeHandler(handler)
     parent.setLevel(saved_parent_level)
     transport.setLevel(saved_transport_level)
+    httpx_logger.setLevel(saved_httpx_level)
+    httpcore_logger.setLevel(saved_httpcore_level)
     lf.set_default_body_limit(lf.INTRINSIC_DEFAULT_BODY_LIMIT)
 
 
@@ -129,6 +137,49 @@ class TestIdempotent:
         assert _handler_count(parent) == 1
         configure_cli_logging(2)
         assert _handler_count(parent) == 1
+
+
+class TestThirdPartyLoggersAtVvv:
+    """AC1 + AC3: -vvv raises httpx/httpcore to DEBUG; lower tiers leave
+    them at their library default."""
+
+    def test_vvv_sets_httpx_logger_to_debug(self) -> None:
+        configure_cli_logging(3)
+        assert logging.getLogger(_HTTPX_LOGGER).level == logging.DEBUG
+
+    def test_vvv_sets_httpcore_logger_to_debug(self) -> None:
+        configure_cli_logging(3)
+        assert logging.getLogger(_HTTPCORE_LOGGER).level == logging.DEBUG
+
+    def test_vv_does_not_touch_httpx_logger(self) -> None:
+        before = logging.getLogger(_HTTPX_LOGGER).level
+        configure_cli_logging(2)
+        assert logging.getLogger(_HTTPX_LOGGER).level == before
+
+    def test_vv_does_not_touch_httpcore_logger(self) -> None:
+        before = logging.getLogger(_HTTPCORE_LOGGER).level
+        configure_cli_logging(2)
+        assert logging.getLogger(_HTTPCORE_LOGGER).level == before
+
+    def test_v_does_not_touch_httpx_logger(self) -> None:
+        before = logging.getLogger(_HTTPX_LOGGER).level
+        configure_cli_logging(1)
+        assert logging.getLogger(_HTTPX_LOGGER).level == before
+
+    def test_v_does_not_touch_httpcore_logger(self) -> None:
+        before = logging.getLogger(_HTTPCORE_LOGGER).level
+        configure_cli_logging(1)
+        assert logging.getLogger(_HTTPCORE_LOGGER).level == before
+
+    def test_default_does_not_touch_httpx_logger(self) -> None:
+        before = logging.getLogger(_HTTPX_LOGGER).level
+        configure_cli_logging(0)
+        assert logging.getLogger(_HTTPX_LOGGER).level == before
+
+    def test_default_does_not_touch_httpcore_logger(self) -> None:
+        before = logging.getLogger(_HTTPCORE_LOGGER).level
+        configure_cli_logging(0)
+        assert logging.getLogger(_HTTPCORE_LOGGER).level == before
 
 
 class TestVerboseClamp:
