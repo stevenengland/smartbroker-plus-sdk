@@ -2,6 +2,8 @@
 
 Covers:
 - ``sbplus -o json positions list --portfolio <id>`` → exit 0 and JSON matching stub
+- ``sbplus positions get <isin> --portfolio <id>`` for an unmatched ISIN → non-zero,
+  not-found message naming the ISIN
 - ``sbplus positions for-account <acct> --portfolio-id <pid>`` → exit 0, positions rendered
 - ``sbplus positions for-account <acct>`` without ``--portfolio-id`` in non-TTY → non-zero
 - ``sbplus positions for-account <acct> --portfolio-id <pid>`` against 500 stub → non-zero
@@ -81,6 +83,23 @@ def test_positions_list_json(cli_runner: CliRunner, seeded_wiremock: str) -> Non
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     data = json.loads(result.stdout)
     assert data[0]["isin"] == _POSITION_ISIN
+
+
+@pytest.mark.e2e
+def test_positions_get_unknown_isin_reports_identifier(
+    cli_runner: CliRunner, seeded_wiremock: str
+) -> None:
+    """``positions get`` with an unmatched ISIN exits non-zero and names the ISIN.
+
+    Verifies the identifier-named not-found message end to end: the CLI scans
+    ``iter_all`` against the real positions endpoint, finds no match, and
+    raises ``NotFoundError`` carrying the queried ISIN.
+    """
+    stub_positions(seeded_wiremock, _PORTFOLIO_ID)
+    unknown_isin = "XX0000000000"
+    result = cli_runner("positions", "get", unknown_isin, "--portfolio", _PORTFOLIO_ID)
+    assert result.returncode != 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+    assert unknown_isin in result.stderr
 
 
 @pytest.mark.e2e

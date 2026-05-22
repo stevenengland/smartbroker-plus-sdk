@@ -179,6 +179,53 @@ def stub_orders_list_all(base_url: str, portfolio_id: str) -> None:
     httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
 
 
+def stub_order_get(base_url: str, portfolio_id: str, order_number: str) -> None:
+    """Register GET /b2b/api/v1/portfolios/{id}/orders/{num} with a single fake order.
+
+    Mirrors the dedicated single-order endpoint that ``orders get`` calls
+    via ``client.orders.get()``. The response carries the same ``Orders``
+    wrapper shape as ``stub_orders_list_all`` — ``orders.get()`` returns an
+    ``Orders`` model regardless of how many entries the order resolves to.
+    """
+    mapping = {
+        "request": {
+            "method": "GET",
+            "urlPathPattern": (
+                f"/b2b/api/v1/portfolios/{portfolio_id}/orders/{order_number}"
+            ),
+        },
+        "response": {
+            "status": 200,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": {
+                "items": [
+                    {
+                        "id": _ORDER_ID,
+                        "number": str(_ORDER_ID),
+                        "isin": _POSITION_ISIN,
+                        "assetName": "NVIDIA Corp.",
+                        "assetQuotation": "UNIT",
+                        "instrumentType": "SHARE",
+                        "direction": "BUY",
+                        "exchange": "NAD",
+                        "units": 1.0,
+                        "model": "MARKET",
+                        "status": "OPEN",
+                        "validityType": "GOOD_FOR_THE_DAY",
+                        "isCancellable": True,
+                        "isModifiable": False,
+                        "creationDateTime": "2024-01-01T10:00:00",
+                        "tradeCurrency": "EUR",
+                    }
+                ],
+                "size": 1,
+                "total": 1,
+            },
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
+
+
 def stub_cost_report(base_url: str, portfolio_id: str) -> None:
     """Register GET /b2b/api/v1/portfolios/{id}/orders/costreport/{exante_id} with a fake cost report."""
     # docs/api_official/sb_brunocollection/Get Costreport.bru

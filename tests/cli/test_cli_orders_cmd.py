@@ -344,8 +344,6 @@ class TestListOrders:
 
 class TestListOrdersServerFilters:
     def _run(self, runner: Any, args: list[str]) -> _FakeOrdersList:
-        from smartbroker_plus_sdk._models._common import OrderDirectionFilter
-
         fake_list = _FakeOrdersList([_make_page([_make_order(1)], total=1)])
         fake_client = _FakeClient(fake_list)
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
@@ -354,8 +352,6 @@ class TestListOrdersServerFilters:
 
         assert result.exit_code == 0, result.output + result.stderr
         assert fake_list.last_filters is not None
-        # silence unused import on some paths
-        assert OrderDirectionFilter is not None
         return fake_list
 
     def test_direction_flag_maps_to_filters(self, runner: Any) -> None:
@@ -1314,17 +1310,17 @@ class TestSearchOrders:
     def test_search_unknown_key_is_a_usage_error(self, runner: Any) -> None:
         _, result = self._run(runner, ["bogus=1"], [])
 
-        assert result.exit_code != 0
+        assert result.exit_code == 2
 
     def test_search_disallowed_operator_is_a_usage_error(self, runner: Any) -> None:
         _, result = self._run(runner, ["units~10"], [])
 
-        assert result.exit_code != 0
+        assert result.exit_code == 2
 
     def test_search_repeated_key_is_a_usage_error(self, runner: Any) -> None:
         _, result = self._run(runner, ["isin=A", "isin=B"], [])
 
-        assert result.exit_code != 0
+        assert result.exit_code == 2
 
     def test_search_help_lists_the_command(self, runner: Any) -> None:
         result = runner.invoke(app, ["orders", "--help"])
