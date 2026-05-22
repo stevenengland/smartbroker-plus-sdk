@@ -219,7 +219,6 @@ def stub_order_get(base_url: str, portfolio_id: str, order_number: str) -> None:
                     }
                 ],
                 "size": 1,
-                "total": 1,
             },
         },
     }

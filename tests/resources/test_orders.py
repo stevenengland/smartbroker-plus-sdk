@@ -231,6 +231,13 @@ def _orders_response_json() -> dict[str, object]:
     }
 
 
+def _single_order_response_json() -> dict[str, object]:
+    return {
+        "items": [_order_response_json()],
+        "size": 1,
+    }
+
+
 def _default_headers() -> dict[str, str]:
     return {"Authorization": "Bearer tok", "X-API-KEY": "key"}
 
@@ -260,7 +267,7 @@ class TestOrdersGetFacade:
             headers=_default_headers(),
             json=None,
             params=None,
-        ).thenReturn(_make_response(_orders_response_json()))
+        ).thenReturn(_make_response(_single_order_response_json()))
 
         result = _sync_resource(raw).get("P-1", "ORD-001")
 
@@ -282,7 +289,7 @@ class TestOrdersGetFacade:
             headers=_default_headers(),
             json=None,
             params=None,
-        ).thenReturn(_make_response(_orders_response_json()))
+        ).thenReturn(_make_response(_single_order_response_json()))
 
         result = await _async_resource(raw).get("P-1", "ORD-001")
         assert isinstance(result, Orders)
@@ -295,7 +302,7 @@ class TestOrdersGetFacade:
             headers=_default_headers(),
             json=None,
             params=None,
-        ).thenReturn(_make_response(_orders_response_json()))
+        ).thenReturn(_make_response(_single_order_response_json()))
 
         result = _sync_resource(raw).get("P-1", "ORD-001")
 
@@ -319,7 +326,7 @@ class TestOrdersGetFacade:
             headers=_default_headers(),
             json=None,
             params=None,
-        ).thenReturn(_make_response(_orders_response_json()))
+        ).thenReturn(_make_response(_single_order_response_json()))
 
         result = await _async_resource(raw).get("P-1", "ORD-001")
 

@@ -137,7 +137,7 @@ class Orders(GuardedResourceMixin):
             yield from page.items
             items_seen += len(page.items)
             page_number += 1
-            if items_seen >= page.total or not page.items:
+            if (page.total is not None and items_seen >= page.total) or not page.items:
                 return
 
     def get(
@@ -374,7 +374,7 @@ class AsyncOrders(AsyncGuardedResourceMixin):
                 yield order
             items_seen += len(page.items)
             page_number += 1
-            if items_seen >= page.total or not page.items:
+            if (page.total is not None and items_seen >= page.total) or not page.items:
                 return
 
     async def get(

@@ -120,7 +120,7 @@ def render(
 def render_list(
     cli_ctx: "CliContext",
     rows: Sequence[Any],
-    total: int,
+    total: Optional[int],
     view: "ListView[Any]",
 ) -> None:
     """Render a paginated list using a ListView declaration."""

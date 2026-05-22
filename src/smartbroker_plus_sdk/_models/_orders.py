@@ -322,6 +322,6 @@ class Orders(BaseModel):
         None, alias="partialExecutionSummaries"
     )
     size: int
-    total: int
+    total: Optional[int] = None
 
     model_config = _POPULATE_BY_NAME

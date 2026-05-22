@@ -714,6 +714,16 @@ class TestOrders:
         assert orders.size == 1
         assert orders.total == 42
 
+    def test_deserializes_without_total(self) -> None:
+        raw = {
+            "items": [_order_json()],
+            "size": 1,
+        }
+        orders = Orders.model_validate(raw)
+        assert orders.total is None
+        assert orders.size == 1
+        assert len(orders.items) == 1
+
     def test_partial_execution_summaries(self) -> None:
         raw = {
             "items": [_order_json()],

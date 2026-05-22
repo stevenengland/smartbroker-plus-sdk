@@ -22,6 +22,7 @@ def test_orders_list_open(
     )
 
     assert isinstance(result, Orders)
+    assert result.total is not None
     assert result.total >= 0
 
 
@@ -36,4 +37,5 @@ def test_orders_list_executed(
     )
 
     assert isinstance(result, Orders)
+    assert result.total is not None
     assert result.total >= 0
