@@ -124,28 +124,6 @@ class Positions:
             if total_seen >= page.total or not page.items:
                 return
 
-    def find_by_id(
-        self,
-        portfolio_id: str,
-        isin: str,
-        *,
-        account_number: Optional[str] = None,
-    ) -> Optional[Position]:
-        """Fetch every page until the matching position is found, or None.
-
-        Args:
-            portfolio_id: The portfolio identifier.
-            isin: The position ISIN to search for.
-            account_number: Optional account number for account-scoped listing.
-
-        Returns:
-            The matching Position, or None if not found.
-        """
-        for position in self.iter_all(portfolio_id, account_number=account_number):
-            if position.isin == isin:
-                return position
-        return None
-
     def _fetch_page(
         self,
         portfolio_id: str,
@@ -260,30 +238,6 @@ class AsyncPositions:
             page_num += 1
             if total_seen >= page.total or not page.items:
                 return
-
-    async def find_by_id(
-        self,
-        portfolio_id: str,
-        isin: str,
-        *,
-        account_number: Optional[str] = None,
-    ) -> Optional[Position]:
-        """Fetch every page until the matching position is found, or None.
-
-        Args:
-            portfolio_id: The portfolio identifier.
-            isin: The position ISIN to search for.
-            account_number: Optional account number for account-scoped listing.
-
-        Returns:
-            The matching Position, or None if not found.
-        """
-        async for position in self.iter_all(
-            portfolio_id, account_number=account_number
-        ):
-            if position.isin == isin:
-                return position
-        return None
 
     async def _fetch_page(
         self,

@@ -193,3 +193,14 @@ class TestPortfolioDetailView:
         assert result.exit_code == 0
         assert "Security Accounts" not in result.output
         assert "Crypto Accounts" not in result.output
+
+    def test_missing_portfolio_reports_identifier(self, runner: Any) -> None:
+        portfolio = _make_portfolio_with_accounts()
+        when(portfolios_cmd_mod).make_client(...).thenReturn(
+            _fake_client_for([portfolio])
+        )
+
+        result = runner.invoke(app, ["portfolios", "get", "PF999"])
+
+        assert result.exit_code != 0
+        assert "No portfolio with id PF999 found." in result.output

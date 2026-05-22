@@ -113,11 +113,18 @@ def show_position(
     """Get a single position by ISIN."""
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
-    match = client.positions.find_by_id(portfolio, isin)
+    match = next(
+        (
+            position
+            for position in client.positions.iter_all(portfolio)
+            if position.isin == isin
+        ),
+        None,
+    )
     if match is None:
         from smartbroker_plus_sdk._exceptions import NotFoundError
 
-        raise NotFoundError(f"Position {isin} not found")
+        raise NotFoundError(f"No position with ISIN {isin} found.")
     render_detail(cli_ctx, match, view=POSITION_VIEW)
 
 

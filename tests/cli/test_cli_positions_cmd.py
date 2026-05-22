@@ -1,6 +1,7 @@
 """Tests for the positions CLI command."""
 
-from typing import Any, Optional
+from collections.abc import Iterator
+from typing import Any
 
 import smartbroker_plus_sdk._cli._positions_cmd as pos_cmd_mod
 from mockito import when
@@ -49,8 +50,8 @@ class _FakePositionsResource:
     def get_positions(self, _portfolio_id: str, **_kwargs: Any) -> Positions:
         return self._data
 
-    def find_by_id(self, _portfolio_id: str, isin: str) -> Optional[Position]:
-        return next((p for p in self._data.items if p.isin == isin), None)
+    def iter_all(self, _portfolio_id: str, **_kwargs: Any) -> Iterator[Position]:
+        yield from self._data.items
 
 
 class _FakeClient:
@@ -154,6 +155,32 @@ def test_positions_for_account_sdk_error_propagates_via_error_handler(
     )
 
     assert result.exit_code != 0
+
+
+def test_positions_get_renders_matching_isin(runner: Any) -> None:
+    positions = _make_positions(isin=_POSITION_ISIN)
+    when(pos_cmd_mod).make_client(...).thenReturn(_FakeClient(positions))
+
+    result = runner.invoke(
+        app,
+        ["positions", "get", _POSITION_ISIN, "--portfolio", _PORTFOLIO_ID],
+    )
+
+    assert result.exit_code == 0
+    assert _POSITION_ISIN in result.output
+
+
+def test_positions_get_missing_isin_reports_identifier(runner: Any) -> None:
+    positions = _make_positions(isin="DE0007100000")
+    when(pos_cmd_mod).make_client(...).thenReturn(_FakeClient(positions))
+
+    result = runner.invoke(
+        app,
+        ["positions", "get", "US67066G1040", "--portfolio", _PORTFOLIO_ID],
+    )
+
+    assert result.exit_code != 0
+    assert "No position with ISIN US67066G1040 found." in result.output
 
 
 def _make_position_wide() -> Position:
