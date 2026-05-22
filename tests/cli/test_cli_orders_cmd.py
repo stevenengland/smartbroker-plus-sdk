@@ -347,6 +347,39 @@ def test_orders_list_wide_columns() -> None:
         assert header in output, f"Missing wide column header: {header!r}"
 
 
+def _render_order_list(output_format: OutputFormat) -> str:
+    import smartbroker_plus_sdk._cli._output as _output_mod
+    from io import StringIO
+
+    from rich.console import Console
+
+    buf = StringIO()
+    orig = _output_mod._console
+    _output_mod._console = Console(file=buf, width=300, no_color=True)
+    try:
+        cli_ctx = CliContext(output_format=output_format)
+        render_list(cli_ctx, [_make_order_wide()], total=1, view=ORDER_VIEW)
+        return buf.getvalue()
+    finally:
+        _output_mod._console = orig
+
+
+def test_orders_list_standard_shows_number_after_id() -> None:
+    output = _render_order_list(OutputFormat.TABLE)
+
+    assert "Number" in output, "Missing Number column header"
+    assert "ORD0099" in output, "Missing order number value"
+    assert output.index("ID") < output.index("Number") < output.index("ISIN")
+
+
+def test_orders_list_wide_shows_number_after_id() -> None:
+    output = _render_order_list(OutputFormat.WIDE)
+
+    assert "Number" in output, "Missing Number column header"
+    assert "ORD0099" in output, "Missing order number value"
+    assert output.index("ID") < output.index("Number") < output.index("ISIN")
+
+
 # ---------------------------------------------------------------------------
 # Calculate tests
 # ---------------------------------------------------------------------------

@@ -42,6 +42,7 @@ ORDER_VIEW: ListView[Order] = ListView(
     title="Orders",
     standard=(
         ColumnDef("ID", lambda row: row.id),
+        ColumnDef("Number", lambda row: row.number),
         ColumnDef("ISIN", lambda row: row.isin),
         ColumnDef("Name", lambda row: row.asset_name),
         ColumnDef("Direction", lambda row: row.direction.value),
