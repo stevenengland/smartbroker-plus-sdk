@@ -81,6 +81,8 @@ class _FakeOrdersGet:
 class _FakeOrdersList:
     def __init__(self, pages: list[Orders]) -> None:
         self._pages = iter(pages)
+        self.last_scope: Optional[OrderStateScope] = None
+        self.last_filters: Optional[OrderListFilters] = None
 
     def list(
         self,
@@ -91,6 +93,8 @@ class _FakeOrdersList:
         account_number: str | None = None,
         include_partial_executions: bool = False,
     ) -> Orders:
+        self.last_scope = scope
+        self.last_filters = filters
         return next(self._pages)
 
 
@@ -315,6 +319,104 @@ class TestListOrders:
             )
 
             assert result.exit_code == 0
+
+
+class TestListOrdersServerFilters:
+    def _run(self, runner: Any, args: list[str]) -> _FakeOrdersList:
+        from smartbroker_plus_sdk._models._common import OrderDirectionFilter
+
+        fake_list = _FakeOrdersList([_make_page([_make_order(1)], total=1)])
+        fake_client = _FakeClient(fake_list)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(app, ["orders", "list", "--portfolio", "P1"] + args)
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake_list.last_filters is not None
+        # silence unused import on some paths
+        assert OrderDirectionFilter is not None
+        return fake_list
+
+    def test_direction_flag_maps_to_filters(self, runner: Any) -> None:
+        from smartbroker_plus_sdk._models._common import OrderDirectionFilter
+
+        fake_list = self._run(runner, ["--direction", "buy"])
+        assert fake_list.last_filters is not None
+        assert fake_list.last_filters.order_direction == OrderDirectionFilter.BUY
+
+    def test_direction_omitted_defaults_to_all(self, runner: Any) -> None:
+        from smartbroker_plus_sdk._models._common import OrderDirectionFilter
+
+        fake_list = self._run(runner, [])
+        assert fake_list.last_filters is not None
+        assert fake_list.last_filters.order_direction == OrderDirectionFilter.ALL
+
+    def test_order_states_repeatable_maps_to_filters(self, runner: Any) -> None:
+        fake_list = self._run(
+            runner, ["--order-states", "open", "--order-states", "executed"]
+        )
+        assert fake_list.last_filters is not None
+        assert fake_list.last_filters.order_states == [
+            OrderState.OPEN,
+            OrderState.EXECUTED,
+        ]
+
+    def test_number_flag_maps_to_filters(self, runner: Any) -> None:
+        fake_list = self._run(runner, ["--number", "ORD0042"])
+        assert fake_list.last_filters is not None
+        assert fake_list.last_filters.number == "ORD0042"
+
+    def test_from_and_to_dates_map_to_filters(self, runner: Any) -> None:
+        from datetime import date
+
+        fake_list = self._run(runner, ["--from", "2024-01-01", "--to", "2024-12-31"])
+        assert fake_list.last_filters is not None
+        assert fake_list.last_filters.from_date == date(2024, 1, 1)
+        assert fake_list.last_filters.to_date == date(2024, 12, 31)
+
+    def test_invalid_from_date_rejected(self, runner: Any) -> None:
+        fake_list = _FakeOrdersList([_make_page([], total=0)])
+        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_list))
+
+        result = runner.invoke(
+            app,
+            ["orders", "list", "--portfolio", "P1", "--from", "01-01-2024"],
+        )
+
+        assert result.exit_code == 2
+
+    def test_sort_direction_flag_maps_to_filters(self, runner: Any) -> None:
+        from smartbroker_plus_sdk._models._common import SortDirection
+
+        fake_list = self._run(runner, ["--sort-direction", "desc"])
+        assert fake_list.last_filters is not None
+        assert fake_list.last_filters.sort_direction == SortDirection.DESC
+
+    def test_sort_columns_repeatable_maps_to_filters(self, runner: Any) -> None:
+        fake_list = self._run(
+            runner,
+            ["--sort-columns", "creationDateTime", "--sort-columns", "isin"],
+        )
+        assert fake_list.last_filters is not None
+        assert fake_list.last_filters.sort_columns == ["creationDateTime", "isin"]
+
+    def test_state_and_order_states_combine(self, runner: Any) -> None:
+        fake_list = self._run(
+            runner, ["--state", "executed", "--order-states", "executed"]
+        )
+        assert fake_list.last_scope == OrderStateScope.EXECUTED
+        assert fake_list.last_filters is not None
+        assert fake_list.last_filters.order_states == [OrderState.EXECUTED]
+
+    def test_filters_omitted_stay_none(self, runner: Any) -> None:
+        fake_list = self._run(runner, [])
+        assert fake_list.last_filters is not None
+        assert fake_list.last_filters.order_states is None
+        assert fake_list.last_filters.number is None
+        assert fake_list.last_filters.from_date is None
+        assert fake_list.last_filters.to_date is None
+        assert fake_list.last_filters.sort_direction is None
+        assert fake_list.last_filters.sort_columns is None
 
 
 def _make_order_wide() -> Order:

@@ -2,6 +2,7 @@
 
 import logging
 from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Optional
 
 import typer
@@ -27,7 +28,6 @@ from smartbroker_plus_sdk._cli._payload_loader import extract_order_data, load_p
 from smartbroker_plus_sdk._cli._two_factor_resolver import resolve_two_factor_source
 from smartbroker_plus_sdk._exceptions import NotFoundError
 from smartbroker_plus_sdk._models._orders import CalculatedOrder, CalculationResponse
-from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk.trading import (  # noqa: WPS235
     OrderDirection,
     OrderDirectionFilter,
@@ -35,12 +35,24 @@ from smartbroker_plus_sdk.trading import (  # noqa: WPS235
     OrderListFilters,
     OrderModel,
     OrderRequest,
+    OrderState,
     OrderStateScope,
+    Paging,
+    SortDirection,
     TrailingStopType,
     ValidityType,
 )
 
+_ISO_DATE_HELP = "ISO date (YYYY-MM-DD)."
+
 orders_app = make_group(help="Order management commands.")
+
+
+def _as_date(moment: Optional[datetime]) -> Optional[date]:
+    if moment is None:
+        return None
+    return moment.date()
+
 
 _EMPTY_MARKER = "-"
 _PORTFOLIO_OPT = "--portfolio"
@@ -123,18 +135,51 @@ _CANCEL_VIEW: ListView[_CancelledOrder] = ListView(
 
 @orders_app.command(name="list")
 @cli_error_handler
-def list_orders(
+def list_orders(  # noqa: WPS211
     ctx: typer.Context,
     portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
     state: OrderStateScope = typer.Option(
         OrderStateScope.OPEN,
         "--state",
         case_sensitive=False,
-        help="Scope: open, executed, or all.",
+        help="Path scope: open, executed, or all.",
+    ),
+    direction: OrderDirectionFilter = typer.Option(
+        OrderDirectionFilter.ALL,
+        "--direction",
+        case_sensitive=False,
+        help="Filter by direction: buy, sell, or all.",
+    ),
+    order_states: Optional[list[OrderState]] = typer.Option(
+        None,
+        "--order-states",
+        case_sensitive=False,
+        help="Query-level state filter (repeatable): open, executed, cancelled.",
+    ),
+    number: Optional[str] = typer.Option(
+        None, "--number", help="Filter by order number."
     ),
     isin: Optional[str] = typer.Option(None, "--isin", help="Filter by ISIN."),
     exchange: Optional[str] = typer.Option(
         None, "--exchange", help="Filter by exchange."
+    ),
+    from_date: Optional[datetime] = typer.Option(
+        None,
+        "--from",
+        formats=["%Y-%m-%d"],
+        help=f"Earliest order date. {_ISO_DATE_HELP}",
+    ),
+    to_date: Optional[datetime] = typer.Option(
+        None, "--to", formats=["%Y-%m-%d"], help=f"Latest order date. {_ISO_DATE_HELP}"
+    ),
+    sort_direction: Optional[SortDirection] = typer.Option(
+        None,
+        "--sort-direction",
+        case_sensitive=False,
+        help="Sort direction: asc or desc.",
+    ),
+    sort_columns: Optional[list[str]] = typer.Option(
+        None, "--sort-columns", help="Column(s) to sort by (repeatable)."
     ),
     page_offset: int = typer.Option(
         1, "--page-offset", help="Pagination offset (1-based)."
@@ -145,10 +190,16 @@ def list_orders(
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
     filters = OrderListFilters(
-        order_direction=OrderDirectionFilter.ALL,
+        order_direction=direction,
+        order_states=order_states or None,
+        number=number,
         isin=isin,
         exchange=exchange,
+        from_date=_as_date(from_date),
+        to_date=_as_date(to_date),
         paging=Paging(page_offset=page_offset, page_size=page_size),
+        sort_direction=sort_direction,
+        sort_columns=sort_columns or None,
     )
     orders = client.orders.list(portfolio, scope=state, filters=filters)
     render_list(cli_ctx, orders.items, total=orders.total, view=ORDER_VIEW)
