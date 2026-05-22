@@ -318,9 +318,10 @@ def cleanup_registry(
 ) -> Generator[CleanupRegistry, None, None]:
     """Track placed mutating-tier orders and cancel them on session teardown.
 
-    The registry is yielded eagerly so tests can register order ids on
-    creation. On teardown the fixture lazily requests the mutating
-    client and runs ``cancel_all`` + ``assert_drained``. When the
+    The registry is yielded eagerly so tests can register each placed
+    order (by id and number) on creation. On teardown the fixture lazily
+    requests the mutating client and runs ``cancel_all`` +
+    ``assert_drained``. When the
     mutating-tier prerequisites cannot be resolved (e.g. the env gate
     refuses, the client never came up) teardown logs the cause and
     skips the cancel pass — the original test failure stays surfaced.

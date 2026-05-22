@@ -2,6 +2,10 @@
 
 No httpx, no mockito — just assertions over descriptors returned by
 ``build_*_request`` functions.
+
+The modification-properties, calculate-modification, and modify endpoints
+address an order by its integer **id**; modification-history addresses it
+by the string **number** (issue #362).
 """
 
 # Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
@@ -35,13 +39,16 @@ from smartbroker_plus_sdk import (
 )
 
 _PORTFOLIO = "P-1"
+_ORDER_ID = "1234567"
 _ORDER_NUMBER = "ORD-001"
 
-_PROPS_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-properties"
-_CALC_PATH = (
-    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/calculate-modification"
+_PROPS_PATH = (
+    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_ID}/modification-properties"
 )
-_MODIFY_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modify"
+_CALC_PATH = (
+    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_ID}/calculate-modification"
+)
+_MODIFY_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_ID}/modify"
 _HISTORY_PATH = (
     f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-history"
 )
@@ -98,19 +105,19 @@ def _make_modification_request(
 
 class TestModificationPropertiesPath:
     def test_builds_expected_path(self) -> None:
-        assert modification_properties_path(_PORTFOLIO, _ORDER_NUMBER) == _PROPS_PATH
+        assert modification_properties_path(_PORTFOLIO, _ORDER_ID) == _PROPS_PATH
 
     @pytest.mark.parametrize(
         ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
     )
     def test_rejects_invalid_portfolio_id(self, segment: str, match: str) -> None:
         with pytest.raises(ValueError, match=match):
-            modification_properties_path(segment, _ORDER_NUMBER)
+            modification_properties_path(segment, _ORDER_ID)
 
     @pytest.mark.parametrize(
         ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
     )
-    def test_rejects_invalid_order_number(self, segment: str, match: str) -> None:
+    def test_rejects_invalid_order_id(self, segment: str, match: str) -> None:
         with pytest.raises(ValueError, match=match):
             modification_properties_path(_PORTFOLIO, segment)
 
@@ -122,19 +129,19 @@ class TestModificationPropertiesPath:
 
 class TestCalculateModificationPath:
     def test_builds_expected_path(self) -> None:
-        assert calculate_modification_path(_PORTFOLIO, _ORDER_NUMBER) == _CALC_PATH
+        assert calculate_modification_path(_PORTFOLIO, _ORDER_ID) == _CALC_PATH
 
     @pytest.mark.parametrize(
         ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
     )
     def test_rejects_invalid_portfolio_id(self, segment: str, match: str) -> None:
         with pytest.raises(ValueError, match=match):
-            calculate_modification_path(segment, _ORDER_NUMBER)
+            calculate_modification_path(segment, _ORDER_ID)
 
     @pytest.mark.parametrize(
         ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
     )
-    def test_rejects_invalid_order_number(self, segment: str, match: str) -> None:
+    def test_rejects_invalid_order_id(self, segment: str, match: str) -> None:
         with pytest.raises(ValueError, match=match):
             calculate_modification_path(_PORTFOLIO, segment)
 
@@ -146,19 +153,19 @@ class TestCalculateModificationPath:
 
 class TestModifyOrderPath:
     def test_builds_expected_path(self) -> None:
-        assert modify_order_path(_PORTFOLIO, _ORDER_NUMBER) == _MODIFY_PATH
+        assert modify_order_path(_PORTFOLIO, _ORDER_ID) == _MODIFY_PATH
 
     @pytest.mark.parametrize(
         ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
     )
     def test_rejects_invalid_portfolio_id(self, segment: str, match: str) -> None:
         with pytest.raises(ValueError, match=match):
-            modify_order_path(segment, _ORDER_NUMBER)
+            modify_order_path(segment, _ORDER_ID)
 
     @pytest.mark.parametrize(
         ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
     )
-    def test_rejects_invalid_order_number(self, segment: str, match: str) -> None:
+    def test_rejects_invalid_order_id(self, segment: str, match: str) -> None:
         with pytest.raises(ValueError, match=match):
             modify_order_path(_PORTFOLIO, segment)
 
@@ -252,17 +259,17 @@ class TestSerializeModifyRequest:
 class TestBuildGetModificationPropertiesRequest:
     def test_builds_expected_descriptor(self) -> None:
         assert build_get_modification_properties_request(
-            _PORTFOLIO, _ORDER_NUMBER
+            _PORTFOLIO, _ORDER_ID
         ) == ResourceRequest(method="GET", path=_PROPS_PATH)
 
     def test_descriptor_is_frozen(self) -> None:
-        req = build_get_modification_properties_request(_PORTFOLIO, _ORDER_NUMBER)
+        req = build_get_modification_properties_request(_PORTFOLIO, _ORDER_ID)
         with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(req, "method", "POST")
 
     def test_propagates_path_validation_error(self) -> None:
         with pytest.raises(ValueError):
-            build_get_modification_properties_request("P/1", _ORDER_NUMBER)
+            build_get_modification_properties_request("P/1", _ORDER_ID)
 
 
 # ---------------------------------------------------------------------------
@@ -275,7 +282,7 @@ class TestBuildCalculateModificationRequest:
         order = Order.model_validate(_order_json())
         calc_req = ModificationCalculationRequest(order_data=order, limit=45.0)
         descriptor = build_calculate_modification_request(
-            _PORTFOLIO, _ORDER_NUMBER, calc_req
+            _PORTFOLIO, _ORDER_ID, calc_req
         )
         assert descriptor.method == "POST"
         assert descriptor.path == _CALC_PATH
@@ -284,7 +291,7 @@ class TestBuildCalculateModificationRequest:
     def test_descriptor_is_frozen(self) -> None:
         order = Order.model_validate(_order_json())
         calc_req = ModificationCalculationRequest(order_data=order)
-        req = build_calculate_modification_request(_PORTFOLIO, _ORDER_NUMBER, calc_req)
+        req = build_calculate_modification_request(_PORTFOLIO, _ORDER_ID, calc_req)
         with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(req, "method", "GET")
 
@@ -292,7 +299,7 @@ class TestBuildCalculateModificationRequest:
         order = Order.model_validate(_order_json())
         calc_req = ModificationCalculationRequest(order_data=order)
         with pytest.raises(ValueError):
-            build_calculate_modification_request("P/1", _ORDER_NUMBER, calc_req)
+            build_calculate_modification_request("P/1", _ORDER_ID, calc_req)
 
 
 # ---------------------------------------------------------------------------
@@ -303,21 +310,21 @@ class TestBuildCalculateModificationRequest:
 class TestBuildModifyOrderRequest:
     def test_builds_expected_descriptor(self) -> None:
         mod_req = _make_modification_request()
-        descriptor = build_modify_order_request(_PORTFOLIO, _ORDER_NUMBER, mod_req)
+        descriptor = build_modify_order_request(_PORTFOLIO, _ORDER_ID, mod_req)
         assert descriptor.method == "POST"
         assert descriptor.path == _MODIFY_PATH
         assert descriptor.json_body == serialize_modify_request(mod_req)
 
     def test_descriptor_is_frozen(self) -> None:
         mod_req = _make_modification_request()
-        req = build_modify_order_request(_PORTFOLIO, _ORDER_NUMBER, mod_req)
+        req = build_modify_order_request(_PORTFOLIO, _ORDER_ID, mod_req)
         with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(req, "method", "GET")
 
     def test_propagates_path_validation_error(self) -> None:
         mod_req = _make_modification_request()
         with pytest.raises(ValueError):
-            build_modify_order_request("P/1", _ORDER_NUMBER, mod_req)
+            build_modify_order_request("P/1", _ORDER_ID, mod_req)
 
     def test_propagates_missing_exante_request_id_error(self) -> None:
         order = Order.model_validate(_order_json())
@@ -328,7 +335,7 @@ class TestBuildModifyOrderRequest:
             modification_values=ModificationValues(model=OrderModel.LIMIT),
         )
         with pytest.raises(ValueError):
-            build_modify_order_request(_PORTFOLIO, _ORDER_NUMBER, mod_req)
+            build_modify_order_request(_PORTFOLIO, _ORDER_ID, mod_req)
 
 
 # ---------------------------------------------------------------------------

@@ -40,11 +40,14 @@ from smartbroker_plus_sdk._transport._auth_policy import (
 _API_KEY = "key"
 _BEARER = "tok"
 _PORTFOLIO = "P-1"
+_ORDER_ID = "1234567"
 _ORDER_NUMBER = "ORD-001"
 
-_MOD_PROPS_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-properties"
+_MOD_PROPS_PATH = (
+    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_ID}/modification-properties"
+)
 _CALC_MOD_PATH = (
-    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/calculate-modification"
+    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_ID}/calculate-modification"
 )
 _MOD_HISTORY_PATH = (
     f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-history"
@@ -206,9 +209,7 @@ class TestGetModificationProperties:
             params=None,
         ).thenReturn(response)
 
-        result = _sync_resource(raw).get_modification_properties(
-            _PORTFOLIO, _ORDER_NUMBER
-        )
+        result = _sync_resource(raw).get_modification_properties(_PORTFOLIO, _ORDER_ID)
 
         assert isinstance(result, ModificationProperties)
         assert isinstance(result.order_data, Order)
@@ -235,7 +236,7 @@ class TestCalculateModification:
         ).thenReturn(response)
 
         result = _sync_resource(raw).calculate_modification(
-            _PORTFOLIO, _ORDER_NUMBER, request
+            _PORTFOLIO, _ORDER_ID, request
         )
 
         assert isinstance(result, CalculatedModificationValuesResponse)
@@ -255,9 +256,7 @@ class TestModifyOrder:
         request = _make_modification_request(order)
         when(guard).request(...).thenReturn(Order.model_validate(_order_json()))
 
-        result = _sync_resource(raw, guard).modify_order(
-            _PORTFOLIO, _ORDER_NUMBER, request
-        )
+        result = _sync_resource(raw, guard).modify_order(_PORTFOLIO, _ORDER_ID, request)
 
         assert isinstance(result, Order)
         assert result.number == _ORDER_NUMBER
@@ -330,7 +329,7 @@ class TestAsyncGetModificationProperties:
         ).thenReturn(response)
 
         result = await _async_resource(raw).get_modification_properties(
-            _PORTFOLIO, _ORDER_NUMBER
+            _PORTFOLIO, _ORDER_ID
         )
 
         assert isinstance(result, ModificationProperties)
@@ -353,7 +352,7 @@ class TestAsyncCalculateModification:
         ).thenReturn(response)
 
         result = await _async_resource(raw).calculate_modification(
-            _PORTFOLIO, _ORDER_NUMBER, request
+            _PORTFOLIO, _ORDER_ID, request
         )
 
         assert isinstance(result, CalculatedModificationValuesResponse)
@@ -370,7 +369,7 @@ class TestAsyncModifyOrder:
         when(guard).request(...).thenReturn(Order.model_validate(_order_json()))
 
         result = await _async_resource(raw, guard).modify_order(
-            _PORTFOLIO, _ORDER_NUMBER, request
+            _PORTFOLIO, _ORDER_ID, request
         )
 
         assert isinstance(result, Order)

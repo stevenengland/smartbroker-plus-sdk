@@ -52,23 +52,23 @@ class OrderModifications(GuardedResourceMixin):
     def get_modification_properties(
         self,
         portfolio_id: str,
-        order_number: str,
+        order_id: str,
     ) -> ModificationProperties:
         """Retrieve modifiable fields and capabilities for an order.
 
         Args:
             portfolio_id: The portfolio identifier.
-            order_number: The order number to inspect.
+            order_id: The order ID to inspect.
 
         Returns:
             Modification properties including current values and capabilities.
         """
         logger.debug(
             "Getting modification properties for order %s in portfolio %s",
-            order_number,
+            order_id,
             portfolio_id,
         )
-        req = build_get_modification_properties_request(portfolio_id, order_number)
+        req = build_get_modification_properties_request(portfolio_id, order_id)
         return self._http.request(
             req.method, req.path, response_model=ModificationProperties
         )
@@ -76,14 +76,14 @@ class OrderModifications(GuardedResourceMixin):
     def calculate_modification(
         self,
         portfolio_id: str,
-        order_number: str,
+        order_id: str,
         request: ModificationCalculationRequest,
     ) -> CalculatedModificationValuesResponse:
         """Preview the impact of a modification before applying it.
 
         Args:
             portfolio_id: The portfolio identifier.
-            order_number: The order number to preview modification for.
+            order_id: The order ID to preview modification for.
             request: Modification parameters to calculate.
 
         Returns:
@@ -91,10 +91,10 @@ class OrderModifications(GuardedResourceMixin):
         """
         logger.debug(
             "Calculating modification for order %s in portfolio %s",
-            order_number,
+            order_id,
             portfolio_id,
         )
-        req = build_calculate_modification_request(portfolio_id, order_number, request)
+        req = build_calculate_modification_request(portfolio_id, order_id, request)
         return self._http.request(
             req.method,
             req.path,
@@ -105,14 +105,14 @@ class OrderModifications(GuardedResourceMixin):
     def modify_order(
         self,
         portfolio_id: str,
-        order_number: str,
+        order_id: str,
         request: ModificationRequest,
     ) -> Order:
         """Apply a modification to an open order with transparent 2FA acquisition.
 
         Args:
             portfolio_id: The portfolio identifier.
-            order_number: The order number to modify.
+            order_id: The order ID to modify.
             request: Assembled modification request (order data, calculated values,
                 and new field values).
 
@@ -123,8 +123,8 @@ class OrderModifications(GuardedResourceMixin):
             ValueError: When exanteRequestid is missing or empty.
             TwoFactorError: When 2FA approval fails or times out.
         """
-        logger.debug("Modifying order %s in portfolio %s", order_number, portfolio_id)
-        req = build_modify_order_request(portfolio_id, order_number, request)
+        logger.debug("Modifying order %s in portfolio %s", order_id, portfolio_id)
+        req = build_modify_order_request(portfolio_id, order_id, request)
         return self._guarded(
             lambda: self._http_guard.request(
                 req.method, req.path, response_model=Order, json_body=req.json_body
@@ -172,23 +172,23 @@ class AsyncOrderModifications(AsyncGuardedResourceMixin):
     async def get_modification_properties(
         self,
         portfolio_id: str,
-        order_number: str,
+        order_id: str,
     ) -> ModificationProperties:
         """Retrieve modifiable fields and capabilities for an order.
 
         Args:
             portfolio_id: The portfolio identifier.
-            order_number: The order number to inspect.
+            order_id: The order ID to inspect.
 
         Returns:
             Modification properties including current values and capabilities.
         """
         logger.debug(
             "Getting modification properties for order %s in portfolio %s",
-            order_number,
+            order_id,
             portfolio_id,
         )
-        req = build_get_modification_properties_request(portfolio_id, order_number)
+        req = build_get_modification_properties_request(portfolio_id, order_id)
         return await self._http.request(
             req.method, req.path, response_model=ModificationProperties
         )
@@ -196,14 +196,14 @@ class AsyncOrderModifications(AsyncGuardedResourceMixin):
     async def calculate_modification(
         self,
         portfolio_id: str,
-        order_number: str,
+        order_id: str,
         request: ModificationCalculationRequest,
     ) -> CalculatedModificationValuesResponse:
         """Preview the impact of a modification before applying it.
 
         Args:
             portfolio_id: The portfolio identifier.
-            order_number: The order number to preview modification for.
+            order_id: The order ID to preview modification for.
             request: Modification parameters to calculate.
 
         Returns:
@@ -211,10 +211,10 @@ class AsyncOrderModifications(AsyncGuardedResourceMixin):
         """
         logger.debug(
             "Calculating modification for order %s in portfolio %s",
-            order_number,
+            order_id,
             portfolio_id,
         )
-        req = build_calculate_modification_request(portfolio_id, order_number, request)
+        req = build_calculate_modification_request(portfolio_id, order_id, request)
         return await self._http.request(
             req.method,
             req.path,
@@ -225,14 +225,14 @@ class AsyncOrderModifications(AsyncGuardedResourceMixin):
     async def modify_order(
         self,
         portfolio_id: str,
-        order_number: str,
+        order_id: str,
         request: ModificationRequest,
     ) -> Order:
         """Apply a modification to an open order with transparent 2FA acquisition.
 
         Args:
             portfolio_id: The portfolio identifier.
-            order_number: The order number to modify.
+            order_id: The order ID to modify.
             request: Assembled modification request (order data, calculated values,
                 and new field values).
 
@@ -243,8 +243,8 @@ class AsyncOrderModifications(AsyncGuardedResourceMixin):
             ValueError: When exanteRequestid is missing or empty.
             TwoFactorError: When 2FA approval fails or times out.
         """
-        logger.debug("Modifying order %s in portfolio %s", order_number, portfolio_id)
-        req = build_modify_order_request(portfolio_id, order_number, request)
+        logger.debug("Modifying order %s in portfolio %s", order_id, portfolio_id)
+        req = build_modify_order_request(portfolio_id, order_id, request)
         return await self._guarded(
             lambda: self._http_guard.request(
                 req.method, req.path, response_model=Order, json_body=req.json_body

@@ -105,17 +105,17 @@ orders_app.add_typer(realtime_app, name="realtime")
 
 @dataclass
 class _CancelledOrder:
-    order_id: str
+    order_number: str
 
 
 def _render_cancelled_order_detail(record: _CancelledOrder) -> None:
     console = Console()
-    console.print(f"[bold]Cancelled order:[/bold] {record.order_id}")
+    console.print(f"[bold]Cancelled order:[/bold] {record.order_number}")
 
 
 _CANCEL_VIEW: ListView[_CancelledOrder] = ListView(
     title="Cancelled Order",
-    standard=(ColumnDef("Order ID", lambda row: row.order_id),),
+    standard=(ColumnDef("Order number", lambda row: row.order_number),),
     wide=(),
     detail=_render_cancelled_order_detail,
 )
@@ -292,7 +292,7 @@ def place_order(
 @cli_error_handler
 def cancel_order(
     ctx: typer.Context,
-    order_id: str = typer.Argument(help="Order ID to cancel."),
+    order_number: str = typer.Argument(help="Order number to cancel."),
     portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
     two_fa_token: Optional[str] = typer.Option(
         None, "--2fa-token", help="2FA token ID (bypasses cache lookup)."
@@ -302,5 +302,7 @@ def cancel_order(
     cli_ctx: CliContext = ctx.obj
     tfa_source = resolve_two_factor_source(cli_ctx, override=two_fa_token)
     client = make_client(cli_ctx, two_factor_source=tfa_source)
-    client.orders.cancel(portfolio, order_id)
-    render_detail(cli_ctx, _CancelledOrder(order_id=order_id), view=_CANCEL_VIEW)
+    client.orders.cancel(portfolio, order_number)
+    render_detail(
+        cli_ctx, _CancelledOrder(order_number=order_number), view=_CANCEL_VIEW
+    )

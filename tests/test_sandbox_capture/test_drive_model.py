@@ -184,7 +184,9 @@ class TestDriveModelRetry:
         when(client.orders).calculate(...).thenRaise(_stop_limit_low()).thenReturn(
             calculated,
         )
-        when(client.orders).place(...).thenReturn(SimpleNamespace(id="o-1"))
+        when(client.orders).place(...).thenReturn(
+            SimpleNamespace(id="o-1", number="n-1")
+        )
         when(client.order_modifications).get_modification_properties(...).thenReturn(
             mock(),
         )
@@ -226,7 +228,9 @@ class TestDriveModelRetry:
         when(client.orders).calculate(...).thenRaise(_false_limit_step()).thenReturn(
             calculated,
         )
-        when(client.orders).place(...).thenReturn(SimpleNamespace(id="o-1"))
+        when(client.orders).place(...).thenReturn(
+            SimpleNamespace(id="o-1", number="n-1")
+        )
         when(client.order_modifications).get_modification_properties(...).thenReturn(
             mock(),
         )
@@ -271,7 +275,9 @@ class TestDriveModelRetry:
         when(client.orders).calculate(...).thenRaise(_stop_limit_low()).thenReturn(
             calculated,
         )
-        when(client.orders).place(...).thenReturn(SimpleNamespace(id="o-1"))
+        when(client.orders).place(...).thenReturn(
+            SimpleNamespace(id="o-1", number="n-1")
+        )
         when(client.order_modifications).get_modification_properties(...).thenReturn(
             mock(),
         )
@@ -439,7 +445,9 @@ class TestModifyStageFailure:
 
         calculated = SimpleNamespace(order_data=mock())
         when(client.orders).calculate(...).thenReturn(calculated)
-        when(client.orders).place(...).thenReturn(SimpleNamespace(id="o-1"))
+        when(client.orders).place(...).thenReturn(
+            SimpleNamespace(id="o-1", number="n-1")
+        )
         when(client.order_modifications).get_modification_properties(...).thenRaise(
             _stop_limit_low(),
         )
@@ -477,7 +485,9 @@ class TestModifyStageFailure:
 
         calculated = SimpleNamespace(order_data=mock())
         when(client.orders).calculate(...).thenReturn(calculated)
-        when(client.orders).place(...).thenReturn(SimpleNamespace(id="o-1"))
+        when(client.orders).place(...).thenReturn(
+            SimpleNamespace(id="o-1", number="n-1")
+        )
         when(client.order_modifications).get_modification_properties(...).thenRaise(
             _stop_limit_low(),
         )
@@ -497,6 +507,44 @@ class TestModifyStageFailure:
             record for record in caplog.records if record.levelno == logging.ERROR
         ]
         assert error_records == []
+
+
+class TestDriveModelIdentifierRouting:
+    """``_drive_model`` addresses each endpoint with the identifier it needs."""
+
+    def teardown_method(self) -> None:
+        unstub()
+
+    def test_inspects_by_order_id_and_cancels_by_order_number(self) -> None:
+        client = _client_stub()
+        descriptor = _market_descriptor(name="market_buy_equity")
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+
+        calculated = SimpleNamespace(order_data=mock())
+        when(client.orders).calculate(...).thenReturn(calculated)
+        # id 7875347 ≠ number 7881447 — only the number cancels (issue #362).
+        when(client.orders).place(...).thenReturn(
+            SimpleNamespace(id="7875347", number="7881447")
+        )
+        when(client.order_modifications).get_modification_properties(...).thenReturn(
+            mock(),
+        )
+
+        capture_responses._drive_model(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            descriptor,
+            "market",
+            registry,
+            session,
+        )
+
+        verify(client.order_modifications).get_modification_properties(
+            portfolio_id="P-MUT", order_id="7875347"
+        )
+        verify(client.orders).cancel("P-MUT", "7881447")
+        assert session.failures == []
 
 
 class TestRunContinuesAfterFailure:

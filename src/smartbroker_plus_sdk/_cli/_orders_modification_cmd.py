@@ -37,6 +37,7 @@ orders_modification_app = make_group(help="Order modification commands.")
 _EMPTY_MARKER = "-"
 _PORTFOLIO_HELP = "Portfolio ID."
 _ORDER_HELP = "Order ID."
+_ORDER_NUMBER_HELP = "Order number."
 
 
 def _render_props_detail(props: ModificationProperties) -> None:
@@ -236,13 +237,13 @@ def show_properties(
 def show_history(
     ctx: typer.Context,
     portfolio_id: str = typer.Argument(help=_PORTFOLIO_HELP),
-    order_id: str = typer.Argument(help=_ORDER_HELP),
+    order_number: str = typer.Argument(help=_ORDER_NUMBER_HELP),
 ) -> None:
     """Get modification history for an order."""
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
     history = client.order_modifications.get_modification_history(
-        portfolio_id, order_id
+        portfolio_id, order_number
     )
     entries = history.modification_history
     render_list(cli_ctx, entries, total=len(entries), view=HISTORY_VIEW)

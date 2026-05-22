@@ -178,7 +178,8 @@ def test_orders_modification_history_help_text(runner: Any) -> None:
     result = runner.invoke(app, ["orders", "modification", "history", "--help"])
     assert result.exit_code == 0
     assert "PORTFOLIO_ID" in result.output
-    assert "ORDER_ID" in result.output
+    assert "ORDER_NUMBER" in result.output
+    assert "Order number." in result.output
 
 
 def test_orders_modification_properties_renders_via_render_detail(

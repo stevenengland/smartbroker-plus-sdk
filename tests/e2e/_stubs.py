@@ -296,15 +296,15 @@ def stub_list_pending_transactions(base_url: str) -> None:
 
 
 def stub_modification_properties(
-    base_url: str, portfolio_id: str, order_number: str
+    base_url: str, portfolio_id: str, order_id: str
 ) -> None:
-    """Register GET /b2b/api/v1/portfolios/{id}/orders/{num}/modification-properties."""
+    """Register GET /b2b/api/v1/portfolios/{id}/orders/{orderId}/modification-properties."""
     # No Bruno entry — shaped from Swagger and _models/_modifications.py
     mapping = {
         "request": {
             "method": "GET",
             "urlPathPattern": (
-                f"/b2b/api/v1/portfolios/{portfolio_id}/orders/{order_number}"
+                f"/b2b/api/v1/portfolios/{portfolio_id}/orders/{order_id}"
                 "/modification-properties"
             ),
         },

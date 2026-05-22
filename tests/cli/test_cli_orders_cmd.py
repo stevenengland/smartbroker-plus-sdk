@@ -999,7 +999,7 @@ class TestPlaceOrder:
 
 
 class TestCancelOrder:
-    def test_cancel_order_invokes_resource_cancel(self, runner: Any) -> None:
+    def test_cancel_forwards_order_number_to_resource(self, runner: Any) -> None:
         fake_orders = _FakeOrdersCancel()
         fake_client = _FakeClient(fake_orders)
 
@@ -1008,25 +1008,47 @@ class TestCancelOrder:
         )
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
+        # "7881447" is the order *number*; the distinct integer id (7875347)
+        # is the value the vendor DELETE endpoint rejects (issue #362).
         result = runner.invoke(
             app,
-            ["orders", "cancel", "ord-42", "--portfolio", "P1"],
+            ["orders", "cancel", "7881447", "--portfolio", "P1"],
         )
 
         assert result.exit_code == 0, result.output
-        assert "ord-42" in result.output
         assert fake_orders.call_count == 1
         assert fake_orders.last_portfolio_id == "P1"
-        assert fake_orders.last_order_number == "ord-42"
+        assert fake_orders.last_order_number == "7881447"
+        assert "7881447" in result.output
 
     def test_cancel_order_requires_portfolio(self, runner: Any) -> None:
-        result = runner.invoke(app, ["orders", "cancel", "ord-42"])
+        result = runner.invoke(app, ["orders", "cancel", "7881447"])
         assert result.exit_code != 0
         combined = (result.output + result.stderr).lower()
         assert "--portfolio" in combined or "portfolio" in combined
 
-    def test_cancel_order_help_describes_purpose(self, runner: Any) -> None:
+    def test_cancel_order_help_names_the_order_number(self, runner: Any) -> None:
         result = runner.invoke(app, ["orders", "cancel", "--help"])
         assert result.exit_code == 0
-        assert "cancel" in result.output.lower()
-        assert "order" in result.output.lower()
+        assert "ORDER_NUMBER" in result.output
+        assert "Order number" in result.output
+
+    def test_cancel_detail_and_table_label_the_order_number(self, runner: Any) -> None:
+        for fmt, expected in (("detail", "Cancelled order"), ("table", "Order number")):
+            fake_orders = _FakeOrdersCancel()
+            fake_client = _FakeClient(fake_orders)
+
+            when(orders_cmd_mod).resolve_two_factor_source(...).thenReturn(
+                lambda _: "tok-123"
+            )
+            when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+            result = runner.invoke(
+                app,
+                ["-o", fmt, "orders", "cancel", "7881447", "--portfolio", "P1"],
+            )
+
+            assert result.exit_code == 0, result.output
+            assert expected in result.output
+            assert "7881447" in result.output
+            unstub()

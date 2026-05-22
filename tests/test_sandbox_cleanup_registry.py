@@ -16,19 +16,19 @@ def _make_fake_client() -> SimpleNamespace:
     return SimpleNamespace(orders=orders)
 
 
-def test_register_then_cancel_all_invokes_cancel_per_id() -> None:
+def test_register_then_cancel_all_cancels_by_order_number() -> None:
     try:
         client = _make_fake_client()
-        when(client.orders).cancel("P-MUT", "o1").thenReturn(None)
-        when(client.orders).cancel("P-MUT", "o2").thenReturn(None)
+        when(client.orders).cancel("P-MUT", "9001").thenReturn(None)
+        when(client.orders).cancel("P-MUT", "9002").thenReturn(None)
 
         reg = CleanupRegistry(portfolio_id="P-MUT")
-        reg.register("o1")
-        reg.register("o2")
+        reg.register(order_id="1001", order_number="9001")
+        reg.register(order_id="1002", order_number="9002")
         reg.cancel_all(client, logging.getLogger("test"))
 
-        verify(client.orders, times=1).cancel("P-MUT", "o1")
-        verify(client.orders, times=1).cancel("P-MUT", "o2")
+        verify(client.orders, times=1).cancel("P-MUT", "9001")
+        verify(client.orders, times=1).cancel("P-MUT", "9002")
     finally:
         unstub()
 
@@ -36,17 +36,17 @@ def test_register_then_cancel_all_invokes_cancel_per_id() -> None:
 def test_cancel_all_tolerates_404(caplog: pytest.LogCaptureFixture) -> None:
     try:
         client = _make_fake_client()
-        when(client.orders).cancel("P-MUT", "o1").thenRaise(NotFoundError("gone"))
-        when(client.orders).cancel("P-MUT", "o2").thenReturn(None)
+        when(client.orders).cancel("P-MUT", "9001").thenRaise(NotFoundError("gone"))
+        when(client.orders).cancel("P-MUT", "9002").thenReturn(None)
 
         reg = CleanupRegistry(portfolio_id="P-MUT")
-        reg.register("o1")
-        reg.register("o2")
+        reg.register(order_id="1001", order_number="9001")
+        reg.register(order_id="1002", order_number="9002")
         with caplog.at_level(logging.WARNING):
             reg.cancel_all(client, logging.getLogger("cleanup"))
 
-        verify(client.orders, times=1).cancel("P-MUT", "o2")
-        assert any("o1" in r.message for r in caplog.records)
+        verify(client.orders, times=1).cancel("P-MUT", "9002")
+        assert any("9001" in r.message for r in caplog.records)
     finally:
         unstub()
 
@@ -56,22 +56,22 @@ def test_cancel_all_logs_other_errors_and_continues(
 ) -> None:
     try:
         client = _make_fake_client()
-        when(client.orders).cancel("P-MUT", "o1").thenRaise(RuntimeError("boom"))
-        when(client.orders).cancel("P-MUT", "o2").thenReturn(None)
+        when(client.orders).cancel("P-MUT", "9001").thenRaise(RuntimeError("boom"))
+        when(client.orders).cancel("P-MUT", "9002").thenReturn(None)
 
         reg = CleanupRegistry(portfolio_id="P-MUT")
-        reg.register("o1")
-        reg.register("o2")
+        reg.register(order_id="1001", order_number="9001")
+        reg.register(order_id="1002", order_number="9002")
         with caplog.at_level(logging.ERROR):
             reg.cancel_all(client, logging.getLogger("cleanup"))
 
-        verify(client.orders, times=1).cancel("P-MUT", "o2")
-        assert any("o1" in r.message and "boom" in r.message for r in caplog.records)
+        verify(client.orders, times=1).cancel("P-MUT", "9002")
+        assert any("9001" in r.message and "boom" in r.message for r in caplog.records)
     finally:
         unstub()
 
 
-def test_assert_drained_passes_when_no_registered_id_present() -> None:
+def test_assert_drained_passes_when_no_registered_order_present() -> None:
     try:
         client = _make_fake_client()
         when(client.orders).list("P-MUT", scope=ANY, filters=ANY).thenReturn(
@@ -79,28 +79,55 @@ def test_assert_drained_passes_when_no_registered_id_present() -> None:
         )
 
         reg = CleanupRegistry(portfolio_id="P-MUT")
-        reg.register("o1")
-        reg.register("o2")
+        reg.register(order_id="1001", order_number="9001")
+        reg.register(order_id="1002", order_number="9002")
         reg.assert_drained(client, logging.getLogger("test"))
     finally:
         unstub()
 
 
-def test_assert_drained_raises_on_leak() -> None:
+def test_assert_drained_matches_by_order_id_not_number() -> None:
+    """A leaked order is detected by its integer ``id``, never its ``number``.
+
+    The open-orders listing returns real ``Order``-shaped objects whose
+    ``id`` is an ``int``; the registry stores the id as a ``str``. The
+    drain check must bridge that gap, and must key on the id — an order
+    still open under a *number* that happens to equal another order's id
+    must not be mistaken for a leak.
+    """
     try:
         client = _make_fake_client()
         when(client.orders).list("P-MUT", scope=ANY, filters=ANY).thenReturn(
             SimpleNamespace(
-                items=[SimpleNamespace(id="o1"), SimpleNamespace(id="o3")],
-                size=2,
-                total=2,
+                items=[SimpleNamespace(id=1001, number="9001")],
+                size=1,
+                total=1,
             ),
         )
 
         reg = CleanupRegistry(portfolio_id="P-MUT")
-        reg.register("o1")
-        reg.register("o2")
-        with pytest.raises(AssertionError, match="o1"):
+        reg.register(order_id="1001", order_number="9001")
+        with pytest.raises(AssertionError, match="1001"):
             reg.assert_drained(client, logging.getLogger("test"))
+    finally:
+        unstub()
+
+
+def test_assert_drained_ignores_order_whose_number_collides_with_a_registered_id() -> (
+    None
+):
+    try:
+        client = _make_fake_client()
+        when(client.orders).list("P-MUT", scope=ANY, filters=ANY).thenReturn(
+            SimpleNamespace(
+                items=[SimpleNamespace(id=7777, number="1001")],
+                size=1,
+                total=1,
+            ),
+        )
+
+        reg = CleanupRegistry(portfolio_id="P-MUT")
+        reg.register(order_id="1001", order_number="9001")
+        reg.assert_drained(client, logging.getLogger("test"))
     finally:
         unstub()

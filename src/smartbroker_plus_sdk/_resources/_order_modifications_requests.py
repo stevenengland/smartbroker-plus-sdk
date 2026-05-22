@@ -15,35 +15,36 @@ from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._resources._validation import validate_path_segment
 
 _PORTFOLIO_ID_LABEL = "portfolio_id"
+_ORDER_ID_LABEL = "order_id"
 _ORDER_NUMBER_LABEL = "order_number"
 _EXANTE_REQUEST_ID_REQUIRED_MSG = "exanteRequestid is required but missing or empty"
 
 
-def modification_properties_path(portfolio_id: str, order_number: str) -> str:
+def modification_properties_path(portfolio_id: str, order_id: str) -> str:
     """Build the URL path for the modification-properties endpoint."""
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    validate_path_segment(order_number, _ORDER_NUMBER_LABEL)
+    validate_path_segment(order_id, _ORDER_ID_LABEL)
     return (
-        f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/{order_number}"
+        f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/{order_id}"
         "/modification-properties"
     )
 
 
-def calculate_modification_path(portfolio_id: str, order_number: str) -> str:
+def calculate_modification_path(portfolio_id: str, order_id: str) -> str:
     """Build the URL path for the calculate-modification endpoint."""
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    validate_path_segment(order_number, _ORDER_NUMBER_LABEL)
+    validate_path_segment(order_id, _ORDER_ID_LABEL)
     return (
-        f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/{order_number}"
+        f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/{order_id}"
         "/calculate-modification"
     )
 
 
-def modify_order_path(portfolio_id: str, order_number: str) -> str:
+def modify_order_path(portfolio_id: str, order_id: str) -> str:
     """Build the URL path for the modify endpoint."""
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
-    validate_path_segment(order_number, _ORDER_NUMBER_LABEL)
-    return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/{order_number}/modify"
+    validate_path_segment(order_id, _ORDER_ID_LABEL)
+    return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/{order_id}/modify"
 
 
 def modification_history_path(portfolio_id: str, order_number: str) -> str:
@@ -82,37 +83,37 @@ def serialize_modify_request(request: ModificationRequest) -> dict[str, object]:
 
 def build_get_modification_properties_request(
     portfolio_id: str,
-    order_number: str,
+    order_id: str,
 ) -> ResourceRequest:
-    """Describe ``GET /b2b/api/v1/portfolios/{id}/orders/{num}/modification-properties``."""
+    """Describe ``GET /b2b/api/v1/portfolios/{id}/orders/{orderId}/modification-properties``."""
     return ResourceRequest(
         method="GET",
-        path=modification_properties_path(portfolio_id, order_number),
+        path=modification_properties_path(portfolio_id, order_id),
     )
 
 
 def build_calculate_modification_request(
     portfolio_id: str,
-    order_number: str,
+    order_id: str,
     request: ModificationCalculationRequest,
 ) -> ResourceRequest:
-    """Describe ``POST /b2b/api/v1/portfolios/{id}/orders/{num}/calculate-modification``."""
+    """Describe ``POST /b2b/api/v1/portfolios/{id}/orders/{orderId}/calculate-modification``."""
     return ResourceRequest(
         method="POST",
-        path=calculate_modification_path(portfolio_id, order_number),
+        path=calculate_modification_path(portfolio_id, order_id),
         json_body=serialize_calculation_request(request),
     )
 
 
 def build_modify_order_request(
     portfolio_id: str,
-    order_number: str,
+    order_id: str,
     request: ModificationRequest,
 ) -> ResourceRequest:
-    """Describe ``POST /b2b/api/v1/portfolios/{id}/orders/{num}/modify``."""
+    """Describe ``POST /b2b/api/v1/portfolios/{id}/orders/{orderId}/modify``."""
     return ResourceRequest(
         method="POST",
-        path=modify_order_path(portfolio_id, order_number),
+        path=modify_order_path(portfolio_id, order_id),
         json_body=serialize_modify_request(request),
     )
 
@@ -121,7 +122,7 @@ def build_get_modification_history_request(
     portfolio_id: str,
     order_number: str,
 ) -> ResourceRequest:
-    """Describe ``GET /b2b/api/v1/portfolios/{id}/orders/{num}/modification-history``."""
+    """Describe ``GET /b2b/api/v1/portfolios/{id}/orders/{orderNumber}/modification-history``."""
     return ResourceRequest(
         method="GET",
         path=modification_history_path(portfolio_id, order_number),

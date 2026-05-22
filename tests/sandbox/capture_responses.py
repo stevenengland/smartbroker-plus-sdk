@@ -30,11 +30,11 @@ import tempfile
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
-from typing import Callable, Literal, Mapping, Optional, Sequence
+from typing import Callable, Literal, Mapping, Optional, Sequence, cast
 
 from pydantic import ValidationError
 
-from smartbroker_plus_sdk import SmartbrokerClient
+from smartbroker_plus_sdk import Order, SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import NotFoundError
 from smartbroker_plus_sdk.exceptions import (
     InvalidLimitStepError,
@@ -157,16 +157,17 @@ _CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
     ),
 ]
 # LIMIT / STOP_LOSS / STOP_LIMIT / OCO / TRAILING_STOP_LOSS descriptors
-# are temporarily pruned (tracked in #335). The price-bearing SELL flow
-# is blocked on two sandbox-side defects: (i) vendor order cancellation
-# is broken, so reservations from a placed SELL never release;
-# (ii) the only EDG-listed equity confirmed to accept SELL calc (MBG)
-# is currently reservation-stuck and other EDG-listed equities probed
-# in 2026-05-19 return ValidationError "Order invalid" on SELL or fail
-# QUOTE-realtime spot discovery. Restore these descriptors once either
-# vendor cancellation works again (releases the MBG reservation) or
-# vendor admin clears it manually. See decisions.md entry on D2
-# narrowing for the architectural context.
+# are temporarily pruned (tracked in #335). What looked like a vendor
+# defect — "order cancellation is broken, so a placed SELL's reservation
+# never releases" — was the harness cancelling by order id instead of
+# order number; #362 fixed that. The remaining blocker is sandbox state:
+# the only EDG-listed equity confirmed to accept SELL calc (MBG) is
+# reservation-stuck from that era, and other EDG-listed equities probed
+# on 2026-05-19 return ValidationError "Order invalid" on SELL or fail
+# QUOTE-realtime spot discovery. Restore these descriptors once a fresh
+# mutating run (with the #362 fix) confirms the SELL flow drains, or
+# once vendor admin clears the stuck MBG reservation. See decisions.md
+# entry on D2 narrowing for the architectural context.
 
 
 def validate_env_vars(env: Optional[dict[str, str]] = None) -> None:
@@ -477,12 +478,14 @@ def _drive_model(
         _record_failure(session, descriptor.name, err)
         return
     assert order is not None  # err is None ⇒ order is set  # noqa: S101
-    order_id = str(order.id)  # type: ignore[attr-defined]
-    registry.register(order_id)
+    order_obj = cast(Order, order)
+    order_id = str(order_obj.id)
+    order_number = str(order_obj.number)
+    registry.register(order_id=order_id, order_number=order_number)
     try:
         client.order_modifications.get_modification_properties(
             portfolio_id=portfolio_id,
-            order_number=order_id,
+            order_id=order_id,
         )
     except (SmartbrokerApiError, ValidationError) as exc:
         if model in _MOD_PROPS_OPTIONAL:
@@ -497,13 +500,13 @@ def _drive_model(
                 descriptor.name,
                 _AttemptFailure(stage="modify", exc=exc),
             )
-    _cancel_placed_order(client, portfolio_id, order_id, descriptor.name)
+    _cancel_placed_order(client, portfolio_id, order_number, descriptor.name)
 
 
 def _cancel_placed_order(
     client: SmartbrokerClient,
     portfolio_id: str,
-    order_id: str,
+    order_number: str,
     descriptor_name: str,
 ) -> None:
     """Cancel a freshly placed order so it does not block the next descriptor.
@@ -517,14 +520,16 @@ def _cancel_placed_order(
     on 404.
     """
     try:
-        client.orders.cancel(portfolio_id, order_id)
+        client.orders.cancel(portfolio_id, order_number)
     except NotFoundError:
-        _logger.debug("%s: cancel %s already absent (404)", descriptor_name, order_id)
+        _logger.debug(
+            "%s: cancel %s already absent (404)", descriptor_name, order_number
+        )
     except (SmartbrokerApiError, ValidationError) as exc:
         _logger.warning(
             "%s: inline cancel of %s failed: %s",
             descriptor_name,
-            order_id,
+            order_number,
             exc,
         )
 

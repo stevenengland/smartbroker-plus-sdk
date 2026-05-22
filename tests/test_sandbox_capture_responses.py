@@ -98,7 +98,7 @@ class TestDriveModelDispatch:
             asset=APPLE_EQUITY,
         )
         calculated = mock()
-        order = SimpleNamespace(id="o-1")
+        order = SimpleNamespace(id="o-1", number="n-1")
         when(client.orders).calculate(...).thenReturn(calculated)
         when(client.orders).place(...).thenReturn(order)
         when(client.order_modifications).get_modification_properties(
@@ -131,7 +131,7 @@ class TestDriveModelDispatch:
             asset=APPLE_EQUITY,
         )
         calculated = mock()
-        order = SimpleNamespace(id="o-2")
+        order = SimpleNamespace(id="o-2", number="n-2")
         when(client.orders).calculate_realtime(...).thenReturn(calculated)
         when(client.orders).place_realtime(...).thenReturn(order)
         when(client.order_modifications).get_modification_properties(

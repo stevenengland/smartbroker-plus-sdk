@@ -173,7 +173,7 @@ def test_create(
         descriptor,
     )
     assert order.id, f"missing order id in response: {order!r}"
-    cleanup_registry.register(str(order.id))
+    cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
 
 
 @pytest.mark.parametrize("descriptor", CREATE_DESCRIPTORS, ids=lambda d: d.name)
@@ -189,10 +189,10 @@ def test_modification_properties(
         mutating_portfolio_id,
         descriptor,
     )
-    cleanup_registry.register(str(order.id))
+    cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
     props = sandbox_mutating_client.order_modifications.get_modification_properties(
         portfolio_id=mutating_portfolio_id,
-        order_number=str(order.id),
+        order_id=str(order.id),
     )
     modifiable = _extract_modifiable_fields(props)
     assert isinstance(modifiable, list)
@@ -271,10 +271,10 @@ def test_modify(
         mutating_portfolio_id,
         descriptor,
     )
-    cleanup_registry.register(str(order.id))
+    cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
     props = sandbox_mutating_client.order_modifications.get_modification_properties(
         portfolio_id=mutating_portfolio_id,
-        order_number=str(order.id),
+        order_id=str(order.id),
     )
     new_value = _example_value_for_field(descriptor, field)
     calc_request = ModificationCalculationRequest(
@@ -283,7 +283,7 @@ def test_modify(
     )
     calculated = sandbox_mutating_client.order_modifications.calculate_modification(
         portfolio_id=mutating_portfolio_id,
-        order_number=str(order.id),
+        order_id=str(order.id),
         request=calc_request,
     )
     request = ModificationRequest(
@@ -293,7 +293,7 @@ def test_modify(
     )
     modified = sandbox_mutating_client.order_modifications.modify_order(
         portfolio_id=mutating_portfolio_id,
-        order_number=str(order.id),
+        order_id=str(order.id),
         request=request,
     )
     assert modified.id == order.id
