@@ -158,16 +158,19 @@ def list_orders(
 @cli_error_handler
 def show_order(
     ctx: typer.Context,
-    order_id: str = typer.Argument(help="The order ID."),
+    order_number: str = typer.Argument(help="The order number."),
     portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
 ) -> None:
-    """Get a single order by ID."""
+    """Get a single order by number."""
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
-    order = client.orders.find_by_id(portfolio, order_id)
-    if order is None:
-        raise NotFoundError(f"Order {order_id} not found")
-    render_detail(cli_ctx, order, view=ORDER_VIEW)
+    try:
+        retrieved = client.orders.get(portfolio, order_number)
+    except NotFoundError:
+        raise NotFoundError(f"No order with number {order_number} found.")
+    if not retrieved.items:
+        raise NotFoundError(f"No order with number {order_number} found.")
+    render_detail(cli_ctx, retrieved.items[0], view=ORDER_VIEW)
 
 
 _CALCULATE_EPILOG = (

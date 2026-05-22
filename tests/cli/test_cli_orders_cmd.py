@@ -58,18 +58,24 @@ def _make_page(items: list[Order], total: int) -> Orders:
     return Orders.model_validate({"items": items, "total": total, "size": len(items)})
 
 
-class _FakeOrdersFind:
-    def __init__(self, found: Order | None) -> None:
-        self._found = found
+class _FakeOrdersGet:
+    def __init__(self, result: Orders) -> None:
+        self._result = result
+        self.last_portfolio_id: Optional[str] = None
+        self.last_order_number: Optional[str] = None
+        self.call_count = 0
 
-    def find_by_id(
+    def get(
         self,
         portfolio_id: str,
-        order_id: str,
+        order_number: str,
         *,
         account_number: Optional[str] = None,
-    ) -> Order | None:
-        return self._found
+    ) -> Orders:
+        self.last_portfolio_id = portfolio_id
+        self.last_order_number = order_number
+        self.call_count += 1
+        return self._result
 
 
 class _FakeOrdersList:
@@ -180,7 +186,7 @@ class _FakeClient:
     def __init__(
         self,
         orders: (
-            _FakeOrdersFind
+            _FakeOrdersGet
             | _FakeOrdersList
             | _FakeOrdersCalculate
             | _FakeOrdersPlace
@@ -206,27 +212,47 @@ def test_orders_list_help(runner: Any) -> None:
 def test_orders_get_help(runner: Any) -> None:
     result = runner.invoke(app, ["orders", "get", "--help"])
     assert result.exit_code == 0
-    assert "ORDER_ID" in result.output
+    assert "ORDER_NUMBER" in result.output
+    assert "ORDER_ID" not in result.output
     assert "--portfolio" in result.output
 
 
 class TestShowOrder:
-    def test_finds_order_via_find_by_id(self, runner: Any) -> None:
+    def test_get_retrieves_order_via_dedicated_endpoint(self, runner: Any) -> None:
         target = _make_order(42)
-        fake_client = _FakeClient(_FakeOrdersFind(found=target))
+        fake_orders = _FakeOrdersGet(result=_make_page([target], total=1))
+        fake_client = _FakeClient(fake_orders)
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
-        result = runner.invoke(app, ["orders", "get", "42", "--portfolio", "P1"])
+        result = runner.invoke(app, ["orders", "get", "ORD0042", "--portfolio", "P1"])
 
-        assert result.exit_code == 0
+        assert result.exit_code == 0, result.output
+        assert fake_orders.call_count == 1
+        assert fake_orders.last_portfolio_id == "P1"
+        assert fake_orders.last_order_number == "ORD0042"
 
-    def test_not_found_returns_exit_3(self, runner: Any) -> None:
-        fake_client = _FakeClient(_FakeOrdersFind(found=None))
+    def test_not_found_reports_message_naming_order_number(self, runner: Any) -> None:
+        fake_orders = _FakeOrdersGet(result=_make_page([], total=0))
+        fake_client = _FakeClient(fake_orders)
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(app, ["orders", "get", "999", "--portfolio", "P1"])
 
         assert result.exit_code == 3
+        assert "No order with number 999 found." in (result.output + result.stderr)
+
+    def test_not_found_on_transport_404_reports_message(self, runner: Any) -> None:
+        from smartbroker_plus_sdk._exceptions import NotFoundError
+
+        fake_orders = _FakeOrdersGet(result=_make_page([], total=0))
+        when(fake_orders).get(...).thenRaise(NotFoundError("order not found"))
+        fake_client = _FakeClient(fake_orders)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(app, ["orders", "get", "999", "--portfolio", "P1"])
+
+        assert result.exit_code == 3
+        assert "No order with number 999 found." in (result.output + result.stderr)
 
 
 class TestListOrders:

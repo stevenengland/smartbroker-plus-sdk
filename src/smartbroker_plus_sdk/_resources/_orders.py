@@ -15,7 +15,7 @@ from smartbroker_plus_sdk._models._orders import (
     Orders as OrdersModel,
     RealtimeOrderRequest,
 )
-from smartbroker_plus_sdk._models._common import OrderDirectionFilter, OrderStateScope
+from smartbroker_plus_sdk._models._common import OrderStateScope
 from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk._resources._guarded_resource import (
     AsyncGuardedResourceMixin,
@@ -139,34 +139,6 @@ class Orders(GuardedResourceMixin):
             page_number += 1
             if items_seen >= page.total or not page.items:
                 return
-
-    def find_by_id(
-        self,
-        portfolio_id: str,
-        order_id: str,
-        *,
-        account_number: Optional[str] = None,
-    ) -> Optional[Order]:
-        """Fetch every page until the matching order is found, or None.
-
-        Args:
-            portfolio_id: The portfolio identifier.
-            order_id: The order ID to search for.
-            account_number: Optional account number for account-scoped listing.
-
-        Returns:
-            The matching Order, or None if not found.
-        """
-        filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
-        for order in self.iter_all(
-            portfolio_id,
-            scope=OrderStateScope.ALL,
-            filters=filters,
-            account_number=account_number,
-        ):
-            if str(order.id) == order_id:
-                return order
-        return None
 
     def get(
         self,
@@ -404,34 +376,6 @@ class AsyncOrders(AsyncGuardedResourceMixin):
             page_number += 1
             if items_seen >= page.total or not page.items:
                 return
-
-    async def find_by_id(
-        self,
-        portfolio_id: str,
-        order_id: str,
-        *,
-        account_number: Optional[str] = None,
-    ) -> Optional[Order]:
-        """Fetch every page until the matching order is found, or None.
-
-        Args:
-            portfolio_id: The portfolio identifier.
-            order_id: The order ID to search for.
-            account_number: Optional account number for account-scoped listing.
-
-        Returns:
-            The matching Order, or None if not found.
-        """
-        filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
-        async for order in self.iter_all(
-            portfolio_id,
-            scope=OrderStateScope.ALL,
-            filters=filters,
-            account_number=account_number,
-        ):
-            if str(order.id) == order_id:
-                return order
-        return None
 
     async def get(
         self,

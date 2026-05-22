@@ -287,6 +287,51 @@ class TestOrdersGetFacade:
         result = await _async_resource(raw).get("P-1", "ORD-001")
         assert isinstance(result, Orders)
 
+    def test_get_issues_single_request_and_returns_parsed_order(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        result = _sync_resource(raw).get("P-1", "ORD-001")
+
+        verify(raw, times=1).request(
+            "GET",
+            "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        )
+        assert result.items[0].isin == "US67066G1040"
+
+    @pytest.mark.asyncio
+    async def test_get_async_issues_single_request_and_returns_parsed_order(
+        self,
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(_make_response(_orders_response_json()))
+
+        result = await _async_resource(raw).get("P-1", "ORD-001")
+
+        verify(raw, times=1).request(
+            "GET",
+            "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
+            headers=_default_headers(),
+            json=None,
+            params=None,
+        )
+        assert result.items[0].isin == "US67066G1040"
+
 
 class TestOrdersListFacade:
     """Orders.list dispatches to v1 and v2 endpoints based on parameters."""
@@ -691,50 +736,3 @@ class TestOrdersIterAllFacade:
             collected.append(order)
 
         assert [o.id for o in collected] == [1, 2, 3]
-
-
-class TestOrdersFindByIdFacade:
-    """Orders.find_by_id searches across pages for a matching order."""
-
-    def test_find_by_id_returns_match_from_second_page(self) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
-        guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
-        page1 = OrdersModel.model_validate(
-            {"items": [_order_json(1), _order_json(2)], "total": 3, "size": 2},
-        )
-        page2 = OrdersModel.model_validate(
-            {"items": [_order_json(3)], "total": 3, "size": 1},
-        )
-        when(http).request(...).thenReturn(page1).thenReturn(page2)
-        resource = OrdersResource(http, guard)
-
-        found = resource.find_by_id(_PORTFOLIO, "3")
-        assert found is not None
-        assert str(found.id) == "3"
-
-    def test_find_by_id_returns_none_when_exhausted(self) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
-        guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
-        page = OrdersModel.model_validate(
-            {"items": [_order_json(1)], "total": 1, "size": 1},
-        )
-        when(http).request(...).thenReturn(page)
-        resource = OrdersResource(http, guard)
-
-        assert resource.find_by_id(_PORTFOLIO, "999") is None
-
-    @pytest.mark.asyncio
-    async def test_async_find_by_id_returns_match(self) -> None:
-        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        guard = cast(
-            AsyncTwoFactorGuardedHttpTransport, mock(AsyncTwoFactorGuardedHttpTransport)
-        )
-        page = OrdersModel.model_validate(
-            {"items": [_order_json(1), _order_json(2)], "total": 2, "size": 2},
-        )
-        when(http).request(...).thenReturn(page)
-        resource = AsyncOrders(http, guard)
-
-        found = await resource.find_by_id(_PORTFOLIO, "2")
-        assert found is not None
-        assert str(found.id) == "2"
