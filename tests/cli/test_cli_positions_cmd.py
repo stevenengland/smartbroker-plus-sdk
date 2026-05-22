@@ -85,6 +85,13 @@ def test_positions_list_subcommand_exists(runner: Any) -> None:
     assert "--account" in result.output
 
 
+def test_positions_list_help_advertises_env_vars(runner: Any) -> None:
+    result = runner.invoke(app, ["positions", "list", "--help"])
+    assert result.exit_code == 0
+    assert "SMARTBROKER_ACCOUNT" in result.output
+    assert "SMARTBROKER_PAGE_SIZE" in result.output
+
+
 def test_positions_list_account_option_cites_model_fields() -> None:
     from typing import cast
     import click
@@ -235,3 +242,96 @@ def test_positions_renamed_standard_headers() -> None:
         assert header in output, f"Missing renamed header: {header!r}"
     for old_header in ("PurchasePrice", "CurrentPrice", "PurchaseValue"):
         assert old_header not in output, f"Old header still present: {old_header!r}"
+
+
+class _CapturingPositionsResource:
+    def __init__(self, positions: Positions) -> None:
+        self._data = positions
+        self.account_id: str | None = None
+        self.page_size: int | None = None
+
+    def get_positions_for_account(
+        self, _portfolio_id: str, account_id: str, *, filters: Any
+    ) -> Positions:
+        self.account_id = account_id
+        self.page_size = filters.paging.page_size
+        return self._data
+
+    def get_positions(self, _portfolio_id: str, *, filters: Any) -> Positions:
+        self.page_size = filters.paging.page_size
+        return self._data
+
+
+class _CapturingClient:
+    def __init__(self, positions: Positions) -> None:
+        self.positions = _CapturingPositionsResource(positions)
+
+
+class TestPositionsListAccountEnvSupport:
+
+    def test_env_supplies_account_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_ACCOUNT", _ACCOUNT_NUMBER)
+        client = _CapturingClient(_make_positions())
+        when(pos_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(app, ["positions", "list", "--portfolio", _PORTFOLIO_ID])
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.positions.account_id == _ACCOUNT_NUMBER
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_ACCOUNT", "DE0000000000")
+        client = _CapturingClient(_make_positions())
+        when(pos_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(
+            app,
+            [
+                "positions",
+                "list",
+                "--portfolio",
+                _PORTFOLIO_ID,
+                "--account",
+                _ACCOUNT_NUMBER,
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.positions.account_id == _ACCOUNT_NUMBER
+
+
+class TestPositionsListPageSizeEnvSupport:
+
+    def test_env_supplies_page_size_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_PAGE_SIZE", "6")
+        client = _CapturingClient(_make_positions())
+        when(pos_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(app, ["positions", "list", "--portfolio", _PORTFOLIO_ID])
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.positions.page_size == 6
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_PAGE_SIZE", "6")
+        client = _CapturingClient(_make_positions())
+        when(pos_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(
+            app,
+            [
+                "positions",
+                "list",
+                "--portfolio",
+                _PORTFOLIO_ID,
+                "--page-size",
+                "15",
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.positions.page_size == 15

@@ -15,6 +15,7 @@ from smartbroker_plus_sdk._cli._output import (
     render_detail,
     render_list,
 )
+from smartbroker_plus_sdk._cli._options import account_option, page_size_option
 from smartbroker_plus_sdk._cli._prompts import prompt_if_missing
 from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk.trading import Position, PositionListFilters
@@ -76,15 +77,16 @@ POSITION_VIEW: ListView[Position] = ListView(
 def list_positions(
     ctx: typer.Context,
     portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
-    account_number: Optional[str] = typer.Option(
-        None,
-        "--account",
-        help="Account number. Use Portfolio.security_accounts[].accountNumber or Portfolio.crypto_accounts[].accountNumber.",
+    account_number: Optional[str] = account_option(
+        help=(
+            "Account number. Use Portfolio.security_accounts[].accountNumber "
+            "or Portfolio.crypto_accounts[].accountNumber."
+        ),
     ),
     page_offset: int = typer.Option(
         1, "--page-offset", help="Pagination offset (1-based)."
     ),
-    page_size: int = typer.Option(20, "--page-size", help="Page size."),
+    page_size: int = page_size_option(),
 ) -> None:
     """List positions for a portfolio."""
     cli_ctx: CliContext = ctx.obj
@@ -141,7 +143,7 @@ def list_positions_for_account(
     page_offset: int = typer.Option(
         1, "--page-offset", help="Pagination offset (1-based)."
     ),
-    page_size: int = typer.Option(20, "--page-size", help="Page size."),
+    page_size: int = page_size_option(),
 ) -> None:
     """List positions scoped to a specific account within a portfolio."""
     cli_ctx: CliContext = ctx.obj

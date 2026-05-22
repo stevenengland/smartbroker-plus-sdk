@@ -8,6 +8,7 @@ from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
+from smartbroker_plus_sdk._cli._options import page_size_option
 from smartbroker_plus_sdk._cli._output import ColumnDef, ListView, render_list
 from smartbroker_plus_sdk._cli._prompts import prompt_if_missing
 from smartbroker_plus_sdk._models._account_transactions import RestAccountTransaction
@@ -51,7 +52,7 @@ def list_account_transactions(
     page_offset: int = typer.Option(
         1, "--page-offset", help="Pagination offset (1-based)."
     ),
-    page_size: int = typer.Option(20, "--page-size", help="Page size."),
+    page_size: int = page_size_option(),
 ) -> None:
     """List account transactions for a given account."""
     cli_ctx: CliContext = ctx.obj

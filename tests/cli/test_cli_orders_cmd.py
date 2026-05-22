@@ -1327,3 +1327,121 @@ class TestSearchOrders:
 
         assert result.exit_code == 0
         assert "search" in result.output
+
+
+class TestExchangeEnvSupport:
+
+    def _calc_args(self, *, exchange: list[str]) -> list[str]:
+        return [
+            "orders",
+            "calculate",
+            "--portfolio",
+            "P1",
+            "--isin",
+            "US67066G1040",
+            *exchange,
+            "--direction",
+            "buy",
+            "--units",
+            "1",
+        ]
+
+    def test_env_supplies_exchange_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_EXCHANGE", "NAD")
+        fake_orders = _FakeOrdersCalculate(_make_calc_response(OrderDirection.BUY))
+        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+
+        result = runner.invoke(app, self._calc_args(exchange=[]))
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.exchange == "NAD"
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_EXCHANGE", "NAD")
+        fake_orders = _FakeOrdersCalculate(_make_calc_response(OrderDirection.BUY))
+        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+
+        result = runner.invoke(app, self._calc_args(exchange=["--exchange", "EDG"]))
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.exchange == "EDG"
+
+
+class TestPageSizeEnvSupport:
+
+    def _run(self, runner: Any, args: list[str]) -> _FakeOrdersList:
+        fake_list = _FakeOrdersList([_make_page([_make_order(1)], total=1)])
+        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_list))
+        result = runner.invoke(app, ["orders", "list", "--portfolio", "P1"] + args)
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake_list.last_filters is not None
+        return fake_list
+
+    def test_env_supplies_page_size_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_PAGE_SIZE", "7")
+
+        fake_list = self._run(runner, [])
+
+        assert fake_list.last_filters is not None
+        assert fake_list.last_filters.paging.page_size == 7
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_PAGE_SIZE", "7")
+
+        fake_list = self._run(runner, ["--page-size", "13"])
+
+        assert fake_list.last_filters is not None
+        assert fake_list.last_filters.paging.page_size == 13
+
+    def test_invalid_env_page_size_surfaces_bad_parameter_error(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_PAGE_SIZE", "not-an-int")
+        when(orders_cmd_mod).make_client(...).thenReturn(
+            _FakeClient(_FakeOrdersList([_make_page([], total=0)]))
+        )
+
+        result = runner.invoke(app, ["orders", "list", "--portfolio", "P1"])
+
+        assert result.exit_code == 2
+        assert "not-an-int" in (result.output + result.stderr)
+
+
+class TestRequiredOptionResolution:
+
+    def test_missing_exchange_with_no_env_is_a_usage_error(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.delenv("SMARTBROKER_EXCHANGE", raising=False)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "calculate",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "US67066G1040",
+                "--direction",
+                "buy",
+                "--units",
+                "1",
+            ],
+        )
+
+        assert result.exit_code == 2
+        assert "--exchange" in (result.output + result.stderr)
+
+    def test_help_advertises_env_vars_for_affected_options(self, runner: Any) -> None:
+        result = runner.invoke(app, ["orders", "list", "--help"])
+
+        assert result.exit_code == 0
+        assert "SMARTBROKER_EXCHANGE" in result.output
+        assert "SMARTBROKER_PAGE_SIZE" in result.output

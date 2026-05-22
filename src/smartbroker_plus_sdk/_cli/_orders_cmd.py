@@ -18,6 +18,7 @@ from smartbroker_plus_sdk._cli._order_confirm import confirm_place
 from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
 from smartbroker_plus_sdk._cli._orders_modification_cmd import orders_modification_app
 from smartbroker_plus_sdk._cli._orders_realtime_cmd import realtime_app
+from smartbroker_plus_sdk._cli._options import exchange_option, page_size_option
 from smartbroker_plus_sdk._cli._orders_search_query import parse_search_query
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
@@ -162,9 +163,7 @@ def list_orders(  # noqa: WPS211
         None, "--number", help="Filter by order number."
     ),
     isin: Optional[str] = typer.Option(None, "--isin", help="Filter by ISIN."),
-    exchange: Optional[str] = typer.Option(
-        None, "--exchange", help="Filter by exchange."
-    ),
+    exchange: Optional[str] = exchange_option(default=None, help="Filter by exchange."),
     from_date: Optional[datetime] = typer.Option(
         None,
         "--from",
@@ -186,7 +185,7 @@ def list_orders(  # noqa: WPS211
     page_offset: int = typer.Option(
         1, "--page-offset", help="Pagination offset (1-based)."
     ),
-    page_size: int = typer.Option(20, "--page-size", help="Page size."),
+    page_size: int = page_size_option(),
 ) -> None:
     """List orders for a portfolio."""
     cli_ctx: CliContext = ctx.obj
@@ -271,7 +270,7 @@ def calculate_order(
     ctx: typer.Context,
     portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
     isin: str = typer.Option(..., "--isin", help="Instrument ISIN."),
-    exchange: str = typer.Option(..., "--exchange", help="Exchange short code."),
+    exchange: str = exchange_option(),
     direction: OrderDirectionInput = typer.Option(
         ...,
         "--direction",

@@ -2,6 +2,8 @@
 
 from typing import Any
 
+import smartbroker_plus_sdk._cli._tradeability_cmd as tradeability_cmd_mod
+from mockito import when
 from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._output import render_list
@@ -60,3 +62,67 @@ def test_tradeability_wide_renamed_headers() -> None:
     assert "Sell Auth" in output, "Missing renamed header: 'Sell Auth'"
     assert "BuyAuth" not in output, "Old header still present: 'BuyAuth'"
     assert "SellAuth" not in output, "Old header still present: 'SellAuth'"
+
+
+class _CapturingTradeabilityResource:
+    def __init__(self, tradeability: Tradeability) -> None:
+        self._data = tradeability
+        self.account_id: str | None = None
+
+    def check_tradeability(
+        self, *, portfolio_id: str, isin: str, account_id: str | None
+    ) -> Tradeability:
+        self.account_id = account_id
+        return self._data
+
+
+class _CapturingClient:
+    def __init__(self, tradeability: Tradeability) -> None:
+        self.tradeability = _CapturingTradeabilityResource(tradeability)
+
+
+class TestTradeabilityAccountEnvSupport:
+
+    def test_env_supplies_account_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_ACCOUNT", "ACC-ENV")
+        client = _CapturingClient(_make_tradeability())
+        when(tradeability_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(
+            app,
+            [
+                "tradeability",
+                "check",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "US67066G1040",
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.tradeability.account_id == "ACC-ENV"
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_ACCOUNT", "ACC-ENV")
+        client = _CapturingClient(_make_tradeability())
+        when(tradeability_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(
+            app,
+            [
+                "tradeability",
+                "check",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "US67066G1040",
+                "--account",
+                "ACC-FLAG",
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.tradeability.account_id == "ACC-FLAG"

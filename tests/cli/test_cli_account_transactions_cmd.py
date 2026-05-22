@@ -235,3 +235,67 @@ def test_account_transactions_renamed_standard_headers() -> None:
         assert header in output, f"Missing renamed header: {header!r}"
     for old_header in ("TransactionId", "ValueDate", "BookingDate", "TransactionType"):
         assert old_header not in output, f"Old header still present: {old_header!r}"
+
+
+class _CapturingAccountTransactionsResource:
+    def __init__(self, account_transactions: AccountTransactions) -> None:
+        self._data = account_transactions
+        self.page_size: int | None = None
+
+    def get_account_transactions(
+        self, _portfolio_id: str, account_id: str, *, filters: Any
+    ) -> AccountTransactions:
+        self.page_size = filters.paging.page_size
+        return self._data
+
+
+class _CapturingClient:
+    def __init__(self, account_transactions: AccountTransactions) -> None:
+        self.account_transactions = _CapturingAccountTransactionsResource(
+            account_transactions
+        )
+
+
+class TestAccountTransactionsPageSizeEnvSupport:
+
+    def test_env_supplies_page_size_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_PAGE_SIZE", "9")
+        client = _CapturingClient(_make_transactions())
+        when(at_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(
+            app,
+            [
+                "account-transactions",
+                "list",
+                "DE0012345678",
+                "--portfolio-id",
+                "8904485001",
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.account_transactions.page_size == 9
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_PAGE_SIZE", "9")
+        client = _CapturingClient(_make_transactions())
+        when(at_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(
+            app,
+            [
+                "account-transactions",
+                "list",
+                "DE0012345678",
+                "--portfolio-id",
+                "8904485001",
+                "--page-size",
+                "4",
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.account_transactions.page_size == 4

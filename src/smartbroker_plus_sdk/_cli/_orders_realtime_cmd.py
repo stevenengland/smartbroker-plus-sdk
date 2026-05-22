@@ -14,6 +14,7 @@ from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._order_confirm import confirm_place
 from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
+from smartbroker_plus_sdk._cli._options import exchange_option
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
@@ -100,7 +101,7 @@ def calculate_realtime_order(
     ctx: typer.Context,
     portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
     isin: str = typer.Option(..., "--isin", help="Instrument ISIN."),
-    exchange: str = typer.Option(..., "--exchange", help="Exchange short code."),
+    exchange: str = exchange_option(),
     direction: OrderDirectionInput = typer.Option(
         ...,
         "--direction",

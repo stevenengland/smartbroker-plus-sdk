@@ -580,3 +580,50 @@ class TestOrdersRealtimePlace:
         )
 
         assert result.exit_code != 0
+
+
+class TestRealtimeExchangeEnvSupport:
+
+    def _calc_args(self, *, exchange: list[str]) -> list[str]:
+        return [
+            "orders",
+            "realtime",
+            "calculate",
+            "--portfolio",
+            "P",
+            "--isin",
+            "US0378331005",
+            *exchange,
+            "--direction",
+            "buy",
+            "--units",
+            "1",
+        ]
+
+    def test_env_supplies_exchange_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_EXCHANGE", "EDG")
+        fake_orders = _FakeOrdersRealtimeCalculate(_make_render_compatible_response())
+        when(orders_realtime_cmd_mod).make_client(...).thenReturn(
+            _FakeClient(fake_orders)
+        )
+
+        result = runner.invoke(app, self._calc_args(exchange=[]))
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.exchange == "EDG"
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_EXCHANGE", "EDG")
+        fake_orders = _FakeOrdersRealtimeCalculate(_make_render_compatible_response())
+        when(orders_realtime_cmd_mod).make_client(...).thenReturn(
+            _FakeClient(fake_orders)
+        )
+
+        result = runner.invoke(app, self._calc_args(exchange=["--exchange", "NAD"]))
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.exchange == "NAD"
