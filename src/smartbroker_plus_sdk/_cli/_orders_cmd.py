@@ -18,6 +18,7 @@ from smartbroker_plus_sdk._cli._order_confirm import confirm_place
 from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
 from smartbroker_plus_sdk._cli._orders_modification_cmd import orders_modification_app
 from smartbroker_plus_sdk._cli._orders_realtime_cmd import realtime_app
+from smartbroker_plus_sdk._cli._orders_search_query import parse_search_query
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
@@ -27,8 +28,9 @@ from smartbroker_plus_sdk._cli._output import (
 from smartbroker_plus_sdk._cli._payload_loader import extract_order_data, load_payload
 from smartbroker_plus_sdk._cli._two_factor_resolver import resolve_two_factor_source
 from smartbroker_plus_sdk._exceptions import NotFoundError
-from smartbroker_plus_sdk._models._orders import CalculatedOrder, CalculationResponse
 from smartbroker_plus_sdk.trading import (  # noqa: WPS235
+    CalculatedOrder,
+    CalculationResponse,
     OrderDirection,
     OrderDirectionFilter,
     OrderDirectionInput,
@@ -222,6 +224,38 @@ def show_order(
     if not retrieved.items:
         raise NotFoundError(f"No order with number {order_number} found.")
     render_detail(cli_ctx, retrieved.items[0], view=ORDER_VIEW)
+
+
+_SEARCH_EPILOG = (
+    "Tokens are key<op>value, combined with AND. Operators: = (equality), "
+    "~ (case-insensitive substring), >= / <= (bounded range). "
+    "Keys: id, number, isin, asset_name, exchange, status, direction, "
+    "model, units, creation_date_time."
+)
+
+
+@orders_app.command(name="search", epilog=_SEARCH_EPILOG)
+@cli_error_handler
+def search_orders(
+    ctx: typer.Context,
+    tokens: list[str] = typer.Argument(
+        ..., metavar="KEY<OP>VALUE...", help="Search tokens, combined with AND."
+    ),
+    portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
+) -> None:
+    """Search orders by any field using key<op>value tokens."""
+    cli_ctx: CliContext = ctx.obj
+    plan = parse_search_query(tokens)
+    client = make_client(cli_ctx)
+    fetched = client.orders.iter_all(
+        portfolio, scope=OrderStateScope.ALL, filters=plan.server_filters
+    )
+    matches = [
+        order
+        for order in fetched
+        if all(predicate(order) for predicate in plan.predicates)
+    ]
+    render_list(cli_ctx, matches, total=len(matches), view=ORDER_VIEW)
 
 
 _CALCULATE_EPILOG = (

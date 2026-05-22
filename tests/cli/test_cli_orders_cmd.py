@@ -186,6 +186,26 @@ class _FakeOrdersCancel:
         self.call_count += 1
 
 
+class _FakeOrdersSearch:
+    def __init__(self, orders: list[Order]) -> None:
+        self._orders = orders
+        self.last_scope: Optional[OrderStateScope] = None
+        self.last_filters: Optional[OrderListFilters] = None
+
+    def iter_all(
+        self,
+        portfolio_id: str,
+        *,
+        scope: OrderStateScope,
+        filters: OrderListFilters,
+        account_number: str | None = None,
+        page_size: int = 100,
+    ) -> Any:
+        self.last_scope = scope
+        self.last_filters = filters
+        return iter(self._orders)
+
+
 class _FakeClient:
     def __init__(
         self,
@@ -195,6 +215,7 @@ class _FakeClient:
             | _FakeOrdersCalculate
             | _FakeOrdersPlace
             | _FakeOrdersCancel
+            | _FakeOrdersSearch
         ),
     ) -> None:
         self.orders = orders
@@ -1213,3 +1234,100 @@ class TestCancelOrder:
             assert expected in result.output
             assert "7881447" in result.output
             unstub()
+
+
+def _search_order(order_id: int, **overrides: Any) -> Order:
+    data: dict[str, Any] = {
+        "id": order_id,
+        "number": f"ORD{order_id:04d}",
+        "isin": "US67066G1040",
+        "assetName": "NVIDIA Corp",
+        "assetQuotation": AssetQuotation.UNIT,
+        "instrumentType": InstrumentType.SHARE,
+        "direction": OrderDirection.BUY,
+        "exchange": "NAD",
+        "units": 10.0,
+        "model": OrderModel.MARKET,
+        "status": OrderState.OPEN,
+        "validityType": ValidityType.GOOD_FOR_THE_DAY,
+        "isCancellable": True,
+        "isModifiable": True,
+        "creationDateTime": "2024-06-15T10:00:00Z",
+        "tradeCurrency": "EUR",
+    }
+    data.update(overrides)
+    return Order.model_validate(data)
+
+
+class TestSearchOrders:
+    def _run(self, runner: Any, tokens: list[str], orders: list[Order]) -> Any:
+        fake_search = _FakeOrdersSearch(orders)
+        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_search))
+        result = runner.invoke(app, ["orders", "search", "--portfolio", "P1"] + tokens)
+        return fake_search, result
+
+    def test_search_pushes_server_keys_to_list_filters(self, runner: Any) -> None:
+        fake_search, result = self._run(
+            runner,
+            ["isin=US67066G1040", "status=OPEN"],
+            [_search_order(1)],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake_search.last_filters is not None
+        assert fake_search.last_filters.isin == "US67066G1040"
+        assert fake_search.last_filters.order_states == [OrderState.OPEN]
+
+    def test_search_renders_matching_orders_in_table(self, runner: Any) -> None:
+        _, result = self._run(runner, ["isin=US67066G1040"], [_search_order(42)])
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert "ORD0042" in result.output
+
+    def test_search_by_id_is_a_client_side_filter(self, runner: Any) -> None:
+        fake_search, result = self._run(
+            runner,
+            ["id=2"],
+            [_search_order(1), _search_order(2), _search_order(3)],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake_search.last_filters is not None
+        assert fake_search.last_filters.isin is None
+        assert "ORD0002" in result.output
+        assert "ORD0001" not in result.output
+        assert "ORD0003" not in result.output
+
+    def test_search_tokens_combine_with_and(self, runner: Any) -> None:
+        orders = [
+            _search_order(1, units=5.0, assetName="NVIDIA Corp"),
+            _search_order(2, units=20.0, assetName="NVIDIA Corp"),
+            _search_order(3, units=20.0, assetName="Apple Inc"),
+        ]
+        _, result = self._run(runner, ["units>=10", "asset_name~nvidia"], orders)
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert "ORD0002" in result.output
+        assert "ORD0001" not in result.output
+        assert "ORD0003" not in result.output
+
+    def test_search_unknown_key_is_a_usage_error(self, runner: Any) -> None:
+        _, result = self._run(runner, ["bogus=1"], [])
+
+        assert result.exit_code != 0
+
+    def test_search_disallowed_operator_is_a_usage_error(self, runner: Any) -> None:
+        _, result = self._run(runner, ["units~10"], [])
+
+        assert result.exit_code != 0
+
+    def test_search_repeated_key_is_a_usage_error(self, runner: Any) -> None:
+        _, result = self._run(runner, ["isin=A", "isin=B"], [])
+
+        assert result.exit_code != 0
+
+    def test_search_help_lists_the_command(self, runner: Any) -> None:
+        result = runner.invoke(app, ["orders", "--help"])
+
+        assert result.exit_code == 0
+        assert "search" in result.output
