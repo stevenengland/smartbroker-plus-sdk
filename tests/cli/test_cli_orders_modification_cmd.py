@@ -799,3 +799,70 @@ class TestOrdersModificationPortfolioEnvSupport:
         )
 
         assert result.exit_code != 0
+
+
+class TestModifyConfirmPromptPortfolioRendering:
+    """Modify prompt surfaces the resolved portfolio (and env source)."""
+
+    def test_env_sourced_portfolio_annotated_in_confirm_prompt(
+        self, runner: Any, tmp_path: Any, monkeypatch: Any
+    ) -> None:
+        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+
+        modify_file = tmp_path / "modify.json"
+        modify_file.write_text(json.dumps(_modify_request_json()))
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+
+        fake_resource = _FakeOrderModificationsModify(_make_modified_order())
+        fake_client = _FakeClient(fake_resource)
+
+        when(mod).resolve_two_factor_source(...).thenReturn(lambda _: "tok-cached")
+        when(mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "modification",
+                "modify",
+                "1234567",
+                "--order-data-file",
+                str(modify_file),
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert "Portfolio: P-ENV  [env: SMARTBROKER_PORTFOLIO]" in result.output
+        assert fake_resource.call_count == 0
+
+    def test_flag_sourced_portfolio_renders_without_annotation(
+        self, runner: Any, tmp_path: Any
+    ) -> None:
+        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+
+        modify_file = tmp_path / "modify.json"
+        modify_file.write_text(json.dumps(_modify_request_json()))
+
+        fake_resource = _FakeOrderModificationsModify(_make_modified_order())
+        fake_client = _FakeClient(fake_resource)
+
+        when(mod).resolve_two_factor_source(...).thenReturn(lambda _: "tok-cached")
+        when(mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "modification",
+                "modify",
+                "1234567",
+                "--portfolio",
+                "P-FLAG",
+                "--order-data-file",
+                str(modify_file),
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert "Portfolio: P-FLAG" in result.output
+        assert "[env: SMARTBROKER_PORTFOLIO]" not in result.output

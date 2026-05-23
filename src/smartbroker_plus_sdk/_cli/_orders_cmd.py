@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Optional
 
+import click
 import typer
 from rich.console import Console
 
@@ -366,7 +367,16 @@ def place_order(
     payload = load_payload(order_data_file)
     order_data = extract_order_data(payload)
 
-    if not confirm_place(order_data, auto_yes=yes):
+    portfolio_from_env = (
+        ctx.get_parameter_source("portfolio") == click.core.ParameterSource.ENVIRONMENT
+    )
+
+    if not confirm_place(
+        order_data,
+        auto_yes=yes,
+        portfolio=portfolio,
+        portfolio_from_env=portfolio_from_env,
+    ):
         _logger.info("user aborted placement")
         typer.echo("aborted by user")
         raise typer.Exit(0)

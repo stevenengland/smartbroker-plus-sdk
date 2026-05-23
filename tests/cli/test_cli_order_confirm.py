@@ -356,3 +356,176 @@ class TestConfirmModificationEnumFields:
         captured = capsys.readouterr()
         assert "trailing_stop_type PERCENTAGE→ABSOLUTE" in captured.out
         assert "TrailingStopType" not in captured.out
+
+
+class TestConfirmPlacePortfolioAndAccount:
+    def test_env_sourced_portfolio_renders_env_annotation(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_tty(True)
+        when(confirm_mod).typer_prompt(...).thenReturn("n")
+
+        confirm_place(
+            _basic_order_data(),
+            auto_yes=False,
+            portfolio="8904485001",
+            portfolio_from_env=True,
+        )
+
+        captured = capsys.readouterr()
+        assert "Portfolio: 8904485001  [env: SMARTBROKER_PORTFOLIO]" in captured.out
+
+    def test_flag_sourced_portfolio_renders_without_annotation(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_tty(True)
+        when(confirm_mod).typer_prompt(...).thenReturn("n")
+
+        confirm_place(
+            _basic_order_data(),
+            auto_yes=False,
+            portfolio="8904485001",
+            portfolio_from_env=False,
+        )
+
+        captured = capsys.readouterr()
+        assert "Portfolio: 8904485001" in captured.out
+        assert "[env:" not in captured.out
+
+    def test_account_renders_when_present_without_env_annotation(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_tty(True)
+        when(confirm_mod).typer_prompt(...).thenReturn("n")
+
+        data = _basic_order_data()
+        data["accountNumberForPayment"] = "67890"
+        confirm_place(
+            data,
+            auto_yes=False,
+            portfolio="8904485001",
+            portfolio_from_env=False,
+        )
+
+        captured = capsys.readouterr()
+        assert "Account: 67890" in captured.out
+        assert "[env:" not in captured.out
+
+    def test_account_omitted_when_payload_lacks_field(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_tty(True)
+        when(confirm_mod).typer_prompt(...).thenReturn("n")
+
+        confirm_place(
+            _basic_order_data(),
+            auto_yes=False,
+            portfolio="8904485001",
+            portfolio_from_env=False,
+        )
+
+        captured = capsys.readouterr()
+        assert "Account:" not in captured.out
+
+    def test_portfolio_omitted_when_not_supplied(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_tty(True)
+        when(confirm_mod).typer_prompt(...).thenReturn("n")
+
+        confirm_place(_basic_order_data(), auto_yes=False)
+
+        captured = capsys.readouterr()
+        assert "Portfolio:" not in captured.out
+
+    def test_summary_renders_before_tty_short_circuit(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_tty(False)
+        when(typer).prompt(...).thenRaise(AssertionError("prompt must not be called"))
+
+        result = confirm_place(
+            _basic_order_data(),
+            auto_yes=False,
+            portfolio="8904485001",
+            portfolio_from_env=True,
+        )
+
+        assert result is False
+        captured = capsys.readouterr()
+        assert "Portfolio: 8904485001  [env: SMARTBROKER_PORTFOLIO]" in captured.out
+
+
+class TestConfirmModificationPortfolioAndAccount:
+    def test_env_sourced_portfolio_renders_env_annotation(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_tty(True)
+        when(confirm_mod).typer_prompt(...).thenReturn("n")
+
+        confirm_modification(
+            _order_with_limit(),
+            {"limit": 105},
+            auto_yes=False,
+            portfolio="8904485001",
+            portfolio_from_env=True,
+        )
+
+        captured = capsys.readouterr()
+        assert "Portfolio: 8904485001  [env: SMARTBROKER_PORTFOLIO]" in captured.out
+
+    def test_flag_sourced_portfolio_renders_without_annotation(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_tty(True)
+        when(confirm_mod).typer_prompt(...).thenReturn("n")
+
+        confirm_modification(
+            _order_with_limit(),
+            {"limit": 105},
+            auto_yes=False,
+            portfolio="8904485001",
+            portfolio_from_env=False,
+        )
+
+        captured = capsys.readouterr()
+        assert "Portfolio: 8904485001" in captured.out
+        assert "[env:" not in captured.out
+
+    def test_account_renders_when_present_without_env_annotation(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_tty(True)
+        when(confirm_mod).typer_prompt(...).thenReturn("n")
+
+        order_data = _order_with_limit()
+        order_data["account_number_for_payment"] = "67890"
+        confirm_modification(
+            order_data,
+            {"limit": 105},
+            auto_yes=False,
+            portfolio="8904485001",
+            portfolio_from_env=False,
+        )
+
+        captured = capsys.readouterr()
+        assert "Account: 67890" in captured.out
+        assert "[env:" not in captured.out
+
+    def test_summary_renders_before_non_tty_short_circuit(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _stub_tty(False)
+        when(typer).prompt(...).thenRaise(AssertionError("prompt must not be called"))
+
+        result = confirm_modification(
+            _order_with_limit(),
+            {"limit": 105},
+            auto_yes=False,
+            portfolio="8904485001",
+            portfolio_from_env=True,
+        )
+
+        assert result == ConfirmResult.NON_TTY
+        captured = capsys.readouterr()
+        assert "Portfolio: 8904485001  [env: SMARTBROKER_PORTFOLIO]" in captured.out

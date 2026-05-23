@@ -3,6 +3,7 @@
 import logging
 from typing import Optional
 
+import click
 import typer
 from rich.console import Console
 
@@ -295,8 +296,16 @@ def modify_order(
         by_alias=False, exclude_none=True
     )
 
+    portfolio_from_env = (
+        ctx.get_parameter_source("portfolio") == click.core.ParameterSource.ENVIRONMENT
+    )
+
     confirm_result = confirm_modification(
-        order_data_dict, modification_values_dict, auto_yes=yes
+        order_data_dict,
+        modification_values_dict,
+        auto_yes=yes,
+        portfolio=portfolio,
+        portfolio_from_env=portfolio_from_env,
     )
     if confirm_result != ConfirmResult.CONFIRMED:
         _logger.info("user declined modification")

@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import subprocess
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -145,3 +146,91 @@ def test_orders_calculate_json(cli_runner: CliRunner) -> None:
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     data = json.loads(result.stdout)
     assert data["orderData"]["isin"] == "US67066G1040"
+
+
+@pytest.mark.e2e
+def test_orders_place_confirm_prompt_annotates_env_sourced_portfolio(
+    cli_runner: CliRunner, tmp_path: Path
+) -> None:
+    """Env-sourced portfolio renders with ``[env: SMARTBROKER_PORTFOLIO]`` in the confirm prompt.
+
+    Calc → file → place (no ``--yes``, non-TTY stdin from subprocess) →
+    confirm helper echoes the summary then aborts. The portfolio line on
+    that summary must surface the env source so a stale
+    ``SMARTBROKER_PORTFOLIO`` can't route an order silently.
+    """
+    calc = cli_runner(
+        "-o",
+        "json",
+        "orders",
+        "calculate",
+        "--portfolio",
+        _PORTFOLIO_ID,
+        "--isin",
+        "US67066G1040",
+        "--exchange",
+        "NAD",
+        "--direction",
+        "BUY",
+        "--units",
+        "1.0",
+    )
+    assert calc.returncode == 0, f"stdout={calc.stdout!r}\nstderr={calc.stderr!r}"
+    calc_path = tmp_path / "calc.json"
+    calc_path.write_text(calc.stdout)
+
+    placed = cli_runner(
+        "orders",
+        "place",
+        "--order-data-file",
+        str(calc_path),
+        "--2fa-token",
+        "tok-e2e",
+        extra_env={"SMARTBROKER_PORTFOLIO": _PORTFOLIO_ID},
+    )
+
+    output = placed.stdout + placed.stderr
+    assert f"Portfolio: {_PORTFOLIO_ID}  [env: SMARTBROKER_PORTFOLIO]" in output, output
+    assert "aborted by user" in output
+
+
+@pytest.mark.e2e
+def test_orders_place_confirm_prompt_omits_env_annotation_for_flag(
+    cli_runner: CliRunner, tmp_path: Path
+) -> None:
+    """Flag-sourced portfolio renders without the env annotation."""
+    calc = cli_runner(
+        "-o",
+        "json",
+        "orders",
+        "calculate",
+        "--portfolio",
+        _PORTFOLIO_ID,
+        "--isin",
+        "US67066G1040",
+        "--exchange",
+        "NAD",
+        "--direction",
+        "BUY",
+        "--units",
+        "1.0",
+    )
+    assert calc.returncode == 0, f"stdout={calc.stdout!r}\nstderr={calc.stderr!r}"
+    calc_path = tmp_path / "calc.json"
+    calc_path.write_text(calc.stdout)
+
+    placed = cli_runner(
+        "orders",
+        "place",
+        "--portfolio",
+        _PORTFOLIO_ID,
+        "--order-data-file",
+        str(calc_path),
+        "--2fa-token",
+        "tok-e2e",
+    )
+
+    output = placed.stdout + placed.stderr
+    assert f"Portfolio: {_PORTFOLIO_ID}" in output, output
+    assert "[env: SMARTBROKER_PORTFOLIO]" not in output
+    assert "aborted by user" in output

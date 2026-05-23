@@ -688,3 +688,64 @@ class TestRealtimePortfolioEnvSupport:
 
         assert result.exit_code == 0
         assert "SMARTBROKER_PORTFOLIO" in result.output
+
+
+class TestRealtimePlaceConfirmPromptPortfolioRendering:
+    """Realtime place prompt surfaces the resolved portfolio (and env source)."""
+
+    def test_env_sourced_portfolio_annotated_in_confirm_prompt(
+        self, runner: Any, tmp_path: Any, monkeypatch: Any
+    ) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+
+        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_realtime_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            ["orders", "realtime", "place", "--order-data-file", str(calc_file)],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert "Portfolio: P-ENV  [env: SMARTBROKER_PORTFOLIO]" in result.output
+        assert "aborted by user" in result.output
+        assert fake_orders.call_count == 0
+
+    def test_flag_sourced_portfolio_renders_without_annotation(
+        self, runner: Any, tmp_path: Any
+    ) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+
+        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
+        fake_client = _FakeClient(fake_orders)
+
+        when(orders_realtime_cmd_mod).resolve_two_factor_source(...).thenReturn(
+            lambda _: "tok-123"
+        )
+        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "realtime",
+                "place",
+                "--portfolio",
+                "P-FLAG",
+                "--order-data-file",
+                str(calc_file),
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert "Portfolio: P-FLAG" in result.output
+        assert "[env: SMARTBROKER_PORTFOLIO]" not in result.output
+        assert "Account: 67890" in result.output
