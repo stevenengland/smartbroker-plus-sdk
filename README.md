@@ -164,8 +164,6 @@ sbplus orders calculate ... --output json \
   | sbplus orders place --portfolio <portfolioId> --order-data-file - --yes
 ```
 
-For terminal demo recordings see [docs/cast/](docs/cast/).
-
 ### Environment Variables
 
 | Variable | Flag | Description |
