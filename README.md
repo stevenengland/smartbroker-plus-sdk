@@ -178,7 +178,29 @@ sbplus orders calculate ... --output json \
 | `SMARTBROKER_CACHE_DIR` | `--cache-dir` | Token cache directory |
 | `SMARTBROKER_OUTPUT` | `--output` / `-o` | Default output format (`table`, `wide`, `detail`, `json`) |
 | `SMARTBROKER_TIMEOUT` | `--timeout` | HTTP request timeout in seconds (default: 30) |
+| `SMARTBROKER_PORTFOLIO` | `--portfolio` | Default portfolio identifier |
+| `SMARTBROKER_ACCOUNT` | `--account` | Default account number |
+| `SMARTBROKER_EXCHANGE` | `--exchange` | Default exchange (Coperitus code) |
+| `SMARTBROKER_PAGE_SIZE` | `--page-size` | Default page size for list commands |
 
+**Naming convention.** Environment variable names mirror their flag: drop
+the leading dashes, uppercase, replace `-` with `_`, and prefix with
+`SMARTBROKER_` (for example `--page-size` → `SMARTBROKER_PAGE_SIZE`).
+
+**Resolution precedence.** An explicit flag overrides the environment
+variable. When neither is provided and the option is required, the CLI
+emits the standard missing-parameter error.
+
+**Env-sourced confirmation prompts.** When a value used in an order
+confirmation prompt was sourced from an environment variable, the prompt
+annotates it with the variable name so the source is unambiguous:
+
+```text
+Portfolio: <portfolioId>  [env: SMARTBROKER_PORTFOLIO]
+Account:   <accountNumber>  [env: SMARTBROKER_ACCOUNT]
+```
+
+Values supplied via the flag are rendered without annotation.
 ### Exit Codes
 
 | Code | Meaning |

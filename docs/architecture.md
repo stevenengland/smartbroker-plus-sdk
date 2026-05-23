@@ -32,6 +32,7 @@ notice — do not import from tests outside their own module, examples, or docs.
 | `_error_mapping.py` | Maps vendor HTTP errors to `SmartbrokerApiError` subclasses. |
 | `_exceptions.py` | `SmartbrokerApiError` error hierarchy. |
 | `_cli/` | Typer + Rich CLI: entrypoints, subcommands, output helpers, error handler. |
+| `_cli/_options.py` | Shared `typer.Option` factories — `portfolio_option`, `account_option`, `exchange_option`, `page_size_option` — used as per-parameter defaults so the `--portfolio` / `--account` / `--exchange` / `--page-size` flags and their `SMARTBROKER_*` environment variables behave identically across commands. |
 
 ## Key conventions
 
