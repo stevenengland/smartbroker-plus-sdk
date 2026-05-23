@@ -18,7 +18,11 @@ from smartbroker_plus_sdk._cli._order_confirm import confirm_place
 from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
 from smartbroker_plus_sdk._cli._orders_modification_cmd import orders_modification_app
 from smartbroker_plus_sdk._cli._orders_realtime_cmd import realtime_app
-from smartbroker_plus_sdk._cli._options import exchange_option, page_size_option
+from smartbroker_plus_sdk._cli._options import (
+    exchange_option,
+    page_size_option,
+    portfolio_option,
+)
 from smartbroker_plus_sdk._cli._orders_search_query import parse_search_query
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
@@ -58,8 +62,6 @@ def _as_date(moment: Optional[datetime]) -> Optional[date]:
 
 
 _EMPTY_MARKER = "-"
-_PORTFOLIO_OPT = "--portfolio"
-_PORTFOLIO_HELP = "Portfolio ID."
 
 
 def _render_calculated_order_detail(response: CalculationResponse) -> None:
@@ -140,7 +142,7 @@ _CANCEL_VIEW: ListView[_CancelledOrder] = ListView(
 @cli_error_handler
 def list_orders(  # noqa: WPS211
     ctx: typer.Context,
-    portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
+    portfolio: str = portfolio_option(),
     state: OrderStateScope = typer.Option(
         OrderStateScope.OPEN,
         "--state",
@@ -211,7 +213,7 @@ def list_orders(  # noqa: WPS211
 def show_order(
     ctx: typer.Context,
     order_number: str = typer.Argument(help="The order number."),
-    portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
+    portfolio: str = portfolio_option(),
 ) -> None:
     """Get a single order by number."""
     cli_ctx: CliContext = ctx.obj
@@ -240,7 +242,7 @@ def search_orders(
     tokens: list[str] = typer.Argument(
         ..., metavar="KEY<OP>VALUE...", help="Search tokens, combined with AND."
     ),
-    portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
+    portfolio: str = portfolio_option(),
 ) -> None:
     """Search orders by any field using key<op>value tokens."""
     cli_ctx: CliContext = ctx.obj
@@ -268,7 +270,7 @@ _CALCULATE_EPILOG = (
 @cli_error_handler
 def calculate_order(
     ctx: typer.Context,
-    portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
+    portfolio: str = portfolio_option(),
     isin: str = typer.Option(..., "--isin", help="Instrument ISIN."),
     exchange: str = exchange_option(),
     direction: OrderDirectionInput = typer.Option(
@@ -347,7 +349,7 @@ def calculate_order(
 @cli_error_handler
 def place_order(
     ctx: typer.Context,
-    portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
+    portfolio: str = portfolio_option(),
     order_data_file: str = typer.Option(
         ..., "--order-data-file", help="Calc response JSON file (- for stdin)."
     ),
@@ -380,7 +382,7 @@ def place_order(
 def cancel_order(
     ctx: typer.Context,
     order_number: str = typer.Argument(help="Order number to cancel."),
-    portfolio: str = typer.Option(..., _PORTFOLIO_OPT, help=_PORTFOLIO_HELP),
+    portfolio: str = portfolio_option(),
     two_fa_token: Optional[str] = typer.Option(
         None, "--2fa-token", help="2FA token ID (bypasses cache lookup)."
     ),

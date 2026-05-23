@@ -627,3 +627,64 @@ class TestRealtimeExchangeEnvSupport:
         assert result.exit_code == 0, result.output + result.stderr
         assert fake_orders.last_request is not None
         assert fake_orders.last_request.exchange == "NAD"
+
+
+class _CapturingRealtimeCalculate(_FakeOrdersRealtimeCalculate):
+    def __init__(self, response: Any) -> None:
+        super().__init__(response)
+        self.last_portfolio_id: str | None = None
+
+    def calculate_realtime(
+        self, _portfolio_id: str, request: RealtimeOrderRequest
+    ) -> Any:
+        self.last_portfolio_id = _portfolio_id
+        return super().calculate_realtime(_portfolio_id, request)
+
+
+class TestRealtimePortfolioEnvSupport:
+
+    def _calc_args(self, *, portfolio: list[str]) -> list[str]:
+        return [
+            "orders",
+            "realtime",
+            "calculate",
+            *portfolio,
+            "--isin",
+            "US0378331005",
+            "--exchange",
+            "EDG",
+            "--direction",
+            "buy",
+            "--units",
+            "1",
+        ]
+
+    def test_env_supplies_portfolio_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        fake = _CapturingRealtimeCalculate(_make_render_compatible_response())
+        when(orders_realtime_cmd_mod).make_client(...).thenReturn(_FakeClient(fake))
+
+        result = runner.invoke(app, self._calc_args(portfolio=[]))
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake.last_portfolio_id == "P-ENV"
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        fake = _CapturingRealtimeCalculate(_make_render_compatible_response())
+        when(orders_realtime_cmd_mod).make_client(...).thenReturn(_FakeClient(fake))
+
+        result = runner.invoke(
+            app, self._calc_args(portfolio=["--portfolio", "P-FLAG"])
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake.last_portfolio_id == "P-FLAG"
+
+    def test_help_advertises_portfolio_env_var(self, runner: Any) -> None:
+        result = runner.invoke(app, ["orders", "realtime", "calculate", "--help"])
+
+        assert result.exit_code == 0
+        assert "SMARTBROKER_PORTFOLIO" in result.output

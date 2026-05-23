@@ -1445,3 +1445,37 @@ class TestRequiredOptionResolution:
         assert result.exit_code == 0
         assert "SMARTBROKER_EXCHANGE" in result.output
         assert "SMARTBROKER_PAGE_SIZE" in result.output
+
+
+class TestPortfolioEnvSupport:
+    def test_env_supplies_portfolio_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        target = _make_order(7)
+        fake_orders = _FakeOrdersGet(result=_make_page([target], total=1))
+        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+
+        result = runner.invoke(app, ["orders", "get", "ORD0007"])
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake_orders.last_portfolio_id == "P-ENV"
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        target = _make_order(7)
+        fake_orders = _FakeOrdersGet(result=_make_page([target], total=1))
+        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+
+        result = runner.invoke(
+            app, ["orders", "get", "ORD0007", "--portfolio", "P-FLAG"]
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake_orders.last_portfolio_id == "P-FLAG"
+
+    def test_help_advertises_portfolio_env_var(self, runner: Any) -> None:
+        result = runner.invoke(app, ["orders", "get", "--help"])
+
+        assert result.exit_code == 0
+        assert "SMARTBROKER_PORTFOLIO" in result.output

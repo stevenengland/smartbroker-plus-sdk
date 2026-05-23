@@ -14,7 +14,7 @@ from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._order_confirm import confirm_place
 from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
-from smartbroker_plus_sdk._cli._options import exchange_option
+from smartbroker_plus_sdk._cli._options import exchange_option, portfolio_option
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
@@ -99,7 +99,7 @@ _CALCULATE_EPILOG = (
 @cli_error_handler
 def calculate_realtime_order(
     ctx: typer.Context,
-    portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
+    portfolio: str = portfolio_option(),
     isin: str = typer.Option(..., "--isin", help="Instrument ISIN."),
     exchange: str = exchange_option(),
     direction: OrderDirectionInput = typer.Option(
@@ -140,7 +140,7 @@ def calculate_realtime_order(
 @cli_error_handler
 def place_realtime_order(
     ctx: typer.Context,
-    portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
+    portfolio: str = portfolio_option(),
     order_data_file: str = typer.Option(
         ..., "--order-data-file", help="Calc response JSON file (- for stdin)."
     ),

@@ -302,6 +302,61 @@ class TestPositionsListAccountEnvSupport:
         assert client.positions.account_id == _ACCOUNT_NUMBER
 
 
+class _PortfolioCapturingPositionsResource:
+    def __init__(self, positions: Positions) -> None:
+        self._data = positions
+        self.portfolio_id: str | None = None
+
+    def get_positions(self, portfolio_id: str, *, filters: Any) -> Positions:
+        self.portfolio_id = portfolio_id
+        return self._data
+
+    def get_positions_for_account(
+        self, portfolio_id: str, _account_id: str, *, filters: Any
+    ) -> Positions:
+        self.portfolio_id = portfolio_id
+        return self._data
+
+    def iter_all(self, portfolio_id: str, **_kwargs: Any) -> Iterator[Position]:
+        self.portfolio_id = portfolio_id
+        yield from self._data.items
+
+
+class _PortfolioCapturingClient:
+    def __init__(self, positions: Positions) -> None:
+        self.positions = _PortfolioCapturingPositionsResource(positions)
+
+
+class TestPositionsListPortfolioEnvSupport:
+    def test_env_supplies_portfolio_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", _PORTFOLIO_ID)
+        client = _PortfolioCapturingClient(_make_positions())
+        when(pos_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(app, ["positions", "list"])
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.positions.portfolio_id == _PORTFOLIO_ID
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        client = _PortfolioCapturingClient(_make_positions())
+        when(pos_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(app, ["positions", "list", "--portfolio", _PORTFOLIO_ID])
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.positions.portfolio_id == _PORTFOLIO_ID
+
+    def test_help_advertises_portfolio_env_var(self, runner: Any) -> None:
+        result = runner.invoke(app, ["positions", "list", "--help"])
+
+        assert result.exit_code == 0
+        assert "SMARTBROKER_PORTFOLIO" in result.output
+
+
 class TestPositionsListPageSizeEnvSupport:
 
     def test_env_supplies_page_size_when_flag_absent(

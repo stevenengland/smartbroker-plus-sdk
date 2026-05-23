@@ -15,7 +15,11 @@ from smartbroker_plus_sdk._cli._output import (
     render_detail,
     render_list,
 )
-from smartbroker_plus_sdk._cli._options import account_option, page_size_option
+from smartbroker_plus_sdk._cli._options import (
+    account_option,
+    page_size_option,
+    portfolio_option,
+)
 from smartbroker_plus_sdk._cli._prompts import prompt_if_missing
 from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk.trading import Position, PositionListFilters
@@ -76,7 +80,7 @@ POSITION_VIEW: ListView[Position] = ListView(
 @cli_error_handler
 def list_positions(
     ctx: typer.Context,
-    portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
+    portfolio: str = portfolio_option(),
     account_number: Optional[str] = account_option(
         help=(
             "Account number. Use Portfolio.security_accounts[].accountNumber "
@@ -110,7 +114,7 @@ def list_positions(
 def show_position(
     ctx: typer.Context,
     isin: str = typer.Argument(help="Position ISIN."),
-    portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
+    portfolio: str = portfolio_option(),
 ) -> None:
     """Get a single position by ISIN."""
     cli_ctx: CliContext = ctx.obj

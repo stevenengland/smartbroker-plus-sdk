@@ -47,6 +47,66 @@ def test_cost_report_estimate_subcommand_exists(runner: Any) -> None:
     assert "--exante-request-id" in result.output
 
 
+class _PortfolioCapturingCostReportResource:
+    def __init__(self, report: CostReport) -> None:
+        self._report = report
+        self.portfolio_id: str | None = None
+
+    def get_cost_estimation(
+        self, portfolio_id: str, exante_request_id: str
+    ) -> CostReport:
+        self.portfolio_id = portfolio_id
+        return self._report
+
+
+class _PortfolioCapturingClient:
+    def __init__(self, report: CostReport) -> None:
+        self.cost_report = _PortfolioCapturingCostReportResource(report)
+
+
+class TestCostReportPortfolioEnvSupport:
+    def test_env_supplies_portfolio_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        client = _PortfolioCapturingClient(_make_report_with_n_positions(1))
+        when(cost_report_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(
+            app,
+            ["cost-report", "estimate", "--exante-request-id", "E1"],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.cost_report.portfolio_id == "P-ENV"
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        client = _PortfolioCapturingClient(_make_report_with_n_positions(1))
+        when(cost_report_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(
+            app,
+            [
+                "cost-report",
+                "estimate",
+                "--portfolio",
+                "P-FLAG",
+                "--exante-request-id",
+                "E1",
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.cost_report.portfolio_id == "P-FLAG"
+
+    def test_help_advertises_portfolio_env_var(self, runner: Any) -> None:
+        result = runner.invoke(app, ["cost-report", "estimate", "--help"])
+
+        assert result.exit_code == 0
+        assert "SMARTBROKER_PORTFOLIO" in result.output
+
+
 class TestCostReportDetailFormat:
     def test_detail_renders_report_once_with_multiple_positions(
         self,

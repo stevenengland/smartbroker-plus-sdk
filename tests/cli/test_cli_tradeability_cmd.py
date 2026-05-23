@@ -68,11 +68,13 @@ class _CapturingTradeabilityResource:
     def __init__(self, tradeability: Tradeability) -> None:
         self._data = tradeability
         self.account_id: str | None = None
+        self.portfolio_id: str | None = None
 
     def check_tradeability(
         self, *, portfolio_id: str, isin: str, account_id: str | None
     ) -> Tradeability:
         self.account_id = account_id
+        self.portfolio_id = portfolio_id
         return self._data
 
 
@@ -126,3 +128,46 @@ class TestTradeabilityAccountEnvSupport:
 
         assert result.exit_code == 0, result.output + result.stderr
         assert client.tradeability.account_id == "ACC-FLAG"
+
+
+class TestTradeabilityPortfolioEnvSupport:
+    def test_env_supplies_portfolio_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        client = _CapturingClient(_make_tradeability())
+        when(tradeability_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(
+            app,
+            ["tradeability", "check", "--isin", "US67066G1040"],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.tradeability.portfolio_id == "P-ENV"
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        client = _CapturingClient(_make_tradeability())
+        when(tradeability_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(
+            app,
+            [
+                "tradeability",
+                "check",
+                "--portfolio",
+                "P-FLAG",
+                "--isin",
+                "US67066G1040",
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.tradeability.portfolio_id == "P-FLAG"
+
+    def test_help_advertises_portfolio_env_var(self, runner: Any) -> None:
+        result = runner.invoke(app, ["tradeability", "check", "--help"])
+
+        assert result.exit_code == 0
+        assert "SMARTBROKER_PORTFOLIO" in result.output

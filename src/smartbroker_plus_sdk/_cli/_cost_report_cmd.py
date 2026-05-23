@@ -7,6 +7,7 @@ from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
+from smartbroker_plus_sdk._cli._options import portfolio_option
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
@@ -67,7 +68,7 @@ COST_ITEM_VIEW: ListView[CostReportPosition] = ListView(
 @cli_error_handler
 def estimate(
     ctx: typer.Context,
-    portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
+    portfolio: str = portfolio_option(),
     exante_request_id: str = typer.Option(
         ..., "--exante-request-id", help="Exante request ID from order calculation."
     ),

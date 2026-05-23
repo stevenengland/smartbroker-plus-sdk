@@ -9,7 +9,7 @@ from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
-from smartbroker_plus_sdk._cli._options import account_option
+from smartbroker_plus_sdk._cli._options import account_option, portfolio_option
 from smartbroker_plus_sdk._cli._output import ColumnDef, ListView, render_detail
 from smartbroker_plus_sdk._models._tradeability import Tradeability
 
@@ -56,7 +56,7 @@ TRADEABILITY_VIEW: ListView[Tradeability] = ListView(
 @cli_error_handler
 def check_tradeability(
     ctx: typer.Context,
-    portfolio: str = typer.Option(..., "--portfolio", help="Portfolio ID."),
+    portfolio: str = portfolio_option(),
     isin: str = typer.Option(..., "--isin", help="Instrument ISIN."),
     account: Optional[str] = account_option(help="Account ID (V2 only)."),
 ) -> None:
