@@ -117,7 +117,58 @@ def test_positions_get_subcommand_exists(runner: Any) -> None:
 def test_positions_for_account_subcommand_exists(runner: Any) -> None:
     result = runner.invoke(app, ["positions", "for-account", "--help"])
     assert result.exit_code == 0
-    assert "--portfolio-id" in result.output
+    assert "--portfolio" in result.output
+
+
+def test_positions_for_account_help_advertises_portfolio_env_var(runner: Any) -> None:
+    result = runner.invoke(app, ["positions", "for-account", "--help"])
+    assert result.exit_code == 0
+    assert "SMARTBROKER_PORTFOLIO" in result.output
+
+
+def test_positions_for_account_rejects_legacy_portfolio_id_flag(runner: Any) -> None:
+    positions = _make_positions()
+    when(pos_cmd_mod).make_client(...).thenReturn(_FakeClient(positions))
+
+    result = runner.invoke(
+        app,
+        ["positions", "for-account", _ACCOUNT_NUMBER, "--portfolio-id", _PORTFOLIO_ID],
+    )
+
+    assert result.exit_code != 0
+
+
+class TestPositionsForAccountPortfolioEnvSupport:
+    def test_env_supplies_portfolio_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", _PORTFOLIO_ID)
+        client = _PortfolioCapturingClient(_make_positions())
+        when(pos_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(app, ["positions", "for-account", _ACCOUNT_NUMBER])
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.positions.portfolio_id == _PORTFOLIO_ID
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        client = _PortfolioCapturingClient(_make_positions())
+        when(pos_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(
+            app,
+            [
+                "positions",
+                "for-account",
+                _ACCOUNT_NUMBER,
+                "--portfolio",
+                _PORTFOLIO_ID,
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.positions.portfolio_id == _PORTFOLIO_ID
 
 
 def test_positions_for_account_help_cites_model_fields(runner: Any) -> None:
@@ -133,7 +184,7 @@ def test_positions_for_account_renders_isin(runner: Any) -> None:
 
     result = runner.invoke(
         app,
-        ["positions", "for-account", _ACCOUNT_NUMBER, "--portfolio-id", _PORTFOLIO_ID],
+        ["positions", "for-account", _ACCOUNT_NUMBER, "--portfolio", _PORTFOLIO_ID],
     )
 
     assert result.exit_code == 0
@@ -158,7 +209,7 @@ def test_positions_for_account_sdk_error_propagates_via_error_handler(
 
     result = runner.invoke(
         app,
-        ["positions", "for-account", _ACCOUNT_NUMBER, "--portfolio-id", _PORTFOLIO_ID],
+        ["positions", "for-account", _ACCOUNT_NUMBER, "--portfolio", _PORTFOLIO_ID],
     )
 
     assert result.exit_code != 0

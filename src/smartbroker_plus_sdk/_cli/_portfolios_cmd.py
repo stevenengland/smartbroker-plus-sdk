@@ -7,6 +7,7 @@ from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
+from smartbroker_plus_sdk._cli._options import portfolio_option
 from smartbroker_plus_sdk._cli._output import (
     ColumnDef,
     ListView,
@@ -78,15 +79,15 @@ def list_portfolios(ctx: typer.Context) -> None:
 @cli_error_handler
 def show_portfolio(
     ctx: typer.Context,
-    portfolio_id: str = typer.Argument(help="Portfolio ID."),
+    portfolio: str = portfolio_option(),
 ) -> None:
     """Get a single portfolio by ID."""
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
     portfolios = client.portfolios.get_portfolios()
-    match = next((pf for pf in portfolios if pf.id == portfolio_id), None)
+    match = next((pf for pf in portfolios if pf.id == portfolio), None)
     if match is None:
         from smartbroker_plus_sdk._exceptions import NotFoundError
 
-        raise NotFoundError(f"No portfolio with id {portfolio_id} found.")
+        raise NotFoundError(f"No portfolio with id {portfolio} found.")
     render_detail(cli_ctx, match, view=PORTFOLIO_VIEW)

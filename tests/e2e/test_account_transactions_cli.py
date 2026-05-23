@@ -1,11 +1,11 @@
 """CLI E2E tests for the account-transactions command group.
 
 Covers:
-- ``sbplus account-transactions list <accountNumber> --portfolio-id <pid>``
+- ``sbplus account-transactions list <accountNumber> --portfolio <pid>``
   against a 200/JSON stub → exit 0 and transaction data rendered to stdout
-- ``sbplus account-transactions list <accountNumber>`` with ``--portfolio-id``
-  omitted in non-TTY → non-zero exit via ``prompt_if_missing``
-- ``sbplus account-transactions list <accountNumber> --portfolio-id <pid>``
+- ``sbplus account-transactions list <accountNumber>`` with ``--portfolio``
+  omitted in non-TTY → non-zero exit (missing required option)
+- ``sbplus account-transactions list <accountNumber> --portfolio <pid>``
   against a 500 stub → non-zero exit via ``@cli_error_handler``
 """
 
@@ -81,10 +81,10 @@ def _stub_account_transactions_server_error(base_url: str) -> None:
 def test_account_transactions_list_ok(
     cli_runner: CliRunner, seeded_wiremock: str
 ) -> None:
-    """``sbplus account-transactions list <acct> --portfolio-id <pid>`` renders transactions."""
+    """``sbplus account-transactions list <acct> --portfolio <pid>`` renders transactions."""
     _stub_account_transactions_ok(seeded_wiremock)
     result = cli_runner(
-        "account-transactions", "list", _ACCOUNT_NUMBER, "--portfolio-id", _PORTFOLIO_ID
+        "account-transactions", "list", _ACCOUNT_NUMBER, "--portfolio", _PORTFOLIO_ID
     )
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     assert _TRANSACTION_ID in result.stdout
@@ -95,7 +95,7 @@ def test_account_transactions_list_ok(
 def test_account_transactions_list_missing_portfolio_id_exits_nonzero(
     cli_runner: CliRunner, seeded_wiremock: str
 ) -> None:
-    """Omitting --portfolio-id in non-TTY context exits non-zero via prompt_if_missing."""
+    """Omitting --portfolio in non-TTY context exits non-zero (missing required option)."""
     _stub_account_transactions_ok(seeded_wiremock)
     result = cli_runner("account-transactions", "list", _ACCOUNT_NUMBER)
     assert result.returncode != 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
@@ -108,6 +108,6 @@ def test_account_transactions_list_server_error_exits_nonzero(
     """SDK ServerError surfaces via cli_error_handler with a non-zero exit."""
     _stub_account_transactions_server_error(seeded_wiremock)
     result = cli_runner(
-        "account-transactions", "list", _ACCOUNT_NUMBER, "--portfolio-id", _PORTFOLIO_ID
+        "account-transactions", "list", _ACCOUNT_NUMBER, "--portfolio", _PORTFOLIO_ID
     )
     assert result.returncode != 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"

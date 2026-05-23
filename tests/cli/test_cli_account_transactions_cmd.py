@@ -71,7 +71,35 @@ def test_account_transactions_help(runner: Any) -> None:
 def test_account_transactions_list_subcommand_exists(runner: Any) -> None:
     result = runner.invoke(app, ["account-transactions", "list", "--help"])
     assert result.exit_code == 0
-    assert "--portfolio-id" in result.output
+    assert "--portfolio" in result.output
+
+
+def test_account_transactions_list_help_advertises_portfolio_env_var(
+    runner: Any,
+) -> None:
+    result = runner.invoke(app, ["account-transactions", "list", "--help"])
+    assert result.exit_code == 0
+    assert "SMARTBROKER_PORTFOLIO" in result.output
+
+
+def test_account_transactions_list_rejects_legacy_portfolio_id_flag(
+    runner: Any,
+) -> None:
+    txns = _make_transactions()
+    when(at_cmd_mod).make_client(...).thenReturn(_FakeClient(txns))
+
+    result = runner.invoke(
+        app,
+        [
+            "account-transactions",
+            "list",
+            "DE0012345678",
+            "--portfolio-id",
+            "8904485001",
+        ],
+    )
+
+    assert result.exit_code != 0
 
 
 def test_account_transactions_list_help_cites_model_source(runner: Any) -> None:
@@ -90,7 +118,7 @@ def test_account_transactions_list_renders_transaction_id(runner: Any) -> None:
             "account-transactions",
             "list",
             "DE0012345678",
-            "--portfolio-id",
+            "--portfolio",
             "8904485001",
         ],
     )
@@ -109,7 +137,7 @@ def test_account_transactions_list_renders_amount(runner: Any) -> None:
             "account-transactions",
             "list",
             "DE0012345678",
-            "--portfolio-id",
+            "--portfolio",
             "8904485001",
         ],
     )
@@ -149,7 +177,7 @@ def test_account_transactions_list_total_rows_none_uses_list_length(
             "account-transactions",
             "list",
             "DE0012345678",
-            "--portfolio-id",
+            "--portfolio",
             "8904485001",
         ],
     )
@@ -185,7 +213,7 @@ def test_account_transactions_list_none_fields_render_empty(runner: Any) -> None
             "account-transactions",
             "list",
             "DE0012345678",
-            "--portfolio-id",
+            "--portfolio",
             "8904485001",
         ],
     )
@@ -256,6 +284,58 @@ class _CapturingClient:
         )
 
 
+class _PortfolioCapturingAccountTransactionsResource:
+    def __init__(self, account_transactions: AccountTransactions) -> None:
+        self._data = account_transactions
+        self.portfolio_id: str | None = None
+
+    def get_account_transactions(
+        self, portfolio_id: str, account_id: str, *, filters: Any
+    ) -> AccountTransactions:
+        self.portfolio_id = portfolio_id
+        return self._data
+
+
+class _PortfolioCapturingClient:
+    def __init__(self, account_transactions: AccountTransactions) -> None:
+        self.account_transactions = _PortfolioCapturingAccountTransactionsResource(
+            account_transactions
+        )
+
+
+class TestAccountTransactionsPortfolioEnvSupport:
+    def test_env_supplies_portfolio_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        client = _PortfolioCapturingClient(_make_transactions())
+        when(at_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(app, ["account-transactions", "list", "DE0012345678"])
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.account_transactions.portfolio_id == "P-ENV"
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        client = _PortfolioCapturingClient(_make_transactions())
+        when(at_cmd_mod).make_client(...).thenReturn(client)
+
+        result = runner.invoke(
+            app,
+            [
+                "account-transactions",
+                "list",
+                "DE0012345678",
+                "--portfolio",
+                "P-FLAG",
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.account_transactions.portfolio_id == "P-FLAG"
+
+
 class TestAccountTransactionsPageSizeEnvSupport:
 
     def test_env_supplies_page_size_when_flag_absent(
@@ -271,7 +351,7 @@ class TestAccountTransactionsPageSizeEnvSupport:
                 "account-transactions",
                 "list",
                 "DE0012345678",
-                "--portfolio-id",
+                "--portfolio",
                 "8904485001",
             ],
         )
@@ -290,7 +370,7 @@ class TestAccountTransactionsPageSizeEnvSupport:
                 "account-transactions",
                 "list",
                 "DE0012345678",
-                "--portfolio-id",
+                "--portfolio",
                 "8904485001",
                 "--page-size",
                 "4",

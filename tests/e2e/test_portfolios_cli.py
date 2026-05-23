@@ -1,9 +1,9 @@
 """CLI E2E tests for the portfolios command group.
 
 Covers:
-- ``sbplus -o json portfolios get <id>`` → exit 0 and JSON matching stub
-- ``sbplus portfolios get <id>`` for an unknown ID → non-zero, not-found message
-  naming the ID
+- ``sbplus -o json portfolios get --portfolio <id>`` → exit 0 and JSON matching stub
+- ``sbplus portfolios get --portfolio <id>`` for an unknown ID → non-zero,
+  not-found message naming the ID
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ CliRunner = Callable[..., subprocess.CompletedProcess[str]]
 
 @pytest.mark.e2e
 def test_portfolios_get_json(cli_runner: CliRunner) -> None:
-    """``sbplus -o json portfolios get <id>`` returns the portfolio matching the stub."""
-    result = cli_runner("-o", "json", "portfolios", "get", _PORTFOLIO_ID)
+    """``sbplus -o json portfolios get --portfolio <id>`` returns the portfolio matching the stub."""
+    result = cli_runner("-o", "json", "portfolios", "get", "--portfolio", _PORTFOLIO_ID)
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     data = json.loads(result.stdout)
     assert data["id"] == _PORTFOLIO_ID
@@ -37,6 +37,21 @@ def test_portfolios_get_unknown_id_reports_identifier(cli_runner: CliRunner) -> 
     ``NotFoundError`` carrying the queried ID.
     """
     unknown_id = "0000000000"
-    result = cli_runner("portfolios", "get", unknown_id)
+    result = cli_runner("portfolios", "get", "--portfolio", unknown_id)
     assert result.returncode != 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     assert unknown_id in result.stderr
+
+
+@pytest.mark.e2e
+def test_portfolios_get_resolves_portfolio_from_env(cli_runner: CliRunner) -> None:
+    """``SMARTBROKER_PORTFOLIO`` supplies the portfolio when ``--portfolio`` is absent."""
+    result = cli_runner(
+        "-o",
+        "json",
+        "portfolios",
+        "get",
+        extra_env={"SMARTBROKER_PORTFOLIO": _PORTFOLIO_ID},
+    )
+    assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+    data = json.loads(result.stdout)
+    assert data["id"] == _PORTFOLIO_ID

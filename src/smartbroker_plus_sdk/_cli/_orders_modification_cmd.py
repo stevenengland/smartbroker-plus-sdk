@@ -10,6 +10,7 @@ from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
+from smartbroker_plus_sdk._cli._options import portfolio_option
 from smartbroker_plus_sdk._cli._order_confirm import ConfirmResult, confirm_modification
 from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
 from smartbroker_plus_sdk._cli._output import (
@@ -35,7 +36,6 @@ _logger = logging.getLogger(__name__)
 orders_modification_app = make_group(help="Order modification commands.")
 
 _EMPTY_MARKER = "-"
-_PORTFOLIO_HELP = "Portfolio ID."
 _ORDER_HELP = "Order ID."
 _ORDER_NUMBER_HELP = "Order number."
 
@@ -220,15 +220,13 @@ HISTORY_VIEW: ListView[ModificationHistoryEntry] = ListView(
 @cli_error_handler
 def show_properties(
     ctx: typer.Context,
-    portfolio_id: str = typer.Argument(help=_PORTFOLIO_HELP),
     order_id: str = typer.Argument(help=_ORDER_HELP),
+    portfolio: str = portfolio_option(),
 ) -> None:
     """Get modification properties for an order."""
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
-    props = client.order_modifications.get_modification_properties(
-        portfolio_id, order_id
-    )
+    props = client.order_modifications.get_modification_properties(portfolio, order_id)
     render_detail(cli_ctx, props, view=PROPS_VIEW)
 
 
@@ -236,14 +234,14 @@ def show_properties(
 @cli_error_handler
 def show_history(
     ctx: typer.Context,
-    portfolio_id: str = typer.Argument(help=_PORTFOLIO_HELP),
     order_number: str = typer.Argument(help=_ORDER_NUMBER_HELP),
+    portfolio: str = portfolio_option(),
 ) -> None:
     """Get modification history for an order."""
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
     history = client.order_modifications.get_modification_history(
-        portfolio_id, order_number
+        portfolio, order_number
     )
     entries = history.modification_history
     render_list(cli_ctx, entries, total=len(entries), view=HISTORY_VIEW)
@@ -253,11 +251,11 @@ def show_history(
 @cli_error_handler
 def calculate_modification(
     ctx: typer.Context,
-    portfolio_id: str = typer.Argument(help=_PORTFOLIO_HELP),
     order_id: str = typer.Argument(help=_ORDER_HELP),
     order_data_file: str = typer.Option(
         ..., "--order-data-file", help="Modification request JSON file (- for stdin)."
     ),
+    portfolio: str = portfolio_option(),
 ) -> None:
     """Calculate a modification preview."""
     cli_ctx: CliContext = ctx.obj
@@ -265,7 +263,7 @@ def calculate_modification(
     request = ModificationCalculationRequest.model_validate(payload)
     client = make_client(cli_ctx)
     calculated = client.order_modifications.calculate_modification(
-        portfolio_id, order_id, request
+        portfolio, order_id, request
     )
     render_detail(cli_ctx, calculated, view=CALCULATED_MODIFICATION_VIEW)
 
@@ -274,7 +272,6 @@ def calculate_modification(
 @cli_error_handler
 def modify_order(
     ctx: typer.Context,
-    portfolio_id: str = typer.Argument(help=_PORTFOLIO_HELP),
     order_id: str = typer.Argument(help=_ORDER_HELP),
     order_data_file: str = typer.Option(
         ..., "--order-data-file", help="Modification request JSON file (- for stdin)."
@@ -283,6 +280,7 @@ def modify_order(
     two_fa_token: Optional[str] = typer.Option(
         None, "--2fa-token", help="2FA token ID (bypasses cache lookup)."
     ),
+    portfolio: str = portfolio_option(),
 ) -> None:
     """Modify an order using a cached APPROVED 2FA token."""
     cli_ctx: CliContext = ctx.obj
@@ -309,5 +307,5 @@ def modify_order(
         raise typer.Exit(0)
 
     client = make_client(cli_ctx, two_factor_source=tfa_source)
-    order = client.order_modifications.modify_order(portfolio_id, order_id, request)
+    order = client.order_modifications.modify_order(portfolio, order_id, request)
     render_detail(cli_ctx, order, view=ORDER_VIEW)

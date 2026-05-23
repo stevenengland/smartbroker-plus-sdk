@@ -72,7 +72,48 @@ def test_portfolios_list_subcommand_exists(runner: Any) -> None:
 def test_portfolios_get_subcommand_exists(runner: Any) -> None:
     result = runner.invoke(app, ["portfolios", "get", "--help"])
     assert result.exit_code == 0
-    assert "PORTFOLIO_ID" in result.output
+    assert "--portfolio" in result.output
+
+
+def test_portfolios_get_help_advertises_portfolio_env_var(runner: Any) -> None:
+    result = runner.invoke(app, ["portfolios", "get", "--help"])
+    assert result.exit_code == 0
+    assert "SMARTBROKER_PORTFOLIO" in result.output
+
+
+def test_portfolios_get_rejects_legacy_positional_argument(runner: Any) -> None:
+    portfolio = _make_portfolio_with_accounts()
+    when(portfolios_cmd_mod).make_client(...).thenReturn(_fake_client_for([portfolio]))
+
+    result = runner.invoke(app, ["portfolios", "get", "PF001"])
+
+    assert result.exit_code != 0
+
+
+class TestPortfoliosGetPortfolioEnvSupport:
+    def test_env_supplies_portfolio_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "PF001")
+        portfolio = _make_portfolio_with_accounts()
+        when(portfolios_cmd_mod).make_client(...).thenReturn(
+            _fake_client_for([portfolio])
+        )
+
+        result = runner.invoke(app, ["portfolios", "get"])
+
+        assert result.exit_code == 0, result.output + result.stderr
+
+    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "PFXXX")
+        portfolio = _make_portfolio_with_accounts()
+        when(portfolios_cmd_mod).make_client(...).thenReturn(
+            _fake_client_for([portfolio])
+        )
+
+        result = runner.invoke(app, ["portfolios", "get", "--portfolio", "PF001"])
+
+        assert result.exit_code == 0, result.output + result.stderr
 
 
 def _make_portfolio_wide() -> Portfolio:
@@ -146,7 +187,7 @@ class TestPortfolioDetailView:
         )
 
         result = runner.invoke(
-            app, ["--output", "detail", "portfolios", "get", "PF001"]
+            app, ["--output", "detail", "portfolios", "get", "--portfolio", "PF001"]
         )
 
         assert result.exit_code == 0
@@ -159,7 +200,7 @@ class TestPortfolioDetailView:
         )
 
         result = runner.invoke(
-            app, ["--output", "detail", "portfolios", "get", "PF001"]
+            app, ["--output", "detail", "portfolios", "get", "--portfolio", "PF001"]
         )
 
         assert result.exit_code == 0
@@ -173,7 +214,7 @@ class TestPortfolioDetailView:
         )
 
         result = runner.invoke(
-            app, ["--output", "detail", "portfolios", "get", "PF001"]
+            app, ["--output", "detail", "portfolios", "get", "--portfolio", "PF001"]
         )
 
         assert result.exit_code == 0
@@ -187,7 +228,8 @@ class TestPortfolioDetailView:
         )
 
         result = runner.invoke(
-            app, ["--output", "detail", "portfolios", "get", "PF002"]
+            app,
+            ["--output", "detail", "portfolios", "get", "--portfolio", "PF002"],
         )
 
         assert result.exit_code == 0
@@ -200,7 +242,7 @@ class TestPortfolioDetailView:
             _fake_client_for([portfolio])
         )
 
-        result = runner.invoke(app, ["portfolios", "get", "PF999"])
+        result = runner.invoke(app, ["portfolios", "get", "--portfolio", "PF999"])
 
         assert result.exit_code != 0
         assert "No portfolio with id PF999 found." in result.output

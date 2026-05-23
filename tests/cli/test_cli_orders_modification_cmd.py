@@ -168,16 +168,15 @@ def test_orders_modification_help_lists_all_subcommands(runner: Any) -> None:
 def test_orders_modification_properties_help_text(runner: Any) -> None:
     result = runner.invoke(app, ["orders", "modification", "properties", "--help"])
     assert result.exit_code == 0
-    assert "PORTFOLIO_ID" in result.output
+    assert "--portfolio" in result.output
     assert "ORDER_ID" in result.output
-    assert "Portfolio ID." in result.output
     assert "Order ID." in result.output
 
 
 def test_orders_modification_history_help_text(runner: Any) -> None:
     result = runner.invoke(app, ["orders", "modification", "history", "--help"])
     assert result.exit_code == 0
-    assert "PORTFOLIO_ID" in result.output
+    assert "--portfolio" in result.output
     assert "ORDER_NUMBER" in result.output
     assert "Order number." in result.output
 
@@ -192,7 +191,15 @@ def test_orders_modification_properties_renders_via_render_detail(
     when(mod).make_client(...).thenReturn(fake_client)
 
     result = runner.invoke(
-        app, ["orders", "modification", "properties", "P1", "1234567"]
+        app,
+        [
+            "orders",
+            "modification",
+            "properties",
+            "1234567",
+            "--portfolio",
+            "P1",
+        ],
     )
 
     assert result.exit_code == 0
@@ -207,7 +214,10 @@ def test_orders_modification_history_renders_via_render_list(runner: Any) -> Non
     fake_client = _FakeClient(fake_resource)
     when(mod).make_client(...).thenReturn(fake_client)
 
-    result = runner.invoke(app, ["orders", "modification", "history", "P1", "1234567"])
+    result = runner.invoke(
+        app,
+        ["orders", "modification", "history", "1234567", "--portfolio", "P1"],
+    )
 
     assert result.exit_code == 0
     assert fake_resource.last_portfolio_id == "P1"
@@ -306,8 +316,9 @@ class TestCalculateModification:
                 "orders",
                 "modification",
                 "calculate",
-                "P1",
                 "1234567",
+                "--portfolio",
+                "P1",
                 "--order-data-file",
                 str(calc_file),
             ],
@@ -332,8 +343,9 @@ class TestCalculateModification:
                 "orders",
                 "modification",
                 "calculate",
-                "P1",
                 "1234567",
+                "--portfolio",
+                "P1",
                 "--order-data-file",
                 "-",
             ],
@@ -354,8 +366,9 @@ class TestCalculateModification:
                 "orders",
                 "modification",
                 "calculate",
-                "P1",
                 "1234567",
+                "--portfolio",
+                "P1",
                 "--order-data-file",
                 str(bad_file),
             ],
@@ -449,8 +462,9 @@ class TestModifyOrder:
                 "orders",
                 "modification",
                 "modify",
-                "P1",
                 "1234567",
+                "--portfolio",
+                "P1",
                 "--order-data-file",
                 str(modify_file),
                 "--yes",
@@ -482,8 +496,9 @@ class TestModifyOrder:
                 "orders",
                 "modification",
                 "modify",
-                "P1",
                 "1234567",
+                "--portfolio",
+                "P1",
                 "--order-data-file",
                 "-",
                 "--yes",
@@ -515,8 +530,9 @@ class TestModifyOrder:
                 "orders",
                 "modification",
                 "modify",
-                "P1",
                 "1234567",
+                "--portfolio",
+                "P1",
                 "--order-data-file",
                 str(modify_file),
                 "--yes",
@@ -550,8 +566,9 @@ class TestModifyOrder:
                 "orders",
                 "modification",
                 "modify",
-                "P1",
                 "1234567",
+                "--portfolio",
+                "P1",
                 "--order-data-file",
                 str(modify_file),
             ],
@@ -579,8 +596,9 @@ class TestModifyOrder:
                 "orders",
                 "modification",
                 "modify",
-                "P1",
                 "1234567",
+                "--portfolio",
+                "P1",
                 "--order-data-file",
                 str(modify_file),
             ],
@@ -612,8 +630,9 @@ class TestModifyOrder:
                 "orders",
                 "modification",
                 "modify",
-                "P1",
                 "1234567",
+                "--portfolio",
+                "P1",
                 "--order-data-file",
                 str(modify_file),
             ],
@@ -645,8 +664,9 @@ class TestModifyOrder:
                 "orders",
                 "modification",
                 "modify",
-                "P1",
                 "1234567",
+                "--portfolio",
+                "P1",
                 "--order-data-file",
                 str(modify_file),
                 "--yes",
@@ -669,8 +689,9 @@ class TestModifyOrder:
                 "orders",
                 "modification",
                 "modify",
-                "P1",
                 "1234567",
+                "--portfolio",
+                "P1",
                 "--order-data-file",
                 str(bad_file),
                 "--yes",
@@ -703,12 +724,78 @@ class TestModifyOrder:
                 "orders",
                 "modification",
                 "modify",
-                "P1",
                 "1234567",
+                "--portfolio",
+                "P1",
                 "--order-data-file",
                 str(modify_file),
                 "--yes",
             ],
+        )
+
+        assert result.exit_code != 0
+
+
+class TestOrdersModificationPortfolioEnvSupport:
+    def test_properties_help_advertises_portfolio_env_var(self, runner: Any) -> None:
+        result = runner.invoke(app, ["orders", "modification", "properties", "--help"])
+        assert result.exit_code == 0
+        assert "SMARTBROKER_PORTFOLIO" in result.output
+
+    def test_properties_env_supplies_portfolio_when_flag_absent(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        fake_resource = _FakeOrderModificationsRead(props=_make_props())
+        fake_client = _FakeClient(fake_resource)
+        when(mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            ["orders", "modification", "properties", "1234567"],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake_resource.last_portfolio_id == "P-ENV"
+
+    def test_properties_explicit_flag_overrides_env(
+        self, runner: Any, monkeypatch: Any
+    ) -> None:
+        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+
+        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        fake_resource = _FakeOrderModificationsRead(props=_make_props())
+        fake_client = _FakeClient(fake_resource)
+        when(mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "modification",
+                "properties",
+                "1234567",
+                "--portfolio",
+                "P-FLAG",
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake_resource.last_portfolio_id == "P-FLAG"
+
+    def test_properties_rejects_legacy_positional_portfolio_argument(
+        self, runner: Any
+    ) -> None:
+        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+
+        fake_resource = _FakeOrderModificationsRead(props=_make_props())
+        fake_client = _FakeClient(fake_resource)
+        when(mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app, ["orders", "modification", "properties", "P1", "1234567"]
         )
 
         assert result.exit_code != 0

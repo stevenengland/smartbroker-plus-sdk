@@ -138,7 +138,9 @@ def cli_runner(
     seed_token_cache(tmp_path, seeded_wiremock, TEST_TOKEN)
     seed_active_account(tmp_path, seeded_wiremock)
 
-    def _run(*args: str) -> subprocess.CompletedProcess[str]:
+    def _run(
+        *args: str, extra_env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
         env = dict(os.environ)
         for proxy_var in (
             "HTTP_PROXY",
@@ -156,6 +158,8 @@ def cli_runner(
         env["SMARTBROKER_CLIENT_SECRET"] = "e2e-secret"
         env["SMARTBROKER_API_KEY"] = "e2e-api-key"
         env["SMARTBROKER_CACHE_DIR"] = str(tmp_path)
+        if extra_env:
+            env.update(extra_env)
         return subprocess.run(
             ["sbplus", *args],
             capture_output=True,

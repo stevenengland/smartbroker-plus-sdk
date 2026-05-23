@@ -20,7 +20,6 @@ from smartbroker_plus_sdk._cli._options import (
     page_size_option,
     portfolio_option,
 )
-from smartbroker_plus_sdk._cli._prompts import prompt_if_missing
 from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk.trading import Position, PositionListFilters
 
@@ -141,9 +140,7 @@ def list_positions_for_account(
     account_number: str = typer.Argument(
         help="Account number. Use Portfolio.security_accounts[].accountNumber or Portfolio.crypto_accounts[].accountNumber."
     ),
-    portfolio_id: Optional[str] = typer.Option(
-        None, "--portfolio-id", help="Portfolio ID."
-    ),
+    portfolio: str = portfolio_option(),
     page_offset: int = typer.Option(
         1, "--page-offset", help="Pagination offset (1-based)."
     ),
@@ -151,12 +148,11 @@ def list_positions_for_account(
 ) -> None:
     """List positions scoped to a specific account within a portfolio."""
     cli_ctx: CliContext = ctx.obj
-    resolved_portfolio_id = prompt_if_missing(portfolio_id, "Portfolio ID")
     client = make_client(cli_ctx)
     filters = PositionListFilters(
         paging=Paging(page_offset=page_offset, page_size=page_size)
     )
     positions = client.positions.get_positions_for_account(
-        resolved_portfolio_id, account_number, filters=filters
+        portfolio, account_number, filters=filters
     )
     render_list(cli_ctx, positions.items, total=positions.total, view=POSITION_VIEW)

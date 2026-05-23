@@ -1,9 +1,9 @@
 """CLI E2E tests for the ``orders modification`` command group.
 
 Covers:
-- ``sbplus -o json orders modification properties <portfolio_id> <order_id>``
+- ``sbplus -o json orders modification properties <order_id> --portfolio <pid>``
   → exit 0 and JSON data["orderData"]["id"] matches stub order ID
-- ``sbplus -o json orders modification history <portfolio_id> <order_id>``
+- ``sbplus -o json orders modification history <order_id> --portfolio <pid>``
   → exit 0 and JSON list contains expected modification history entry id
 """
 
@@ -40,8 +40,9 @@ def test_orders_modification_properties_json(
         "orders",
         "modification",
         "properties",
-        _PORTFOLIO_ID,
         _ORDER_NUMBER,
+        "--portfolio",
+        _PORTFOLIO_ID,
     )
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     data = json.loads(result.stdout)
@@ -60,8 +61,9 @@ def test_orders_modification_history_json(
         "orders",
         "modification",
         "history",
-        _PORTFOLIO_ID,
         _ORDER_NUMBER,
+        "--portfolio",
+        _PORTFOLIO_ID,
     )
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     data = json.loads(result.stdout)

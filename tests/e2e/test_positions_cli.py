@@ -4,9 +4,9 @@ Covers:
 - ``sbplus -o json positions list --portfolio <id>`` → exit 0 and JSON matching stub
 - ``sbplus positions get <isin> --portfolio <id>`` for an unmatched ISIN → non-zero,
   not-found message naming the ISIN
-- ``sbplus positions for-account <acct> --portfolio-id <pid>`` → exit 0, positions rendered
-- ``sbplus positions for-account <acct>`` without ``--portfolio-id`` in non-TTY → non-zero
-- ``sbplus positions for-account <acct> --portfolio-id <pid>`` against 500 stub → non-zero
+- ``sbplus positions for-account <acct> --portfolio <pid>`` → exit 0, positions rendered
+- ``sbplus positions for-account <acct>`` without ``--portfolio`` in non-TTY → non-zero
+- ``sbplus positions for-account <acct> --portfolio <pid>`` against 500 stub → non-zero
 """
 
 from __future__ import annotations
@@ -104,10 +104,10 @@ def test_positions_get_unknown_isin_reports_identifier(
 
 @pytest.mark.e2e
 def test_positions_for_account_ok(cli_runner: CliRunner, seeded_wiremock: str) -> None:
-    """``sbplus positions for-account <acct> --portfolio-id <pid>`` renders positions."""
+    """``sbplus positions for-account <acct> --portfolio <pid>`` renders positions."""
     _stub_positions_for_account_ok(seeded_wiremock)
     result = cli_runner(
-        "positions", "for-account", _ACCOUNT_NUMBER, "--portfolio-id", _PORTFOLIO_ID
+        "positions", "for-account", _ACCOUNT_NUMBER, "--portfolio", _PORTFOLIO_ID
     )
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     assert _POSITION_ISIN in result.stdout
@@ -117,7 +117,7 @@ def test_positions_for_account_ok(cli_runner: CliRunner, seeded_wiremock: str) -
 def test_positions_for_account_missing_portfolio_id_exits_nonzero(
     cli_runner: CliRunner, seeded_wiremock: str
 ) -> None:
-    """Omitting --portfolio-id in non-TTY exits non-zero via prompt_if_missing."""
+    """Omitting --portfolio in non-TTY exits non-zero (missing required option)."""
     result = cli_runner("positions", "for-account", _ACCOUNT_NUMBER)
     assert result.returncode != 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
 
@@ -129,6 +129,6 @@ def test_positions_for_account_server_error_exits_nonzero(
     """SDK ServerError surfaces via cli_error_handler with a non-zero exit."""
     _stub_positions_for_account_server_error(seeded_wiremock)
     result = cli_runner(
-        "positions", "for-account", _ACCOUNT_NUMBER, "--portfolio-id", _PORTFOLIO_ID
+        "positions", "for-account", _ACCOUNT_NUMBER, "--portfolio", _PORTFOLIO_ID
     )
     assert result.returncode != 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
