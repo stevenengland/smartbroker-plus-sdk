@@ -3,7 +3,7 @@
 Exercises the full vertical for STOP_LIMIT orders against the sandbox via
 ``--sandbox=mutating``: place an order, query modification properties,
 optionally modify based on the discovered modifiable fields. One
-descriptor lives in :data:`CREATE_DESCRIPTORS` — Apple equity on NAD
+descriptor lives in :data:`CREATE_DESCRIPTORS` — Mercedes-Benz on GETTEX
 with a sub-market stop trigger — and three test functions parametrize
 over it.
 
@@ -28,7 +28,7 @@ from smartbroker_plus_sdk.trading import (
     OrderRequest,
 )
 from tests.sandbox._guards import BelowSpot, resolve_spot
-from tests.sandbox.mutating._assets import APPLE_EQUITY
+from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import OrderDescriptor, StopLimitDescriptor
 
@@ -37,7 +37,7 @@ CREATE_DESCRIPTORS: list[OrderDescriptor] = [
         name="stop_limit_basic",
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
         stop_limit=BelowSpot(pct=Decimal("0.30")),
         limit=BelowSpot(pct=Decimal("0.35")),
     ),

@@ -346,4 +346,5 @@ def cleanup_registry(
         logger.warning("cleanup skipped: mutating client unavailable: %s", exc)
         return
     registry.cancel_all(client, logger)
+    registry.flatten_positions(client, logger)
     registry.assert_drained(client, logger)

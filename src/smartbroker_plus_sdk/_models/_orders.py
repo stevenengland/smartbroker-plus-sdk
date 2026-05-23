@@ -264,20 +264,28 @@ class CalculatedRealtimeOrderRequest(BaseModel):
 
 
 class Order(BaseModel):
-    """A single order returned by list or get endpoints."""
+    """A single order returned by the order-flow endpoints.
+
+    ``asset_quotation``, ``instrument_type``, ``status`` and
+    ``validity_type`` are optional: the realtime-create endpoint
+    (``place_realtime``) returns a leaner order object that omits them,
+    while ``list``/``get``/``place`` carry them. The captured-responses
+    corpus (``quote/buy/POST_place.json``) is the observed-reality
+    record of that shape.
+    """
 
     id: int
     number: str
     isin: str
     asset_name: str = Field(alias="assetName")
-    asset_quotation: AssetQuotation = Field(alias="assetQuotation")
-    instrument_type: InstrumentType = Field(alias="instrumentType")
+    asset_quotation: Optional[AssetQuotation] = Field(None, alias="assetQuotation")
+    instrument_type: Optional[InstrumentType] = Field(None, alias="instrumentType")
     direction: OrderDirection
     exchange: str
     units: float
     model: OrderModel
-    status: OrderState
-    validity_type: ValidityType = Field(alias="validityType")
+    status: Optional[OrderState] = None
+    validity_type: Optional[ValidityType] = Field(None, alias="validityType")
     is_cancellable: bool = Field(alias="isCancellable")
     is_modifiable: bool = Field(alias="isModifiable")
     creation_date_time: str = Field(alias="creationDateTime")

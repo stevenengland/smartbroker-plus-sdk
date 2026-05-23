@@ -13,7 +13,7 @@ logged so they never suppress the original test failure.
 from __future__ import annotations
 
 import logging
-from typing import Any, List, Tuple
+from typing import Any, Dict, List, Tuple
 
 from smartbroker_plus_sdk._exceptions import NotFoundError
 from smartbroker_plus_sdk._models._common import (
@@ -21,6 +21,8 @@ from smartbroker_plus_sdk._models._common import (
     OrderStateScope,
 )
 from smartbroker_plus_sdk._resources._orders_requests import OrderListFilters
+from tests.sandbox.mutating._assets import _AssetRef
+from tests.sandbox.mutating._descriptors import MarketDescriptor
 
 _RegisteredOrder = Tuple[str, str]
 
@@ -31,6 +33,21 @@ class CleanupRegistry:
     def __init__(self, *, portfolio_id: str) -> None:
         self.portfolio_id = portfolio_id
         self._orders: List[_RegisteredOrder] = []
+        self._positions: Dict[str, _AssetRef] = {}
+
+    def register_open_position(self, *, asset: _AssetRef) -> None:
+        """Record an asset whose depot position must be flattened on teardown.
+
+        Filling-model tests (MARKET, QUOTE) settle a BUY into a real
+        depot position. The placing test pairs it with a closing SELL,
+        but a test that fails in between would leak the position; this
+        registration lets :meth:`flatten_positions` recover it. Keyed by
+        ISIN, so repeated registrations of the same instrument collapse.
+
+        Args:
+            asset: The instrument the test acquired a position in.
+        """
+        self._positions[asset.isin] = asset
 
     def register(self, *, order_id: str, order_number: str) -> None:
         """Schedule an order for cancellation, recording both identifiers.
@@ -81,4 +98,51 @@ class CleanupRegistry:
             ids = ", ".join(str(order.id) for order in leaked)
             raise AssertionError(
                 f"cleanup_registry: leaked orders not cancelled: {ids}"
+            )
+
+    def flatten_positions(self, client: Any, logger: logging.Logger) -> None:
+        """Flatten any registered depot position still open on teardown.
+
+        A safety net for filling-model tests: the placing test pairs its
+        BUY with a closing SELL, but a test that fails in between leaves
+        the position open. The live depot is queried once, then a MARKET
+        SELL is placed for each registered asset still showing non-zero
+        units. Best-effort and idempotent — a position the test already
+        closed shows zero units and is skipped. Never gates on
+        ``is_cancellable``, which the vendor reports unreliably.
+        """
+        if not self._positions:
+            return
+        try:
+            depot = client.positions.get_positions(self.portfolio_id)
+        except Exception as exc:
+            logger.error("cleanup_registry: positions lookup failed: %s", exc)
+            return
+        held = {position.isin: position.units for position in depot.items}
+        for isin, asset in self._positions.items():
+            units = held.get(isin)
+            if units is not None and units > 0:
+                self._flatten_one(client, asset, units, logger)
+
+    def _flatten_one(
+        self,
+        client: Any,
+        asset: _AssetRef,
+        units: float,
+        logger: logging.Logger,
+    ) -> None:
+        """Place a single closing MARKET SELL, logging any failure."""
+        descriptor = MarketDescriptor(
+            name=f"flatten_{asset.isin}",
+            direction="SELL",
+            units=units,
+            asset=asset,
+        )
+        try:
+            payload = descriptor.build_order_data(account_lookup=lambda _cls: None)
+            calculated = client.orders.calculate(self.portfolio_id, payload)
+            client.orders.place(self.portfolio_id, calculated.order_data)
+        except Exception as exc:
+            logger.error(
+                "cleanup_registry: flatten SELL of %s failed: %s", asset.isin, exc
             )

@@ -31,6 +31,24 @@ SpotResolver = Callable[[str, str, Decimal], Decimal]
 OrderPayload = Union[OrderRequest, RealtimeOrderRequest]
 
 
+def _equity_custody(asset: _AssetRef, direction: OrderDirection) -> Optional[str]:
+    """Return the custody country an equity order should carry.
+
+    The vendor requires ``custodyCountry`` on every SELL payload
+    (``custodyCountry is required if direction is SELL``) and rejects
+    nothing by its absence on a BUY. Mirroring that contract keeps BUY
+    payloads minimal and SELL payloads valid.
+
+    Args:
+        asset: The curated asset reference whose custody country applies.
+        direction: The resolved order direction.
+
+    Returns:
+        ``asset.custody_country`` for a SELL, else ``None``.
+    """
+    return asset.custody_country if direction == OrderDirection.SELL else None
+
+
 def _trailing_stop_wire(intent: SpotOffset) -> tuple[Decimal, TrailingStopType]:
     """Map a ``SpotOffset`` onto the vendor's trailing-stop wire pair.
 
@@ -118,7 +136,8 @@ class MarketDescriptor:
             ValueError: If the asset is crypto and ``account_lookup`` does
                 not resolve a crypto account number.
         """
-        custody_country: Optional[str] = None
+        direction = OrderDirection(self.direction)
+        custody_country: Optional[str] = _equity_custody(self.asset, direction)
         account_number: Optional[str] = None
         if self.asset.asset_class == "CRYPTO":
             account_number = account_lookup("CRYPTO")
@@ -128,7 +147,7 @@ class MarketDescriptor:
                 )
             custody_country = self.asset.custody_country
         return OrderRequest(
-            direction=OrderDirection(self.direction),
+            direction=direction,
             isin=self.asset.isin,
             exchange=self.asset.exchange,
             model=OrderModel.MARKET,
@@ -206,7 +225,7 @@ class LimitDescriptor:
             units=self.units,
             limit=float(limit_price),
             validity_type=ValidityType(self.validity_type),
-            custody_country=self.asset.custody_country,
+            custody_country=_equity_custody(self.asset, direction),
         )
 
 
@@ -280,7 +299,7 @@ class StopLossDescriptor:
             units=self.units,
             stop_limit=float(stop_limit_price),
             validity_type=ValidityType(self.validity_type),
-            custody_country=self.asset.custody_country,
+            custody_country=_equity_custody(self.asset, direction),
         )
 
 
@@ -357,7 +376,7 @@ class StopLimitDescriptor:
             stop_limit=float(stop_limit_price),
             limit=float(limit_price),
             validity_type=ValidityType(self.validity_type),
-            custody_country=self.asset.custody_country,
+            custody_country=_equity_custody(self.asset, direction),
         )
 
 
@@ -438,7 +457,7 @@ class OcoDescriptor:
             limit=float(limit_price),
             stop_limit=float(stop_limit_price),
             validity_type=ValidityType(self.validity_type),
-            custody_country=self.asset.custody_country,
+            custody_country=_equity_custody(self.asset, direction),
         )
 
 
@@ -480,12 +499,14 @@ class QuoteDescriptor:
             A populated ``RealtimeOrderRequest`` ready to feed into
             ``client.orders.calculate_realtime``.
         """
+        direction = OrderDirection(self.direction)
         return RealtimeOrderRequest(
-            direction=OrderDirection(self.direction),
+            direction=direction,
             isin=self.asset.isin,
             exchange=self.asset.exchange,
             model=OrderModel.QUOTE,
             units=self.units,
+            custody_country=_equity_custody(self.asset, direction),
         )
 
 
@@ -565,5 +586,5 @@ class TrailingStopDescriptor:
             trailing_stop_type=trailing_type,
             stop_limit=float(stop_limit_price),
             validity_type=ValidityType(self.validity_type),
-            custody_country=self.asset.custody_country,
+            custody_country=_equity_custody(self.asset, direction),
         )

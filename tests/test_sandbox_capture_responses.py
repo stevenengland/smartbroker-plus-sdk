@@ -9,16 +9,18 @@ files.
 from __future__ import annotations
 
 import json
+import os
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Optional, cast
 
 import pytest
 from mockito import mock, unstub, verify, when
 
 from smartbroker_plus_sdk import SmartbrokerClient
 from tests.sandbox import capture_responses
-from tests.sandbox.mutating._assets import APPLE_EQUITY
+from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import (
     MarketDescriptor,
@@ -89,21 +91,23 @@ class TestDriveModelDispatch:
             order_modifications=mock(),
         )
 
+    def _settled_order(self) -> SimpleNamespace:
+        """An ``orders.get`` result whose single item is already terminal."""
+        return SimpleNamespace(items=[SimpleNamespace(status="EXECUTED")])
+
     def test_basic_descriptor_uses_calculate_and_place(self) -> None:
         client = self._stub_client_with_orders()
         descriptor = MarketDescriptor(
             name="market_buy_equity",
             direction="BUY",
             units=1.0,
-            asset=APPLE_EQUITY,
+            asset=MERCEDES_BENZ_GETTEX,
         )
         calculated = mock()
         order = SimpleNamespace(id="o-1", number="n-1")
         when(client.orders).calculate(...).thenReturn(calculated)
         when(client.orders).place(...).thenReturn(order)
-        when(client.order_modifications).get_modification_properties(
-            ...,
-        ).thenReturn(mock())
+        when(client.orders).get(...).thenReturn(self._settled_order())
         registry = CleanupRegistry(portfolio_id="P-MUT")
 
         capture_responses._drive_model(
@@ -128,15 +132,13 @@ class TestDriveModelDispatch:
             name="quote_basic",
             direction="BUY",
             units=1.0,
-            asset=APPLE_EQUITY,
+            asset=MERCEDES_BENZ_GETTEX,
         )
         calculated = mock()
         order = SimpleNamespace(id="o-2", number="n-2")
         when(client.orders).calculate_realtime(...).thenReturn(calculated)
         when(client.orders).place_realtime(...).thenReturn(order)
-        when(client.order_modifications).get_modification_properties(
-            ...,
-        ).thenReturn(mock())
+        when(client.orders).get(...).thenReturn(self._settled_order())
         registry = CleanupRegistry(portfolio_id="P-MUT")
 
         capture_responses._drive_model(
@@ -170,16 +172,16 @@ def test_write_redacted_corpus_lays_out_and_redacts(tmp_path: Path) -> None:
     config = {"portfolioId": "<PORTFOLIO_ID>"}
     # when
     written = capture_responses.write_redacted_corpus(
-        raw_dir, "market", corpus_root, config
+        raw_dir, "market", "buy", corpus_root, config
     )
     # then
-    target = corpus_root / "market" / "POST_calculate.json"
+    target = corpus_root / "market" / "buy" / "POST_calculate.json"
     assert written == [target]
     payload = json.loads(target.read_text())
     assert payload["portfolioId"] == "<PORTFOLIO_ID>"
     assert payload["calculatedOrder"] == {"units": 1.0}
     assert not (
-        corpus_root / "market" / "GET_b2b_api_v1_portfolios_8904485001.json"
+        corpus_root / "market" / "buy" / "GET_b2b_api_v1_portfolios_8904485001.json"
     ).exists()
 
 
@@ -196,10 +198,57 @@ class TestCaptureSession:
         session.clear()
         assert session.spot_cache == {}
 
-    def test_each_session_holds_independent_cache(self) -> None:
-        from decimal import Decimal
+    def test_clear_keeps_recorded_failures(self) -> None:
+        """Teardown drops the spot cache but preserves ``failures``.
 
+        The entry point reads ``session.failures`` after teardown to
+        compute the exit code, so ``clear()`` must not wipe it.
+        """
+        session = capture_responses.CaptureSession()
+        session.failures.append(
+            capture_responses.DescriptorFailure(
+                descriptor="quote_buy_equity",
+                stage="place",
+                message_key=None,
+                detail="boom",
+            ),
+        )
+        session.clear()
+        assert len(session.failures) == 1
+
+    def test_each_session_holds_independent_cache(self) -> None:
         first = capture_responses.CaptureSession()
         second = capture_responses.CaptureSession()
         first.spot_cache[("US67066G1040", "NAD")] = Decimal("100")
         assert second.spot_cache == {}
+
+
+class TestSpotResolverCaptureSuppression:
+    """The spot resolver must not let its QUOTE calc reach the corpus."""
+
+    def teardown_method(self) -> None:
+        unstub()
+        os.environ.pop("SB_SANDBOX_CAPTURE_DIR", None)
+
+    def test_resolver_unsets_capture_dir_during_resolution_then_restores(self) -> None:
+        client = SimpleNamespace(orders=mock())
+        session = capture_responses.CaptureSession()
+        observed: list[Optional[str]] = []
+
+        def _fake_resolve(*_args: object, **_kwargs: object) -> Decimal:
+            observed.append(os.environ.get("SB_SANDBOX_CAPTURE_DIR"))
+            return Decimal("100")
+
+        when(capture_responses).resolve_spot(...).thenAnswer(_fake_resolve)
+        resolver = capture_responses._make_spot_resolver(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            session,
+        )
+        os.environ["SB_SANDBOX_CAPTURE_DIR"] = "/tmp/capture"
+
+        spot = resolver("DE0007100000", "GETTEX", Decimal("1"))
+
+        assert spot == Decimal("100")
+        assert observed == [None]
+        assert os.environ["SB_SANDBOX_CAPTURE_DIR"] == "/tmp/capture"

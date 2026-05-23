@@ -28,21 +28,9 @@ class _AssetRef:
     custody_country: Optional[str] = None
 
 
-APPLE_EQUITY = _AssetRef(
-    isin="US67066G1040",
-    exchange="NAD",
-    asset_class="EQUITY",
-)
-
-APPLE_EQUITY_GETTEX = _AssetRef(
-    isin="US67066G1040",
-    exchange="GETTEX",
-    asset_class="EQUITY",
-)
-
-MERCEDES_BENZ_EDG = _AssetRef(
+MERCEDES_BENZ_GETTEX = _AssetRef(
     isin="DE0007100000",
-    exchange="EDG",
+    exchange="GETTEX",
     asset_class="EQUITY",
     custody_country="DE",
 )

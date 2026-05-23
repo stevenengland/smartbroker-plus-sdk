@@ -1,5 +1,7 @@
 [placeholders]
 accountNumber = "<ACCOUNT_NUMBER>"
+accountNumberForPayment = "<ACCOUNT_NUMBER>"
 portfolioId = "<PORTFOLIO_ID>"
+depotNumber = "<PORTFOLIO_ID>"
 profileId = "<PROFILE_ID>"
 orderId = "<ORDER_ID>"

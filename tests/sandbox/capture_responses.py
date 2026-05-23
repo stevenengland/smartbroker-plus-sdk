@@ -27,6 +27,7 @@ import logging
 import os
 import sys
 import tempfile
+import time
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -42,7 +43,7 @@ from smartbroker_plus_sdk.exceptions import (
     StopLimitTooLowError,
 )
 from smartbroker_plus_sdk.trading import RealtimeOrderRequest
-from tests.sandbox._guards import SpotResolutionError, resolve_spot
+from tests.sandbox._guards import BelowSpot, SpotResolutionError, resolve_spot
 from tests.sandbox._response_recorder import record_response
 from tests.sandbox._response_redactor import load_redaction_config, redact
 from tests.sandbox._sandbox_client import (
@@ -50,9 +51,10 @@ from tests.sandbox._sandbox_client import (
     install_two_factor_source,
 )
 from tests.sandbox.bootstrap_token import _load_env_file, check_sand_guard
-from tests.sandbox.mutating._assets import APPLE_EQUITY, MERCEDES_BENZ_EDG
+from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import (
+    LimitDescriptor,
     MarketDescriptor,
     OrderDescriptor,
     QuoteDescriptor,
@@ -78,9 +80,18 @@ _ENDPOINT_STEM_MARKERS: tuple[tuple[str, str], ...] = (
 _logger = logging.getLogger("sandbox.capture")
 
 
-Stage = Literal["resolve", "calculate", "place", "modify"]
+Stage = Literal["resolve", "calculate", "place", "modify", "settle"]
 
-_MOD_PROPS_OPTIONAL: frozenset[str] = frozenset({"quote"})
+# A capture-manifest entry: ``(model bucket, direction, descriptor)``.
+_CaptureEntry = tuple[str, str, OrderDescriptor]
+# ``(model, direction) -> raw-capture directory`` callback.
+_CaptureDirFactory = Callable[[tuple[str, str]], str]
+
+# Filling models (MARKET, QUOTE) settle synchronously on the sandbox;
+# the harness polls a placed order until terminal before moving on.
+_SETTLE_TERMINAL_STATES: frozenset[str] = frozenset({"EXECUTED", "CANCELLED"})
+_SETTLE_MAX_POLLS = 10
+_SETTLE_INTERVAL_S = 2.0
 
 
 @dataclass(frozen=True)
@@ -131,43 +142,77 @@ class CaptureSession:
     failures: list[DescriptorFailure] = field(default_factory=list)
 
     def clear(self) -> None:
-        """Drop all memoised state on session teardown."""
+        """Drop the memoised spot cache on session teardown.
+
+        ``failures`` is deliberately *not* cleared: the entry point reads
+        it after teardown to compute the run's exit code, so wiping it
+        here would mask every descriptor failure.
+        """
         self.spot_cache.clear()
-        self.failures.clear()
 
 
-_CAPTURE_DESCRIPTORS: list[tuple[str, OrderDescriptor]] = [
+# Capture manifest — ``(bucket, direction, descriptor)`` triples.
+#
+# Budget-safe ordering: a SELL leg follows its BUY leg so the SELL
+# consumes the depot inventory the BUY just created. Filling models
+# (MARKET, QUOTE) round-trip BUY then SELL; the resting LIMIT BUY
+# (priced below spot) is captured then cancelled, net-zero.
+#
+# The five price-bearing *resting SELL* descriptors (limit/stop/oco/
+# trailing) stay out — their spend-aware capture is #335's restoration.
+_CAPTURE_DESCRIPTORS: list[_CaptureEntry] = [
+    (
+        "limit",
+        "buy",
+        LimitDescriptor(
+            name="limit_buy_basic",
+            direction="BUY",
+            units=1.0,
+            asset=MERCEDES_BENZ_GETTEX,
+            limit=BelowSpot(pct=Decimal("0.20")),
+        ),
+    ),
     (
         "market",
+        "buy",
         MarketDescriptor(
             name="market_buy_equity",
             direction="BUY",
             units=1.0,
-            asset=APPLE_EQUITY,
+            asset=MERCEDES_BENZ_GETTEX,
+        ),
+    ),
+    (
+        "market",
+        "sell",
+        MarketDescriptor(
+            name="market_sell_equity",
+            direction="SELL",
+            units=1.0,
+            asset=MERCEDES_BENZ_GETTEX,
         ),
     ),
     (
         "quote",
+        "buy",
         QuoteDescriptor(
-            name="quote_basic",
+            name="quote_buy_equity",
             direction="BUY",
             units=1.0,
-            asset=MERCEDES_BENZ_EDG,
+            asset=MERCEDES_BENZ_GETTEX,
+        ),
+    ),
+    (
+        "quote",
+        "sell",
+        QuoteDescriptor(
+            name="quote_sell_equity",
+            direction="SELL",
+            units=1.0,
+            asset=MERCEDES_BENZ_GETTEX,
         ),
     ),
 ]
-# LIMIT / STOP_LOSS / STOP_LIMIT / OCO / TRAILING_STOP_LOSS descriptors
-# are temporarily pruned (tracked in #335). What looked like a vendor
-# defect — "order cancellation is broken, so a placed SELL's reservation
-# never releases" — was the harness cancelling by order id instead of
-# order number; #362 fixed that. The remaining blocker is sandbox state:
-# the only EDG-listed equity confirmed to accept SELL calc (MBG) is
-# reservation-stuck from that era, and other EDG-listed equities probed
-# on 2026-05-19 return ValidationError "Order invalid" on SELL or fail
-# QUOTE-realtime spot discovery. Restore these descriptors once a fresh
-# mutating run (with the #362 fix) confirms the SELL flow drains, or
-# once vendor admin clears the stuck MBG reservation. See decisions.md
-# entry on D2 narrowing for the architectural context.
 
 
 def validate_env_vars(env: Optional[dict[str, str]] = None) -> None:
@@ -215,6 +260,7 @@ def _classify_endpoint(raw_filename: str) -> Optional[str]:
 def write_redacted_corpus(
     raw_dir: Path,
     model: str,
+    direction: str,
     corpus_root: Path,
     config: Mapping[str, str],
 ) -> list[Path]:
@@ -222,12 +268,13 @@ def write_redacted_corpus(
 
     Each ``*.json`` file in ``raw_dir`` is classified; order-flow files
     are parsed, redacted, and written to
-    ``corpus_root / model / <stem>.json``. Non-order-flow files are
-    skipped.
+    ``corpus_root / model / direction / <stem>.json``. Non-order-flow
+    files are skipped.
 
     Args:
         raw_dir: Directory of recorder-produced raw response files.
         model: Order-model corpus directory name (e.g. ``"market"``).
+        direction: Order-direction sub-path (``"buy"`` or ``"sell"``).
         corpus_root: Root of the captured-responses corpus tree.
         config: Field-to-placeholder redaction mapping.
 
@@ -235,7 +282,7 @@ def write_redacted_corpus(
         The list of corpus file paths written, in directory-listing order.
     """
     written: list[Path] = []
-    model_dir = corpus_root / model
+    model_dir = corpus_root / model / direction
     for raw_file in sorted(raw_dir.glob("*.json")):
         stem = _classify_endpoint(raw_file.name)
         if stem is None:
@@ -290,7 +337,7 @@ def _capture_all(env: dict[str, str]) -> int:
     registry = CleanupRegistry(portfolio_id=portfolio_id)
     session = CaptureSession()
 
-    raw_dirs: dict[str, str] = {}
+    raw_dirs: dict[tuple[str, str], str] = {}
     try:
         _drive_descriptors(
             client,
@@ -298,8 +345,8 @@ def _capture_all(env: dict[str, str]) -> int:
             _CAPTURE_DESCRIPTORS,
             registry,
             session,
-            capture_dir_factory=lambda model: raw_dirs.setdefault(
-                model,
+            capture_dir_factory=lambda key: raw_dirs.setdefault(
+                key,
                 tempfile.mkdtemp(),
             ),
         )
@@ -325,17 +372,19 @@ _CorporaSummary = tuple[list[Path], dict[str, list[str]]]
 
 
 def _write_redacted_corpora(
-    raw_dirs: Mapping[str, str],
+    raw_dirs: Mapping[tuple[str, str], str],
     corpus_root: Path,
     config: Mapping[str, str],
 ) -> _CorporaSummary:
-    """Fan out per-model raw dirs through :func:`write_redacted_corpus`."""
+    """Fan out per-``(model, direction)`` raw dirs through the corpus writer."""
     written: list[Path] = []
     captured: dict[str, list[str]] = {}
-    for model, raw_dir in raw_dirs.items():
-        paths = write_redacted_corpus(Path(raw_dir), model, corpus_root, config)
+    for (model, direction), raw_dir in raw_dirs.items():
+        paths = write_redacted_corpus(
+            Path(raw_dir), model, direction, corpus_root, config
+        )
         written.extend(paths)
-        captured[model] = [path.stem for path in paths]
+        captured[f"{model}/{direction}"] = [path.stem for path in paths]
     return written, captured
 
 
@@ -363,14 +412,23 @@ def _make_spot_resolver(
     """
 
     def resolver(isin: str, exchange: str, units: Decimal) -> Decimal:
-        return resolve_spot(
-            client,
-            isin=isin,
-            exchange=exchange,
-            units=units,
-            portfolio_id=portfolio_id,
-            cache=session.spot_cache,
-        )
+        # Spot resolution issues a QUOTE realtime calc. Suppress
+        # recording for its duration: the recorder classifies that calc
+        # under the same ``POST_calculate`` stem as the descriptor's own
+        # calc, so leaving it on would clobber the descriptor's corpus.
+        saved_capture_dir = os.environ.pop(_ENV_CAPTURE_DIR, None)
+        try:
+            return resolve_spot(
+                client,
+                isin=isin,
+                exchange=exchange,
+                units=units,
+                portfolio_id=portfolio_id,
+                cache=session.spot_cache,
+            )
+        finally:
+            if saved_capture_dir is not None:
+                os.environ[_ENV_CAPTURE_DIR] = saved_capture_dir
 
     return resolver
 
@@ -402,10 +460,10 @@ def _teardown_capture_run(
 def _drive_descriptors(
     client: SmartbrokerClient,
     portfolio_id: str,
-    descriptors: Sequence[tuple[str, OrderDescriptor]],
+    descriptors: Sequence[_CaptureEntry],
     registry: CleanupRegistry,
     session: CaptureSession,
-    capture_dir_factory: Optional[Callable[[str], str]] = None,
+    capture_dir_factory: Optional[_CaptureDirFactory] = None,
 ) -> None:
     """Iterate descriptors via :func:`_drive_model`.
 
@@ -413,23 +471,25 @@ def _drive_descriptors(
     aborts the loop — every entry is attempted (PRD #320 D5).
 
     When ``capture_dir_factory`` is supplied, it is invoked per
-    descriptor to obtain a fresh raw-capture directory; the path is
-    wired via ``SB_SANDBOX_CAPTURE_DIR`` for the duration of the drive
-    and removed from the environment afterwards.
+    descriptor with the ``(model, direction)`` key to obtain a fresh
+    raw-capture directory; the path is wired via
+    ``SB_SANDBOX_CAPTURE_DIR`` for the duration of the drive and removed
+    from the environment afterwards.
 
     Args:
         client: The recorder-hooked ``SmartbrokerClient``.
         portfolio_id: Mutating-tier portfolio id.
-        descriptors: ``(model, descriptor)`` pairs to drive.
+        descriptors: ``(model, direction, descriptor)`` triples to drive.
         registry: Cleanup registry to register placed orders with.
         session: Per-run state; ``failures`` is mutated in place.
-        capture_dir_factory: Optional ``model -> raw_dir`` callback.
+        capture_dir_factory: Optional ``(model, direction) -> raw_dir``
+            callback.
     """
-    for model, descriptor in descriptors:
+    for model, direction, descriptor in descriptors:
         if capture_dir_factory is None:
             _drive_model(client, portfolio_id, descriptor, model, registry, session)
             continue
-        raw_dir = capture_dir_factory(model)
+        raw_dir = capture_dir_factory((model, direction))
         os.environ[_ENV_CAPTURE_DIR] = raw_dir
         try:
             _drive_model(client, portfolio_id, descriptor, model, registry, session)
@@ -460,6 +520,14 @@ def _drive_model(
     re-issues the build+calc+place chain once. A second consecutive
     rejection aborts the descriptor and registers a failure.
 
+    Post-placement the chain forks on descriptor kind:
+
+    - Filling models (MARKET, QUOTE) — :func:`_poll_order_to_terminal`
+      waits for the placed order to settle. The fill is left standing;
+      a paired closing-SELL descriptor flattens the position.
+    - Resting models (LIMIT) — ``modification-properties`` is captured
+      and the order is cancelled inline, net-zero.
+
     Args:
         client: The recorder-hooked ``SmartbrokerClient``.
         portfolio_id: Mutating-tier portfolio id.
@@ -469,6 +537,7 @@ def _drive_model(
         session: Per-run state, exposing ``spot_cache`` and
             ``failures``.
     """
+    _logger.debug("%s: driving %s", model, descriptor.name)
     spot_resolver = _make_spot_resolver(client, portfolio_id, session)
     order, err = _try_descriptor(client, portfolio_id, descriptor, spot_resolver)
     if err is not None and _is_retriable(err):
@@ -482,25 +551,90 @@ def _drive_model(
     order_id = str(order_obj.id)
     order_number = str(order_obj.number)
     registry.register(order_id=order_id, order_number=order_number)
+    if _is_filling(descriptor):
+        _poll_order_to_terminal(
+            client, portfolio_id, order_number, descriptor.name, session
+        )
+        return
     try:
         client.order_modifications.get_modification_properties(
             portfolio_id=portfolio_id,
             order_id=order_id,
         )
     except (SmartbrokerApiError, ValidationError) as exc:
-        if model in _MOD_PROPS_OPTIONAL:
-            _logger.debug(
-                "%s: modification-properties unavailable (immutable model): %s",
-                model,
-                exc,
-            )
-        else:
+        _record_failure(
+            session,
+            descriptor.name,
+            _AttemptFailure(stage="modify", exc=exc),
+        )
+    _cancel_placed_order(client, portfolio_id, order_number, descriptor.name)
+
+
+def _is_filling(descriptor: OrderDescriptor) -> bool:
+    """Return ``True`` for models that fill on placement (MARKET, QUOTE).
+
+    Filling descriptors round-trip through a closing SELL rather than a
+    cancel; resting descriptors (LIMIT and the price-bearing variants)
+    are cancelled inline.
+    """
+    return isinstance(descriptor, (MarketDescriptor, QuoteDescriptor))
+
+
+def _poll_order_to_terminal(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    order_number: str,
+    descriptor_name: str,
+    session: CaptureSession,
+) -> None:
+    """Poll a freshly placed filling order until it reaches a terminal state.
+
+    MARKET and QUOTE orders settle synchronously on the sandbox
+    (~2 s, T+0). The placed order is left to fill — the manifest pairs
+    each BUY with a closing SELL, so the run's net cost shrinks to
+    spread plus fees. ``orders.get`` is polled up to
+    :data:`_SETTLE_MAX_POLLS` times at :data:`_SETTLE_INTERVAL_S`
+    spacing; an order still non-terminal at the end of the window
+    records a ``settle``-stage failure, leaving the run-final
+    ``cancel_all`` as the safety net.
+
+    Args:
+        client: The recorder-hooked ``SmartbrokerClient``.
+        portfolio_id: Mutating-tier portfolio id.
+        order_number: The placed order's number, addressed by
+            ``orders.get``.
+        descriptor_name: Stable descriptor name, for failure telemetry.
+        session: Per-run state; ``failures`` is mutated in place.
+    """
+    status: object = None
+    for poll in range(_SETTLE_MAX_POLLS):
+        try:
+            fetched = client.orders.get(portfolio_id, order_number)
+        except (SmartbrokerApiError, ValidationError) as exc:
             _record_failure(
                 session,
-                descriptor.name,
-                _AttemptFailure(stage="modify", exc=exc),
+                descriptor_name,
+                _AttemptFailure(stage="settle", exc=exc),
             )
-    _cancel_placed_order(client, portfolio_id, order_number, descriptor.name)
+            return
+        status = fetched.items[0].status
+        if status in _SETTLE_TERMINAL_STATES:
+            _logger.info("%s: settled to %s", descriptor_name, status)
+            return
+        if poll + 1 < _SETTLE_MAX_POLLS:
+            time.sleep(_SETTLE_INTERVAL_S)
+    window = _SETTLE_MAX_POLLS * _SETTLE_INTERVAL_S
+    _record_failure(
+        session,
+        descriptor_name,
+        _AttemptFailure(
+            stage="settle",
+            exc=RuntimeError(
+                f"order {order_number} did not settle within {window:.0f}s "
+                f"(last status {status})"
+            ),
+        ),
+    )
 
 
 def _cancel_placed_order(

@@ -8,12 +8,7 @@ from decimal import Decimal
 
 from smartbroker_plus_sdk.trading import OrderModel, RealtimeOrderRequest
 from tests.sandbox._guards import AboveSpot, BelowSpot, SpotOffset
-from tests.sandbox.mutating._assets import (
-    APPLE_EQUITY,
-    APPLE_EQUITY_GETTEX,
-    BITCOIN_CRYPTO,
-    MERCEDES_BENZ_EDG,
-)
+from tests.sandbox.mutating._assets import BITCOIN_CRYPTO, MERCEDES_BENZ_GETTEX
 from tests.sandbox.mutating._descriptors import (
     LimitDescriptor,
     MarketDescriptor,
@@ -31,18 +26,31 @@ def test_market_descriptor_build_order_data_equity() -> None:
         name="market_buy_equity",
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
         validity_type="GOOD_FOR_THE_DAY",
     )
     payload = desc.build_order_data(account_lookup=lambda asset_class: None)
-    assert payload.isin == "US67066G1040"
-    assert payload.exchange == "NAD"
+    assert payload.isin == "DE0007100000"
+    assert payload.exchange == "GETTEX"
     assert payload.model == "MARKET"
     assert payload.direction == "BUY"
     assert payload.units == pytest.approx(1.0)
     assert payload.validity_type == "GOOD_FOR_THE_DAY"
     assert payload.custody_country is None
     assert payload.account_number is None
+
+
+def test_market_descriptor_equity_sell_carries_custody_country() -> None:
+    desc = MarketDescriptor(
+        name="market_sell_equity",
+        direction="SELL",
+        units=1.0,
+        asset=MERCEDES_BENZ_GETTEX,
+        validity_type="GOOD_FOR_THE_DAY",
+    )
+    payload = desc.build_order_data(account_lookup=lambda _cls: None)
+    assert payload.direction == "SELL"
+    assert payload.custody_country == "DE"
 
 
 def test_market_descriptor_build_order_data_crypto() -> None:
@@ -81,7 +89,7 @@ def test_descriptor_protocol_satisfied_by_market_descriptor() -> None:
         name="x",
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
     )
     assert hasattr(desc, "build_order_data") and callable(desc.build_order_data)
     assert desc.name == "x"
@@ -92,7 +100,7 @@ def test_limit_descriptor_resolves_intent_via_spot_resolver() -> None:
         name="limit_buy_basic",
         direction="SELL",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
         limit=BelowSpot(pct=Decimal("0.20")),
     )
     seen: list[tuple[str, str, Decimal]] = []
@@ -107,7 +115,7 @@ def test_limit_descriptor_resolves_intent_via_spot_resolver() -> None:
     )
     assert payload.model == OrderModel.LIMIT
     assert payload.limit == pytest.approx(80.0)
-    assert seen == [("US67066G1040", "NAD", Decimal("1"))]
+    assert seen == [("DE0007100000", "GETTEX", Decimal("1"))]
 
 
 def test_limit_descriptor_requires_spot_resolver() -> None:
@@ -115,7 +123,7 @@ def test_limit_descriptor_requires_spot_resolver() -> None:
         name="limit_buy_basic",
         direction="SELL",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
         limit=BelowSpot(pct=Decimal("0.20")),
     )
     with pytest.raises(ValueError):
@@ -127,7 +135,7 @@ def test_stop_loss_descriptor_resolves_intent_via_spot_resolver() -> None:
         name="stop_loss_basic",
         direction="SELL",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
         stop_limit=BelowSpot(pct=Decimal("0.20")),
     )
     seen: list[tuple[str, str, Decimal]] = []
@@ -142,7 +150,7 @@ def test_stop_loss_descriptor_resolves_intent_via_spot_resolver() -> None:
     )
     assert payload.model == OrderModel.STOP_MARKET
     assert payload.stop_limit == pytest.approx(80.0)
-    assert seen == [("US67066G1040", "NAD", Decimal("1"))]
+    assert seen == [("DE0007100000", "GETTEX", Decimal("1"))]
 
 
 def test_stop_loss_descriptor_requires_spot_resolver() -> None:
@@ -150,7 +158,7 @@ def test_stop_loss_descriptor_requires_spot_resolver() -> None:
         name="stop_loss_basic",
         direction="SELL",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
         stop_limit=BelowSpot(pct=Decimal("0.20")),
     )
     with pytest.raises(ValueError):
@@ -162,7 +170,7 @@ def test_stop_limit_descriptor_resolves_both_intents_one_spot_call() -> None:
         name="stop_limit_basic",
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
         stop_limit=BelowSpot(pct=Decimal("0.30")),
         limit=BelowSpot(pct=Decimal("0.35")),
     )
@@ -179,7 +187,7 @@ def test_stop_limit_descriptor_resolves_both_intents_one_spot_call() -> None:
     assert payload.model == OrderModel.STOP_LIMIT
     assert payload.stop_limit == pytest.approx(70.0)
     assert payload.limit == pytest.approx(65.0)
-    assert seen == [("US67066G1040", "NAD", Decimal("1"))]
+    assert seen == [("DE0007100000", "GETTEX", Decimal("1"))]
 
 
 def test_stop_limit_descriptor_requires_spot_resolver() -> None:
@@ -187,7 +195,7 @@ def test_stop_limit_descriptor_requires_spot_resolver() -> None:
         name="stop_limit_basic",
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
         stop_limit=BelowSpot(pct=Decimal("0.30")),
         limit=BelowSpot(pct=Decimal("0.35")),
     )
@@ -200,7 +208,7 @@ def test_oco_descriptor_resolves_two_straddling_intents_one_spot_call() -> None:
         name="oco_basic",
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY_GETTEX,
+        asset=MERCEDES_BENZ_GETTEX,
         limit=BelowSpot(pct=Decimal("0.10")),
         stop_limit=AboveSpot(pct=Decimal("0.80")),
     )
@@ -217,7 +225,7 @@ def test_oco_descriptor_resolves_two_straddling_intents_one_spot_call() -> None:
     assert payload.model == OrderModel.ONE_CANCELS_THE_OTHER
     assert payload.limit == pytest.approx(135.0)
     assert payload.stop_limit == pytest.approx(270.0)
-    assert seen == [("US67066G1040", "GETTEX", Decimal("1"))]
+    assert seen == [("DE0007100000", "GETTEX", Decimal("1"))]
 
 
 def test_oco_descriptor_requires_spot_resolver() -> None:
@@ -225,7 +233,7 @@ def test_oco_descriptor_requires_spot_resolver() -> None:
         name="oco_basic",
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY_GETTEX,
+        asset=MERCEDES_BENZ_GETTEX,
         limit=BelowSpot(pct=Decimal("0.10")),
         stop_limit=AboveSpot(pct=Decimal("0.80")),
     )
@@ -238,7 +246,7 @@ def test_trailing_stop_descriptor_resolves_stop_limit_and_passes_abs_distance() 
         name="trailing_stop_loss_basic",
         direction="SELL",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
         trailing_stop=SpotOffset(abs=Decimal("10")),
         stop_limit=BelowSpot(pct=Decimal("0.90")),
     )
@@ -256,7 +264,7 @@ def test_trailing_stop_descriptor_resolves_stop_limit_and_passes_abs_distance() 
     assert payload.trailing_stop == pytest.approx(10.0)
     assert payload.trailing_stop_type == "ABSOLUTE"
     assert payload.stop_limit == pytest.approx(15.0)
-    assert seen == [("US67066G1040", "NAD", Decimal("1"))]
+    assert seen == [("DE0007100000", "GETTEX", Decimal("1"))]
 
 
 def test_trailing_stop_descriptor_pct_offset_passes_percentage_distance() -> None:
@@ -264,7 +272,7 @@ def test_trailing_stop_descriptor_pct_offset_passes_percentage_distance() -> Non
         name="trailing_stop_loss_pct",
         direction="SELL",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
         trailing_stop=SpotOffset(pct=Decimal("0.10")),
         stop_limit=BelowSpot(pct=Decimal("0.90")),
     )
@@ -285,7 +293,7 @@ def test_trailing_stop_descriptor_requires_spot_resolver() -> None:
         name="trailing_stop_loss_basic",
         direction="SELL",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
         trailing_stop=SpotOffset(abs=Decimal("10")),
         stop_limit=BelowSpot(pct=Decimal("0.90")),
     )
@@ -298,7 +306,7 @@ def test_limit_descriptor_equity_sell_carries_custody_country() -> None:
         name="limit_sell_basic",
         direction="SELL",
         units=1.0,
-        asset=MERCEDES_BENZ_EDG,
+        asset=MERCEDES_BENZ_GETTEX,
         limit=AboveSpot(pct=Decimal("0.20")),
     )
     payload = desc.build_order_data(
@@ -313,7 +321,7 @@ def test_stop_loss_descriptor_equity_sell_carries_custody_country() -> None:
         name="stop_loss_basic",
         direction="SELL",
         units=1.0,
-        asset=MERCEDES_BENZ_EDG,
+        asset=MERCEDES_BENZ_GETTEX,
         stop_limit=BelowSpot(pct=Decimal("0.20")),
     )
     payload = desc.build_order_data(
@@ -328,7 +336,7 @@ def test_stop_limit_descriptor_equity_sell_carries_custody_country() -> None:
         name="stop_limit_basic",
         direction="SELL",
         units=1.0,
-        asset=MERCEDES_BENZ_EDG,
+        asset=MERCEDES_BENZ_GETTEX,
         stop_limit=BelowSpot(pct=Decimal("0.30")),
         limit=BelowSpot(pct=Decimal("0.35")),
     )
@@ -344,7 +352,7 @@ def test_oco_descriptor_equity_sell_carries_custody_country() -> None:
         name="oco_basic",
         direction="SELL",
         units=1.0,
-        asset=MERCEDES_BENZ_EDG,
+        asset=MERCEDES_BENZ_GETTEX,
         limit=AboveSpot(pct=Decimal("0.10")),
         stop_limit=BelowSpot(pct=Decimal("0.30")),
     )
@@ -360,7 +368,7 @@ def test_trailing_stop_descriptor_equity_sell_carries_custody_country() -> None:
         name="trailing_stop_loss_basic",
         direction="SELL",
         units=1.0,
-        asset=MERCEDES_BENZ_EDG,
+        asset=MERCEDES_BENZ_GETTEX,
         trailing_stop=SpotOffset(abs=Decimal("10")),
         stop_limit=BelowSpot(pct=Decimal("0.90")),
     )
@@ -376,12 +384,26 @@ def test_quote_descriptor_builds_realtime_request() -> None:
         name="quote_basic",
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
     )
     payload = desc.build_order_data(account_lookup=lambda _cls: None)
     assert isinstance(payload, RealtimeOrderRequest)
-    assert payload.isin == "US67066G1040"
-    assert payload.exchange == "NAD"
+    assert payload.isin == "DE0007100000"
+    assert payload.exchange == "GETTEX"
     assert payload.model == OrderModel.QUOTE
     assert payload.direction == "BUY"
     assert payload.units == pytest.approx(1.0)
+    assert payload.custody_country is None
+
+
+def test_quote_descriptor_equity_sell_carries_custody_country() -> None:
+    desc = QuoteDescriptor(
+        name="quote_sell_basic",
+        direction="SELL",
+        units=1.0,
+        asset=MERCEDES_BENZ_GETTEX,
+    )
+    payload = desc.build_order_data(account_lookup=lambda _cls: None)
+    assert isinstance(payload, RealtimeOrderRequest)
+    assert payload.direction == "SELL"
+    assert payload.custody_country == "DE"

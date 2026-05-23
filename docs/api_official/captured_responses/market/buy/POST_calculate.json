@@ -3,8 +3,8 @@
     {
       "calculatedBeforehand": false,
       "exportType": "NOROUTING",
-      "feeInPaymentCurrency": "4",
-      "feeInTradeCurrency": "4",
+      "feeInPaymentCurrency": "1",
+      "feeInTradeCurrency": "1",
       "feeTypeId": "TRADINGFEE",
       "feeTypeLabel": "$DB_FTY_TRADINGFEE",
       "includedInAmount": false,
@@ -25,8 +25,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -39,8 +38,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -53,8 +51,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -67,8 +64,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -81,8 +77,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -95,8 +90,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -109,8 +103,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -123,8 +116,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": false,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -137,8 +129,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -151,8 +142,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": false,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -165,8 +155,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": false,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -179,8 +168,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": false,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -193,8 +181,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": false,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -207,8 +194,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": false,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -221,8 +207,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": false,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -235,8 +220,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": false,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -249,8 +233,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": false,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -263,8 +246,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -277,8 +259,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": false,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -291,8 +272,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": false,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -305,8 +285,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -319,8 +298,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -333,8 +311,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -347,8 +324,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -361,8 +337,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -375,8 +350,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -389,8 +363,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -403,8 +376,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -417,8 +389,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -431,8 +402,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -445,8 +415,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -459,8 +428,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -473,8 +441,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -487,8 +454,7 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     },
     {
       "calculatedBeforehand": false,
@@ -501,32 +467,38 @@
       "manuallyCalculated": false,
       "percentageValue": "0",
       "relevantForGrossTrades": true,
-      "relevantForNetTrades": false,
-      "transactionFeeShortcode": null
+      "relevantForNetTrades": false
     }
   ],
   "orderData": {
-    "accountBalance": "150000",
+    "accountBalance": "149940.34",
     "accountCreditLimit": "0",
     "accountNumberForPayment": "<ACCOUNT_NUMBER>",
-    "buyingPower": "141616.01",
+    "buyingPower": "149899.09",
     "custodyCountry": "DE",
     "depotNumber": "<PORTFOLIO_ID>",
-    "exanteRequestid": "5215112F-2AEA-5351-E063-150C260A567F",
-    "exchange": "EDG",
+    "exanteRequestid": "52624ADB-744E-1AA6-E063-150C260A0499",
+    "exchange": "GETTEX",
+    "instrumentType": "SHARE",
     "isin": "DE0007100000",
+    "lastPrice": "50.03",
     "numbers": 1.0,
+    "orderState": "OPEN",
+    "orderType": "MARKET",
     "paymentCurrency": "EUR",
     "quotation": "UNIT",
-    "realtimePrice": 49.93,
     "securityIdentifier": "1",
-    "settleAmount": "53.93",
-    "totalFee": "4",
+    "settleAmount": "51.03",
+    "totalFee": "1",
     "totalInterest": "0",
     "totalTax": "0",
-    "tradeAmount": "49.93",
+    "tradeAmount": "50.03",
     "tradeCurrency": "EUR",
+    "tradeDate": "20260522000000",
+    "trailingStopType": "UNDEFINED",
     "transactionDirection": "BUY",
-    "transactionNumber": "054NT9SIM55APG31"
+    "validity": "GOOD_FOR_THE_DAY",
+    "validityTimestamp": "2026-05-22T00:00:00",
+    "valueDate": "20260526000000"
   }
 }

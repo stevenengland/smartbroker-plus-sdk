@@ -12,6 +12,7 @@ Covers PRD #320 / slice #323:
 from __future__ import annotations
 
 import logging
+import time
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import cast
@@ -27,7 +28,7 @@ from smartbroker_plus_sdk.exceptions import (
 )
 from tests.sandbox import capture_responses
 from tests.sandbox._guards import BelowSpot
-from tests.sandbox.mutating._assets import APPLE_EQUITY
+from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import (
     LimitDescriptor,
@@ -60,7 +61,7 @@ def _market_descriptor(name: str = "market_buy_equity") -> MarketDescriptor:
         name=name,
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
     )
 
 
@@ -69,9 +70,31 @@ def _limit_descriptor(name: str = "limit_buy_basic") -> LimitDescriptor:
         name=name,
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
         limit=BelowSpot(pct=Decimal("0.20")),
     )
+
+
+def _stub_spot_resolver(session: capture_responses.CaptureSession) -> None:
+    """Stub ``resolve_spot`` to memoise a flat 100 spot into the session cache."""
+    when(capture_responses).resolve_spot(
+        ANY,
+        isin=MERCEDES_BENZ_GETTEX.isin,
+        exchange=MERCEDES_BENZ_GETTEX.exchange,
+        units=Decimal("1"),
+        portfolio_id="P-MUT",
+        cache=session.spot_cache,
+    ).thenAnswer(
+        lambda *a, **kw: kw["cache"].setdefault(
+            (kw["isin"], kw["exchange"]),
+            Decimal("100"),
+        ),
+    )
+
+
+def _settled_order(status: str = "EXECUTED") -> SimpleNamespace:
+    """An ``orders.get`` result whose single item carries ``status``."""
+    return SimpleNamespace(items=[SimpleNamespace(status=status)])
 
 
 class TestDescriptorFailureModel:
@@ -168,8 +191,8 @@ class TestDriveModelRetry:
 
         when(capture_responses).resolve_spot(
             ANY,
-            isin=APPLE_EQUITY.isin,
-            exchange=APPLE_EQUITY.exchange,
+            isin=MERCEDES_BENZ_GETTEX.isin,
+            exchange=MERCEDES_BENZ_GETTEX.exchange,
             units=Decimal("1"),
             portfolio_id="P-MUT",
             cache=session.spot_cache,
@@ -212,8 +235,8 @@ class TestDriveModelRetry:
 
         when(capture_responses).resolve_spot(
             ANY,
-            isin=APPLE_EQUITY.isin,
-            exchange=APPLE_EQUITY.exchange,
+            isin=MERCEDES_BENZ_GETTEX.isin,
+            exchange=MERCEDES_BENZ_GETTEX.exchange,
             units=Decimal("1"),
             portfolio_id="P-MUT",
             cache=session.spot_cache,
@@ -264,8 +287,8 @@ class TestDriveModelRetry:
 
         when(capture_responses).resolve_spot(
             ANY,
-            isin=APPLE_EQUITY.isin,
-            exchange=APPLE_EQUITY.exchange,
+            isin=MERCEDES_BENZ_GETTEX.isin,
+            exchange=MERCEDES_BENZ_GETTEX.exchange,
             units=Decimal("1"),
             portfolio_id="P-MUT",
             cache=session.spot_cache,
@@ -304,8 +327,8 @@ class TestDriveModelRetry:
 
         when(capture_responses).resolve_spot(
             ANY,
-            isin=APPLE_EQUITY.isin,
-            exchange=APPLE_EQUITY.exchange,
+            isin=MERCEDES_BENZ_GETTEX.isin,
+            exchange=MERCEDES_BENZ_GETTEX.exchange,
             units=Decimal("1"),
             portfolio_id="P-MUT",
             cache=session.spot_cache,
@@ -395,8 +418,8 @@ class TestFailureLogging:
 
         when(capture_responses).resolve_spot(
             ANY,
-            isin=APPLE_EQUITY.isin,
-            exchange=APPLE_EQUITY.exchange,
+            isin=MERCEDES_BENZ_GETTEX.isin,
+            exchange=MERCEDES_BENZ_GETTEX.exchange,
             units=Decimal("1"),
             portfolio_id="P-MUT",
             cache=session.spot_cache,
@@ -430,18 +453,20 @@ class TestFailureLogging:
 
 
 class TestModifyStageFailure:
-    """Modification-properties failures must surface, not be swallowed."""
+    """Modification-properties failures on resting models must surface."""
 
     def teardown_method(self) -> None:
         unstub()
 
+    @pytest.mark.allow_logs
     def test_records_modify_failure_when_mod_props_raises(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
         client = _client_stub()
-        descriptor = _market_descriptor(name="market_buy_equity")
+        descriptor = _limit_descriptor(name="limit_buy_basic")
         registry = CleanupRegistry(portfolio_id="P-MUT")
         session = capture_responses.CaptureSession()
+        _stub_spot_resolver(session)
 
         calculated = SimpleNamespace(order_data=mock())
         when(client.orders).calculate(...).thenReturn(calculated)
@@ -457,14 +482,14 @@ class TestModifyStageFailure:
                 cast(SmartbrokerClient, client),
                 "P-MUT",
                 descriptor,
-                "market",
+                "limit",
                 registry,
                 session,
             )
 
         assert len(session.failures) == 1
         failure = session.failures[0]
-        assert failure.descriptor == "market_buy_equity"
+        assert failure.descriptor == "limit_buy_basic"
         assert failure.stage == "modify"
         assert failure.message_key == "STOPLIMIT_LOW"
         joined = " ".join(
@@ -472,14 +497,19 @@ class TestModifyStageFailure:
             for record in caplog.records
             if record.levelno == logging.ERROR
         )
-        assert "market_buy_equity" in joined
+        assert "limit_buy_basic" in joined
         assert "modify" in joined
 
-    def test_skips_modify_failure_for_immutable_quote_model(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
+
+class TestFillingModelSettlement:
+    """Filling models (MARKET, QUOTE) poll to a terminal state, no cancel."""
+
+    def teardown_method(self) -> None:
+        unstub()
+
+    def test_polls_to_terminal_then_skips_mod_props_and_cancel(self) -> None:
         client = _client_stub()
-        descriptor = _market_descriptor(name="quote_basic")
+        descriptor = _market_descriptor(name="market_buy_equity")
         registry = CleanupRegistry(portfolio_id="P-MUT")
         session = capture_responses.CaptureSession()
 
@@ -488,25 +518,50 @@ class TestModifyStageFailure:
         when(client.orders).place(...).thenReturn(
             SimpleNamespace(id="o-1", number="n-1")
         )
-        when(client.order_modifications).get_modification_properties(...).thenRaise(
-            _stop_limit_low(),
+        when(client.orders).get("P-MUT", "n-1").thenReturn(_settled_order("EXECUTED"))
+
+        capture_responses._drive_model(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            descriptor,
+            "market",
+            registry,
+            session,
         )
 
-        with caplog.at_level(logging.DEBUG, logger="sandbox.capture"):
-            capture_responses._drive_model(
-                cast(SmartbrokerClient, client),
-                "P-MUT",
-                descriptor,
-                "quote",
-                registry,
-                session,
-            )
-
+        verify(client.orders, times=1).get("P-MUT", "n-1")
+        verify(client.order_modifications, times=0).get_modification_properties(...)
+        verify(client.orders, times=0).cancel(...)
         assert session.failures == []
-        error_records = [
-            record for record in caplog.records if record.levelno == logging.ERROR
-        ]
-        assert error_records == []
+
+    @pytest.mark.allow_logs
+    def test_records_settle_failure_when_order_never_terminal(self) -> None:
+        client = _client_stub()
+        descriptor = _market_descriptor(name="market_buy_equity")
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+
+        calculated = SimpleNamespace(order_data=mock())
+        when(client.orders).calculate(...).thenReturn(calculated)
+        when(client.orders).place(...).thenReturn(
+            SimpleNamespace(id="o-1", number="n-1")
+        )
+        when(client.orders).get("P-MUT", "n-1").thenReturn(_settled_order("OPEN"))
+        when(time).sleep(...).thenReturn(None)
+
+        capture_responses._drive_model(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            descriptor,
+            "market",
+            registry,
+            session,
+        )
+
+        assert len(session.failures) == 1
+        failure = session.failures[0]
+        assert failure.descriptor == "market_buy_equity"
+        assert failure.stage == "settle"
 
 
 class TestDriveModelIdentifierRouting:
@@ -517,9 +572,10 @@ class TestDriveModelIdentifierRouting:
 
     def test_inspects_by_order_id_and_cancels_by_order_number(self) -> None:
         client = _client_stub()
-        descriptor = _market_descriptor(name="market_buy_equity")
+        descriptor = _limit_descriptor(name="limit_buy_basic")
         registry = CleanupRegistry(portfolio_id="P-MUT")
         session = capture_responses.CaptureSession()
+        _stub_spot_resolver(session)
 
         calculated = SimpleNamespace(order_data=mock())
         when(client.orders).calculate(...).thenReturn(calculated)
@@ -535,7 +591,7 @@ class TestDriveModelIdentifierRouting:
             cast(SmartbrokerClient, client),
             "P-MUT",
             descriptor,
-            "market",
+            "limit",
             registry,
             session,
         )
@@ -582,9 +638,9 @@ class TestRunContinuesAfterFailure:
         when(capture_responses)._drive_model(...).thenAnswer(_fake_drive_model)
 
         descriptors = [
-            ("first", _market_descriptor(name="d1")),
-            ("second", _market_descriptor(name="d2")),
-            ("third", _market_descriptor(name="d3")),
+            ("first", "buy", _market_descriptor(name="d1")),
+            ("second", "buy", _market_descriptor(name="d2")),
+            ("third", "buy", _market_descriptor(name="d3")),
         ]
         capture_responses._drive_descriptors(
             cast(SmartbrokerClient, client),

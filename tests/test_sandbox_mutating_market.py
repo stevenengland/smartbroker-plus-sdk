@@ -14,7 +14,7 @@ import pytest
 from mockito import unstub
 
 from smartbroker_plus_sdk import SmartbrokerClient
-from tests.sandbox.mutating._assets import APPLE_EQUITY, BITCOIN_CRYPTO
+from tests.sandbox.mutating._assets import BITCOIN_CRYPTO, MERCEDES_BENZ_GETTEX
 from tests.sandbox.mutating._descriptors import MarketDescriptor
 from tests.sandbox.mutating.test_market import _resolve_account_lookup_or_skip
 
@@ -40,7 +40,7 @@ def _equity_descriptor() -> MarketDescriptor:
         name="market_buy_equity",
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
     )
 
 

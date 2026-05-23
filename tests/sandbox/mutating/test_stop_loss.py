@@ -3,7 +3,7 @@
 Exercises the full vertical for STOP_LOSS orders against the sandbox via
 ``--sandbox=mutating``: place an order, query modification properties,
 optionally modify based on the discovered modifiable fields. One
-descriptor lives in :data:`CREATE_DESCRIPTORS` — Apple equity on NAD
+descriptor lives in :data:`CREATE_DESCRIPTORS` — Mercedes-Benz on GETTEX
 with a sub-market stop trigger — and three test functions parametrize
 over it.
 
@@ -31,16 +31,17 @@ from smartbroker_plus_sdk.trading import (
     OrderRequest,
 )
 from tests.sandbox._guards import BelowSpot, resolve_spot
-from tests.sandbox.mutating._assets import APPLE_EQUITY
+from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import OrderDescriptor, StopLossDescriptor
+from tests.sandbox.mutating._round_trip import place_market, poll_until_executed
 
 CREATE_DESCRIPTORS: list[OrderDescriptor] = [
     StopLossDescriptor(
         name="stop_loss_basic",
         direction="SELL",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
         stop_limit=BelowSpot(pct=Decimal("0.20")),
     ),
 ]
@@ -140,6 +141,60 @@ def _extract_modifiable_fields(props: ModificationProperties) -> list[str]:
     return fields
 
 
+def _acquire_inventory(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    registry: CleanupRegistry,
+    descriptor: OrderDescriptor,
+) -> Callable[[str], Optional[str]]:
+    """MARKET-BUY the inventory the resting SELL reserves, then settle it.
+
+    A STOP_LOSS SELL reserves depot units on placement, so the tracer
+    self-brackets: it buys the inventory first, polls the BUY to a fill,
+    places the resting SELL under test, and later flattens. The BUY's
+    position is registered so a mid-test failure is still recovered.
+
+    Returns:
+        The account lookup, reused to build the closing flatten SELL.
+    """
+    account_lookup = _make_account_lookup(client)
+    concrete = cast(StopLossDescriptor, descriptor)
+    buy = place_market(
+        client,
+        portfolio_id,
+        registry,
+        asset=concrete.asset,
+        direction="BUY",
+        units=concrete.units,
+        account_lookup=account_lookup,
+    )
+    registry.register_open_position(asset=concrete.asset)
+    poll_until_executed(client, portfolio_id, str(buy.number))
+    return account_lookup
+
+
+def _flatten_resting(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    registry: CleanupRegistry,
+    descriptor: OrderDescriptor,
+    account_lookup: Callable[[str], Optional[str]],
+    resting_order: Any,
+) -> None:
+    """Cancel the resting SELL under test, then flatten the bracket inventory."""
+    concrete = cast(StopLossDescriptor, descriptor)
+    client.orders.cancel(portfolio_id, str(resting_order.number))
+    place_market(
+        client,
+        portfolio_id,
+        registry,
+        asset=concrete.asset,
+        direction="SELL",
+        units=concrete.units,
+        account_lookup=account_lookup,
+    )
+
+
 @pytest.mark.parametrize("descriptor", CREATE_DESCRIPTORS, ids=lambda d: d.name)
 def test_create(
     sandbox_mutating_client: SmartbrokerClient,
@@ -147,7 +202,13 @@ def test_create(
     cleanup_registry: CleanupRegistry,
     descriptor: OrderDescriptor,
 ) -> None:
-    """Place the descriptor and register the resulting id for cleanup."""
+    """Self-bracket: buy inventory, place the resting SELL, then flatten."""
+    account_lookup = _acquire_inventory(
+        sandbox_mutating_client,
+        mutating_portfolio_id,
+        cleanup_registry,
+        descriptor,
+    )
     order = _place_stop_loss_order(
         sandbox_mutating_client,
         mutating_portfolio_id,
@@ -155,6 +216,14 @@ def test_create(
     )
     assert order.id, f"missing order id in response: {order!r}"
     cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
+    _flatten_resting(
+        sandbox_mutating_client,
+        mutating_portfolio_id,
+        cleanup_registry,
+        descriptor,
+        account_lookup,
+        order,
+    )
 
 
 @pytest.mark.parametrize("descriptor", CREATE_DESCRIPTORS, ids=lambda d: d.name)
@@ -165,6 +234,12 @@ def test_modification_properties(
     descriptor: OrderDescriptor,
 ) -> None:
     """Modification-properties response carries a well-formed list."""
+    account_lookup = _acquire_inventory(
+        sandbox_mutating_client,
+        mutating_portfolio_id,
+        cleanup_registry,
+        descriptor,
+    )
     order = _place_stop_loss_order(
         sandbox_mutating_client,
         mutating_portfolio_id,
@@ -177,6 +252,14 @@ def test_modification_properties(
     )
     modifiable = _extract_modifiable_fields(props)
     assert isinstance(modifiable, list)
+    _flatten_resting(
+        sandbox_mutating_client,
+        mutating_portfolio_id,
+        cleanup_registry,
+        descriptor,
+        account_lookup,
+        order,
+    )
 
 
 def _discover_modify_cases() -> list[tuple[OrderDescriptor, str]]:

@@ -755,7 +755,7 @@ class TestOrders:
 class TestCalculationResponseFromCorpus:
     """CalculationResponse deserializes real captured sandbox responses."""
 
-    @pytest.mark.parametrize("order_model", ["market", "limit", "stop_limit"])
+    @pytest.mark.parametrize("order_model", ["market/buy", "limit/buy", "stop_limit"])
     def test_calculation_response_deserializes_from_corpus(
         self, order_model: str
     ) -> None:
@@ -780,6 +780,7 @@ class TestCalculationResponseFromCorpus:
             / "api_official"
             / "captured_responses"
             / "market"
+            / "buy"
             / "POST_calculate.json"
         )
         payload = json.loads(fixture_path.read_text(encoding="utf-8"))
@@ -798,6 +799,7 @@ class TestCalculationResponseFromCorpus:
             / "api_official"
             / "captured_responses"
             / "market"
+            / "buy"
             / "POST_calculate.json"
         )
         payload = json.loads(fixture_path.read_text(encoding="utf-8"))
@@ -805,3 +807,29 @@ class TestCalculationResponseFromCorpus:
 
         with pytest.raises(ValidationError):
             CalculationResponse.model_validate(payload)
+
+    def test_order_deserializes_from_the_lean_realtime_place_corpus(self) -> None:
+        """``place_realtime`` returns a lean Order missing four list/get fields.
+
+        The realtime-create endpoint omits ``assetQuotation``,
+        ``instrumentType``, ``status`` and ``validityType``; the model
+        keeps them optional so the corpus (observed reality) parses.
+        """
+        fixture_path = (
+            Path(__file__).resolve().parents[2]
+            / "docs"
+            / "api_official"
+            / "captured_responses"
+            / "quote"
+            / "buy"
+            / "POST_place.json"
+        )
+        payload = json.loads(fixture_path.read_text(encoding="utf-8"))
+
+        order = Order.model_validate(payload)
+
+        assert order.asset_quotation is None
+        assert order.instrument_type is None
+        assert order.status is None
+        assert order.validity_type is None
+        assert order.id and order.number

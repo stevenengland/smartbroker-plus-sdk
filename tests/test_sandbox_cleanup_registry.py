@@ -7,13 +7,23 @@ import pytest
 from mockito import ANY, mock, unstub, verify, when
 
 from smartbroker_plus_sdk._exceptions import NotFoundError
+from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 
 
 def _make_fake_client() -> SimpleNamespace:
-    """Return a SmartbrokerClient-shaped fake whose ``orders`` is mockito-stubbable."""
-    orders = mock()
-    return SimpleNamespace(orders=orders)
+    """Return a SmartbrokerClient-shaped fake with stubbable resources."""
+    return SimpleNamespace(orders=mock(), positions=mock())
+
+
+def _depot(*positions: object) -> SimpleNamespace:
+    """A ``positions.get_positions`` result wrapping ``positions``."""
+    return SimpleNamespace(items=list(positions))
+
+
+def _position(isin: str, units: float) -> SimpleNamespace:
+    """A ``Position``-shaped fake carrying just the fields the flatten reads."""
+    return SimpleNamespace(isin=isin, units=units)
 
 
 def test_register_then_cancel_all_cancels_by_order_number() -> None:
@@ -129,5 +139,107 @@ def test_assert_drained_ignores_order_whose_number_collides_with_a_registered_id
         reg = CleanupRegistry(portfolio_id="P-MUT")
         reg.register(order_id="1001", order_number="9001")
         reg.assert_drained(client, logging.getLogger("test"))
+    finally:
+        unstub()
+
+
+def test_flatten_positions_sells_a_registered_position_present_in_depot() -> None:
+    try:
+        client = _make_fake_client()
+        when(client.positions).get_positions("P-MUT").thenReturn(
+            _depot(_position(MERCEDES_BENZ_GETTEX.isin, 1.0)),
+        )
+        when(client.orders).calculate("P-MUT", ANY).thenReturn(
+            SimpleNamespace(order_data=mock()),
+        )
+        when(client.orders).place("P-MUT", ANY).thenReturn(mock())
+
+        reg = CleanupRegistry(portfolio_id="P-MUT")
+        reg.register_open_position(asset=MERCEDES_BENZ_GETTEX)
+        reg.flatten_positions(client, logging.getLogger("test"))
+
+        verify(client.orders, times=1).place("P-MUT", ANY)
+    finally:
+        unstub()
+
+
+def test_flatten_positions_skips_a_position_absent_from_the_depot() -> None:
+    try:
+        client = _make_fake_client()
+        when(client.positions).get_positions("P-MUT").thenReturn(_depot())
+
+        reg = CleanupRegistry(portfolio_id="P-MUT")
+        reg.register_open_position(asset=MERCEDES_BENZ_GETTEX)
+        reg.flatten_positions(client, logging.getLogger("test"))
+
+        verify(client.orders, times=0).place(...)
+    finally:
+        unstub()
+
+
+def test_flatten_positions_skips_a_zero_unit_position() -> None:
+    try:
+        client = _make_fake_client()
+        when(client.positions).get_positions("P-MUT").thenReturn(
+            _depot(_position(MERCEDES_BENZ_GETTEX.isin, 0)),
+        )
+
+        reg = CleanupRegistry(portfolio_id="P-MUT")
+        reg.register_open_position(asset=MERCEDES_BENZ_GETTEX)
+        reg.flatten_positions(client, logging.getLogger("test"))
+
+        verify(client.orders, times=0).place(...)
+    finally:
+        unstub()
+
+
+def test_flatten_positions_is_a_noop_when_nothing_was_registered() -> None:
+    try:
+        client = _make_fake_client()
+
+        reg = CleanupRegistry(portfolio_id="P-MUT")
+        reg.flatten_positions(client, logging.getLogger("test"))
+
+        verify(client.positions, times=0).get_positions(...)
+    finally:
+        unstub()
+
+
+def test_flatten_positions_logs_and_returns_when_the_depot_lookup_fails(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    try:
+        client = _make_fake_client()
+        when(client.positions).get_positions("P-MUT").thenRaise(RuntimeError("boom"))
+
+        reg = CleanupRegistry(portfolio_id="P-MUT")
+        reg.register_open_position(asset=MERCEDES_BENZ_GETTEX)
+        with caplog.at_level(logging.ERROR):
+            reg.flatten_positions(client, logging.getLogger("cleanup"))
+
+        assert any("boom" in record.message for record in caplog.records)
+    finally:
+        unstub()
+
+
+def test_flatten_positions_logs_and_continues_when_the_closing_sell_fails(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    try:
+        client = _make_fake_client()
+        when(client.positions).get_positions("P-MUT").thenReturn(
+            _depot(_position(MERCEDES_BENZ_GETTEX.isin, 1.0)),
+        )
+        when(client.orders).calculate("P-MUT", ANY).thenRaise(RuntimeError("kaboom"))
+
+        reg = CleanupRegistry(portfolio_id="P-MUT")
+        reg.register_open_position(asset=MERCEDES_BENZ_GETTEX)
+        with caplog.at_level(logging.ERROR):
+            reg.flatten_positions(client, logging.getLogger("cleanup"))
+
+        assert any(
+            "kaboom" in record.message and MERCEDES_BENZ_GETTEX.isin in record.message
+            for record in caplog.records
+        )
     finally:
         unstub()

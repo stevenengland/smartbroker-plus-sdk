@@ -17,12 +17,19 @@ model fields are loosened to match it.
 ## Layout
 
 ```
-captured_responses/<model>/<method>_<endpoint>.json
+captured_responses/<model>/<direction>/<method>_<endpoint>.json
 ```
 
-One file per endpoint per order model. `<model>` is the order model
-under test (e.g. `market`, `limit`, `oco`, `quote`); `<method>` is the
-lower-case HTTP verb; `<endpoint>` is the slugged request path.
+One file per endpoint per order model per direction. `<model>` is the
+order model under test (e.g. `market`, `limit`, `oco`, `quote`);
+`<direction>` is `buy` or `sell`; `<method>` is the HTTP verb;
+`<endpoint>` is the slugged request path. Filling models (`market`,
+`quote`) carry both a `buy/` and a `sell/` sub-path from the round-trip
+capture; the resting `limit` carries `buy/` only.
+
+Older models not yet regenerated under this scheme (`oco`, `stop_limit`,
+`stop_loss`, `trailing_stop_loss`) keep the flat `<model>/` layout until
+their spend-aware capture lands (#335).
 
 ## Redaction contract
 
@@ -39,14 +46,27 @@ lists — has its value replaced. Currently scrubbed:
 | Field | Placeholder |
 |---|---|
 | `accountNumber` | `<ACCOUNT_NUMBER>` |
+| `accountNumberForPayment` | `<ACCOUNT_NUMBER>` |
 | `portfolioId` | `<PORTFOLIO_ID>` |
+| `depotNumber` | `<PORTFOLIO_ID>` |
 | `profileId` | `<PROFILE_ID>` |
 | `orderId` | `<ORDER_ID>` |
+
+Aliases share a placeholder where the API surfaces the same identifier
+under a second field name (`depotNumber` ≡ `portfolioId`,
+`accountNumberForPayment` ≡ `accountNumber`) so the redacted view stays
+internally consistent.
 
 Redaction replaces *values only*. Field presence, JSON types, and
 nesting structure are preserved untouched, so the redacted corpus stays
 a faithful shape-level record of what the API returned. To scrub an
 additional field, add a row to `_redaction.toml` — no code change.
+
+The redactor scrubs by JSON field name, not by value. RFC 9457 error
+bodies embed the original request path in the `instance` string — that
+substring is **not** caught by field-name redaction. When recapturing an
+error response, audit `instance` values by hand and rewrite any
+`/portfolios/{id}/` segment to `/portfolios/<PORTFOLIO_ID>/`.
 
 ## Regenerating
 

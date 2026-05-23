@@ -1,0 +1,19 @@
+{
+  "assetName": "Mercedes-Benz Group AG",
+  "assetShortCode": "MERCEDES-BENZ GRP NA O.N.",
+  "creationDateTime": "2026-05-22T22:45:19",
+  "direction": "SELL",
+  "exchange": "GETTEX",
+  "fee": 1.0,
+  "id": 7910250,
+  "isCancellable": false,
+  "isModifiable": false,
+  "isin": "DE0007100000",
+  "limit": 49.92,
+  "model": "QUOTE",
+  "number": "7918962",
+  "partialExecution": false,
+  "partialExecutionSummaryEntry": false,
+  "tradeCurrency": "EUR",
+  "units": 1.0
+}

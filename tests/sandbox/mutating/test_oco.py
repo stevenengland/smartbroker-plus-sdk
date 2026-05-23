@@ -3,7 +3,7 @@
 Exercises the full vertical for OCO orders against the sandbox via
 ``--sandbox=mutating``: place an order, query modification properties,
 optionally modify based on the discovered modifiable fields. One
-descriptor lives in :data:`CREATE_DESCRIPTORS` — Apple equity on NAD
+descriptor lives in :data:`CREATE_DESCRIPTORS` — Mercedes-Benz on GETTEX
 with sub-market limit and stop-limit — and three test functions
 parametrize over it.
 
@@ -28,7 +28,7 @@ from smartbroker_plus_sdk.trading import (
     OrderRequest,
 )
 from tests.sandbox._guards import AboveSpot, BelowSpot, resolve_spot
-from tests.sandbox.mutating._assets import APPLE_EQUITY_GETTEX
+from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import OcoDescriptor, OrderDescriptor
 
@@ -37,7 +37,7 @@ CREATE_DESCRIPTORS: list[OrderDescriptor] = [
         name="oco_basic",
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY_GETTEX,
+        asset=MERCEDES_BENZ_GETTEX,
         limit=BelowSpot(pct=Decimal("0.10")),
         stop_limit=AboveSpot(pct=Decimal("0.80")),
     ),

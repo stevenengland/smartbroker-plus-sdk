@@ -7,6 +7,9 @@ Scope: Pure API wrapper + CLI
 
 ALWAYS read @AGENTS_PRIVATE_INSTRUCTIONS.md if exists.
 
+## Security
+Never expose IDs like `accountNumber`, `portfolioId`. Never expose tokens. Redact.
+
 ## Environment
 
 Devcontainer. Deps preinstalled in system Python. Use `pip`. No

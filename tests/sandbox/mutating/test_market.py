@@ -25,16 +25,21 @@ from smartbroker_plus_sdk.trading import (
     ModificationValues,
     OrderRequest,
 )
-from tests.sandbox.mutating._assets import APPLE_EQUITY, BITCOIN_CRYPTO
+from tests.sandbox.mutating._assets import BITCOIN_CRYPTO, MERCEDES_BENZ_GETTEX
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import MarketDescriptor, OrderDescriptor
+from tests.sandbox.mutating._round_trip import (
+    AccountLookup,
+    place_market,
+    poll_until_executed,
+)
 
 CREATE_DESCRIPTORS: list[OrderDescriptor] = [
     MarketDescriptor(
         name="market_buy_equity",
         direction="BUY",
         units=1.0,
-        asset=APPLE_EQUITY,
+        asset=MERCEDES_BENZ_GETTEX,
     ),
     MarketDescriptor(
         name="market_buy_crypto",
@@ -113,26 +118,62 @@ def _resolve_account_lookup_or_skip(
 def _place_market_order(
     client: SmartbrokerClient,
     portfolio_id: str,
+    registry: CleanupRegistry,
     descriptor: OrderDescriptor,
-) -> Any:
-    """Calculate then place the descriptor's MARKET order.
+) -> tuple[Any, AccountLookup]:
+    """Calculate, place, and register the descriptor's MARKET order.
+
+    The order's id/number are registered for cancellation and its asset
+    is registered as an open position, so a test that fails before
+    :func:`_close_filling_buy` runs still has its fill flattened by the
+    cleanup registry's teardown safety-net.
 
     Args:
         client: Sandbox SmartbrokerClient bound to the mutating tier.
         portfolio_id: Mutating-tier portfolio id.
+        registry: Cleanup registry to register the order with.
         descriptor: Order descriptor to materialise and submit.
 
     Returns:
-        The :class:`Order` returned by the place endpoint.
+        The placed :class:`Order` and the account lookup used to build
+        it, which the caller reuses for the closing SELL.
     """
+    account_lookup = _resolve_account_lookup_or_skip(client, descriptor)
     payload = cast(
         OrderRequest,
-        descriptor.build_order_data(
-            account_lookup=_resolve_account_lookup_or_skip(client, descriptor),
-        ),
+        descriptor.build_order_data(account_lookup=account_lookup),
     )
     calculated = client.orders.calculate(portfolio_id, payload)
-    return client.orders.place(portfolio_id, calculated.order_data)
+    order = client.orders.place(portfolio_id, calculated.order_data)
+    registry.register(order_id=str(order.id), order_number=str(order.number))
+    registry.register_open_position(asset=cast(MarketDescriptor, descriptor).asset)
+    return order, account_lookup
+
+
+def _close_filling_buy(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    registry: CleanupRegistry,
+    descriptor: OrderDescriptor,
+    account_lookup: AccountLookup,
+    order: Any,
+) -> None:
+    """Settle a placed MARKET BUY and flatten the fill with a closing SELL.
+
+    MARKET orders fill synchronously on the sandbox; pairing each BUY
+    with a closing SELL keeps the tier's net cost at spread plus fees.
+    """
+    concrete = cast(MarketDescriptor, descriptor)
+    poll_until_executed(client, portfolio_id, str(order.number))
+    place_market(
+        client,
+        portfolio_id,
+        registry,
+        asset=concrete.asset,
+        direction="SELL",
+        units=concrete.units,
+        account_lookup=account_lookup,
+    )
 
 
 def _extract_modifiable_fields(props: ModificationProperties) -> list[str]:
@@ -166,14 +207,22 @@ def test_create(
     cleanup_registry: CleanupRegistry,
     descriptor: OrderDescriptor,
 ) -> None:
-    """Place the descriptor and register the resulting id for cleanup."""
-    order = _place_market_order(
+    """Place the descriptor, settle the fill, and flatten with a closing SELL."""
+    order, account_lookup = _place_market_order(
         sandbox_mutating_client,
         mutating_portfolio_id,
+        cleanup_registry,
         descriptor,
     )
     assert order.id, f"missing order id in response: {order!r}"
-    cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
+    _close_filling_buy(
+        sandbox_mutating_client,
+        mutating_portfolio_id,
+        cleanup_registry,
+        descriptor,
+        account_lookup,
+        order,
+    )
 
 
 @pytest.mark.parametrize("descriptor", CREATE_DESCRIPTORS, ids=lambda d: d.name)
@@ -184,18 +233,26 @@ def test_modification_properties(
     descriptor: OrderDescriptor,
 ) -> None:
     """Modification-properties response carries a well-formed list."""
-    order = _place_market_order(
+    order, account_lookup = _place_market_order(
         sandbox_mutating_client,
         mutating_portfolio_id,
+        cleanup_registry,
         descriptor,
     )
-    cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
     props = sandbox_mutating_client.order_modifications.get_modification_properties(
         portfolio_id=mutating_portfolio_id,
         order_id=str(order.id),
     )
     modifiable = _extract_modifiable_fields(props)
     assert isinstance(modifiable, list)
+    _close_filling_buy(
+        sandbox_mutating_client,
+        mutating_portfolio_id,
+        cleanup_registry,
+        descriptor,
+        account_lookup,
+        order,
+    )
 
 
 def _discover_modify_cases() -> list[tuple[OrderDescriptor, str]]:
@@ -266,12 +323,12 @@ def test_modify(
 ) -> None:
     """Apply a discovered modification; zero cases when none reported."""
     descriptor, field = descriptor_and_field
-    order = _place_market_order(
+    order, _account_lookup = _place_market_order(
         sandbox_mutating_client,
         mutating_portfolio_id,
+        cleanup_registry,
         descriptor,
     )
-    cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
     props = sandbox_mutating_client.order_modifications.get_modification_properties(
         portfolio_id=mutating_portfolio_id,
         order_id=str(order.id),
