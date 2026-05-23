@@ -22,8 +22,8 @@ gh                                       # GitHub CLI
 python ./tools/checks.py --short         # Black+Flake8+MyPy+Pyright (terse)
 python ./tools/checks.py                 # Same, verbose
 python ./tools/tests.py --short          # Unit (filtered)
-python ./tools/tests.py --short --e2e    # E2E only (needs Docker)
-python ./tools/tests.py --short --all    # Unit + E2E (needs Docker)
+python ./tools/tests.py --short --e2e    # E2E only
+python ./tools/tests.py --short --all    # Unit + E2E
 ```
 
 Narrowed invocations (prefer over raw pytest/flake8/mypy/pyright —
