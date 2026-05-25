@@ -1,0 +1,189 @@
+"""Unit tests for `_cli/_credential.py` — dataclasses, enum, helpers."""
+
+import pytest
+
+import smartbroker_plus_sdk._cli._credential as credential_mod
+from smartbroker_plus_sdk._cli._credential import (
+    RESERVED_BASE_URLS,
+    Credential,
+    CredentialEntry,
+    ReservedCredential,
+)
+
+
+class TestKeyFor:
+    """AC1 — ``key_for`` byte-equals the legacy ``cache_key_for`` format.
+
+    The legacy format (``{base_url}|{client_id}``) is locked by PRD #380's
+    on-disk shape; ``key_for`` MUST produce the exact same bytes so existing
+    cached prefs files keep loading (AC6 in turn depends on this).
+    """
+
+    def test_returns_base_url_pipe_client_id(self) -> None:
+        cred = Credential(base_url="https://x", client_id="y")
+        assert credential_mod.key_for(cred) == "https://x|y"
+
+    def test_byte_equal_format_locked(self) -> None:
+        cred = Credential(
+            base_url="https://api.sand.paas.winning.wocio.de",
+            client_id="my-client",
+        )
+        assert credential_mod.key_for(cred) == f"{cred.base_url}|{cred.client_id}"
+
+    def test_alias_does_not_affect_key(self) -> None:
+        with_alias = Credential(base_url="https://x", client_id="y", alias="dev")
+        without_alias = Credential(base_url="https://x", client_id="y")
+        assert credential_mod.key_for(with_alias) == credential_mod.key_for(
+            without_alias
+        )
+
+
+class TestValidateAlias:
+    """AC2 — character-set + reserved-collision guard.
+
+    ``validate_alias`` returns ``None`` (no raise) on the accept path;
+    these tests cover acceptance by exercising the call without
+    ``pytest.raises``.
+    """
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "ok-alias.2",
+            "a",
+            "a_b",
+            "a.b",
+            "a-b",
+            "1234",
+            "a" * 32,
+        ],
+    )
+    def test_accepts_allowed_set(self, name: str) -> None:
+        credential_mod.validate_alias(name)
+
+    def test_rejects_empty(self) -> None:
+        with pytest.raises(ValueError):
+            credential_mod.validate_alias("")
+
+    def test_rejects_whitespace_and_uppercase(self) -> None:
+        with pytest.raises(ValueError):
+            credential_mod.validate_alias("My Alias")
+
+    def test_rejects_over_length(self) -> None:
+        with pytest.raises(ValueError):
+            credential_mod.validate_alias("a" * 33)
+
+    def test_rejects_pipe(self) -> None:
+        with pytest.raises(ValueError):
+            credential_mod.validate_alias("a|b")
+
+    def test_rejects_slash(self) -> None:
+        with pytest.raises(ValueError):
+            credential_mod.validate_alias("a/b")
+
+    def test_rejects_non_ascii(self) -> None:
+        with pytest.raises(ValueError):
+            credential_mod.validate_alias("café")
+
+    def test_rejects_reserved_sand(self) -> None:
+        with pytest.raises(ValueError):
+            credential_mod.validate_alias("sand")
+
+    def test_rejects_reserved_prod(self) -> None:
+        with pytest.raises(ValueError):
+            credential_mod.validate_alias("prod")
+
+
+class TestDeriveAliasFromBaseUrl:
+    """AC3 — sand/prod canonical → sand/prod; otherwise hostname."""
+
+    def test_sand_canonical_returns_sand(self) -> None:
+        result = credential_mod.derive_alias_from_base_url(
+            "https://api.sand.paas.winning.wocio.de"
+        )
+        assert result == "sand"
+
+    def test_prod_canonical_returns_prod(self) -> None:
+        result = credential_mod.derive_alias_from_base_url(
+            "https://api.prod.paas.winning.wocio.de"
+        )
+        assert result == "prod"
+
+    def test_other_url_returns_hostname(self) -> None:
+        result = credential_mod.derive_alias_from_base_url("https://auth.example.com")
+        assert result == "auth.example.com"
+
+    def test_custom_keycloak_url_returns_hostname(self) -> None:
+        result = credential_mod.derive_alias_from_base_url(
+            "https://sso.example.com/realms/x"
+        )
+        assert result == "sso.example.com"
+
+
+def _entry(
+    *,
+    alias: str | None = None,
+    base_url: str = "https://api.example.com",
+    client_id: str = "cid",
+    auth_base_override: str | None = None,
+) -> CredentialEntry:
+    return CredentialEntry(
+        cache_key=f"{base_url}|{client_id}",
+        base_url=base_url,
+        client_id=client_id,
+        alias=alias,
+        environment=None,
+        auth_base_override=auth_base_override,
+        is_active=False,
+    )
+
+
+class TestDisplayLabel:
+    """AC4 — alias → hostname → cache-key fallback (preserves picker UX)."""
+
+    def test_returns_alias_when_present(self) -> None:
+        entry = _entry(alias="dev", auth_base_override="https://sso.example.com")
+        assert credential_mod.display_label(entry) == "dev"
+
+    def test_returns_hostname_when_alias_absent_but_custom_url(self) -> None:
+        entry = _entry(alias=None, auth_base_override="https://sso.example.com")
+        assert credential_mod.display_label(entry) == "sso.example.com"
+
+    def test_returns_cache_key_when_neither(self) -> None:
+        entry = _entry(alias=None, auth_base_override=None)
+        assert credential_mod.display_label(entry) == entry.cache_key
+
+
+class TestDisplayLong:
+    """AC5 — canonical ``<alias> (<client-id> @ <base-url>)``."""
+
+    def test_returns_canonical_form(self) -> None:
+        entry = _entry(
+            alias="dev",
+            base_url="https://api.sand.paas.winning.wocio.de",
+            client_id="cid-1",
+        )
+        result = credential_mod.display_long(entry)
+        assert result == "dev (cid-1 @ https://api.sand.paas.winning.wocio.de)"
+
+    def test_uses_alias_when_present(self) -> None:
+        entry = _entry(alias="my-alias", base_url="https://x", client_id="y")
+        assert credential_mod.display_long(entry) == "my-alias (y @ https://x)"
+
+
+class TestReservedCredential:
+    """Enum + canonical base-URL registry."""
+
+    def test_enum_has_sand_and_prod(self) -> None:
+        assert ReservedCredential.SAND.value == "sand"
+        assert ReservedCredential.PROD.value == "prod"
+
+    def test_reserved_base_urls_map_canonical(self) -> None:
+        assert (
+            RESERVED_BASE_URLS[ReservedCredential.SAND]
+            == "https://api.sand.paas.winning.wocio.de"
+        )
+        assert (
+            RESERVED_BASE_URLS[ReservedCredential.PROD]
+            == "https://api.prod.paas.winning.wocio.de"
+        )

@@ -3,13 +3,12 @@
 from typing import Callable, Optional
 
 from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
-from smartbroker_plus_sdk._cli._account_resolver import (
-    ResolvedAccount,
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._credential import Credential, key_for
+from smartbroker_plus_sdk._cli._credential_resolver import (
     build_active_store,
     build_file_cache,
-    cache_key_for,
 )
-from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._cli._refresh_bearer import refresh_bearer
 from smartbroker_plus_sdk._models._auth import TokenStatus
@@ -57,9 +56,9 @@ def resolve_two_factor_source(
     if active is None:
         raise NotConfiguredError(TWO_FACTOR_MISSING_POINTER)
 
-    account = ResolvedAccount(base_url=active.base_url, client_id=active.client_id)
+    credential = Credential(base_url=active.base_url, client_id=active.client_id)
     cache = build_file_cache(cli_ctx)
-    key = cache_key_for(account)
+    key = key_for(credential)
     cached: Optional[CachedToken] = cache.load(key)
 
     if cached is None:
@@ -70,7 +69,7 @@ def resolve_two_factor_source(
         raise NotConfiguredError(TWO_FACTOR_MISSING_POINTER)
 
     if cached.is_expired():
-        refresh_bearer(cli_ctx, account, cached, cache)
+        refresh_bearer(cli_ctx, credential, cached, cache)
 
     token_id = two_factor.id
     return lambda _: token_id

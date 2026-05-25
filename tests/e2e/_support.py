@@ -17,8 +17,8 @@ import time
 from pathlib import Path
 
 from smartbroker_plus_sdk import (
-    ActiveAccount,
-    ActiveAccountStore,
+    ActiveCredential,
+    ActiveCredentialStore,
     CachedToken,
     FileTokenCache,
 )
@@ -26,14 +26,14 @@ from smartbroker_plus_sdk import (
 FAKE_CLIENT_ID = "e2e-client"
 
 
-def seed_active_account(
+def seed_active_credential(
     cache_dir: Path,
     base_url: str,
     client_id: str = FAKE_CLIENT_ID,
 ) -> None:
-    """Write an active account pointer so the CLI account gate passes."""
-    store = ActiveAccountStore(cache_dir)
-    store.save(ActiveAccount(base_url=base_url, client_id=client_id))
+    """Write an active credential pointer so the CLI credential gate passes."""
+    store = ActiveCredentialStore(cache_dir)
+    store.save(ActiveCredential(base_url=base_url, client_id=client_id))
 
 
 def seed_token_cache(

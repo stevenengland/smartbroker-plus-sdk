@@ -7,9 +7,11 @@ from typing import Any
 from mockito import mock, when
 
 import smartbroker_plus_sdk._cli._refresh_bearer as refresh_bearer_mod
-from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
-from smartbroker_plus_sdk._auth._active_account._active_account_store import (
-    ActiveAccountStore,
+from smartbroker_plus_sdk._auth._active_credential._active_credential import (
+    ActiveCredential,
+)
+from smartbroker_plus_sdk._auth._active_credential._active_credential_store import (
+    ActiveCredentialStore,
 )
 from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
 from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
@@ -48,8 +50,8 @@ def _seed_account(cache_dir: Path, key: str) -> None:
 
 
 def _set_active(cache_dir: Path, client_id: str) -> None:
-    ActiveAccountStore(cache_dir).save(
-        ActiveAccount(base_url=_BASE_URL, client_id=client_id)
+    ActiveCredentialStore(cache_dir).save(
+        ActiveCredential(base_url=_BASE_URL, client_id=client_id)
     )
 
 
@@ -63,7 +65,7 @@ def _stub_refresh_client(raises: Exception | None = None) -> None:
     when(refresh_bearer_mod).make_client_no_auth(...).thenReturn(client)
 
 
-class TestAuthRefreshActiveAccount:
+class TestAuthRefreshActiveCredential:
     def test_refresh_persists_new_bearer_for_active_account(
         self, runner: Any, tmp_path: Path
     ) -> None:

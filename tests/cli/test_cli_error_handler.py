@@ -14,15 +14,17 @@ from mockito import when as mwhen
 import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
 import smartbroker_plus_sdk._cli._error_handler as error_handler_mod
 from smartbroker_plus_sdk import SmartbrokerClient
-from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
-from smartbroker_plus_sdk._auth._active_account._active_account_store import (
-    ActiveAccountStore,
+from smartbroker_plus_sdk._auth._active_credential._active_credential import (
+    ActiveCredential,
+)
+from smartbroker_plus_sdk._auth._active_credential._active_credential_store import (
+    ActiveCredentialStore,
 )
 from smartbroker_plus_sdk._auth._oauth import build_authorize_url
 from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
 from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
 from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
-from smartbroker_plus_sdk._cli._account_resolver import ResolvedAccount
+from smartbroker_plus_sdk._cli._credential import Credential
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._auth._environments import AuthEndpoints, Environment, resolve
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
@@ -119,8 +121,8 @@ def _fresh_token() -> CachedToken:
 def _setup_persist_cache(cache_dir: Path) -> None:
     cache = FileTokenCache(cache_dir)
     cache.save(_ACCOUNT_KEY, _fresh_token())
-    store = ActiveAccountStore(cache_dir)
-    store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+    store = ActiveCredentialStore(cache_dir)
+    store.save(ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID))
 
 
 class _PersistState:
@@ -268,7 +270,7 @@ _sentinel_endpoints = AuthEndpoints(
 )
 
 
-def _make_reauth_session() -> tuple[Any, CliContext, ResolvedAccount]:
+def _make_reauth_session() -> tuple[Any, CliContext, Credential]:
     client = mock(SmartbrokerClient)
     cli_ctx = CliContext(
         base_url=_reauth_auth_base,
@@ -278,7 +280,7 @@ def _make_reauth_session() -> tuple[Any, CliContext, ResolvedAccount]:
         cache_dir="",
         output_format=OutputFormat.TABLE,
     )
-    account = ResolvedAccount(
+    account = Credential(
         base_url=_reauth_auth_base,
         client_id=_reauth_client_id,
     )

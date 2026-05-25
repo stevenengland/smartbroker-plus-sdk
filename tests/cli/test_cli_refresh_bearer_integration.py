@@ -17,13 +17,15 @@ import httpx
 from mockito import when
 
 import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
-from smartbroker_plus_sdk._auth._account_prefs import (
-    AccountPreferences,
-    AccountPreferencesStore,
+from smartbroker_plus_sdk._auth._credential_prefs import (
+    CredentialPreferences,
+    CredentialPreferencesStore,
 )
-from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
-from smartbroker_plus_sdk._auth._active_account._active_account_store import (
-    ActiveAccountStore,
+from smartbroker_plus_sdk._auth._active_credential._active_credential import (
+    ActiveCredential,
+)
+from smartbroker_plus_sdk._auth._active_credential._active_credential_store import (
+    ActiveCredentialStore,
 )
 from smartbroker_plus_sdk._auth._token_cache._cached_token import (
     CachedToken,
@@ -87,9 +89,9 @@ def _stub_network(recorded: list[httpx.Request]) -> None:
 
 
 def _seed_prefs(cache_dir: Path, key: str) -> None:
-    AccountPreferencesStore(cache_dir).save(
+    CredentialPreferencesStore(cache_dir).save(
         key,
-        AccountPreferences(
+        CredentialPreferences(
             schema_version=1, environment="sand", auth_base_override=None
         ),
     )
@@ -100,8 +102,8 @@ class TestResolverRefreshReachesCommand:
         self, runner: Any, tmp_path: Path
     ) -> None:
         FileTokenCache(tmp_path).save(_ACTIVE_KEY, _expired_bearer_with_approved_2fa())
-        ActiveAccountStore(tmp_path).save(
-            ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID)
+        ActiveCredentialStore(tmp_path).save(
+            ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID)
         )
         _seed_prefs(tmp_path, _ACTIVE_KEY)
         recorded: list[httpx.Request] = []
@@ -129,8 +131,8 @@ class TestResolverRefreshReachesCommand:
         self, runner: Any, tmp_path: Path
     ) -> None:
         FileTokenCache(tmp_path).save(_ACTIVE_KEY, _expired_bearer_with_approved_2fa())
-        ActiveAccountStore(tmp_path).save(
-            ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID)
+        ActiveCredentialStore(tmp_path).save(
+            ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID)
         )
         _seed_prefs(tmp_path, _ACTIVE_KEY)
         _stub_network([])

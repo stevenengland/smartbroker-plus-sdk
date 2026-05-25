@@ -9,21 +9,20 @@ import typer
 
 from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSource
-from smartbroker_plus_sdk._cli._account_resolver import (
-    ResolvedAccount,
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._credential import Credential, key_for
+from smartbroker_plus_sdk._cli._credential_gate import require_active_credential
+from smartbroker_plus_sdk._cli._credential_resolver import (
     build_file_cache,
     build_prefs_store,
-    cache_key_for,
-    resolve_account,
+    resolve_credential,
 )
-from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._environments import (
     AuthEndpoints,
     Environment,
     resolve,
     resolve_custom,
 )
-from smartbroker_plus_sdk._cli._account_gate import require_active_account
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import AuthenticationError
 from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
@@ -43,7 +42,7 @@ def _build_cli_httpx_client(base_url: str, timeout: float) -> httpx.Client:
     )
 
 
-_ActiveSession = Optional[tuple[SmartbrokerClient, CliContext, ResolvedAccount]]
+_ActiveSession = Optional[tuple[SmartbrokerClient, CliContext, Credential]]
 _active_session: ContextVar[_ActiveSession] = ContextVar(
     "_active_session", default=None
 )
@@ -51,7 +50,7 @@ _active_session: ContextVar[_ActiveSession] = ContextVar(
 
 def _resolve_endpoints_or_raise(
     ctx: CliContext,
-    account: Optional[ResolvedAccount] = None,
+    account: Optional[Credential] = None,
 ) -> AuthEndpoints:
     if ctx.environment:
         try:
@@ -69,7 +68,7 @@ def _resolve_endpoints_or_raise(
         return resolve_custom(ctx.auth_base_override)
     if account is not None:
         prefs_store = build_prefs_store(ctx)
-        key = cache_key_for(account)
+        key = key_for(account)
         pref = prefs_store.load(key)
         if pref is not None:
             if pref.environment is not None:
@@ -105,26 +104,26 @@ def make_client(
     Raises:
         AuthenticationError: If no cached token is available.
     """
-    cache = require_active_account(ctx)
-    account = resolve_account(ctx)
-    if account is None:
+    cache = require_active_credential(ctx)
+    credential = resolve_credential(ctx)
+    if credential is None:
         raise AuthenticationError(
-            "[unreachable] account resolved to None after active gate"
+            "[unreachable] credential resolved to None after active gate"
         )
 
-    key = cache_key_for(account)
+    key = key_for(credential)
     cached = cache.load(key)
     if cached is None:
         raise AuthenticationError("Run 'smartbroker auth login' first")
 
-    endpoints = _resolve_endpoints_or_raise(ctx, account=account)
-    httpx_client = _build_cli_httpx_client(account.base_url, ctx.timeout)
+    endpoints = _resolve_endpoints_or_raise(ctx, account=credential)
+    httpx_client = _build_cli_httpx_client(credential.base_url, ctx.timeout)
     client_secret = ctx.client_secret or cached.client_secret or ""
     client = SmartbrokerClient(
-        base_url=account.base_url,
+        base_url=credential.base_url,
         token_url=endpoints.token_url,
         api_key=ctx.api_key,
-        client_id=account.client_id,
+        client_id=credential.client_id,
         client_secret=client_secret,
         httpx_client=httpx_client,
     )
@@ -139,27 +138,27 @@ def make_client(
     else:
         tfs = TwoFactorTokenSource(client.two_factor, cache, key)
         client.set_two_factor_source(tfs.get)
-    _active_session.set((client, ctx, account))
+    _active_session.set((client, ctx, credential))
     return client
 
 
-def make_client_no_auth(ctx: CliContext, account: ResolvedAccount) -> SmartbrokerClient:
+def make_client_no_auth(ctx: CliContext, credential: Credential) -> SmartbrokerClient:
     """Build a SmartbrokerClient without loading cached tokens.
 
     Args:
         ctx: The CLI context.
-        account: The resolved account configuration.
+        credential: The resolved credential configuration.
 
     Returns:
         A SmartbrokerClient without seeded tokens.
     """
-    endpoints = _resolve_endpoints_or_raise(ctx, account=account)
-    httpx_client = _build_cli_httpx_client(account.base_url, ctx.timeout)
+    endpoints = _resolve_endpoints_or_raise(ctx, account=credential)
+    httpx_client = _build_cli_httpx_client(credential.base_url, ctx.timeout)
     return SmartbrokerClient(
-        base_url=account.base_url,
+        base_url=credential.base_url,
         token_url=endpoints.token_url,
         api_key=ctx.api_key,
-        client_id=account.client_id,
+        client_id=credential.client_id,
         client_secret=ctx.client_secret,
         httpx_client=httpx_client,
     )
@@ -204,14 +203,14 @@ def rebuild_cached_token(
 def persist_tokens(
     client: SmartbrokerClient,
     ctx: CliContext,
-    account: ResolvedAccount,
+    credential: Credential,
 ) -> None:
     """Persist current in-memory tokens back to the cache.
 
     Args:
         client: The client whose tokens to persist.
         ctx: The CLI context.
-        account: The resolved account.
+        credential: The resolved credential.
     """
     snapshot = client._oauth.snapshot_tokens()
     access_token, refresh_token, expires_at = snapshot
@@ -219,7 +218,7 @@ def persist_tokens(
         return
 
     cache = build_file_cache(ctx)
-    key = cache_key_for(account)
+    key = key_for(credential)
 
     remaining_secs = (expires_at or 0) - time.monotonic()
     wall_clock_expires = time.time() + max(remaining_secs, 0)

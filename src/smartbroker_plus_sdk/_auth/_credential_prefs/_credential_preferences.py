@@ -1,12 +1,12 @@
-"""AccountPreferences — persisted environment preference for a login account."""
+"""CredentialPreferences — persisted environment preference for a credential."""
 
 from dataclasses import dataclass
 from typing import Optional
 
 
 @dataclass(frozen=True)
-class AccountPreferences:
-    """Persisted environment preference for a single cached account.
+class CredentialPreferences:
+    """Persisted environment preference for a single cached credential.
 
     Exactly one of ``environment`` or ``auth_base_override`` must be non-None.
 
@@ -14,6 +14,7 @@ class AccountPreferences:
         schema_version: Schema format version; must be 1.
         environment: Named environment (``"sand"`` or ``"prod"``), or None.
         auth_base_override: Custom auth base URL, or None.
+        alias: Optional user-facing label for the credential.
     """
 
     schema_version: int
@@ -35,14 +36,14 @@ class AccountPreferences:
         }
 
     @classmethod
-    def from_dict(cls, source: dict[str, object]) -> "AccountPreferences":
+    def from_dict(cls, source: dict[str, object]) -> "CredentialPreferences":
         """Deserialize from a dict.
 
         Args:
             source: Raw dict, typically from JSON.
 
         Returns:
-            A validated AccountPreferences instance.
+            A validated CredentialPreferences instance.
 
         Raises:
             TypeError: If ``schema_version`` is missing or not equal to 1.
@@ -56,7 +57,6 @@ class AccountPreferences:
         environment = source.get("environment")
         auth_base_override = source.get("auth_base_override")
         alias = source.get("alias")
-        # Normalise absent keys to None
         env_val = environment if isinstance(environment, str) else None
         auth_val = auth_base_override if isinstance(auth_base_override, str) else None
         alias_val = alias if isinstance(alias, str) else None

@@ -10,31 +10,35 @@ from rich.console import Console
 from rich.table import Table
 
 from smartbroker_plus_sdk import (
-    ActiveAccount,
-    ActiveAccountStore,
+    ActiveCredential,
+    ActiveCredentialStore,
     CachedToken,
     FileTokenCache,
 )
-from smartbroker_plus_sdk._auth._account_prefs import (
-    AccountPreferences,
-    AccountPreferencesStore,
+from smartbroker_plus_sdk._auth._credential_prefs import (
+    CredentialPreferences,
+    CredentialPreferencesStore,
 )
 from smartbroker_plus_sdk._auth._oauth import (
     build_authorize_url,
     generate_code_challenge,
     generate_code_verifier,
 )
-from smartbroker_plus_sdk._cli._account_resolver import (
-    ResolvedAccount,
+from smartbroker_plus_sdk._cli._client_factory import make_client, make_client_no_auth
+from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._credential import (
+    Credential,
+    CredentialEntry,
+    display_label,
+    key_for,
+)
+from smartbroker_plus_sdk._cli._credential_gate import require_any_credential
+from smartbroker_plus_sdk._cli._credential_resolver import (
     build_active_store,
     build_file_cache,
     build_prefs_store,
-    cache_key_for,
-    resolve_account,
+    resolve_credential,
 )
-from smartbroker_plus_sdk._cli._account_gate import require_any_account
-from smartbroker_plus_sdk._cli._client_factory import make_client, make_client_no_auth
-from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._environments import (
     AuthEndpoints,
     Environment,
@@ -46,9 +50,8 @@ from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._cli._output import print_error, print_success
 from smartbroker_plus_sdk._cli._prompts import (
-    AccountEntry,
     prompt_if_missing,
-    select_account,
+    select_credential,
 )
 
 auth_app = make_group(help="Authentication commands.")
@@ -60,11 +63,11 @@ _logger = logging.getLogger(__name__)
 
 @dataclasses.dataclass(frozen=True)
 class _AuthStores:
-    """Bundles the three account-related stores built from a CliContext."""
+    """Bundles the three credential-related stores built from a CliContext."""
 
     cache: FileTokenCache
-    active: ActiveAccountStore
-    prefs: AccountPreferencesStore
+    active: ActiveCredentialStore
+    prefs: CredentialPreferencesStore
 
 
 def _make_stores(ctx: CliContext) -> _AuthStores:
@@ -91,23 +94,21 @@ def _active_key(stores: _AuthStores) -> str | None:
     active = stores.active.load()
     if not active:
         return None
-    return cache_key_for(
-        ResolvedAccount(base_url=active.base_url, client_id=active.client_id)
-    )
+    return key_for(Credential(base_url=active.base_url, client_id=active.client_id))
 
 
 def _entry_for_key(
     key: str,
     stores: _AuthStores,
     active_key: str | None,
-) -> AccountEntry | None:
+) -> CredentialEntry | None:
     parts = key.split("|", 1)
     if len(parts) != 2:
         return None
     pref = stores.prefs.load(key)
     if pref is None:
         return None
-    return AccountEntry(
+    return CredentialEntry(
         cache_key=key,
         base_url=parts[0],
         client_id=parts[1],
@@ -119,35 +120,35 @@ def _entry_for_key(
 
 
 def _pick_existing_or_new(cli_ctx: CliContext, stores: _AuthStores) -> bool:
-    """Show the picker if any cached accounts exist.
+    """Show the picker if any cached credentials exist.
 
-    Returns True if an existing account was activated (caller should return),
-    False if the user chose "Add new" or no cached accounts exist.
+    Returns True if an existing credential was activated (caller should return),
+    False if the user chose "Add new" or no cached credentials exist.
     """
     keys = stores.cache.keys()
     if not keys:
         return False
     active_key = _active_key(stores)
-    entries: list[AccountEntry] = []
+    entries: list[CredentialEntry] = []
     for key in keys:
         entry = _entry_for_key(key, stores, active_key)
         if entry is not None:
             entries.append(entry)
-    choice = select_account(entries)
+    choice = select_credential(entries)
     if choice == "new":
         return False
     _activate_or_pkce(cli_ctx, choice, stores)
     return True
 
 
-def _maybe_replace_env_account(
+def _maybe_replace_env_credential(
     cli_ctx: CliContext, stores: _AuthStores, environment: str
 ) -> bool:
     """Handle the sand/prod singleton guard.
 
-    Returns True if the existing account was activated (caller should return).
+    Returns True if the existing credential was activated (caller should return).
     """
-    existing_entry = _find_env_account(stores, environment)
+    existing_entry = _find_env_credential(stores, environment)
     if existing_entry is None:
         return False
     requested_id = cli_ctx.client_id or existing_entry.client_id
@@ -156,7 +157,7 @@ def _maybe_replace_env_account(
         _activate_or_pkce(cli_ctx, existing_entry, stores)
         return True
     confirmed = typer.confirm(
-        f"{environment.capitalize()} account already exists"
+        f"{environment.capitalize()} credential already exists"
         f" (client_id: {existing_entry.client_id}). Replace credentials?",
         default=False,
     )
@@ -184,25 +185,25 @@ def _confirm_credentials_persistence(cli_ctx: CliContext) -> None:
 def _save_prefs(
     stores: _AuthStores,
     cli_ctx: CliContext,
-    account: ResolvedAccount,
+    credential: Credential,
     is_custom: bool,
     alias: str | None,
 ) -> None:
     if is_custom:
-        prefs = AccountPreferences(
+        prefs = CredentialPreferences(
             schema_version=1,
             environment=None,
             auth_base_override=cli_ctx.auth_base_override,
             alias=alias,
         )
     else:
-        prefs = AccountPreferences(
+        prefs = CredentialPreferences(
             schema_version=1,
             environment=cli_ctx.environment,
             auth_base_override=None,
         )
     try:
-        stores.prefs.save(cache_key_for(account), prefs)
+        stores.prefs.save(key_for(credential), prefs)
     except ValueError as exc:
         print_error(str(exc))
         raise typer.Exit(1) from exc
@@ -251,20 +252,20 @@ def login(  # noqa: WPS231
 
     # ── sand/prod auto-redirect or replace-prompt ─────────────────────────
     if not is_custom and cli_ctx.environment:
-        if _maybe_replace_env_account(cli_ctx, stores, cli_ctx.environment):
+        if _maybe_replace_env_credential(cli_ctx, stores, cli_ctx.environment):
             return
 
     client_id = prompt_if_missing(cli_ctx.client_id or None, "Client ID")
     client_secret = prompt_if_missing(
         cli_ctx.client_secret or None, "Client secret", secret=True
     )
-    account = ResolvedAccount(base_url=base_url, client_id=client_id)
+    credential = Credential(base_url=base_url, client_id=client_id)
 
-    if stores.cache.load(cache_key_for(account)) is None:
+    if stores.cache.load(key_for(credential)) is None:
         _confirm_credentials_persistence(cli_ctx)
 
     resolved_ctx = dataclasses.replace(cli_ctx, client_secret=client_secret)
-    _run_pkce(resolved_ctx, account, endpoints, stores.cache)
+    _run_pkce(resolved_ctx, credential, endpoints, stores.cache)
 
     if is_custom:
         alias_raw = typer.prompt("Label (optional, Enter to skip)", default="")
@@ -272,19 +273,19 @@ def login(  # noqa: WPS231
     else:
         alias = None
 
-    _save_prefs(stores, cli_ctx, account, is_custom, alias)
-    stores.active.save(ActiveAccount(base_url=base_url, client_id=client_id))
+    _save_prefs(stores, cli_ctx, credential, is_custom, alias)
+    stores.active.save(ActiveCredential(base_url=base_url, client_id=client_id))
     print_success(f"Logged in as {client_id} @ {base_url}")
 
 
 def _run_pkce(
     cli_ctx: CliContext,
-    account: ResolvedAccount,
+    credential: Credential,
     endpoints: AuthEndpoints,
     cache: FileTokenCache,
 ) -> None:
     """Execute the PKCE authorization code flow and persist the resulting token."""
-    client = make_client_no_auth(cli_ctx, account)
+    client = make_client_no_auth(cli_ctx, credential)
 
     verifier = generate_code_verifier()
     challenge = generate_code_challenge(verifier)
@@ -292,7 +293,7 @@ def _run_pkce(
 
     auth_url = build_authorize_url(
         auth_base=endpoints.auth_url,
-        client_id=account.client_id,
+        client_id=credential.client_id,
         redirect_uri=cli_ctx.redirect_uri,
         code_challenge=challenge,
         state=state,
@@ -317,11 +318,13 @@ def _run_pkce(
         expires_at=time.time() + token_response.expires_in,
         client_secret=cli_ctx.client_secret or None,
     )
-    cache.save(cache_key_for(account), cached_token)
+    cache.save(key_for(credential), cached_token)
 
 
-def _find_env_account(stores: _AuthStores, environment: str) -> AccountEntry | None:
-    """Return the cached AccountEntry for a named environment, or None."""
+def _find_env_credential(
+    stores: _AuthStores, environment: str
+) -> CredentialEntry | None:
+    """Return the cached CredentialEntry for a named environment, or None."""
     active_key = _active_key(stores)
     for key in stores.cache.keys():
         pref = stores.prefs.load(key)
@@ -330,7 +333,7 @@ def _find_env_account(stores: _AuthStores, environment: str) -> AccountEntry | N
         parts = key.split("|", 1)
         if len(parts) != 2:
             continue
-        return AccountEntry(
+        return CredentialEntry(
             cache_key=key,
             base_url=parts[0],
             client_id=parts[1],
@@ -344,15 +347,15 @@ def _find_env_account(stores: _AuthStores, environment: str) -> AccountEntry | N
 
 def _try_refresh(
     cli_ctx: CliContext,
-    entry: AccountEntry,
+    entry: CredentialEntry,
     token: CachedToken,
     cache: FileTokenCache,
 ) -> bool:
     """Attempt to refresh the cached token. Return True on success."""
-    account = ResolvedAccount(base_url=entry.base_url, client_id=entry.client_id)
+    credential = Credential(base_url=entry.base_url, client_id=entry.client_id)
     secret = token.client_secret or ""
     refreshed_ctx = dataclasses.replace(cli_ctx, client_secret=secret)
-    client = make_client_no_auth(refreshed_ctx, account)
+    client = make_client_no_auth(refreshed_ctx, credential)
     client.set_credentials(
         access_token=token.access_token,
         refresh_token=token.refresh_token,
@@ -374,20 +377,20 @@ def _try_refresh(
     return True
 
 
-def _resolve_entry_endpoints(entry: AccountEntry) -> AuthEndpoints:
+def _resolve_entry_endpoints(entry: CredentialEntry) -> AuthEndpoints:
     if entry.environment:
         return resolve(Environment(entry.environment))
     if entry.auth_base_override:
         return resolve_custom(entry.auth_base_override)
     raise typer.BadParameter(
-        "No environment configured for this account."
+        "No environment configured for this credential."
         " Re-authenticate via 'auth login --env …' or 'auth login --auth-base-url …'.",
         param_hint="'--env'",
     )
 
 
 def _activate_or_pkce(
-    cli_ctx: CliContext, entry: AccountEntry, stores: _AuthStores
+    cli_ctx: CliContext, entry: CredentialEntry, stores: _AuthStores
 ) -> None:
     """Activate entry: use cached tokens if valid, refresh if stale, PKCE on failure."""
     cache = stores.cache
@@ -409,15 +412,15 @@ def _activate_or_pkce(
     else:
         secret = ""
     pkce_ctx = dataclasses.replace(cli_ctx, client_secret=secret)
-    account = ResolvedAccount(base_url=entry.base_url, client_id=entry.client_id)
-    _run_pkce(pkce_ctx, account, endpoints, cache)
+    credential = Credential(base_url=entry.base_url, client_id=entry.client_id)
+    _run_pkce(pkce_ctx, credential, endpoints, cache)
     _set_active(stores, entry)
     print_success(f"Logged in as {entry.client_id} @ {entry.base_url}")
 
 
-def _set_active(stores: _AuthStores, entry: AccountEntry) -> None:
+def _set_active(stores: _AuthStores, entry: CredentialEntry) -> None:
     stores.active.save(
-        ActiveAccount(base_url=entry.base_url, client_id=entry.client_id)
+        ActiveCredential(base_url=entry.base_url, client_id=entry.client_id)
     )
 
 
@@ -426,7 +429,7 @@ def _set_active(stores: _AuthStores, entry: AccountEntry) -> None:
 def logout(  # noqa: WPS213
     ctx: typer.Context,
     all_accounts: bool = typer.Option(  # noqa: WPS404
-        False, "--all", help="Log out all cached accounts."
+        False, "--all", help="Log out all cached credentials."
     ),
 ) -> None:
     """Log out and remove cached tokens."""
@@ -439,18 +442,18 @@ def logout(  # noqa: WPS213
         for key in cache.keys():
             cache.delete(key)
         store.clear()
-        print_success("Logged out of all accounts")
+        print_success("Logged out of all credentials")
         return
 
-    account = resolve_account(cli_ctx)
-    if account is None:
-        print_error("No account to log out of")
+    credential = resolve_credential(cli_ctx)
+    if credential is None:
+        print_error("No credential to log out of")
         raise typer.Exit(1)
 
-    key = cache_key_for(account)
+    key = key_for(credential)
     if cache.load(key) is None:  # noqa: WPS441
         print_error(
-            f"No cached credentials for {account.client_id} @ {account.base_url}"
+            f"No cached credentials for {credential.client_id} @ {credential.base_url}"
         )
         raise typer.Exit(1)
 
@@ -460,12 +463,12 @@ def logout(  # noqa: WPS213
     active = store.load()
     if (
         active
-        and active.base_url == account.base_url
-        and active.client_id == account.client_id
+        and active.base_url == credential.base_url
+        and active.client_id == credential.client_id
     ):
         store.clear()
 
-    print_success(f"Logged out of {account.client_id} @ {account.base_url}")
+    print_success(f"Logged out of {credential.client_id} @ {credential.base_url}")
 
 
 @auth_app.command()
@@ -473,7 +476,7 @@ def logout(  # noqa: WPS213
 def status(  # noqa: WPS213, WPS231
     ctx: typer.Context,
     all_accounts: bool = typer.Option(  # noqa: WPS404
-        False, "--all", help="Show all cached accounts."
+        False, "--all", help="Show all cached credentials."
     ),
 ) -> None:
     """Show authentication status."""
@@ -486,10 +489,10 @@ def status(  # noqa: WPS213, WPS231
     if all_accounts:
         keys = cache.keys()
         if not keys:
-            _console.print("No cached accounts.")
+            _console.print("No cached credentials.")
             return
-        table = Table(title="Cached Accounts")
-        table.add_column("Account")
+        table = Table(title="Cached Credentials")
+        table.add_column("Credential")
         table.add_column("Status")
         table.add_column("Expires")
         for key in keys:
@@ -508,9 +511,7 @@ def status(  # noqa: WPS213, WPS231
         _console.print("[yellow]NOT_LOGGED_IN[/yellow] — run 'smartbroker auth login'")
         return
 
-    key = cache_key_for(
-        ResolvedAccount(base_url=active.base_url, client_id=active.client_id)
-    )
+    key = key_for(Credential(base_url=active.base_url, client_id=active.client_id))
     token = cache.load(key)  # noqa: WPS441
     if token is None:
         _console.print(f"[bold]{active.client_id} @ {active.base_url}[/bold]")
@@ -527,46 +528,46 @@ def status(  # noqa: WPS213, WPS231
 
 @auth_app.command(name="use")
 @cli_error_handler
-def use_account(
+def use_credential(
     ctx: typer.Context,
     selector: str = typer.Argument(  # noqa: WPS404
-        help="Account key (base_url|client_id) to switch to."
+        help="Credential key (base_url|client_id) to switch to."
     ),
 ) -> None:
-    """Switch the active account pointer."""
+    """Switch the active credential pointer."""
     cli_ctx: CliContext = ctx.obj
-    require_any_account(cli_ctx)
+    require_any_credential(cli_ctx)
     stores = _make_stores(cli_ctx)
     cache = stores.cache
     store = stores.active
 
     if selector not in cache.keys():
-        print_error(f"Account '{selector}' not found in cache")
+        print_error(f"Credential '{selector}' not found in cache")
         raise typer.Exit(1)
 
     parts = selector.split("|", 1)
     if len(parts) != 2:
-        print_error(f"Invalid account key format: '{selector}'")
+        print_error(f"Invalid credential key format: '{selector}'")
         raise typer.Exit(1)
 
-    store.save(ActiveAccount(base_url=parts[0], client_id=parts[1]))
+    store.save(ActiveCredential(base_url=parts[0], client_id=parts[1]))
     print_success(f"Switched to {parts[1]} @ {parts[0]}")
 
 
 @auth_app.command(name="list")
 @cli_error_handler
-def list_accounts(ctx: typer.Context) -> None:
-    """List all cached accounts."""
+def list_credentials(ctx: typer.Context) -> None:
+    """List all cached credentials."""
     cli_ctx: CliContext = ctx.obj
     stores = _make_stores(cli_ctx)
     keys = stores.cache.keys()
     if not keys:
-        _console.print("No cached accounts.")
+        _console.print("No cached credentials.")
         return
     active_key = _active_key(stores)
     for key in keys:
         entry = _entry_for_key(key, stores, active_key)
-        label = key if entry is None else entry.display_label()
+        label = key if entry is None else display_label(entry)
         prefix = "* " if key == active_key else "  "
         _console.print(f"{prefix}{label}")
 

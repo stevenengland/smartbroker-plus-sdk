@@ -18,7 +18,8 @@ from smartbroker_plus_sdk._cli import _client_factory as _factory
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSource
-from smartbroker_plus_sdk._cli._account_resolver import build_file_cache, cache_key_for
+from smartbroker_plus_sdk._cli._credential import key_for
+from smartbroker_plus_sdk._cli._credential_resolver import build_file_cache
 from smartbroker_plus_sdk._exceptions import AuthenticationError, AuthorizationError
 from smartbroker_plus_sdk._exceptions import NotFoundError, RefreshTokenExpiredError
 from smartbroker_plus_sdk._exceptions import RetryExhaustedError, ServerError
@@ -170,7 +171,7 @@ def _reacquire_two_factor() -> None:
         return
     client, cli_ctx, account = session
     cache = build_file_cache(cli_ctx)
-    key = cache_key_for(account)
+    key = key_for(account)
     source = TwoFactorTokenSource(client.two_factor, cache, key)
     source.get(client.get_valid_access_token())
 

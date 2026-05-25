@@ -24,11 +24,11 @@ from smartbroker_plus_sdk._auth._two_factor_token_source import (
     persist_two_factor_into_cache,
     token_to_cached,
 )
-from smartbroker_plus_sdk._cli._account_gate import require_active_account
-from smartbroker_plus_sdk._cli._account_resolver import (
+from smartbroker_plus_sdk._cli._credential import key_for
+from smartbroker_plus_sdk._cli._credential_gate import require_active_credential
+from smartbroker_plus_sdk._cli._credential_resolver import (
     build_file_cache,
-    cache_key_for,
-    resolve_account,
+    resolve_credential,
 )
 from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
@@ -145,17 +145,17 @@ def _refresh_pending_two_factor(
     try:
         new_status = client.two_factor.get_token_status(two_factor.id, bearer_token)
     except TwoFactorTokenExpiredError:
-        account = resolve_account(cli_ctx)
+        account = resolve_credential(cli_ctx)
         if account is not None:
             cache = build_file_cache(cli_ctx)
-            evict_two_factor_from_cache(cache, cache_key_for(account), bearer)
+            evict_two_factor_from_cache(cache, key_for(account), bearer)
             _console.print("2FA token expired server-side; cleared from cache")
         raise typer.Exit(0)
     updated = dataclasses.replace(two_factor, status=new_status.value)
-    account = resolve_account(cli_ctx)
+    account = resolve_credential(cli_ctx)
     if account is not None:
         cache = build_file_cache(cli_ctx)
-        persist_two_factor_into_cache(cache, cache_key_for(account), bearer, updated)
+        persist_two_factor_into_cache(cache, key_for(account), bearer, updated)
     return updated, account is not None
 
 
@@ -207,7 +207,7 @@ def status(ctx: typer.Context) -> None:
     """Show cached 2FA token status alongside bearer status."""
     cli_ctx: CliContext = ctx.obj
 
-    require_active_account(cli_ctx)
+    require_active_credential(cli_ctx)
     bearer = _load_cached_bearer(cli_ctx)
     if bearer is None:
         print_error(_LOGIN_POINTER)
@@ -293,11 +293,11 @@ def refresh(ctx: typer.Context) -> None:
 
 
 def _load_cached_bearer(cli_ctx: CliContext) -> Optional[CachedToken]:
-    account = resolve_account(cli_ctx)
+    account = resolve_credential(cli_ctx)
     if account is None:
         return None
     cache = build_file_cache(cli_ctx)
-    return cache.load(cache_key_for(account))
+    return cache.load(key_for(account))
 
 
 def _persist(
@@ -305,11 +305,11 @@ def _persist(
     bearer: CachedToken,
     two_factor: CachedTwoFactorToken,
 ) -> None:
-    account = resolve_account(cli_ctx)
+    account = resolve_credential(cli_ctx)
     if account is None:
         return
     cache = build_file_cache(cli_ctx)
-    persist_two_factor_into_cache(cache, cache_key_for(account), bearer, two_factor)
+    persist_two_factor_into_cache(cache, key_for(account), bearer, two_factor)
 
 
 def _poll_for_approval(

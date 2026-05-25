@@ -8,9 +8,11 @@ from mockito import mock, verify, when
 
 import smartbroker_plus_sdk._auth._two_factor_poll as two_fa_poll_mod
 import smartbroker_plus_sdk._cli._auth_two_factor_cmd as two_fa_cmd_mod
-from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
-from smartbroker_plus_sdk._auth._active_account._active_account_store import (
-    ActiveAccountStore,
+from smartbroker_plus_sdk._auth._active_credential._active_credential import (
+    ActiveCredential,
+)
+from smartbroker_plus_sdk._auth._active_credential._active_credential_store import (
+    ActiveCredentialStore,
 )
 from smartbroker_plus_sdk._auth._token_cache._cached_token import (
     CachedToken,
@@ -44,8 +46,8 @@ def _fresh_bearer() -> CachedToken:
 def _setup_cache(cache_dir: Path) -> None:
     cache = FileTokenCache(cache_dir)
     cache.save(_ACCOUNT_KEY, _fresh_bearer())
-    store = ActiveAccountStore(cache_dir)
-    store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+    store = ActiveCredentialStore(cache_dir)
+    store.save(ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID))
 
 
 def _pending_token() -> Token:
@@ -323,8 +325,8 @@ def _setup_cache_with_two_factor(cache_dir: Path) -> None:
         two_factor=_cached_two_factor(),
     )
     cache.save(_ACCOUNT_KEY, bearer)
-    store = ActiveAccountStore(cache_dir)
-    store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+    store = ActiveCredentialStore(cache_dir)
+    store.save(ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID))
 
 
 def _stub_make_client_with_transactions(
@@ -444,8 +446,8 @@ def _setup_cache_with_pending_two_factor(cache_dir: Path) -> None:
         two_factor=_pending_cached_two_factor(),
     )
     cache.save(_ACCOUNT_KEY, bearer)
-    store = ActiveAccountStore(cache_dir)
-    store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+    store = ActiveCredentialStore(cache_dir)
+    store.save(ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID))
 
 
 def _setup_cache_with_pending_two_factor_expired_bearer(cache_dir: Path) -> None:
@@ -457,8 +459,8 @@ def _setup_cache_with_pending_two_factor_expired_bearer(cache_dir: Path) -> None
         two_factor=_pending_cached_two_factor(),
     )
     cache.save(_ACCOUNT_KEY, bearer)
-    store = ActiveAccountStore(cache_dir)
-    store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+    store = ActiveCredentialStore(cache_dir)
+    store.save(ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID))
 
 
 class TestTwoFactorStatusSelfHealing:

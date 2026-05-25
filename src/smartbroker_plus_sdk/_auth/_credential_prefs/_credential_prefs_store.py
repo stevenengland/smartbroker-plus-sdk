@@ -1,4 +1,4 @@
-"""AccountPreferencesStore — disk-backed store for per-account preferences."""
+"""CredentialPreferencesStore — disk-backed store for per-credential preferences."""
 
 import json
 import logging
@@ -8,8 +8,8 @@ import tempfile
 from pathlib import Path
 from typing import Optional
 
-from smartbroker_plus_sdk._auth._account_prefs._account_preferences import (
-    AccountPreferences,
+from smartbroker_plus_sdk._auth._credential_prefs._credential_preferences import (
+    CredentialPreferences,
 )
 
 logger = logging.getLogger(__name__)
@@ -19,11 +19,13 @@ _DIR_MODE = 0o700
 _FILE_MODE = stat.S_IRUSR | stat.S_IWUSR  # 0o600
 
 
-class AccountPreferencesStore:
-    """Persists per-account environment preferences as JSON on disk.
+class CredentialPreferencesStore:
+    """Persists per-credential environment preferences as JSON on disk.
 
-    The store uses a single flat JSON file keyed by ``cache_key_for(account)``
-    (``base_url|client_id``).
+    The store uses a single flat JSON file keyed by ``key_for(credential)``
+    (``base_url|client_id``). The on-disk filename remains
+    ``account_prefs.json`` for backward compatibility with pre-rename
+    installations.
 
     Args:
         cache_dir: Directory that will contain ``account_prefs.json``.
@@ -33,8 +35,8 @@ class AccountPreferencesStore:
         self._cache_dir = cache_dir
         self._path = cache_dir / _FILENAME
 
-    def load(self, key: str) -> Optional[AccountPreferences]:
-        """Load preferences for the given account key.
+    def load(self, key: str) -> Optional[CredentialPreferences]:
+        """Load preferences for the given credential key.
 
         Args:
             key: Cache key (``base_url|client_id``).
@@ -50,13 +52,13 @@ class AccountPreferencesStore:
         if not isinstance(entry, dict):
             return None
         try:
-            return AccountPreferences.from_dict(entry)
+            return CredentialPreferences.from_dict(entry)
         except (TypeError, ValueError, KeyError):
             logger.warning("Malformed account_prefs entry for key %r", key)
             return None
 
-    def save(self, key: str, prefs: AccountPreferences) -> None:
-        """Persist preferences for the given account key.
+    def save(self, key: str, prefs: CredentialPreferences) -> None:
+        """Persist preferences for the given credential key.
 
         Writes atomically via a temp file.  Directory is created with mode
         ``0700``; file is written with mode ``0600``.
@@ -75,7 +77,7 @@ class AccountPreferencesStore:
         self._write_store(store)
 
     def delete(self, key: str) -> None:
-        """Remove preferences for the given account key, if present.
+        """Remove preferences for the given credential key, if present.
 
         Args:
             key: Cache key (``base_url|client_id``).
@@ -89,7 +91,7 @@ class AccountPreferencesStore:
     def _assert_singleton(
         self,
         key: str,
-        prefs: AccountPreferences,
+        prefs: CredentialPreferences,
         store: dict[str, object],
     ) -> None:
         if prefs.environment is None or key in store:
@@ -99,8 +101,8 @@ class AccountPreferencesStore:
                 continue
             if existing_raw.get("environment") == prefs.environment:
                 raise ValueError(
-                    f"A {prefs.environment!r} account already exists "
-                    f"(key {existing_key!r}). Only one account per "
+                    f"A {prefs.environment!r} credential already exists "
+                    f"(key {existing_key!r}). Only one credential per "
                     "environment is allowed."
                 )
 

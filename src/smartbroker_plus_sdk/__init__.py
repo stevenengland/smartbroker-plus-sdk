@@ -1,8 +1,10 @@
 from ._client import AsyncSmartbrokerClient as AsyncSmartbrokerClient
 from ._client import SmartbrokerClient as SmartbrokerClient
-from ._auth._active_account._active_account import ActiveAccount as ActiveAccount
-from ._auth._active_account._active_account_store import (
-    ActiveAccountStore as ActiveAccountStore,
+from ._auth._active_credential._active_credential import (
+    ActiveCredential as ActiveCredential,
+)
+from ._auth._active_credential._active_credential_store import (
+    ActiveCredentialStore as ActiveCredentialStore,
 )
 from ._auth._oauth import AsyncOAuthClient as AsyncOAuthClient
 from ._auth._oauth import generate_code_challenge as generate_code_challenge
@@ -138,8 +140,8 @@ __all__ = [
     "TwoFactorTokenSource",
     "AsyncTwoFactorTokenSource",
     "FileTokenCache",
-    "ActiveAccount",
-    "ActiveAccountStore",
+    "ActiveCredential",
+    "ActiveCredentialStore",
     "resolve_cache_dir",
     "OAuthClient",
     "AsyncOAuthClient",

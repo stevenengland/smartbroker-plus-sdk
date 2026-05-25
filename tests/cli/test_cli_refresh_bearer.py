@@ -12,7 +12,7 @@ from smartbroker_plus_sdk._auth._token_cache._cached_token import (
     CachedToken,
     CachedTwoFactorToken,
 )
-from smartbroker_plus_sdk._cli._account_resolver import ResolvedAccount, cache_key_for
+from smartbroker_plus_sdk._cli._credential import Credential, key_for
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._refresh_bearer import refresh_bearer
 from smartbroker_plus_sdk._client import SmartbrokerClient
@@ -24,8 +24,8 @@ def _ctx() -> CliContext:
     return CliContext()
 
 
-def _account() -> ResolvedAccount:
-    return ResolvedAccount(base_url="https://api.example.com", client_id="client-1")
+def _account() -> Credential:
+    return Credential(base_url="https://api.example.com", client_id="client-1")
 
 
 def _expired_cached(
@@ -82,7 +82,7 @@ class TestRefreshBearer:
 
         refreshed = refresh_bearer(_ctx(), account, cached, cache)
 
-        verify(cache).save(cache_key_for(account), refreshed)
+        verify(cache).save(key_for(account), refreshed)
 
     def test_raises_on_refresh_token_rejection(self) -> None:
         cached = _expired_cached()
@@ -111,9 +111,7 @@ class TestRefreshBearer:
         when(client).refresh_access_token().thenReturn(_token_response())
         seen: dict[str, object] = {}
 
-        def _capture(
-            refresh_ctx: CliContext, _acct: ResolvedAccount
-        ) -> SmartbrokerClient:
+        def _capture(refresh_ctx: CliContext, _acct: Credential) -> SmartbrokerClient:
             seen["client_secret"] = refresh_ctx.client_secret
             return cast(SmartbrokerClient, client)
 
@@ -133,9 +131,7 @@ class TestRefreshBearer:
         when(client).refresh_access_token().thenReturn(_token_response())
         seen: dict[str, object] = {}
 
-        def _capture(
-            refresh_ctx: CliContext, _acct: ResolvedAccount
-        ) -> SmartbrokerClient:
+        def _capture(refresh_ctx: CliContext, _acct: Credential) -> SmartbrokerClient:
             seen["client_secret"] = refresh_ctx.client_secret
             return cast(SmartbrokerClient, client)
 

@@ -8,9 +8,11 @@ import pytest
 
 import smartbroker_plus_sdk._cli._auth_cmd as auth_cmd_mod
 from mockito import mock, verify, when
-from smartbroker_plus_sdk._auth._active_account._active_account import ActiveAccount
-from smartbroker_plus_sdk._auth._active_account._active_account_store import (
-    ActiveAccountStore,
+from smartbroker_plus_sdk._auth._active_credential._active_credential import (
+    ActiveCredential,
+)
+from smartbroker_plus_sdk._auth._active_credential._active_credential_store import (
+    ActiveCredentialStore,
 )
 from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
 from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
@@ -40,8 +42,8 @@ def _fresh_token() -> CachedToken:
 def _setup_cache(cache_dir: Path) -> None:
     cache = FileTokenCache(cache_dir)
     cache.save(_ACCOUNT_KEY, _fresh_token())
-    store = ActiveAccountStore(cache_dir)
-    store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+    store = ActiveCredentialStore(cache_dir)
+    store.save(ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID))
 
 
 def _fake_token() -> TokenResponse:
@@ -393,7 +395,9 @@ class TestAuthLogin:
         tmp_path: Path,
     ) -> None:
         """Standard mode saves account_prefs.json with environment set."""
-        from smartbroker_plus_sdk._auth._account_prefs import AccountPreferencesStore
+        from smartbroker_plus_sdk._auth._credential_prefs import (
+            CredentialPreferencesStore,
+        )
 
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
@@ -416,7 +420,7 @@ class TestAuthLogin:
         )
 
         assert result.exit_code == 0
-        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store = CredentialPreferencesStore(tmp_path)
         # base_url comes from resolve(prod).api_base_url in standard mode
         loaded_keys = list(prefs_store._read_store().keys())
         assert len(loaded_keys) == 1
@@ -432,7 +436,9 @@ class TestAuthLogin:
         tmp_path: Path,
     ) -> None:
         """Custom mode (--auth-base-url given) skips env prompt; saves pref with auth_base_override."""
-        from smartbroker_plus_sdk._auth._account_prefs import AccountPreferencesStore
+        from smartbroker_plus_sdk._auth._credential_prefs import (
+            CredentialPreferencesStore,
+        )
 
         auth_base = "https://sso.example.com/realms/myapp"
         fake_client = mock(SmartbrokerClient)
@@ -460,7 +466,7 @@ class TestAuthLogin:
         )
 
         assert result.exit_code == 0
-        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store = CredentialPreferencesStore(tmp_path)
         key = f"{_BASE_URL}|{_CLIENT_ID}"
         pref = prefs_store.load(key)
         assert pref is not None
@@ -493,7 +499,9 @@ class TestAuthLogin:
         tmp_path: Path,
     ) -> None:
         """Login exits 1 and writes nothing when consent is declined."""
-        from smartbroker_plus_sdk._auth._account_prefs import AccountPreferencesStore
+        from smartbroker_plus_sdk._auth._credential_prefs import (
+            CredentialPreferencesStore,
+        )
 
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
@@ -509,8 +517,8 @@ class TestAuthLogin:
         assert result.exit_code != 0
         cache = FileTokenCache(tmp_path)
         assert cache.load(_ACCOUNT_KEY) is None
-        assert ActiveAccountStore(tmp_path).load() is None
-        assert AccountPreferencesStore(tmp_path).load(_ACCOUNT_KEY) is None
+        assert ActiveCredentialStore(tmp_path).load() is None
+        assert CredentialPreferencesStore(tmp_path).load(_ACCOUNT_KEY) is None
 
     def test_relogin_skips_consent_prompt(
         self,
@@ -610,11 +618,11 @@ class TestAuthList:
         tmp_path: Path,
     ) -> None:
         """Active account is prefixed with '* '; others with '  '."""
-        from smartbroker_plus_sdk._auth._active_account._active_account import (
-            ActiveAccount,
+        from smartbroker_plus_sdk._auth._active_credential._active_credential import (
+            ActiveCredential,
         )
-        from smartbroker_plus_sdk._auth._active_account._active_account_store import (
-            ActiveAccountStore,
+        from smartbroker_plus_sdk._auth._active_credential._active_credential_store import (
+            ActiveCredentialStore,
         )
 
         second_key = "http://other.example.com|other-client"
@@ -622,8 +630,8 @@ class TestAuthList:
         cache.save(_ACCOUNT_KEY, _fresh_token())
         cache.save(second_key, _fresh_token())
 
-        store = ActiveAccountStore(tmp_path)
-        store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+        store = ActiveCredentialStore(tmp_path)
+        store.save(ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID))
 
         result = runner.invoke(
             app,
@@ -662,18 +670,18 @@ class TestAuthList:
         tmp_path: Path,
     ) -> None:
         """auth list shows alias when set for custom account."""
-        from smartbroker_plus_sdk._auth._account_prefs import (
-            AccountPreferences,
-            AccountPreferencesStore,
+        from smartbroker_plus_sdk._auth._credential_prefs import (
+            CredentialPreferences,
+            CredentialPreferencesStore,
         )
 
         auth_base = "https://sso.example.com/realms/myapp"
         cache = FileTokenCache(tmp_path)
         cache.save(_ACCOUNT_KEY, _fresh_token())
-        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store = CredentialPreferencesStore(tmp_path)
         prefs_store.save(
             _ACCOUNT_KEY,
-            AccountPreferences(
+            CredentialPreferences(
                 schema_version=1,
                 environment=None,
                 auth_base_override=auth_base,
@@ -695,18 +703,18 @@ class TestAuthList:
         tmp_path: Path,
     ) -> None:
         """auth list shows hostname when no alias set for custom account."""
-        from smartbroker_plus_sdk._auth._account_prefs import (
-            AccountPreferences,
-            AccountPreferencesStore,
+        from smartbroker_plus_sdk._auth._credential_prefs import (
+            CredentialPreferences,
+            CredentialPreferencesStore,
         )
 
         auth_base = "https://sso.example.com/realms/myapp"
         cache = FileTokenCache(tmp_path)
         cache.save(_ACCOUNT_KEY, _fresh_token())
-        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store = CredentialPreferencesStore(tmp_path)
         prefs_store.save(
             _ACCOUNT_KEY,
-            AccountPreferences(
+            CredentialPreferences(
                 schema_version=1,
                 environment=None,
                 auth_base_override=auth_base,
@@ -725,17 +733,17 @@ class TestAuthList:
 
 class TestAuthLoginPicker:
     def _setup_one_account(self, tmp_path: Path, *, active: bool = True) -> None:
-        from smartbroker_plus_sdk._auth._account_prefs import (
-            AccountPreferences,
-            AccountPreferencesStore,
+        from smartbroker_plus_sdk._auth._credential_prefs import (
+            CredentialPreferences,
+            CredentialPreferencesStore,
         )
 
         cache = FileTokenCache(tmp_path)
         cache.save(_ACCOUNT_KEY, _fresh_token())
-        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store = CredentialPreferencesStore(tmp_path)
         prefs_store.save(
             _ACCOUNT_KEY,
-            AccountPreferences(
+            CredentialPreferences(
                 schema_version=1,
                 environment=None,
                 auth_base_override="https://auth.example.com/realms/myapp",
@@ -743,13 +751,13 @@ class TestAuthLoginPicker:
             ),
         )
         if active:
-            store = ActiveAccountStore(tmp_path)
-            store.save(ActiveAccount(base_url=_BASE_URL, client_id=_CLIENT_ID))
+            store = ActiveCredentialStore(tmp_path)
+            store.save(ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID))
 
     def _setup_sand_account(self, tmp_path: Path) -> str:
-        from smartbroker_plus_sdk._auth._account_prefs import (
-            AccountPreferences,
-            AccountPreferencesStore,
+        from smartbroker_plus_sdk._auth._credential_prefs import (
+            CredentialPreferences,
+            CredentialPreferencesStore,
         )
         from smartbroker_plus_sdk._auth._environments import Environment, resolve
 
@@ -758,15 +766,15 @@ class TestAuthLoginPicker:
         key = f"{sand_base}|{sand_client}"
         cache = FileTokenCache(tmp_path)
         cache.save(key, _fresh_token())
-        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store = CredentialPreferencesStore(tmp_path)
         prefs_store.save(
             key,
-            AccountPreferences(
+            CredentialPreferences(
                 schema_version=1, environment="sand", auth_base_override=None
             ),
         )
-        store = ActiveAccountStore(tmp_path)
-        store.save(ActiveAccount(base_url=sand_base, client_id=sand_client))
+        store = ActiveCredentialStore(tmp_path)
+        store.save(ActiveCredential(base_url=sand_base, client_id=sand_client))
         return key
 
     def test_picker_shown_with_heading_and_add_new_when_accounts_cached(
@@ -857,7 +865,7 @@ class TestAuthLoginPicker:
         )
 
         assert result.exit_code == 0
-        active = ActiveAccountStore(tmp_path).load()
+        active = ActiveCredentialStore(tmp_path).load()
         assert active is not None
         assert active.client_id == _CLIENT_ID
 
@@ -867,9 +875,9 @@ class TestAuthLoginPicker:
         tmp_path: Path,
     ) -> None:
         """US8: expired token + successful refresh → silent activation, no PKCE."""
-        from smartbroker_plus_sdk._auth._account_prefs import (
-            AccountPreferences,
-            AccountPreferencesStore,
+        from smartbroker_plus_sdk._auth._credential_prefs import (
+            CredentialPreferences,
+            CredentialPreferencesStore,
         )
 
         expired_token = CachedToken(
@@ -880,10 +888,10 @@ class TestAuthLoginPicker:
         )
         cache = FileTokenCache(tmp_path)
         cache.save(_ACCOUNT_KEY, expired_token)
-        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store = CredentialPreferencesStore(tmp_path)
         prefs_store.save(
             _ACCOUNT_KEY,
-            AccountPreferences(
+            CredentialPreferences(
                 schema_version=1,
                 environment=None,
                 auth_base_override="https://auth.example.com/realms/myapp",
@@ -903,7 +911,7 @@ class TestAuthLoginPicker:
         )
 
         assert result.exit_code == 0
-        active = ActiveAccountStore(tmp_path).load()
+        active = ActiveCredentialStore(tmp_path).load()
         assert active is not None
         assert active.client_id == _CLIENT_ID
         verify(auth_cmd_mod, times=0).wait_for_authorization_code(...)
@@ -914,9 +922,9 @@ class TestAuthLoginPicker:
         tmp_path: Path,
     ) -> None:
         """Selecting existing account triggers PKCE when token refresh fails."""
-        from smartbroker_plus_sdk._auth._account_prefs import (
-            AccountPreferences,
-            AccountPreferencesStore,
+        from smartbroker_plus_sdk._auth._credential_prefs import (
+            CredentialPreferences,
+            CredentialPreferencesStore,
         )
 
         expired_token = CachedToken(
@@ -927,10 +935,10 @@ class TestAuthLoginPicker:
         )
         cache = FileTokenCache(tmp_path)
         cache.save(_ACCOUNT_KEY, expired_token)
-        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store = CredentialPreferencesStore(tmp_path)
         prefs_store.save(
             _ACCOUNT_KEY,
-            AccountPreferences(
+            CredentialPreferences(
                 schema_version=1,
                 environment=None,
                 auth_base_override="https://auth.example.com/realms/myapp",
@@ -969,7 +977,7 @@ class TestAuthLoginPicker:
 
         assert result.exit_code == 0
         assert "sand already configured" in result.output
-        active = ActiveAccountStore(tmp_path).load()
+        active = ActiveCredentialStore(tmp_path).load()
         assert active is not None
         assert active.client_id == "sand-client"
 
@@ -1066,7 +1074,9 @@ class TestAuthLoginPicker:
         tmp_path: Path,
     ) -> None:
         """Add new + custom account creation prompts alias; stores it in prefs."""
-        from smartbroker_plus_sdk._auth._account_prefs import AccountPreferencesStore
+        from smartbroker_plus_sdk._auth._credential_prefs import (
+            CredentialPreferencesStore,
+        )
 
         auth_base = "https://sso.example.com/realms/myapp"
         fake_client = mock(SmartbrokerClient)
@@ -1095,19 +1105,19 @@ class TestAuthLoginPicker:
 
         assert result.exit_code == 0
         assert "Label" in result.output
-        prefs_store = AccountPreferencesStore(tmp_path)
+        prefs_store = CredentialPreferencesStore(tmp_path)
         pref = prefs_store.load(_ACCOUNT_KEY)
         assert pref is not None
         assert pref.alias == "My Label"
 
-    def test_account_entry_not_exported_from_public_surface(self) -> None:
-        """AccountEntry not in smartbroker_plus_sdk public namespace."""
+    def test_credential_entry_not_exported_from_public_surface(self) -> None:
+        """CredentialEntry not in smartbroker_plus_sdk public namespace."""
         import smartbroker_plus_sdk
 
-        assert not hasattr(smartbroker_plus_sdk, "AccountEntry")
+        assert not hasattr(smartbroker_plus_sdk, "CredentialEntry")
 
 
-_AUTH_USE_ZERO_MSG = "No accounts to switch to. Run 'sbplus auth login' first."
+_AUTH_USE_ZERO_MSG = "No credentials to switch to. Run 'sbplus auth login' first."
 
 
 class TestCliAuthUseEmptyCache:
@@ -1136,5 +1146,5 @@ class TestCliAuthUseAccountsNoActivePointer:
             app, ["--cache-dir", str(tmp_path), "auth", "use", _ACCOUNT_KEY]
         )
         assert result.exit_code == 0
-        store = ActiveAccountStore(tmp_path)
+        store = ActiveCredentialStore(tmp_path)
         assert store.load() is not None
