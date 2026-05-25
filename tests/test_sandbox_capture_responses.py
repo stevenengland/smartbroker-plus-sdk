@@ -20,6 +20,7 @@ from mockito import mock, unstub, verify, when
 
 from smartbroker_plus_sdk import SmartbrokerClient
 from tests.sandbox import capture_responses
+from tests.sandbox._url_redactor import load_url_templates
 from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import (
@@ -183,6 +184,53 @@ def test_write_redacted_corpus_lays_out_and_redacts(tmp_path: Path) -> None:
     assert not (
         corpus_root / "market" / "buy" / "GET_b2b_api_v1_portfolios_8904485001.json"
     ).exists()
+
+
+def test_write_redacted_corpus_chains_url_redaction_after_field_redaction(
+    tmp_path: Path,
+) -> None:
+    # given — a payload carrying both a body-field leak and a URL-string leak
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    real_id = "<PORTFOLIO_ID>"
+    leaky_instance = f"/b2b/api/v1/portfolios/{real_id}/orders/calculate/basic"
+    (
+        raw_dir / "POST_b2b_api_v1_portfolios_<PORTFOLIO_ID>_orders_calculate_basic.json"
+    ).write_text(
+        json.dumps({"depotNumber": real_id, "instance": leaky_instance}),
+    )
+    spec_file = tmp_path / "spec.yaml"
+    spec_file.write_text(
+        "openapi: 3.0.0\n"
+        "paths:\n"
+        "  /v1/portfolios/{portfolioId}/orders/calculate/basic:\n"
+        "    post:\n"
+        "      summary: calculate basic order\n",
+    )
+    templates = load_url_templates([spec_file])
+    corpus_root = tmp_path / "corpus"
+    config = {"depotNumber": "<PORTFOLIO_ID>"}
+
+    # when
+    written = capture_responses.write_redacted_corpus(
+        raw_dir,
+        "market",
+        "buy",
+        corpus_root,
+        config,
+        templates,
+    )
+
+    # then — both leaks replaced, surrounding URL path intact
+    target = corpus_root / "market" / "buy" / "POST_calculate.json"
+    assert written == [target]
+    payload = json.loads(target.read_text())
+    redacted_instance = "/b2b/api/v1/portfolios/<PORTFOLIO_ID>/orders/calculate/basic"
+    assert payload == {
+        "depotNumber": "<PORTFOLIO_ID>",
+        "instance": redacted_instance,
+    }
+    assert real_id not in target.read_text()
 
 
 class TestCaptureSession:

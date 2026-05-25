@@ -5,3 +5,10 @@ portfolioId = "<PORTFOLIO_ID>"
 depotNumber = "<PORTFOLIO_ID>"
 profileId = "<PROFILE_ID>"
 orderId = "<ORDER_ID>"
+
+[url_redaction]
+spec_files = [
+  "docs/api_official/swagger/b2b-api-docs.yaml",
+  "docs/api_official/swagger/token-service-api.yaml",
+  "docs/api_official/swagger/transaction-service-api.yaml",
+]

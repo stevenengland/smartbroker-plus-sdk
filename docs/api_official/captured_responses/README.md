@@ -37,11 +37,20 @@ The corpus is **committed-redacted** — never committed raw, never only
 gitignored. A raw corpus would leak sandbox account and portfolio
 identifiers; a gitignored corpus cannot be a shared pillar.
 
-Redaction is config-driven from `tests/sandbox/_redaction.toml`, read
-via the stdlib `tomllib`. The `[placeholders]` table maps an identifier
-field name to its stable placeholder; every occurrence of that key
-anywhere in the response — at any nesting depth, in objects or inside
-lists — has its value replaced. Currently scrubbed:
+Redaction runs as **two chained passes**, both config-driven from
+`tests/sandbox/_redaction.toml`. Field redaction runs first and scrubs
+identifier values by JSON field name; URL redaction runs second and
+scrubs identifier substrings inside URL-shaped strings (notably the
+RFC 9457 `instance`). The capture script composes them as
+`redact_urls(redact(payload, config), templates)` — field first, URL
+second — so a later pass never undoes the earlier one.
+
+### Pass 1 — field redaction
+
+The `[placeholders]` table maps an identifier field name to its stable
+placeholder; every occurrence of that key anywhere in the response — at
+any nesting depth, in objects or inside lists — has its value replaced.
+Currently scrubbed:
 
 | Field | Placeholder |
 |---|---|
@@ -57,16 +66,26 @@ under a second field name (`depotNumber` ≡ `portfolioId`,
 `accountNumberForPayment` ≡ `accountNumber`) so the redacted view stays
 internally consistent.
 
-Redaction replaces *values only*. Field presence, JSON types, and
-nesting structure are preserved untouched, so the redacted corpus stays
-a faithful shape-level record of what the API returned. To scrub an
+Replaces *values only*. Field presence, JSON types, and nesting
+structure are preserved untouched, so the redacted corpus stays a
+faithful shape-level record of what the API returned. To scrub an
 additional field, add a row to `_redaction.toml` — no code change.
 
-The redactor scrubs by JSON field name, not by value. RFC 9457 error
-bodies embed the original request path in the `instance` string — that
-substring is **not** caught by field-name redaction. When recapturing an
-error response, audit `instance` values by hand and rewrite any
-`/portfolios/{id}/` segment to `/portfolios/<PORTFOLIO_ID>/`.
+### Pass 2 — URL redaction
+
+The `[url_redaction]` table lists the vendor OpenAPI spec files
+(repo-relative paths under `docs/api_official/swagger/`). Every
+`paths:` entry is compiled to a suffix-anchored regex with named
+capture groups per `{paramName}` segment; every string scalar in the
+response is rewritten so each captured segment becomes an uppercase
+snake-case placeholder (`{portfolioId}` → `<PORTFOLIO_ID>`).
+
+This catches the substring leak that field-name redaction cannot reach:
+the RFC 9457 `instance` URL, where the request path is embedded inside
+a string scalar rather than carried as a structured field. A new
+endpoint redacts correctly the moment it appears in the swagger YAML —
+no toml edit required. A missing or unparseable spec file fails loudly
+at load time, naming the offending file.
 
 ## Regenerating
 

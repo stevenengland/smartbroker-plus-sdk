@@ -28,6 +28,7 @@ import os
 import sys
 import tempfile
 import time
+import tomllib
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -46,6 +47,11 @@ from smartbroker_plus_sdk.trading import RealtimeOrderRequest
 from tests.sandbox._guards import BelowSpot, SpotResolutionError, resolve_spot
 from tests.sandbox._response_recorder import record_response
 from tests.sandbox._response_redactor import load_redaction_config, redact
+from tests.sandbox._url_redactor import (
+    CompiledTemplate,
+    load_url_templates,
+    redact_urls,
+)
 from tests.sandbox._sandbox_client import (
     build_mutating_client,
     install_two_factor_source,
@@ -263,13 +269,14 @@ def write_redacted_corpus(
     direction: str,
     corpus_root: Path,
     config: Mapping[str, str],
+    url_templates: Sequence[CompiledTemplate] = (),
 ) -> list[Path]:
     """Write redacted order-flow responses from ``raw_dir`` into the corpus.
 
     Each ``*.json`` file in ``raw_dir`` is classified; order-flow files
-    are parsed, redacted, and written to
-    ``corpus_root / model / direction / <stem>.json``. Non-order-flow
-    files are skipped.
+    are parsed, run through field redaction then URL redaction, and
+    written to ``corpus_root / model / direction / <stem>.json``.
+    Non-order-flow files are skipped.
 
     Args:
         raw_dir: Directory of recorder-produced raw response files.
@@ -277,6 +284,11 @@ def write_redacted_corpus(
         direction: Order-direction sub-path (``"buy"`` or ``"sell"``).
         corpus_root: Root of the captured-responses corpus tree.
         config: Field-to-placeholder redaction mapping.
+        url_templates: Compiled URL templates from
+            :func:`tests.sandbox._url_redactor.load_url_templates`.
+            Empty by default — when omitted, only field redaction runs
+            (kept for the existing classifier-and-layout unit test;
+            production calls supply the loaded templates).
 
     Returns:
         The list of corpus file paths written, in directory-listing order.
@@ -288,7 +300,7 @@ def write_redacted_corpus(
         if stem is None:
             continue
         payload = json.loads(raw_file.read_text())
-        redacted = redact(payload, config)
+        redacted = redact_urls(redact(payload, config), url_templates)
         model_dir.mkdir(parents=True, exist_ok=True)
         dest = model_dir / f"{stem}.json"
         rendered = json.dumps(redacted, indent=2, sort_keys=True)
@@ -323,7 +335,10 @@ def _capture_all(env: dict[str, str]) -> int:
         / "api_official"
         / "captured_responses"
     )
-    config = load_redaction_config(Path(__file__).parent / "_redaction.toml")
+    config_path = Path(__file__).parent / "_redaction.toml"
+    config = load_redaction_config(config_path)
+    repo_root = Path(__file__).parent.parent.parent
+    url_templates = load_url_templates(_load_url_spec_files(config_path, repo_root))
 
     client, httpx_client = build_mutating_client(
         env=env,
@@ -353,7 +368,12 @@ def _capture_all(env: dict[str, str]) -> int:
     finally:
         _teardown_capture_run(session, registry, client, httpx_client)
 
-    written, captured = _write_redacted_corpora(raw_dirs, corpus_root, config)
+    written, captured = _write_redacted_corpora(
+        raw_dirs,
+        corpus_root,
+        config,
+        url_templates,
+    )
 
     if not written:
         print("Error: capture produced no corpus files.", file=sys.stderr)
@@ -375,17 +395,31 @@ def _write_redacted_corpora(
     raw_dirs: Mapping[tuple[str, str], str],
     corpus_root: Path,
     config: Mapping[str, str],
+    url_templates: Sequence[CompiledTemplate],
 ) -> _CorporaSummary:
     """Fan out per-``(model, direction)`` raw dirs through the corpus writer."""
     written: list[Path] = []
     captured: dict[str, list[str]] = {}
     for (model, direction), raw_dir in raw_dirs.items():
         paths = write_redacted_corpus(
-            Path(raw_dir), model, direction, corpus_root, config
+            Path(raw_dir),
+            model,
+            direction,
+            corpus_root,
+            config,
+            url_templates,
         )
         written.extend(paths)
         captured[f"{model}/{direction}"] = [path.stem for path in paths]
     return written, captured
+
+
+def _load_url_spec_files(config_path: Path, repo_root: Path) -> list[Path]:
+    """Read repo-relative ``[url_redaction].spec_files`` and resolve to absolute paths."""
+    with open(config_path, "rb") as fh:
+        data = tomllib.load(fh)
+    spec_files = data.get("url_redaction", {}).get("spec_files", [])
+    return [repo_root / entry for entry in spec_files]
 
 
 def _make_spot_resolver(
