@@ -43,7 +43,7 @@ class TestLoadUrlTemplates:
     ) -> None:
         missing = tmp_path / "nope.yaml"
 
-        with pytest.raises(Exception) as excinfo:
+        with pytest.raises(FileNotFoundError) as excinfo:
             load_url_templates([missing])
 
         assert str(missing) in str(excinfo.value)
@@ -53,7 +53,7 @@ class TestLoadUrlTemplates:
     ) -> None:
         bad = _write_spec(tmp_path, "bad.yaml", "paths:\n  /x: [: not yaml")
 
-        with pytest.raises(Exception) as excinfo:
+        with pytest.raises(ValueError) as excinfo:
             load_url_templates([bad])
 
         assert str(bad) in str(excinfo.value)

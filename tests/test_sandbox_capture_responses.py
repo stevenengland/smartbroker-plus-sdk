@@ -173,7 +173,7 @@ def test_write_redacted_corpus_lays_out_and_redacts(tmp_path: Path) -> None:
     config = {"portfolioId": "<PORTFOLIO_ID>"}
     # when
     written = capture_responses.write_redacted_corpus(
-        raw_dir, "market", "buy", corpus_root, config
+        raw_dir, "market", "buy", corpus_root, config, []
     )
     # then
     target = corpus_root / "market" / "buy" / "POST_calculate.json"
@@ -231,6 +231,58 @@ def test_write_redacted_corpus_chains_url_redaction_after_field_redaction(
         "instance": redacted_instance,
     }
     assert real_id not in target.read_text()
+
+
+class TestLoadUrlSpecFiles:
+    def _write_config(self, tmp_path: Path, body: str) -> Path:
+        config_path = tmp_path / "_redaction.toml"
+        config_path.write_text(body)
+        return config_path
+
+    def test_resolves_repo_relative_entries_against_repo_root(
+        self, tmp_path: Path
+    ) -> None:
+        config_path = self._write_config(
+            tmp_path,
+            '[url_redaction]\nspec_files = ["docs/api/foo.yaml", "docs/api/bar.yaml"]\n',
+        )
+        repo_root = tmp_path / "repo"
+
+        resolved = capture_responses._load_url_spec_files(config_path, repo_root)
+
+        assert resolved == [
+            repo_root / "docs/api/foo.yaml",
+            repo_root / "docs/api/bar.yaml",
+        ]
+
+    def test_raises_when_url_redaction_table_missing(self, tmp_path: Path) -> None:
+        config_path = self._write_config(tmp_path, '[placeholders]\nfoo = "bar"\n')
+
+        with pytest.raises(ValueError) as excinfo:
+            capture_responses._load_url_spec_files(config_path, tmp_path)
+
+        assert "url_redaction" in str(excinfo.value)
+        assert str(config_path) in str(excinfo.value)
+
+    def test_raises_when_spec_files_key_missing(self, tmp_path: Path) -> None:
+        config_path = self._write_config(tmp_path, "[url_redaction]\n")
+
+        with pytest.raises(ValueError) as excinfo:
+            capture_responses._load_url_spec_files(config_path, tmp_path)
+
+        assert "spec_files" in str(excinfo.value)
+        assert str(config_path) in str(excinfo.value)
+
+    def test_raises_when_spec_files_not_a_list(self, tmp_path: Path) -> None:
+        config_path = self._write_config(
+            tmp_path,
+            '[url_redaction]\nspec_files = "docs/api/foo.yaml"\n',
+        )
+
+        with pytest.raises(ValueError) as excinfo:
+            capture_responses._load_url_spec_files(config_path, tmp_path)
+
+        assert "spec_files" in str(excinfo.value)
 
 
 class TestCaptureSession:

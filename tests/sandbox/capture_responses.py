@@ -269,7 +269,7 @@ def write_redacted_corpus(
     direction: str,
     corpus_root: Path,
     config: Mapping[str, str],
-    url_templates: Sequence[CompiledTemplate] = (),
+    url_templates: Sequence[CompiledTemplate],
 ) -> list[Path]:
     """Write redacted order-flow responses from ``raw_dir`` into the corpus.
 
@@ -285,10 +285,8 @@ def write_redacted_corpus(
         corpus_root: Root of the captured-responses corpus tree.
         config: Field-to-placeholder redaction mapping.
         url_templates: Compiled URL templates from
-            :func:`tests.sandbox._url_redactor.load_url_templates`.
-            Empty by default — when omitted, only field redaction runs
-            (kept for the existing classifier-and-layout unit test;
-            production calls supply the loaded templates).
+            :func:`tests.sandbox._url_redactor.load_url_templates`. Pass
+            an explicit empty sequence to skip URL redaction.
 
     Returns:
         The list of corpus file paths written, in directory-listing order.
@@ -415,10 +413,24 @@ def _write_redacted_corpora(
 
 
 def _load_url_spec_files(config_path: Path, repo_root: Path) -> list[Path]:
-    """Read repo-relative ``[url_redaction].spec_files`` and resolve to absolute paths."""
+    """Read repo-relative ``[url_redaction].spec_files`` and resolve to absolute paths.
+
+    Raises:
+        ValueError: When the ``[url_redaction]`` table or its
+            ``spec_files`` list is missing or malformed. URL redaction is
+            load-bearing for the corpus contract, so silent degradation
+            via a missing table is rejected at config load.
+    """
     with open(config_path, "rb") as fh:
         data = tomllib.load(fh)
-    spec_files = data.get("url_redaction", {}).get("spec_files", [])
+    table = data.get("url_redaction")
+    if not isinstance(table, dict):
+        raise ValueError(f"{config_path}: missing required [url_redaction] table")
+    spec_files = table.get("spec_files")
+    if not isinstance(spec_files, list):
+        raise ValueError(
+            f"{config_path}: [url_redaction].spec_files must be a list of paths"
+        )
     return [repo_root / entry for entry in spec_files]
 
 
