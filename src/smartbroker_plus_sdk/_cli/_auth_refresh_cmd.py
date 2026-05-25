@@ -46,7 +46,12 @@ def refresh(
     account: str | None = typer.Option(
         None,
         "--account",
-        help="Account key (base_url|client_id) to refresh. Defaults to the active account.",
+        help=(
+            "Account key (base_url|client_id) to refresh. Defaults to the "
+            "active account. Note: this is the local credential-cache key, "
+            "not a trading account number — SMARTBROKER_ACCOUNT is ignored "
+            "here."
+        ),
     ),
 ) -> None:
     """Refresh the bearer token of the active or a specified account."""

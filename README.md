@@ -191,16 +191,19 @@ the leading dashes, uppercase, replace `-` with `_`, and prefix with
 variable. When neither is provided and the option is required, the CLI
 emits the standard missing-parameter error.
 
-**Env-sourced confirmation prompts.** When a value used in an order
-confirmation prompt was sourced from an environment variable, the prompt
-annotates it with the variable name so the source is unambiguous:
+**Env-sourced confirmation prompts.** When the portfolio used in an
+order confirmation prompt was sourced from `SMARTBROKER_PORTFOLIO`, the
+prompt annotates it with the variable name so the source is unambiguous:
 
 ```text
 Portfolio: <portfolioId>  [env: SMARTBROKER_PORTFOLIO]
-Account:   <accountNumber>  [env: SMARTBROKER_ACCOUNT]
+Account:   <accountNumber>
 ```
 
-Values supplied via the flag are rendered without annotation.
+Values supplied via `--portfolio` are rendered without annotation. The
+account line is sourced from the calculate-response payload, never from
+`SMARTBROKER_ACCOUNT`, and therefore carries no `[env: ...]` annotation
+in the place/modify flow.
 ### Exit Codes
 
 | Code | Meaning |
