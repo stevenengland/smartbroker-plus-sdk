@@ -1,13 +1,21 @@
 """Unit tests for `_cli/_credential.py` — dataclasses, enum, helpers."""
 
+from dataclasses import dataclass
+
 import pytest
 
 import smartbroker_plus_sdk._cli._credential as credential_mod
+from smartbroker_plus_sdk._auth._credential_prefs import (
+    CredentialPreferences,
+)
 from smartbroker_plus_sdk._cli._credential import (
     RESERVED_BASE_URLS,
     Credential,
     CredentialEntry,
+    ReservedAliasUncachedError,
     ReservedCredential,
+    UnknownAliasError,
+    resolve_alias,
 )
 
 
@@ -212,3 +220,157 @@ class TestIsAliasUsed:
 
     def test_case_sensitive(self) -> None:
         assert credential_mod.is_alias_used("Dev", ["dev"]) is False
+
+
+@dataclass
+class _FakePrefs:
+    """Test double exposing only the ``load_all`` surface ``resolve_alias`` uses."""
+
+    rows: dict[str, CredentialPreferences]
+
+    def load_all(self) -> dict[str, CredentialPreferences]:
+        return self.rows
+
+
+@dataclass
+class _FakeStores:
+    """Minimal stores carrier with the ``prefs`` attribute the resolver reads."""
+
+    prefs: _FakePrefs
+
+
+def _prefs_row(
+    *,
+    environment: str | None = None,
+    auth_base_override: str | None = None,
+    alias: str | None = None,
+) -> CredentialPreferences:
+    return CredentialPreferences(
+        schema_version=1,
+        environment=environment,
+        auth_base_override=auth_base_override,
+        alias=alias,
+    )
+
+
+_SAND_URL = "https://api.sand.paas.winning.wocio.de"
+_PROD_URL = "https://api.prod.paas.winning.wocio.de"
+
+
+class TestResolveAliasReserved:
+    """Reserved aliases resolve via canonical base-URL lookup in prefs."""
+
+    def test_prod_alias_returns_entry_for_canonical_prod_row(self) -> None:
+        key = f"{_PROD_URL}|cid-prod"
+        stores = _FakeStores(
+            prefs=_FakePrefs(rows={key: _prefs_row(environment="prod", alias="prod")})
+        )
+
+        entry = resolve_alias("prod", stores)
+
+        assert entry.cache_key == key
+        assert entry.base_url == _PROD_URL
+        assert entry.client_id == "cid-prod"
+        assert entry.alias == "prod"
+
+    def test_sand_alias_returns_entry_for_canonical_sand_row(self) -> None:
+        key = f"{_SAND_URL}|cid-sand"
+        stores = _FakeStores(
+            prefs=_FakePrefs(rows={key: _prefs_row(environment="sand", alias="sand")})
+        )
+
+        entry = resolve_alias("sand", stores)
+
+        assert entry.base_url == _SAND_URL
+        assert entry.alias == "sand"
+
+    def test_reserved_alias_ignores_non_canonical_rows(self) -> None:
+        """Reserved alias must match by canonical base URL, not by stored alias."""
+        custom_key = "https://api.example.com|cid"
+        stores = _FakeStores(
+            prefs=_FakePrefs(
+                rows={
+                    custom_key: _prefs_row(
+                        auth_base_override="https://auth.example.com",
+                        alias="prod",
+                    ),
+                }
+            )
+        )
+
+        with pytest.raises(ReservedAliasUncachedError) as exc_info:
+            resolve_alias("prod", stores)
+        assert _PROD_URL in str(exc_info.value)
+
+    def test_reserved_uncached_error_embeds_canonical_url(self) -> None:
+        stores = _FakeStores(prefs=_FakePrefs(rows={}))
+
+        with pytest.raises(ReservedAliasUncachedError) as exc_info:
+            resolve_alias("sand", stores)
+
+        message = str(exc_info.value)
+        assert "sand" in message
+        assert _SAND_URL in message
+
+
+class TestResolveAliasCustom:
+    """Non-reserved aliases scan prefs rows by ``alias``."""
+
+    def test_returns_entry_for_matching_custom_alias(self) -> None:
+        key = "https://api.example.com|my-cid"
+        stores = _FakeStores(
+            prefs=_FakePrefs(
+                rows={
+                    key: _prefs_row(
+                        auth_base_override="https://auth.example.com",
+                        alias="my-fork",
+                    ),
+                }
+            )
+        )
+
+        entry = resolve_alias("my-fork", stores)
+
+        assert entry.cache_key == key
+        assert entry.base_url == "https://api.example.com"
+        assert entry.client_id == "my-cid"
+        assert entry.alias == "my-fork"
+        assert entry.auth_base_override == "https://auth.example.com"
+
+    def test_unknown_alias_raises(self) -> None:
+        stores = _FakeStores(
+            prefs=_FakePrefs(
+                rows={
+                    "https://api.example.com|cid": _prefs_row(
+                        auth_base_override="https://auth.example.com",
+                        alias="other",
+                    ),
+                }
+            )
+        )
+
+        with pytest.raises(UnknownAliasError) as exc_info:
+            resolve_alias("no-such", stores)
+        assert "no-such" in str(exc_info.value)
+
+    def test_unknown_alias_against_empty_prefs(self) -> None:
+        stores = _FakeStores(prefs=_FakePrefs(rows={}))
+
+        with pytest.raises(UnknownAliasError):
+            resolve_alias("anything", stores)
+
+    def test_skips_rows_with_none_alias(self) -> None:
+        """Lazy migration populates aliases; a None-alias row is treated as unmatched."""
+        stores = _FakeStores(
+            prefs=_FakePrefs(
+                rows={
+                    "https://api.example.com|cid": _prefs_row(
+                        auth_base_override="https://auth.example.com",
+                        alias=None,
+                    ),
+                }
+            )
+        )
+
+        with pytest.raises(UnknownAliasError):
+            resolve_alias("anything", stores)

@@ -1134,17 +1134,31 @@ class TestCliAuthUseEmptyCache:
 
 
 class TestCliAuthUseAccountsNoActivePointer:
-    """sbplus auth use <key> succeeds when the cache has accounts but no
+    """sbplus auth use <alias> succeeds when the cache has credentials but no
     active pointer — the gate must not block this valid state."""
 
-    def test_selects_account_without_active_pointer(
+    def test_selects_credential_without_active_pointer(
         self, runner: Any, tmp_path: Path
     ) -> None:
+        from smartbroker_plus_sdk._auth._credential_prefs import (
+            CredentialPreferences,
+            CredentialPreferencesStore,
+        )
+
         cache = FileTokenCache(tmp_path)
         cache.save(_ACCOUNT_KEY, _fresh_token())
+        CredentialPreferencesStore(tmp_path).save(
+            _ACCOUNT_KEY,
+            CredentialPreferences(
+                schema_version=1,
+                environment=None,
+                auth_base_override="https://auth.example.com",
+                alias="my-cred",
+            ),
+        )
 
         result = runner.invoke(
-            app, ["--cache-dir", str(tmp_path), "auth", "use", _ACCOUNT_KEY]
+            app, ["--cache-dir", str(tmp_path), "auth", "use", "my-cred"]
         )
         assert result.exit_code == 0
         store = ActiveCredentialStore(tmp_path)

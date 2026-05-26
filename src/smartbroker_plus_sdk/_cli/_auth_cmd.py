@@ -31,9 +31,12 @@ from smartbroker_plus_sdk._cli import _credential as credential_mod
 from smartbroker_plus_sdk._cli._credential import (
     Credential,
     CredentialEntry,
+    ReservedAliasUncachedError,
+    UnknownAliasError,
     display_label,
     display_long,
     key_for,
+    resolve_alias,
 )
 from smartbroker_plus_sdk._cli._credential_gate import require_any_credential
 from smartbroker_plus_sdk._cli._credential_resolver import (
@@ -628,28 +631,32 @@ def status(  # noqa: WPS213, WPS231
 @cli_error_handler
 def use_credential(
     ctx: typer.Context,
-    selector: str = typer.Argument(  # noqa: WPS404
-        help="Credential key (base_url|client_id) to switch to."
+    alias: str = typer.Argument(  # noqa: WPS404
+        help="Credential alias (as shown by 'sbplus auth list') to switch to."
     ),
 ) -> None:
-    """Switch the active credential pointer."""
+    """Switch the active credential pointer to the named alias."""
     cli_ctx: CliContext = ctx.obj
+    if "|" in alias:
+        print_error(
+            f"'{alias}' looks like a raw cache key; "
+            "auth use accepts a credential alias — see 'sbplus auth list'"
+        )
+        raise typer.Exit(1)
+
     require_any_credential(cli_ctx)
     stores = _make_stores(cli_ctx)
-    cache = stores.cache
-    store = stores.active
 
-    if selector not in cache.keys():
-        print_error(f"Credential '{selector}' not found in cache")
+    try:
+        entry = resolve_alias(alias, stores)
+    except (UnknownAliasError, ReservedAliasUncachedError) as exc:
+        print_error(str(exc))
         raise typer.Exit(1)
 
-    parts = selector.split("|", 1)
-    if len(parts) != 2:
-        print_error(f"Invalid credential key format: '{selector}'")
-        raise typer.Exit(1)
-
-    store.save(ActiveCredential(base_url=parts[0], client_id=parts[1]))
-    print_success(f"Switched to {parts[1]} @ {parts[0]}")
+    stores.active.save(
+        ActiveCredential(base_url=entry.base_url, client_id=entry.client_id)
+    )
+    print_success(f"Activated {display_long(entry)}")
 
 
 @auth_app.command(name="list")
