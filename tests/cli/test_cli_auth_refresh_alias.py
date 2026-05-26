@@ -251,3 +251,35 @@ class TestAuthRefreshAccountFlagRemoved:
         result = runner.invoke(app, ["auth", "refresh", "--help"])
         assert result.exit_code == 0
         assert "--account" not in result.output
+
+
+class TestAuthRefreshNoCachedTokenErrorUsesDisplayLong:
+    """Anti-regression for F2: ``auth refresh`` no-cached-credentials error
+    routes through ``display_long(entry)`` rather than an ad-hoc
+    ``{client_id} @ {base_url}`` f-string.
+    """
+
+    def test_error_line_uses_canonical_credential_shape(
+        self, runner: Any, tmp_path: Path
+    ) -> None:
+        # Seed prefs row WITHOUT a matching token-cache row, then activate.
+        key = f"{_PROD_URL}|{_CLIENT_ID}"
+        CredentialPreferencesStore(tmp_path).save(
+            key,
+            CredentialPreferences(
+                schema_version=1,
+                environment="prod",
+                auth_base_override=None,
+                alias="prod",
+            ),
+        )
+        _set_active(tmp_path, _PROD_URL)
+
+        result = runner.invoke(app, ["--cache-dir", str(tmp_path), "auth", "refresh"])
+
+        assert result.exit_code == 1
+        combined = " ".join((result.output + result.stderr).split())
+        canonical = f"prod ({_CLIENT_ID} @ {_PROD_URL})"
+        assert canonical in combined
+        # Pre-fix the message contained the bare client_id @ base_url form.
+        assert f"for {_CLIENT_ID} @ {_PROD_URL}" not in combined

@@ -49,7 +49,7 @@ def _aliased_row(environment: str, alias: str) -> dict[str, Any]:
 
 
 def _write_prefs_file(tmp_path: Path, payload: dict[str, Any]) -> Path:
-    prefs_file = tmp_path / "account_prefs.json"
+    prefs_file = tmp_path / "credential_prefs.json"
     prefs_file.write_text(json.dumps(payload))
     return prefs_file
 

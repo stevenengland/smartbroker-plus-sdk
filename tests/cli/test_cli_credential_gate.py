@@ -22,7 +22,7 @@ from smartbroker_plus_sdk._cli._credential_gate import (
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 
 _ZERO_MSG = "No credential configured. Run 'sbplus auth login' to get started."
-_INACTIVE_MSG = "No active credential. Run 'sbplus auth use <client_id>' to select one."
+_INACTIVE_MSG = "No active credential. Run 'sbplus auth use <alias>' to select one."
 _BASE_URL = "http://api.example.com"
 _CLIENT_ID = "test-client"
 
@@ -127,7 +127,7 @@ class TestCliAuth2faStatusEmptyCache:
 class TestCliPortfoliosListInactiveCredential:
     """sbplus portfolios list against a cache that contains credentials but
     no active pointer exits with status 2 and prints the inactive-credential
-    remediation message referencing sbplus auth use <client_id>."""
+    remediation message referencing ``sbplus auth use <alias>``."""
 
     def test_inactive_credential_exit_2(self, runner: Any, tmp_path: Path) -> None:
         from smartbroker_plus_sdk._cli._app import app

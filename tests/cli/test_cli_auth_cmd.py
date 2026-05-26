@@ -394,7 +394,7 @@ class TestAuthLogin:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """Standard mode saves account_prefs.json with environment set."""
+        """Standard mode saves credential_prefs.json with environment set."""
         from smartbroker_plus_sdk._auth._credential_prefs import (
             CredentialPreferencesStore,
         )
@@ -613,7 +613,7 @@ class TestAuthLogin:
 
 
 class TestAuthList:
-    def test_list_shows_star_prefix_for_active_account(
+    def test_list_shows_star_prefix_for_active_credential(
         self,
         runner: Any,
         tmp_path: Path,
@@ -801,7 +801,7 @@ class TestAuthLoginPicker:
         assert "[1]" in result.output
         assert "[2] Add new" in result.output
 
-    def test_picker_shows_active_marker_on_active_account(
+    def test_picker_shows_active_marker_on_active_credential(
         self,
         runner: Any,
         tmp_path: Path,

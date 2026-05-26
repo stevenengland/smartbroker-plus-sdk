@@ -135,11 +135,13 @@ def display_label(entry: CredentialEntry) -> str:
 def display_long(entry: CredentialEntry) -> str:
     """Return the canonical long form ``<alias> (<client-id> @ <base-url>)``.
 
-    The resolver path is expected to derive/auto-fill the alias before
-    this call — once the downstream slices land, every user-visible
-    auth message routes through this stringifier (per addendum F1).
+    When ``entry.alias`` is ``None`` (caller bypassed the resolver or no
+    prefs row exists for the cache key), the alias is derived on the fly
+    from the base URL via :func:`derive_alias_from_base_url` so the
+    canonical shape is always produced.
     """
-    return f"{entry.alias} ({entry.client_id} @ {entry.base_url})"
+    alias = entry.alias or derive_alias_from_base_url(entry.base_url)
+    return f"{alias} ({entry.client_id} @ {entry.base_url})"
 
 
 class UnknownAliasError(LookupError):

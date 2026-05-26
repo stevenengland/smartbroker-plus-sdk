@@ -145,18 +145,18 @@ def _refresh_pending_two_factor(
     try:
         new_status = client.two_factor.get_token_status(two_factor.id, bearer_token)
     except TwoFactorTokenExpiredError:
-        account = resolve_credential(cli_ctx)
-        if account is not None:
+        credential = resolve_credential(cli_ctx)
+        if credential is not None:
             cache = build_file_cache(cli_ctx)
-            evict_two_factor_from_cache(cache, key_for(account), bearer)
+            evict_two_factor_from_cache(cache, key_for(credential), bearer)
             _console.print("2FA token expired server-side; cleared from cache")
         raise typer.Exit(0)
     updated = dataclasses.replace(two_factor, status=new_status.value)
-    account = resolve_credential(cli_ctx)
-    if account is not None:
+    credential = resolve_credential(cli_ctx)
+    if credential is not None:
         cache = build_file_cache(cli_ctx)
-        persist_two_factor_into_cache(cache, key_for(account), bearer, updated)
-    return updated, account is not None
+        persist_two_factor_into_cache(cache, key_for(credential), bearer, updated)
+    return updated, credential is not None
 
 
 def _status_rows(
@@ -293,11 +293,11 @@ def refresh(ctx: typer.Context) -> None:
 
 
 def _load_cached_bearer(cli_ctx: CliContext) -> Optional[CachedToken]:
-    account = resolve_credential(cli_ctx)
-    if account is None:
+    credential = resolve_credential(cli_ctx)
+    if credential is None:
         return None
     cache = build_file_cache(cli_ctx)
-    return cache.load(key_for(account))
+    return cache.load(key_for(credential))
 
 
 def _persist(
@@ -305,11 +305,11 @@ def _persist(
     bearer: CachedToken,
     two_factor: CachedTwoFactorToken,
 ) -> None:
-    account = resolve_credential(cli_ctx)
-    if account is None:
+    credential = resolve_credential(cli_ctx)
+    if credential is None:
         return
     cache = build_file_cache(cli_ctx)
-    persist_two_factor_into_cache(cache, key_for(account), bearer, two_factor)
+    persist_two_factor_into_cache(cache, key_for(credential), bearer, two_factor)
 
 
 def _poll_for_approval(

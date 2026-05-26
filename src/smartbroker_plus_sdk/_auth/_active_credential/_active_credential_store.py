@@ -11,18 +11,42 @@ from smartbroker_plus_sdk._auth._active_credential._active_credential import (
 
 logger = logging.getLogger(__name__)
 
-_FILENAME = "active_account.json"
+_FILENAME = "active_credential.json"
+_LEGACY_FILENAME = "active_account.json"
 _DIR_MODE = 0o700
 
 
-class ActiveCredentialStore:
-    """Persists the currently active credential pointer to disk.
+def _migrate_legacy_filename(cache_dir: Path) -> None:
+    """One-shot rename of the pre-PRD-#397 active-credential filename.
 
-    The on-disk filename remains ``active_account.json`` for backward
-    compatibility with pre-rename installations.
+    Pre-PRD installs persisted the active-credential pointer at
+    ``active_account.json``. Post-PRD the canonical name is
+    ``active_credential.json``. On first store init we rename the legacy
+    file into place when only the legacy file exists; if both exist the
+    new file wins and the legacy file is left in place for the operator
+    to inspect.
     """
+    legacy = cache_dir / _LEGACY_FILENAME
+    target = cache_dir / _FILENAME
+    if legacy.exists() and not target.exists():
+        try:
+            legacy.rename(target)
+        except OSError:
+            logger.warning(
+                "Could not migrate %s → %s; legacy file left in place",
+                legacy,
+                target,
+            )
+        else:
+            logger.info("migrated %s → %s", legacy, target)
+
+
+class ActiveCredentialStore:
+    """Persists the currently active credential pointer to disk."""
 
     def __init__(self, cache_dir: Path) -> None:
+        if cache_dir.exists():
+            _migrate_legacy_filename(cache_dir)
         self._path = cache_dir / _FILENAME
 
     def load(self) -> Optional[ActiveCredential]:

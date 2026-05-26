@@ -1,9 +1,10 @@
 """Tests for CredentialPreferences model and CredentialPreferencesStore.
 
 Renamed from ``test_account_prefs.py`` (PRD #397). The on-disk filename
-(``account_prefs.json``) and JSON shape are unchanged for backward
-compatibility — see AC6: legacy entries must keep loading after the
-class rename.
+was renamed from ``account_prefs.json`` to ``credential_prefs.json`` as
+part of the PRD #397 cleanup; the store performs a one-shot
+``os.rename`` migration on first init when a legacy file is present.
+The JSON shape is unchanged.
 """
 
 import json
@@ -103,11 +104,11 @@ class TestCredentialPreferencesStoreLoad:
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
         store = CredentialPreferencesStore(tmp_path)
-        prefs_file = tmp_path / "account_prefs.json"
+        prefs_file = tmp_path / "credential_prefs.json"
         prefs_file.write_text("{{not valid json")
         with caplog.at_level(logging.WARNING):
             assert store.load("any-key") is None
-        assert "Corrupt account_prefs" in caplog.text
+        assert "Corrupt credential_prefs" in caplog.text
 
     def test_returns_none_for_missing_entry_key(self, tmp_path: Path) -> None:
         store = CredentialPreferencesStore(tmp_path)
@@ -120,7 +121,7 @@ class TestCredentialPreferencesStoreLoad:
     def test_returns_none_for_malformed_entry(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        prefs_file = tmp_path / "account_prefs.json"
+        prefs_file = tmp_path / "credential_prefs.json"
         prefs_file.parent.mkdir(parents=True, exist_ok=True)
         prefs_file.write_text(
             json.dumps({"some-key": {"schema_version": 99, "environment": "sand"}})
@@ -128,7 +129,7 @@ class TestCredentialPreferencesStoreLoad:
         store = CredentialPreferencesStore(tmp_path)
         with caplog.at_level(logging.WARNING):
             assert store.load("some-key") is None
-        assert "Malformed account_prefs entry" in caplog.text
+        assert "Malformed credential_prefs entry" in caplog.text
 
 
 class TestCredentialPreferencesStoreSave:
@@ -165,7 +166,7 @@ class TestCredentialPreferencesStoreSave:
             schema_version=1, environment="sand", auth_base_override=None
         )
         store.save("k", prefs)
-        prefs_file = tmp_path / "account_prefs.json"
+        prefs_file = tmp_path / "credential_prefs.json"
         mode = stat.S_IMODE(prefs_file.stat().st_mode)
         assert mode == 0o600
 
@@ -288,15 +289,13 @@ class TestCredentialPreferencesStoreSingletonGuard:
         )
 
 
-class TestLegacyAccountPrefsFileLoadsUnderRenamedClass:
-    """AC6 — existing ``account_prefs.json`` files written before this slice
-    load successfully under the renamed ``CredentialPreferencesStore``.
-
-    The on-disk filename and JSON shape are unchanged; only the
-    Python class names rotated to the new vocabulary.
+class TestLegacyAccountPrefsFileMigratesToNewName:
+    """Legacy ``account_prefs.json`` files written before the PRD #397
+    cleanup are renamed in place to ``credential_prefs.json`` on first
+    store init, and continue to load under the new filename.
     """
 
-    def test_load_succeeds_for_pre_slice_file(self, tmp_path: Path) -> None:
+    def test_legacy_file_loads_and_is_renamed(self, tmp_path: Path) -> None:
         # Write a file in the legacy byte format (alias absent — typical of pre-rename data).
         legacy_file = tmp_path / "account_prefs.json"
         legacy_file.write_text(
@@ -316,3 +315,5 @@ class TestLegacyAccountPrefsFileLoadsUnderRenamedClass:
         assert loaded.environment == "sand"
         assert loaded.auth_base_override is None
         assert loaded.alias is None
+        assert not legacy_file.exists()
+        assert (tmp_path / "credential_prefs.json").exists()

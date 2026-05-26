@@ -19,7 +19,7 @@ _ZERO_CREDENTIAL_MSG = (
     "No credential configured. Run 'sbplus auth login' to get started."
 )
 _INACTIVE_CREDENTIAL_MSG = (
-    "No active credential. Run 'sbplus auth use <client_id>' to select one."
+    "No active credential. Run 'sbplus auth use <alias>' to select one."
 )
 _AUTH_USE_ZERO_MSG = "No credentials to switch to. Run 'sbplus auth login' first."
 

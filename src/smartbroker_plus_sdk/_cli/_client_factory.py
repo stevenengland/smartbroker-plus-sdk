@@ -50,7 +50,7 @@ _active_session: ContextVar[_ActiveSession] = ContextVar(
 
 def _resolve_endpoints_or_raise(
     ctx: CliContext,
-    account: Optional[Credential] = None,
+    credential: Optional[Credential] = None,
 ) -> AuthEndpoints:
     if ctx.environment:
         try:
@@ -66,9 +66,9 @@ def _resolve_endpoints_or_raise(
             )
     if ctx.auth_base_override:
         return resolve_custom(ctx.auth_base_override)
-    if account is not None:
+    if credential is not None:
         prefs_store = build_prefs_store(ctx)
-        key = key_for(account)
+        key = key_for(credential)
         pref = prefs_store.load(key)
         if pref is not None:
             if pref.environment is not None:
@@ -126,7 +126,7 @@ def make_client(
     if cached is None:
         raise AuthenticationError("Run 'smartbroker auth login' first")
 
-    endpoints = _resolve_endpoints_or_raise(ctx, account=credential)
+    endpoints = _resolve_endpoints_or_raise(ctx, credential=credential)
     httpx_client = _build_cli_httpx_client(credential.base_url, ctx.timeout)
     client_secret = ctx.client_secret or cached.client_secret or ""
     client = SmartbrokerClient(
@@ -162,7 +162,7 @@ def make_client_no_auth(ctx: CliContext, credential: Credential) -> SmartbrokerC
     Returns:
         A SmartbrokerClient without seeded tokens.
     """
-    endpoints = _resolve_endpoints_or_raise(ctx, account=credential)
+    endpoints = _resolve_endpoints_or_raise(ctx, credential=credential)
     httpx_client = _build_cli_httpx_client(credential.base_url, ctx.timeout)
     return SmartbrokerClient(
         base_url=credential.base_url,

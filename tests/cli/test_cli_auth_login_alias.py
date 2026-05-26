@@ -370,3 +370,193 @@ class TestSharedAliasPromptBranchRemoved:
         # command. The shared prompt path must replace it.
         assert "alias = None" not in source
         assert "alias: str | None = None" not in source
+
+
+def _seed_cached_credential(
+    tmp_path: Path,
+    *,
+    base_url: str,
+    alias: str,
+    environment: str | None,
+    token: CachedToken,
+) -> str:
+    """Seed a token-cache entry, a prefs row, and the active pointer."""
+    key = f"{base_url}|{_CLIENT_ID}"
+    FileTokenCache(tmp_path).save(key, token)
+    CredentialPreferencesStore(tmp_path).save(
+        key,
+        CredentialPreferences(
+            schema_version=1,
+            environment=environment,
+            auth_base_override=None,
+            alias=alias,
+        ),
+    )
+    return key
+
+
+class TestActivateOrPkceCanonicalSuccessLine:
+    """Anti-regression: ``_activate_or_pkce`` re-use paths emit display_long.
+
+    Closes the snapshot-coverage gap called out in PRD #397 capstone F10:
+    the three branches inside ``_activate_or_pkce`` (cached-valid-token,
+    refresh-token success, PKCE fallback) previously emitted
+    ``{client_id} @ {base_url}`` without the alias. These tests lock the
+    canonical ``<alias> (<client-id> @ <base-url>)`` shape on each branch.
+    """
+
+    def test_cached_valid_token_branch_uses_display_long(
+        self, runner: Any, tmp_path: Path
+    ) -> None:
+        _seed_cached_credential(
+            tmp_path,
+            base_url=_sand_base(),
+            alias="sand",
+            environment="sand",
+            token=_fresh_token(),
+        )
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+                "--env",
+                "sand",
+            ],
+            input="\n",
+        )
+
+        assert result.exit_code == 0
+        expected = f"Logged in as sand ({_CLIENT_ID} @ {_sand_base()})"
+        assert expected in result.output
+
+    def test_refresh_success_branch_uses_display_long(
+        self, runner: Any, tmp_path: Path
+    ) -> None:
+        expired_with_refresh = CachedToken(
+            access_token="old",
+            refresh_token="rt",
+            expires_at=time.time() - 60,
+            client_secret=_CLIENT_SECRET,
+        )
+        _seed_cached_credential(
+            tmp_path,
+            base_url=_sand_base(),
+            alias="sand",
+            environment="sand",
+            token=expired_with_refresh,
+        )
+        # Stub the refresh client so the refresh branch succeeds.
+        fake_client = mock(SmartbrokerClient)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(fake_client).set_credentials(...).thenReturn(None)
+        when(fake_client).refresh_access_token().thenReturn(_fake_token())
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+                "--env",
+                "sand",
+            ],
+            input="\n",
+        )
+
+        assert result.exit_code == 0
+        expected = f"Logged in as sand ({_CLIENT_ID} @ {_sand_base()})"
+        assert expected in result.output
+
+    def test_pkce_fallback_branch_uses_display_long(
+        self, runner: Any, tmp_path: Path
+    ) -> None:
+        expired_no_refresh = CachedToken(
+            access_token="old",
+            refresh_token="",
+            expires_at=time.time() - 60,
+        )
+        _seed_cached_credential(
+            tmp_path,
+            base_url=_sand_base(),
+            alias="sand",
+            environment="sand",
+            token=expired_no_refresh,
+        )
+        _wire_pkce(runner)
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+                "--env",
+                "sand",
+            ],
+            input="\n",
+        )
+
+        assert result.exit_code == 0
+        expected = f"Logged in as sand ({_CLIENT_ID} @ {_sand_base()})"
+        assert expected in result.output
+
+
+class TestReplaceCredentialsPromptRendersCanonicalLabel:
+    """Anti-regression for F3: the env-singleton replace-prompt now names
+    the existing entry via ``display_long``, not an ad-hoc ``client_id:``
+    f-string.
+    """
+
+    def test_replace_prompt_contains_canonical_form_then_aborts_on_no(
+        self, runner: Any, tmp_path: Path
+    ) -> None:
+        _seed_cached_credential(
+            tmp_path,
+            base_url=_sand_base(),
+            alias="sand",
+            environment="sand",
+            token=_fresh_token(),
+        )
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--client-id",
+                "different-client",
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+                "--env",
+                "sand",
+            ],
+            input="N\n",
+        )
+
+        # Different client_id under env=sand triggers the replace prompt.
+        # The prompt text must render the existing entry's canonical label
+        # — alias and base URL together, not a bare client_id literal.
+        canonical = f"sand ({_CLIENT_ID} @ {_sand_base()})"
+        assert canonical in result.output
+        assert "client_id:" not in result.output
+        assert result.exit_code == 1

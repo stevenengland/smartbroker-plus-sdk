@@ -8,7 +8,7 @@ Compact module map for orientation. Deep details live in code and docstrings.
 
 | Module | Responsibility | Key exports |
 |---|---|---|
-| `smartbroker_plus_sdk` | Package root; re-exports public clients, errors, and auth helpers | `SmartbrokerClient`, `AsyncSmartbrokerClient`, `OAuthClient`, `AsyncOAuthClient`, `CachedToken`, `FileTokenCache`, `ActiveAccount`, `ActiveAccountStore`, `resolve_cache_dir` |
+| `smartbroker_plus_sdk` | Package root; re-exports public clients, errors, and auth helpers | `SmartbrokerClient`, `AsyncSmartbrokerClient`, `OAuthClient`, `AsyncOAuthClient`, `CachedToken`, `FileTokenCache`, `ActiveCredential`, `ActiveCredentialStore`, `resolve_cache_dir` |
 | `smartbroker_plus_sdk.trading` | Type-only slice: orders, modifications, positions | `Order`, `Orders`, `OrderRequest`, `OrderListFilters`, `PositionListFilters`, models and enums |
 | `smartbroker_plus_sdk.market` | Type-only slice: market state and tradeability | `Marketstate`, `Tradeability`, models |
 | `smartbroker_plus_sdk.account` | Type-only slice: portfolios, cost reports, transactions, profile | `Portfolio`, `CostReport`, `AccountTransactions`, models |
@@ -22,7 +22,9 @@ notice — do not import from tests outside their own module, examples, or docs.
 | Path | Role |
 |---|---|
 | `_auth/` | OAuth2/PKCE auth: token acquisition, refresh, bearer injection. |
-| `_auth/_active_account/` | Active-account selection and persistence. |
+| `_auth/_active_credential/` | Active-credential selection and persistence. |
+| `_auth/_credential_prefs/` | Per-credential environment + alias preferences; lazy migration of legacy `alias=None` rows. |
+| `_cli/_credential.py` | `Credential` / `CredentialEntry`, `ReservedCredential` enum + `RESERVED_BASE_URLS` map, alias validation / derivation / stringification helpers (`display_label`, `display_long`). |
 | `_auth/_token_cache/` | File-backed token store (`CachedToken`, `FileTokenCache`). |
 | `_auth/_two_factor_token_source.py` | `TwoFactorTokenSource` + `AsyncTwoFactorTokenSource`: cache-first deep module; wraps `TwoFactorClient` + `TokenCache` behind a single `.get(bearer)` entry point. |
 | `_client.py` | `SmartbrokerClient` + `AsyncSmartbrokerClient` entry-point clients. |

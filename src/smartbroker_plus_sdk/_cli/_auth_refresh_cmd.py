@@ -133,7 +133,7 @@ def refresh(
 
     cached = cache.load(entry.cache_key)
     if cached is None:
-        print_error(f"No cached credentials for {entry.client_id} @ {entry.base_url}")
+        print_error(f"No cached credentials for {display_long(entry)}")
         raise typer.Exit(1)
 
     refresh_bearer(cli_ctx, target, cached, cache)

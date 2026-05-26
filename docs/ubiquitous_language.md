@@ -22,9 +22,13 @@ Domain glossary for the Smartbroker+ B2B SDK.
 | **Safety margin** | Preemptive-refresh threshold: 5 min (`300 s`) for the 2FA token, 60 s for the bearer. A token within its safety margin is treated as stale by the cache-first source. |
 | **Cache-first 2FA source** | `TwoFactorTokenSource` / `AsyncTwoFactorTokenSource`; the source callback that returns the cached 2FA token when it is `APPROVED` and outside its safety margin, refreshing or minting otherwise. |
 | **401 cascade**   | The local-state-first decision flow on guarded endpoints: check bearer staleness → optionally refresh bearer → retry once. Raises `TwoFactorAuthFailedError` when the 401 persists after this resolution. |
+| **Credential**    | A `(base_url, client_id, alias?)` triple plus its persisted OAuth tokens. The CLI's first-class auth-layer concept; never refer to it as an *account* (that term is reserved for the trading-account semantic below). |
+| **Alias**         | The user-facing identifier of a **Credential**. Lowercase ASCII, `[a-z0-9._-]{1,32}`. Displayed by `sbplus auth list` and accepted as the positional argument by `auth use` / `refresh` / `status` / `logout`. |
+| **Reserved alias** | A short canonical name (`sand`, `prod`) tied to a canonical base URL via `RESERVED_BASE_URLS`. Reserved aliases cannot be claimed by custom-URL logins. New environments (`qa`, `test`, …) are added by extending `ReservedCredential` + the map. |
 
 Avoid: *user* (use **Customer**), *bearer/JWT/MFA/OTP* (use the precise term),
-*session token* (the OAuth pair already covers it).
+*session token* (the OAuth pair already covers it), *auth account* / *login
+account* (use **Credential**; *account* is the trading concept below).
 
 ## Portfolios & accounts
 

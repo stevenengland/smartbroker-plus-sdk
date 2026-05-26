@@ -176,7 +176,7 @@ def _maybe_replace_env_credential(
         return True
     confirmed = typer.confirm(
         f"{environment.capitalize()} credential already exists"
-        f" (client_id: {existing_entry.client_id}). Replace credentials?",
+        f" — {display_long(existing_entry)}. Replace credentials?",
         default=False,
     )
     if not confirmed:
@@ -504,13 +504,13 @@ def _activate_or_pkce(
     token = cache.load(entry.cache_key)
     if token is not None and not token.is_expired():
         _set_active(stores, entry)
-        print_success(f"Logged in as {entry.client_id} @ {entry.base_url}")
+        print_success(f"Logged in as {display_long(entry)}")
         return
 
     if token is not None and token.refresh_token:
         if _try_refresh(cli_ctx, entry, token, cache):
             _set_active(stores, entry)
-            print_success(f"Logged in as {entry.client_id} @ {entry.base_url}")
+            print_success(f"Logged in as {display_long(entry)}")
             return
 
     endpoints = _resolve_entry_endpoints(entry)
@@ -522,7 +522,7 @@ def _activate_or_pkce(
     credential = Credential(base_url=entry.base_url, client_id=entry.client_id)
     _run_pkce(pkce_ctx, credential, endpoints, cache)
     _set_active(stores, entry)
-    print_success(f"Logged in as {entry.client_id} @ {entry.base_url}")
+    print_success(f"Logged in as {display_long(entry)}")
 
 
 def _set_active(stores: _AuthStores, entry: CredentialEntry) -> None:
@@ -573,7 +573,7 @@ def logout(  # noqa: WPS213, WPS231
             "Defaults to the active credential. Mutually exclusive with --all."
         ),
     ),
-    all_accounts: bool = typer.Option(  # noqa: WPS404
+    all_credentials: bool = typer.Option(  # noqa: WPS404
         False, "--all", help="Log out all cached credentials."
     ),
 ) -> None:
@@ -582,14 +582,14 @@ def logout(  # noqa: WPS213, WPS231
     reject_login_globals(cli_ctx)
     stores = _make_stores(cli_ctx)
 
-    if alias is not None and all_accounts:
+    if alias is not None and all_credentials:
         print_error(
             "positional <alias> and --all are mutually exclusive — "
             "pass an alias for a single credential, or --all to wipe every cache row"
         )
         raise typer.Exit(2)
 
-    if all_accounts:
+    if all_credentials:
         _wipe_all(stores)
         print_success("Logged out of all credentials")
         return
@@ -697,7 +697,7 @@ def status(  # noqa: WPS213, WPS231
             "pointer is not changed."
         ),
     ),
-    all_accounts: bool = typer.Option(  # noqa: WPS404
+    all_credentials: bool = typer.Option(  # noqa: WPS404
         False, "--all", help="Show all cached credentials."
     ),
 ) -> None:
@@ -709,7 +709,7 @@ def status(  # noqa: WPS213, WPS231
     store = stores.active
     now = time.time()
 
-    if alias is not None and all_accounts:
+    if alias is not None and all_credentials:
         print_error(
             "positional <alias> and --all are mutually exclusive — "
             "pass an alias for a single credential, or --all for the table"
@@ -720,7 +720,7 @@ def status(  # noqa: WPS213, WPS231
         _print_block_view(_resolve_status_target(alias, stores), cache, now)
         return
 
-    if all_accounts:
+    if all_credentials:
         keys = cache.keys()
         if not keys:
             _console.print("No cached credentials.")

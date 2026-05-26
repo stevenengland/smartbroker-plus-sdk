@@ -72,7 +72,7 @@ class TestBuildPrefsStore:
     def test_store_path_is_under_cache_dir(self, tmp_path: Path) -> None:
         ctx = CliContext(cache_dir=str(tmp_path))
         store = build_prefs_store(ctx)
-        assert store._path == tmp_path / "account_prefs.json"
+        assert store._path == tmp_path / "credential_prefs.json"
 
 
 class TestResolveEndpointsPrefFallback:
@@ -92,8 +92,10 @@ class TestResolveEndpointsPrefFallback:
             ),
         )
         ctx = self._ctx_no_env(tmp_path)
-        account = Credential(base_url=_BASE, client_id=_CLIENT_ID)
-        endpoints = client_factory_mod._resolve_endpoints_or_raise(ctx, account=account)
+        credential = Credential(base_url=_BASE, client_id=_CLIENT_ID)
+        endpoints = client_factory_mod._resolve_endpoints_or_raise(
+            ctx, credential=credential
+        )
         assert "sand" in endpoints.token_url
 
     def test_falls_back_to_custom_pref(self, tmp_path: Path) -> None:
@@ -108,15 +110,17 @@ class TestResolveEndpointsPrefFallback:
             ),
         )
         ctx = self._ctx_no_env(tmp_path)
-        account = Credential(base_url=_BASE, client_id=_CLIENT_ID)
-        endpoints = client_factory_mod._resolve_endpoints_or_raise(ctx, account=account)
+        credential = Credential(base_url=_BASE, client_id=_CLIENT_ID)
+        endpoints = client_factory_mod._resolve_endpoints_or_raise(
+            ctx, credential=credential
+        )
         assert endpoints.token_url.startswith(custom_base)
 
     def test_raises_bad_parameter_when_no_env_and_no_pref(self, tmp_path: Path) -> None:
         ctx = self._ctx_no_env(tmp_path)
-        account = Credential(base_url=_BASE, client_id=_CLIENT_ID)
+        credential = Credential(base_url=_BASE, client_id=_CLIENT_ID)
         with pytest.raises(typer.BadParameter):
-            client_factory_mod._resolve_endpoints_or_raise(ctx, account=account)
+            client_factory_mod._resolve_endpoints_or_raise(ctx, credential=credential)
 
     def test_explicit_env_overrides_pref(self, tmp_path: Path) -> None:
         prefs_store = CredentialPreferencesStore(tmp_path)
@@ -132,8 +136,10 @@ class TestResolveEndpointsPrefFallback:
             environment="prod",
             cache_dir=str(tmp_path),
         )
-        account = Credential(base_url=_BASE, client_id=_CLIENT_ID)
-        endpoints = client_factory_mod._resolve_endpoints_or_raise(ctx, account=account)
+        credential = Credential(base_url=_BASE, client_id=_CLIENT_ID)
+        endpoints = client_factory_mod._resolve_endpoints_or_raise(
+            ctx, credential=credential
+        )
         assert "prod" in endpoints.token_url
 
 

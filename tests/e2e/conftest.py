@@ -155,13 +155,25 @@ def cli_runner(
         ):
             env.pop(proxy_var, None)
         env["NO_COLOR"] = "1"
-        env["SMARTBROKER_BASE_URL"] = seeded_wiremock
         env["SMARTBROKER_ENV"] = "sand"
         env["SMARTBROKER_AUTH_BASE_URL"] = seeded_wiremock
-        env["SMARTBROKER_CLIENT_ID"] = FAKE_CLIENT_ID
         env["SMARTBROKER_CLIENT_SECRET"] = "e2e-secret"
         env["SMARTBROKER_API_KEY"] = "e2e-api-key"
         env["SMARTBROKER_CACHE_DIR"] = str(tmp_path)
+        # SMARTBROKER_BASE_URL / SMARTBROKER_CLIENT_ID are the global
+        # selectors that PRD #397 (slice #405) hard-rejects on the
+        # non-login auth subcommands. They are still required by data
+        # commands and by ``auth login`` to scaffold WireMock; scope
+        # them to those commands so ``auth status / refresh / logout``
+        # invocations do not trip ``reject_login_globals``.
+        non_login_auth = (
+            len(args) >= 2
+            and args[0] == "auth"
+            and args[1] in {"status", "refresh", "logout"}
+        )
+        if not non_login_auth:
+            env["SMARTBROKER_BASE_URL"] = seeded_wiremock
+            env["SMARTBROKER_CLIENT_ID"] = FAKE_CLIENT_ID
         if extra_env:
             env.update(extra_env)
         return subprocess.run(

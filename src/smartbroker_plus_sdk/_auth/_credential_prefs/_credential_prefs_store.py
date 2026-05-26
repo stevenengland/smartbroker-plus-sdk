@@ -16,9 +16,34 @@ from smartbroker_plus_sdk._auth._credential_prefs._credential_preferences import
 
 logger = logging.getLogger(__name__)
 
-_FILENAME = "account_prefs.json"
+_FILENAME = "credential_prefs.json"
+_LEGACY_FILENAME = "account_prefs.json"
 _DIR_MODE = 0o700
 _FILE_MODE = stat.S_IRUSR | stat.S_IWUSR  # 0o600
+
+
+def _migrate_legacy_filename(cache_dir: Path) -> None:
+    """One-shot rename of the pre-PRD-#397 credential-prefs filename.
+
+    Pre-PRD installs persisted prefs at ``account_prefs.json``. Post-PRD
+    the canonical name is ``credential_prefs.json``. On first store init
+    we rename the legacy file into place when only the legacy file
+    exists; if both exist the new file wins and the legacy file is left
+    in place for the operator to inspect.
+    """
+    legacy = cache_dir / _LEGACY_FILENAME
+    target = cache_dir / _FILENAME
+    if legacy.exists() and not target.exists():
+        try:
+            legacy.rename(target)
+        except OSError:
+            logger.warning(
+                "Could not migrate %s → %s; legacy file left in place",
+                legacy,
+                target,
+            )
+        else:
+            logger.info("migrated %s → %s", legacy, target)
 
 
 def _derive_alias_for_key(key: str) -> str:
@@ -94,15 +119,17 @@ class CredentialPreferencesStore:
     """Persists per-credential environment preferences as JSON on disk.
 
     The store uses a single flat JSON file keyed by ``key_for(credential)``
-    (``base_url|client_id``). The on-disk filename remains
-    ``account_prefs.json`` for backward compatibility with pre-rename
-    installations.
+    (``base_url|client_id``). Pre-PRD-#397 installs persisted to
+    ``account_prefs.json``; the file is migrated in place to
+    ``credential_prefs.json`` on first store init.
 
     Args:
-        cache_dir: Directory that will contain ``account_prefs.json``.
+        cache_dir: Directory that will contain ``credential_prefs.json``.
     """
 
     def __init__(self, cache_dir: Path) -> None:
+        if cache_dir.exists():
+            _migrate_legacy_filename(cache_dir)
         self._cache_dir = cache_dir
         self._path = cache_dir / _FILENAME
         self._announced_migrations: set[str] = set()
@@ -126,7 +153,7 @@ class CredentialPreferencesStore:
         try:
             return CredentialPreferences.from_dict(entry)
         except (TypeError, ValueError, KeyError):
-            logger.warning("Malformed account_prefs entry for key %r", key)
+            logger.warning("Malformed credential_prefs entry for key %r", key)
             return None
 
     def load_all(self) -> dict[str, CredentialPreferences]:
@@ -159,7 +186,7 @@ class CredentialPreferencesStore:
             try:
                 rows[key] = CredentialPreferences.from_dict(entry)
             except (TypeError, ValueError, KeyError):
-                logger.warning("Malformed account_prefs entry for key %r", key)
+                logger.warning("Malformed credential_prefs entry for key %r", key)
 
         if not _has_legacy_rows(rows):
             return rows
@@ -244,13 +271,15 @@ class CredentialPreferencesStore:
             raw = self._path.read_text(encoding="utf-8")
         except OSError:
             logger.warning(
-                "Unreadable account_prefs at %s; treating as empty", self._path
+                "Unreadable credential_prefs at %s; treating as empty", self._path
             )
             return {}
         try:
             loaded = json.loads(raw)
         except json.JSONDecodeError:
-            logger.warning("Corrupt account_prefs at %s; treating as empty", self._path)
+            logger.warning(
+                "Corrupt credential_prefs at %s; treating as empty", self._path
+            )
             return {}
         if not isinstance(loaded, dict):
             return {}
