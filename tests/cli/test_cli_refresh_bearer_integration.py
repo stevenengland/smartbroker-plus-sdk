@@ -88,11 +88,14 @@ def _stub_network(recorded: list[httpx.Request]) -> None:
     when(client_factory_mod)._build_cli_httpx_client(...).thenReturn(mock_client)
 
 
-def _seed_prefs(cache_dir: Path, key: str) -> None:
+def _seed_prefs(cache_dir: Path, key: str, alias: str = "sand") -> None:
     CredentialPreferencesStore(cache_dir).save(
         key,
         CredentialPreferences(
-            schema_version=1, environment="sand", auth_base_override=None
+            schema_version=1,
+            environment="sand",
+            auth_base_override=None,
+            alias=alias,
         ),
     )
 
@@ -159,11 +162,11 @@ class TestResolverRefreshReachesCommand:
 
 
 class TestAuthRefreshRealClientFactory:
-    def test_named_account_refresh_resolves_endpoints_from_prefs(
+    def test_named_alias_refresh_resolves_endpoints_from_prefs(
         self, runner: Any, tmp_path: Path
     ) -> None:
         FileTokenCache(tmp_path).save(_NAMED_KEY, _expired_bearer_with_approved_2fa())
-        _seed_prefs(tmp_path, _NAMED_KEY)
+        _seed_prefs(tmp_path, _NAMED_KEY, alias="named")
         recorded: list[httpx.Request] = []
         _stub_network(recorded)
 
@@ -174,8 +177,7 @@ class TestAuthRefreshRealClientFactory:
                 str(tmp_path),
                 "auth",
                 "refresh",
-                "--account",
-                _NAMED_KEY,
+                "named",
             ],
         )
 
