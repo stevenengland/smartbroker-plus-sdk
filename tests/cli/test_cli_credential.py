@@ -187,3 +187,28 @@ class TestReservedCredential:
             RESERVED_BASE_URLS[ReservedCredential.PROD]
             == "https://api.prod.paas.winning.wocio.de"
         )
+
+
+class TestIsAliasUsed:
+    """T1 — credential-alias uniqueness predicate.
+
+    Used by the login alias-prompt path (AC4) to abort before PKCE when
+    the typed alias would collide with another cached credential. Pure
+    predicate over the existing alias set; the caller controls which
+    entries to test against (e.g. excluding the row being upserted).
+    """
+
+    def test_returns_false_when_alias_set_empty(self) -> None:
+        assert credential_mod.is_alias_used("dev", []) is False
+
+    def test_returns_true_when_alias_present(self) -> None:
+        assert credential_mod.is_alias_used("dev", ["dev", "stage"]) is True
+
+    def test_returns_false_when_alias_absent(self) -> None:
+        assert credential_mod.is_alias_used("dev", ["stage", "qa"]) is False
+
+    def test_ignores_none_entries(self) -> None:
+        assert credential_mod.is_alias_used("dev", [None, "stage"]) is False
+
+    def test_case_sensitive(self) -> None:
+        assert credential_mod.is_alias_used("Dev", ["dev"]) is False

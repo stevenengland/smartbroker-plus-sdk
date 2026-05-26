@@ -244,7 +244,7 @@ class TestAuthLogin:
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
-        result = runner.invoke(app, self._base_args(tmp_path), input="y\n")
+        result = runner.invoke(app, self._base_args(tmp_path), input="y\n\n")
 
         assert result.exit_code == 0
         assert "Logged in" in result.output
@@ -261,7 +261,7 @@ class TestAuthLogin:
             Exception("browser closed")
         )
 
-        result = runner.invoke(app, self._base_args(tmp_path), input="y\n")
+        result = runner.invoke(app, self._base_args(tmp_path), input="y\n\n")
 
         assert result.exit_code != 0
 
@@ -281,7 +281,7 @@ class TestAuthLogin:
         when(auth_cmd_mod).wait_for_authorization_code(...).thenAnswer(capture_url)
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
-        result = runner.invoke(app, self._base_args(tmp_path), input="y\n")
+        result = runner.invoke(app, self._base_args(tmp_path), input="y\n\n")
 
         assert result.exit_code == 0
         assert len(captured) == 1
@@ -314,7 +314,7 @@ class TestAuthLogin:
                 "auth",
                 "login",
             ],
-            input="y\n",
+            input="y\n\n",
         )
 
         assert result.exit_code == 0
@@ -354,7 +354,7 @@ class TestAuthLogin:
                 "--env",
                 "prod",
             ],
-            input="y\n",
+            input="y\n\n",
         )
 
         assert result.exit_code == 0
@@ -384,7 +384,7 @@ class TestAuthLogin:
                 "auth",
                 "login",
             ],
-            input="\ny\n",
+            input="\ny\n\n",
         )
 
         assert result.exit_code == 0
@@ -416,7 +416,7 @@ class TestAuthLogin:
                 "auth",
                 "login",
             ],
-            input="prod\ny\n",
+            input="prod\ny\n\n",
         )
 
         assert result.exit_code == 0
@@ -487,7 +487,7 @@ class TestAuthLogin:
         result = runner.invoke(
             app,
             self._base_args(tmp_path),
-            input="y\n",
+            input="y\n\n",
         )
 
         assert result.exit_code == 0
@@ -535,6 +535,7 @@ class TestAuthLogin:
         result = runner.invoke(
             app,
             self._base_args(tmp_path),
+            input="\n",
         )
 
         assert result.exit_code == 0
@@ -604,7 +605,7 @@ class TestAuthLogin:
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
-        result = runner.invoke(app, self._base_args(tmp_path), input="y\n")
+        result = runner.invoke(app, self._base_args(tmp_path), input="y\n\n")
 
         assert result.exit_code == 0
         cache = FileTokenCache(tmp_path)
@@ -843,8 +844,8 @@ class TestAuthLoginPicker:
                 "auth",
                 "login",
             ],
-            # no accounts cached → onboarding: env prompt, consent
-            input="prod\ny\n",
+            # no accounts cached → onboarding: env prompt, consent, alias
+            input="prod\ny\n\n",
         )
 
         assert result.exit_code == 0
@@ -1063,7 +1064,7 @@ class TestAuthLoginPicker:
                 "--env",
                 "sand",
             ],
-            input="y\ny\n",  # confirm replace, then consent to store
+            input="y\ny\n\n",  # confirm replace, consent, accept default alias
         )
 
         assert result.exit_code == 0
@@ -1100,15 +1101,15 @@ class TestAuthLoginPicker:
                 "auth",
                 "login",
             ],
-            input="y\nMy Label\n",  # consent first, then alias label
+            input="y\nmy-label\n",  # consent first, then alias label
         )
 
         assert result.exit_code == 0
-        assert "Label" in result.output
+        assert "Alias" in result.output
         prefs_store = CredentialPreferencesStore(tmp_path)
         pref = prefs_store.load(_ACCOUNT_KEY)
         assert pref is not None
-        assert pref.alias == "My Label"
+        assert pref.alias == "my-label"
 
     def test_credential_entry_not_exported_from_public_surface(self) -> None:
         """CredentialEntry not in smartbroker_plus_sdk public namespace."""

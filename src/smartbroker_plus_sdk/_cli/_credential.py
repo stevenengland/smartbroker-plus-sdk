@@ -10,7 +10,7 @@ downstream slice depends on; the five helpers (``key_for``,
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
+from typing import Iterable, Optional
 from urllib.parse import urlparse
 
 
@@ -97,6 +97,17 @@ def derive_alias_from_base_url(base_url: str) -> str:
         if base_url == canonical:
             return reserved.value
     return urlparse(base_url).hostname or base_url
+
+
+def is_alias_used(alias: str, existing: Iterable[Optional[str]]) -> bool:
+    """Return ``True`` iff ``alias`` matches any non-None entry in ``existing``.
+
+    Case-sensitive: ``validate_alias`` already rejects uppercase, so
+    cross-case collisions are unreachable in valid input. The caller is
+    expected to exclude the row being upserted from ``existing`` when
+    re-checking on update.
+    """
+    return any(alias == known for known in existing if known is not None)
 
 
 def display_label(entry: CredentialEntry) -> str:

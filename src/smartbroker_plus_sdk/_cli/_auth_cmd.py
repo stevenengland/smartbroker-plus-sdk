@@ -4,6 +4,7 @@ import contextlib
 import dataclasses
 import logging
 import time
+from typing import NoReturn
 
 import typer
 from rich.console import Console
@@ -26,10 +27,12 @@ from smartbroker_plus_sdk._auth._oauth import (
 )
 from smartbroker_plus_sdk._cli._client_factory import make_client, make_client_no_auth
 from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli import _credential as credential_mod
 from smartbroker_plus_sdk._cli._credential import (
     Credential,
     CredentialEntry,
     display_label,
+    display_long,
     key_for,
 )
 from smartbroker_plus_sdk._cli._credential_gate import require_any_credential
@@ -141,6 +144,12 @@ def _pick_existing_or_new(cli_ctx: CliContext, stores: _AuthStores) -> bool:
     return True
 
 
+def _exit_with_error(message: str) -> NoReturn:
+    """Print ``message`` via ``print_error`` and exit 1."""
+    print_error(message)
+    raise typer.Exit(1)
+
+
 def _maybe_replace_env_credential(
     cli_ctx: CliContext, stores: _AuthStores, environment: str
 ) -> bool:
@@ -162,8 +171,7 @@ def _maybe_replace_env_credential(
         default=False,
     )
     if not confirmed:
-        print_error("Aborted.")
-        raise typer.Exit(1)
+        _exit_with_error("Aborted.")
     stores.cache.delete(existing_entry.cache_key)
     stores.prefs.delete(existing_entry.cache_key)
     return False
@@ -187,7 +195,7 @@ def _save_prefs(
     cli_ctx: CliContext,
     credential: Credential,
     is_custom: bool,
-    alias: str | None,
+    alias: str,
 ) -> None:
     if is_custom:
         prefs = CredentialPreferences(
@@ -201,12 +209,97 @@ def _save_prefs(
             schema_version=1,
             environment=cli_ctx.environment,
             auth_base_override=None,
+            alias=alias,
         )
     try:
         stores.prefs.save(key_for(credential), prefs)
     except ValueError as exc:
         print_error(str(exc))
         raise typer.Exit(1) from exc
+
+
+_ALIAS_RETRY_LIMIT = 3
+
+
+def _default_alias(cli_ctx: CliContext, is_custom: bool) -> str:
+    """Suggest the default alias for the alias prompt.
+
+    Named-env mode (sand/prod) returns the canonical reserved name; custom
+    mode derives from the auth-base hostname.
+    """
+    if not is_custom and cli_ctx.environment:
+        return cli_ctx.environment
+    return credential_mod.derive_alias_from_base_url(cli_ctx.auth_base_override)
+
+
+def _existing_aliases(stores: _AuthStores) -> list[str | None]:
+    """Return the aliases on every cached prefs row.
+
+    Calls ``load_all`` so the lazy migration of legacy ``alias=None`` rows
+    runs before uniqueness checks read the alias set.
+    """
+    return [pref.alias for pref in stores.prefs.load_all().values()]
+
+
+def _accept_or_validate(
+    typed: str,
+    default: str,
+    is_custom: bool,
+) -> str | None:
+    """Return ``typed`` if it should be accepted, else ``None`` to re-prompt.
+
+    On a named-env login, the canonical default name passes through
+    unchecked — ``sand``/``prod`` are accepted there even though
+    ``validate_alias`` treats them as reserved. Everything else is
+    validated; format failures cause re-prompt (caller logs the error).
+    """
+    if typed == default and not is_custom:
+        return typed
+    try:
+        credential_mod.validate_alias(typed)
+    except ValueError as exc:
+        print_error(str(exc))
+        return None
+    return typed
+
+
+def _prompt_alias(
+    cli_ctx: CliContext,
+    stores: _AuthStores,
+    is_custom: bool,
+) -> str:
+    """Prompt for the credential alias with an environment-aware default.
+
+    Validates against ``validate_alias``; up to ``_ALIAS_RETRY_LIMIT``
+    attempts. Reserved aliases typed on a custom-URL login abort early
+    with a reserved-name error. Uniqueness is enforced against all
+    cached prefs rows. The default suggestion is accepted as-is —
+    canonical sand/prod aliases pass through unchecked because the
+    reserved-name check is intentionally scoped to user-typed overrides
+    on custom-URL logins.
+    """
+    default = _default_alias(cli_ctx, is_custom)
+    reserved_values = {member.value for member in credential_mod.ReservedCredential}
+    aliases_taken = _existing_aliases(stores)
+
+    for _ in range(_ALIAS_RETRY_LIMIT):
+        typed = typer.prompt("Alias", default=default).strip()
+        if is_custom and typed in reserved_values:
+            _exit_with_error(
+                f"'{typed}' is a reserved alias"
+                f" for the canonical {typed} environment"
+            )
+        chosen = _accept_or_validate(typed, default, is_custom)
+        if chosen is None:
+            continue
+        if credential_mod.is_alias_used(chosen, aliases_taken):
+            _exit_with_error(
+                f"alias '{chosen}' is already used by another credential"
+                " — see 'sbplus auth list'"
+            )
+        return chosen
+
+    _exit_with_error("Too many invalid alias attempts; aborting.")
 
 
 @auth_app.command()
@@ -264,18 +357,23 @@ def login(  # noqa: WPS231
     if stores.cache.load(key_for(credential)) is None:
         _confirm_credentials_persistence(cli_ctx)
 
+    alias = _prompt_alias(cli_ctx, stores, is_custom)
+
     resolved_ctx = dataclasses.replace(cli_ctx, client_secret=client_secret)
     _run_pkce(resolved_ctx, credential, endpoints, stores.cache)
 
-    if is_custom:
-        alias_raw = typer.prompt("Label (optional, Enter to skip)", default="")
-        alias: str | None = alias_raw.strip() or None
-    else:
-        alias = None
-
     _save_prefs(stores, cli_ctx, credential, is_custom, alias)
     stores.active.save(ActiveCredential(base_url=base_url, client_id=client_id))
-    print_success(f"Logged in as {client_id} @ {base_url}")
+    entry = CredentialEntry(
+        cache_key=key_for(credential),
+        base_url=base_url,
+        client_id=client_id,
+        alias=alias,
+        environment=None if is_custom else cli_ctx.environment,
+        auth_base_override=cli_ctx.auth_base_override if is_custom else None,
+        is_active=True,
+    )
+    print_success(f"Logged in as {display_long(entry)}")
 
 
 def _run_pkce(
