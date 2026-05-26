@@ -572,10 +572,86 @@ def logout(  # noqa: WPS213
     print_success(f"Logged out of {credential.client_id} @ {credential.base_url}")
 
 
+def _active_entry(
+    active: ActiveCredential,
+    stores: _AuthStores,
+) -> CredentialEntry:
+    """Return the ``CredentialEntry`` for the active credential.
+
+    Falls back to a bare entry when no prefs row backs the active token
+    (legacy/test-scaffold paths). Lazy migration in ``prefs.load_all`` is
+    invoked via ``_entry_for_key`` so aliases land before the first read.
+    """
+    cache_key = key_for(
+        Credential(base_url=active.base_url, client_id=active.client_id)
+    )
+    entry = _entry_for_key(cache_key, stores, active_key=cache_key)
+    if entry is not None:
+        return entry
+    return CredentialEntry(
+        cache_key=cache_key,
+        base_url=active.base_url,
+        client_id=active.client_id,
+        alias=None,
+        environment=None,
+        auth_base_override=None,
+        is_active=True,
+    )
+
+
+def _resolve_status_target(
+    alias: str,
+    stores: _AuthStores,
+) -> CredentialEntry:
+    """Resolve a positional ``alias`` for the read-only status block view.
+
+    Raw cache-key shapes (containing ``|``) are rejected before any store
+    lookup with the same wording as ``auth use`` (#401). Unknown or
+    reserved-uncached aliases surface the resolver error verbatim and
+    exit 1. The active-credential pointer is never touched.
+    """
+    if "|" in alias:
+        _exit_with_error(
+            f"'{alias}' looks like a raw cache key; "
+            "auth status accepts a credential alias — see 'sbplus auth list'"
+        )
+    try:
+        return resolve_alias(alias, stores)
+    except (UnknownAliasError, ReservedAliasUncachedError) as exc:
+        _exit_with_error(str(exc))
+
+
+def _print_block_view(
+    entry: CredentialEntry,
+    cache: FileTokenCache,
+    now: float,
+) -> None:
+    """Print the canonical block view for ``entry``: header + token state lines."""
+    _console.print(f"[bold]{display_long(entry)}[/bold]")
+    token = cache.load(entry.cache_key)
+    if token is None:
+        _console.print(
+            "[yellow]NOT_LOGGED_IN[/yellow] — token cache missing or corrupt"
+        )
+        return
+    _console.print(f"Status: {_token_status_text(token, now)}")
+    _console.print(f"Expires: {_expires_text(token, now)}")
+    _console.print(f"Refresh token: {'present' if token.refresh_token else 'absent'}")
+
+
 @auth_app.command()
 @cli_error_handler
 def status(  # noqa: WPS213, WPS231
     ctx: typer.Context,
+    alias: str | None = typer.Argument(  # noqa: WPS404
+        None,
+        metavar="[<alias>]",
+        help=(
+            "Credential alias (as shown by 'sbplus auth list') to inspect. "
+            "Defaults to the active credential. Read-only — the active "
+            "pointer is not changed."
+        ),
+    ),
     all_accounts: bool = typer.Option(  # noqa: WPS404
         False, "--all", help="Show all cached credentials."
     ),
@@ -587,11 +663,23 @@ def status(  # noqa: WPS213, WPS231
     store = stores.active
     now = time.time()
 
+    if alias is not None and all_accounts:
+        print_error(
+            "positional <alias> and --all are mutually exclusive — "
+            "pass an alias for a single credential, or --all for the table"
+        )
+        raise typer.Exit(2)
+
+    if alias is not None:
+        _print_block_view(_resolve_status_target(alias, stores), cache, now)
+        return
+
     if all_accounts:
         keys = cache.keys()
         if not keys:
             _console.print("No cached credentials.")
             return
+        active_key = _active_key(stores)
         table = Table(title="Cached Credentials")
         table.add_column("Credential")
         table.add_column("Status")
@@ -601,9 +689,11 @@ def status(  # noqa: WPS213, WPS231
             if token is None:
                 table.add_row(key, "[red]CORRUPT[/red]", "-")
                 continue
+            entry = _entry_for_key(key, stores, active_key)
+            label = key if entry is None else display_label(entry)
             status_text = _token_status_text(token, now)
             expires_text = _expires_text(token, now)
-            table.add_row(key, status_text, expires_text)
+            table.add_row(label, status_text, expires_text)
         _console.print(table)
         return
 
@@ -612,19 +702,7 @@ def status(  # noqa: WPS213, WPS231
         _console.print("[yellow]NOT_LOGGED_IN[/yellow] — run 'smartbroker auth login'")
         return
 
-    key = key_for(Credential(base_url=active.base_url, client_id=active.client_id))
-    token = cache.load(key)  # noqa: WPS441
-    if token is None:
-        _console.print(f"[bold]{active.client_id} @ {active.base_url}[/bold]")
-        _console.print(
-            "[yellow]NOT_LOGGED_IN[/yellow] — token cache missing or corrupt"
-        )
-        return
-
-    _console.print(f"[bold]{active.client_id} @ {active.base_url}[/bold]")
-    _console.print(f"Status: {_token_status_text(token, now)}")
-    _console.print(f"Expires: {_expires_text(token, now)}")
-    _console.print(f"Refresh token: {'present' if token.refresh_token else 'absent'}")
+    _print_block_view(_active_entry(active, stores), cache, now)
 
 
 @auth_app.command(name="use")
