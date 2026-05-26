@@ -2,6 +2,8 @@
 
 import logging
 
+import typer
+
 from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._credential_resolver import (
@@ -9,6 +11,7 @@ from smartbroker_plus_sdk._cli._credential_resolver import (
     build_file_cache,
 )
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
+from smartbroker_plus_sdk._cli._output import print_error
 
 logger = logging.getLogger(__name__)
 
@@ -19,6 +22,12 @@ _INACTIVE_CREDENTIAL_MSG = (
     "No active credential. Run 'sbplus auth use <client_id>' to select one."
 )
 _AUTH_USE_ZERO_MSG = "No credentials to switch to. Run 'sbplus auth login' first."
+
+LOGIN_GLOBALS_REJECTED_MSG = (
+    "--base-url and --client-id are only accepted on 'auth login'. "
+    "Pass the credential alias as a positional: "
+    "'sbplus auth <subcommand> <alias>'."
+)
 
 
 def require_active_credential(ctx: CliContext) -> FileTokenCache:
@@ -46,3 +55,17 @@ def require_any_credential(ctx: CliContext) -> None:
     if cache.keys():
         return
     raise NotConfiguredError(_AUTH_USE_ZERO_MSG)
+
+
+def reject_login_globals(ctx: CliContext) -> None:
+    """Hard-break the selector globals on non-login auth subcommands.
+
+    ``--base-url`` and ``--client-id`` parameterise a *new* credential on
+    ``auth login`` only. On ``refresh`` / ``logout`` / ``status`` the
+    positional ``[<alias>]`` is the sole selector — either global being
+    set is the user violation, exits 2 with the shared usage message.
+    """
+    if not ctx.base_url and not ctx.client_id:
+        return
+    print_error(LOGIN_GLOBALS_REJECTED_MSG)
+    raise typer.Exit(2)

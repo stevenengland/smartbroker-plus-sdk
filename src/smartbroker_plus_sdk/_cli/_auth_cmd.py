@@ -42,7 +42,10 @@ from smartbroker_plus_sdk._cli._credential import (
     key_for,
     resolve_alias,
 )
-from smartbroker_plus_sdk._cli._credential_gate import require_any_credential
+from smartbroker_plus_sdk._cli._credential_gate import (
+    reject_login_globals,
+    require_any_credential,
+)
 from smartbroker_plus_sdk._cli._credential_resolver import (
     build_active_store,
     build_file_cache,
@@ -576,6 +579,7 @@ def logout(  # noqa: WPS213, WPS231
 ) -> None:
     """Log out and remove cached tokens."""
     cli_ctx: CliContext = ctx.obj
+    reject_login_globals(cli_ctx)
     stores = _make_stores(cli_ctx)
 
     if alias is not None and all_accounts:
@@ -699,6 +703,7 @@ def status(  # noqa: WPS213, WPS231
 ) -> None:
     """Show authentication status."""
     cli_ctx: CliContext = ctx.obj
+    reject_login_globals(cli_ctx)
     stores = _make_stores(cli_ctx)
     cache = stores.cache
     store = stores.active

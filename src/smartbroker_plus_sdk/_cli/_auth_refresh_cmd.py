@@ -18,6 +18,7 @@ from smartbroker_plus_sdk._cli._credential import (
     key_for,
     resolve_alias,
 )
+from smartbroker_plus_sdk._cli._credential_gate import reject_login_globals
 from smartbroker_plus_sdk._cli._credential_resolver import (
     build_active_store,
     build_file_cache,
@@ -124,6 +125,7 @@ def refresh(
     _reject_legacy_account_flag(account)
 
     cli_ctx: CliContext = ctx.obj
+    reject_login_globals(cli_ctx)
     cache: FileTokenCache = build_file_cache(cli_ctx)
 
     entry = _resolve_refresh_target(cli_ctx, alias)
