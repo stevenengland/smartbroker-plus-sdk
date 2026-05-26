@@ -86,6 +86,16 @@ def get_active_session() -> _ActiveSession:
     return _active_session.get()
 
 
+def clear_active_session() -> None:
+    """Forget the most recent client session so post-command persist is a no-op.
+
+    Used by ``auth logout`` after deleting the cache row — otherwise the
+    ``cli_error_handler`` ``finally`` block would re-persist the in-memory
+    tokens and resurrect the row we just deleted.
+    """
+    _active_session.set(None)
+
+
 def make_client(
     ctx: CliContext,
     two_factor_source: Optional[Callable[[str], str]] = None,

@@ -25,7 +25,11 @@ from smartbroker_plus_sdk._auth._oauth import (
     generate_code_challenge,
     generate_code_verifier,
 )
-from smartbroker_plus_sdk._cli._client_factory import make_client, make_client_no_auth
+from smartbroker_plus_sdk._cli._client_factory import (
+    clear_active_session,
+    make_client,
+    make_client_no_auth,
+)
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli import _credential as credential_mod
 from smartbroker_plus_sdk._cli._credential import (
@@ -43,7 +47,6 @@ from smartbroker_plus_sdk._cli._credential_resolver import (
     build_active_store,
     build_file_cache,
     build_prefs_store,
-    resolve_credential,
 )
 from smartbroker_plus_sdk._cli._environments import (
     AuthEndpoints,
@@ -525,10 +528,48 @@ def _set_active(stores: _AuthStores, entry: CredentialEntry) -> None:
     )
 
 
+def _resolve_logout_target(
+    alias: str,
+    stores: _AuthStores,
+) -> CredentialEntry:
+    """Resolve a positional ``alias`` for ``auth logout``.
+
+    Raw cache-key shapes (containing ``|``) are rejected before any store
+    lookup with the same wording as ``auth use`` (#401). Unknown or
+    reserved-uncached aliases surface the resolver error verbatim.
+    """
+    if "|" in alias:
+        _exit_with_error(
+            f"'{alias}' looks like a raw cache key; "
+            "auth logout accepts a credential alias — see 'sbplus auth list'"
+        )
+    try:
+        return resolve_alias(alias, stores)
+    except (UnknownAliasError, ReservedAliasUncachedError) as exc:
+        _exit_with_error(str(exc))
+
+
+def _wipe_all(stores: _AuthStores) -> None:
+    """Delete every cache row, every prefs row, and clear the active pointer."""
+    for key in stores.cache.keys():
+        stores.cache.delete(key)
+    for key in list(stores.prefs.load_all().keys()):
+        stores.prefs.delete(key)
+    stores.active.clear()
+
+
 @auth_app.command()
 @cli_error_handler
-def logout(  # noqa: WPS213
+def logout(  # noqa: WPS213, WPS231
     ctx: typer.Context,
+    alias: str | None = typer.Argument(  # noqa: WPS404
+        None,
+        metavar="[<alias>]",
+        help=(
+            "Credential alias (as shown by 'sbplus auth list') to log out. "
+            "Defaults to the active credential. Mutually exclusive with --all."
+        ),
+    ),
     all_accounts: bool = typer.Option(  # noqa: WPS404
         False, "--all", help="Log out all cached credentials."
     ),
@@ -536,40 +577,40 @@ def logout(  # noqa: WPS213
     """Log out and remove cached tokens."""
     cli_ctx: CliContext = ctx.obj
     stores = _make_stores(cli_ctx)
-    cache = stores.cache
-    store = stores.active
+
+    if alias is not None and all_accounts:
+        print_error(
+            "positional <alias> and --all are mutually exclusive — "
+            "pass an alias for a single credential, or --all to wipe every cache row"
+        )
+        raise typer.Exit(2)
 
     if all_accounts:
-        for key in cache.keys():
-            cache.delete(key)
-        store.clear()
+        _wipe_all(stores)
         print_success("Logged out of all credentials")
         return
 
-    credential = resolve_credential(cli_ctx)
-    if credential is None:
-        print_error("No credential to log out of")
-        raise typer.Exit(1)
+    if alias is None:
+        active = stores.active.load()
+        if active is None:
+            print_error("No active credential to log out of")
+            raise typer.Exit(1)
+        entry = _active_entry(active, stores)
+        _try_server_revoke(cli_ctx)
+    else:
+        entry = _resolve_logout_target(alias, stores)
 
-    key = key_for(credential)
-    if cache.load(key) is None:  # noqa: WPS441
-        print_error(
-            f"No cached credentials for {credential.client_id} @ {credential.base_url}"
-        )
-        raise typer.Exit(1)
+    stores.cache.delete(entry.cache_key)
 
-    _try_server_revoke(cli_ctx)
-    cache.delete(key)  # noqa: WPS441
-
-    active = store.load()
+    active = stores.active.load()
     if (
         active
-        and active.base_url == credential.base_url
-        and active.client_id == credential.client_id
+        and active.base_url == entry.base_url
+        and active.client_id == entry.client_id
     ):
-        store.clear()
+        stores.active.clear()
 
-    print_success(f"Logged out of {credential.client_id} @ {credential.base_url}")
+    print_success(f"Logged out {display_long(entry)}")
 
 
 def _active_entry(
@@ -773,3 +814,4 @@ def _expires_text(token: CachedToken, now: float) -> str:
 def _try_server_revoke(ctx: CliContext) -> None:
     with contextlib.suppress(Exception):
         make_client(ctx).logout()
+    clear_active_session()
