@@ -50,7 +50,7 @@ _active_session: ContextVar[_ActiveSession] = ContextVar(
 
 def _resolve_endpoints_or_raise(
     ctx: CliContext,
-    credential: Optional[Credential] = None,
+    credential: Credential,
 ) -> AuthEndpoints:
     if ctx.environment:
         try:
@@ -66,15 +66,14 @@ def _resolve_endpoints_or_raise(
             )
     if ctx.auth_base_override:
         return resolve_custom(ctx.auth_base_override)
-    if credential is not None:
-        prefs_store = build_prefs_store(ctx)
-        key = key_for(credential)
-        pref = prefs_store.load(key)
-        if pref is not None:
-            if pref.environment is not None:
-                return resolve(Environment(pref.environment))
-            if pref.auth_base_override is not None:
-                return resolve_custom(pref.auth_base_override)
+    prefs_store = build_prefs_store(ctx)
+    key = key_for(credential)
+    pref = prefs_store.load(key)
+    if pref is not None:
+        if pref.environment is not None:
+            return resolve(Environment(pref.environment))
+        if pref.auth_base_override is not None:
+            return resolve_custom(pref.auth_base_override)
     raise typer.BadParameter(
         "No environment configured. Run 'sbplus auth login' first.",
         param_hint="'--env'",

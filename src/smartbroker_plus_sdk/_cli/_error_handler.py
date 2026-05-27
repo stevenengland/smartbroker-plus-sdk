@@ -129,16 +129,16 @@ def _reauth_oauth() -> None:
     session = _factory.get_active_session()
     if session is None:
         return
-    client, cli_ctx, account = session
+    client, cli_ctx, credential = session
 
     verifier = generate_code_verifier()
     challenge = generate_code_challenge(verifier)
     state = generate_code_verifier()
 
-    endpoints = _factory._resolve_endpoints_or_raise(cli_ctx)
+    endpoints = _factory._resolve_endpoints_or_raise(cli_ctx, credential=credential)
     auth_url = build_authorize_url(
         auth_base=endpoints.auth_url,
-        client_id=account.client_id,
+        client_id=credential.client_id,
         redirect_uri=cli_ctx.redirect_uri,
         code_challenge=challenge,
         state=state,
@@ -161,7 +161,7 @@ def _reauth_oauth() -> None:
         refresh_token=token_response.refresh_token or "",
         expires_in=token_response.expires_in,
     )
-    _factory.persist_tokens(client, cli_ctx, account)
+    _factory.persist_tokens(client, cli_ctx, credential)
 
 
 def _reacquire_two_factor() -> None:

@@ -193,16 +193,34 @@ class TestAutoReloginRetry:
         return app
 
     def test_refresh_expiry_retries_and_succeeds(self, runner: Any) -> None:
-        mwhen(error_handler_mod)._reauth_oauth().thenReturn(None)
-        mwhen(client_factory_mod).get_active_session().thenReturn(None)
+        client, cli_ctx, credential = _make_reauth_session()
+        mwhen(client_factory_mod).get_active_session().thenReturn(
+            (client, cli_ctx, credential),
+        )
         mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+        _patch_pkce()
+        mwhen(error_handler_mod).wait_for_authorization_code(
+            redirect_uri=_reauth_redirect,
+            state=_reauth_state,
+            auth_url=...,
+        ).thenReturn(_reauth_code)
+        mwhen(client).exchange_authorization_code(
+            code=_reauth_code,
+            redirect_uri=_reauth_redirect,
+            code_verifier=_reauth_verifier,
+        ).thenReturn(_make_token_response())
+        mwhen(client).set_credentials(...).thenReturn(None)
 
         app = self._make_retry_app(RefreshTokenExpiredError("expired"))
         with _fake_tty(True):
             result = runner.invoke(app, [])
 
         assert result.exit_code == 0
-        mv(error_handler_mod, times=1)._reauth_oauth()
+        mv(error_handler_mod, times=1).wait_for_authorization_code(
+            redirect_uri=_reauth_redirect,
+            state=_reauth_state,
+            auth_url=...,
+        )
 
     def test_refresh_expiry_non_tty_exits(self, runner: Any) -> None:
         mwhen(client_factory_mod).get_active_session().thenReturn(None)
@@ -251,6 +269,76 @@ class TestAutoReloginRetry:
             result = runner.invoke(app, [], input="y\n")
 
         assert result.exit_code == 6
+
+    def test_server_revoked_session_renders_session_expired_no_usage_block(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        """Regression for #435.
+
+        Server-revoked SSO surface: when the command body raises
+        ``RefreshTokenExpiredError`` and the retry path runs in a TTY, the
+        rendered error MUST be the ``Session Expired`` panel with no
+        preceding ``Usage: sbplus … [OPTIONS]`` block (the symptom of the
+        resolver falling through to ``BadParameter`` because
+        ``_reauth_oauth`` failed to thread the credential).
+
+        The body of ``_reauth_oauth`` runs for real — only the external
+        ``wait_for_authorization_code`` boundary is stubbed.
+        """
+        from smartbroker_plus_sdk._auth._credential_prefs import (
+            CredentialPreferences,
+            CredentialPreferencesStore,
+        )
+
+        prefs_store = CredentialPreferencesStore(tmp_path)
+        prefs_store.save(
+            f"{_reauth_auth_base}|{_reauth_client_id}",
+            CredentialPreferences(
+                schema_version=1, environment="sand", auth_base_override=None
+            ),
+        )
+        client = mock(SmartbrokerClient)
+        cli_ctx = CliContext(
+            base_url=_reauth_auth_base,
+            client_id=_reauth_client_id,
+            redirect_uri=_reauth_redirect,
+            cache_dir=str(tmp_path),
+            output_format=OutputFormat.TABLE,
+        )
+        credential = Credential(
+            base_url=_reauth_auth_base,
+            client_id=_reauth_client_id,
+        )
+        mwhen(client_factory_mod).get_active_session().thenReturn(
+            (client, cli_ctx, credential),
+        )
+        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+        _patch_pkce()
+        mwhen(error_handler_mod).wait_for_authorization_code(
+            redirect_uri=_reauth_redirect,
+            state=_reauth_state,
+            auth_url=...,
+        ).thenReturn(_reauth_code)
+        mwhen(client).exchange_authorization_code(
+            code=_reauth_code,
+            redirect_uri=_reauth_redirect,
+            code_verifier=_reauth_verifier,
+        ).thenReturn(_make_token_response())
+        mwhen(client).set_credentials(...).thenReturn(None)
+
+        app = self._make_retry_app(
+            RefreshTokenExpiredError("invalid_grant: Session not active"),
+            RefreshTokenExpiredError("invalid_grant: Session not active"),
+        )
+        with _fake_tty(True):
+            result = runner.invoke(app, [])
+
+        assert "Usage:" not in result.output
+        assert "No environment configured" not in result.output
+        assert "Session Expired" in result.output
+        assert result.exit_code == 2
 
 
 # --- _reauth_oauth + 2FA retry contract ---
