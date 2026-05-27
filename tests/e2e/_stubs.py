@@ -83,7 +83,7 @@ def stub_invalid_grant_on_refresh(base_url: str) -> None:
     """Register POST /protocol/openid-connect/token with an invalid_grant error.
 
     Mirrors a Keycloak refresh-token rejection. The CLI maps this to
-    ``RefreshTokenExpiredError``, which the auto-relogin retry path then
+    ``SessionInvalidError``, which the auto-relogin retry path then
     handles (or, in non-TTY mode, surfaces as an authentication exit).
     """
     mapping = {

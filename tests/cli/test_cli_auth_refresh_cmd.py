@@ -27,7 +27,7 @@ from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenC
 from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._models._auth import TokenResponse
-from smartbroker_plus_sdk.exceptions import RefreshTokenExpiredError
+from smartbroker_plus_sdk.exceptions import SessionInvalidCause, SessionInvalidError
 
 _BASE_URL = "http://api.example.com"
 _CLIENT_ID = "active-client"
@@ -106,7 +106,9 @@ class TestAuthRefreshExpiredRefreshToken:
     ) -> None:
         _seed_credential(tmp_path, _ACTIVE_KEY)
         _set_active(tmp_path, _CLIENT_ID)
-        _stub_refresh_client(RefreshTokenExpiredError("invalid_grant"))
+        _stub_refresh_client(
+            SessionInvalidError("invalid_grant", cause=SessionInvalidCause.UNKNOWN)
+        )
 
         result = runner.invoke(app, ["--cache-dir", str(tmp_path), "auth", "refresh"])
 

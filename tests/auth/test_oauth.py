@@ -15,7 +15,8 @@ from smartbroker_plus_sdk._auth._oauth import AsyncOAuthClient, OAuthClient
 from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier
 from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
-    RefreshTokenExpiredError,
+    SessionInvalidCause,
+    SessionInvalidError,
 )
 from .conftest import (
     authenticated_async_client,
@@ -294,8 +295,9 @@ class TestOAuthRefreshToken:
             httpx.Response(400, json=error_json),
         )
 
-        with pytest.raises(RefreshTokenExpiredError, match="invalid_grant"):
+        with pytest.raises(SessionInvalidError, match="invalid_grant") as exc_info:
             oauth.refresh_access_token()
+        assert exc_info.value.cause == SessionInvalidCause.UNKNOWN
 
     def test_refresh_emits_info_on_success(
         self, caplog: pytest.LogCaptureFixture
@@ -314,7 +316,7 @@ class TestOAuthRefreshToken:
         )
 
     @pytest.mark.asyncio()
-    async def test_async_refresh_raises_refresh_token_expired_on_invalid_grant(
+    async def test_async_refresh_raises_session_invalid_on_invalid_grant(
         self,
     ) -> None:
         raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
@@ -328,8 +330,53 @@ class TestOAuthRefreshToken:
             httpx.Response(400, json=error_json),
         )
 
-        with pytest.raises(RefreshTokenExpiredError, match="invalid_grant"):
+        with pytest.raises(SessionInvalidError, match="invalid_grant") as exc_info:
             await oauth.refresh_access_token()
+        assert exc_info.value.cause == SessionInvalidCause.UNKNOWN
+
+    def test_refresh_classifies_server_session_revoked(self) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw_client)
+
+        error_json = {
+            "error": "invalid_grant",
+            "error_description": "Session not active",
+        }
+        when(raw_client).post(...).thenReturn(
+            httpx.Response(400, json=error_json),
+        )
+
+        with pytest.raises(SessionInvalidError) as exc_info:
+            oauth.refresh_access_token()
+        assert exc_info.value.cause == SessionInvalidCause.SERVER_SESSION_REVOKED
+
+    def test_refresh_classifies_unknown_when_description_missing(self) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw_client)
+
+        when(raw_client).post(...).thenReturn(
+            httpx.Response(400, json={"error": "invalid_grant"}),
+        )
+
+        with pytest.raises(SessionInvalidError) as exc_info:
+            oauth.refresh_access_token()
+        assert exc_info.value.cause == SessionInvalidCause.UNKNOWN
+
+    def test_refresh_never_classifies_refresh_jwt_expired_today(self) -> None:
+        """REFRESH_JWT_EXPIRED is reserved on the enum but no wire shape
+        currently classifies to it. Guards the reserved-but-unwired invariant.
+        """
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw_client)
+
+        for description in ("Token expired", "Refresh token expired", "", None):
+            body: dict[str, object] = {"error": "invalid_grant"}
+            if description is not None:
+                body["error_description"] = description
+            when(raw_client).post(...).thenReturn(httpx.Response(400, json=body))
+            with pytest.raises(SessionInvalidError) as exc_info:
+                oauth.refresh_access_token()
+            assert exc_info.value.cause != SessionInvalidCause.REFRESH_JWT_EXPIRED
 
 
 # ── Sync: Auto-refresh ──

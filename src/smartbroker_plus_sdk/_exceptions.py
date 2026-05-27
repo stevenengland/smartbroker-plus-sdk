@@ -1,9 +1,32 @@
 """SDK exception hierarchy for Smartbroker+ API errors."""
 
+from enum import Enum
 from types import MappingProxyType
 from typing import Optional
 
 from smartbroker_plus_sdk._models._common import ProblemDetail
+
+
+class SessionInvalidCause(Enum):
+    """Why an OAuth session is no longer valid.
+
+    ``SERVER_SESSION_REVOKED`` covers the Keycloak ``invalid_grant`` /
+    ``"Session not active"`` surface observed in sandbox: the local
+    refresh JWT may still be within its ``exp`` window but the
+    server-side SSO session has been revoked.
+
+    ``REFRESH_JWT_EXPIRED`` is reserved on the enum for the day the
+    refresh JWT itself ages out; the wire phrasing for that case has
+    not been observed in sandbox yet, so no classification branch
+    matches it today (see PRD #434).
+
+    ``UNKNOWN`` is the explicit fallback for any other
+    ``invalid_grant`` response shape.
+    """
+
+    REFRESH_JWT_EXPIRED = "refresh_jwt_expired"
+    SERVER_SESSION_REVOKED = "server_session_revoked"
+    UNKNOWN = "unknown"
 
 
 def _parse_violation_pair(entry: object) -> Optional[tuple[str, str]]:
@@ -112,8 +135,23 @@ class TwoFactorError(SmartbrokerApiError):
     """Raised when the 2FA token flow fails (timeout, rejection, etc.)."""
 
 
-class RefreshTokenExpiredError(AuthenticationError):
-    """Raised when the OAuth2 refresh token has expired and cannot renew the session."""
+class SessionInvalidError(AuthenticationError):
+    """Raised when the OAuth session is no longer accepted by the auth server.
+
+    Typically surfaces as a Keycloak ``400 invalid_grant`` from the
+    refresh-token exchange. The ``cause`` attribute classifies the
+    underlying reason.
+    """
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        cause: SessionInvalidCause,
+        problem_detail: Optional[ProblemDetail] = None,
+    ) -> None:
+        super().__init__(message, problem_detail=problem_detail)
+        self.cause = cause
 
 
 class TwoFactorTokenExpiredError(TwoFactorError):

@@ -31,7 +31,7 @@ def resolve_two_factor_source(
     client. A caller that builds the client first would seed the stale
     bearer — and, because the refresh rotates the refresh token, the
     client's own auto-refresh would later fire with an already-consumed
-    refresh token and raise a spurious ``RefreshTokenExpiredError``.
+    refresh token and raise a spurious ``SessionInvalidError``.
 
     Args:
         cli_ctx: The CLI context.
@@ -44,7 +44,7 @@ def resolve_two_factor_source(
     Raises:
         NotConfiguredError: When no override is given and no APPROVED 2FA token
             is found in the cache. Renders the fixed pointer message.
-        RefreshTokenExpiredError: When the cached bearer is expired and the
+        SessionInvalidError: When the cached bearer is expired and the
             OAuth server rejects the refresh token during the in-place
             bearer refresh.
     """

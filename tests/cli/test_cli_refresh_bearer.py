@@ -17,7 +17,7 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._refresh_bearer import refresh_bearer
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._models._auth import TokenResponse
-from smartbroker_plus_sdk.exceptions import RefreshTokenExpiredError
+from smartbroker_plus_sdk.exceptions import SessionInvalidCause, SessionInvalidError
 
 
 def _ctx() -> CliContext:
@@ -89,12 +89,12 @@ class TestRefreshBearer:
         client = mock(SmartbrokerClient)
         when(client).set_credentials(...).thenReturn(None)
         when(client).refresh_access_token().thenRaise(
-            RefreshTokenExpiredError("invalid_grant")
+            SessionInvalidError("invalid_grant", cause=SessionInvalidCause.UNKNOWN)
         )
         when(refresh_mod).make_client_no_auth(...).thenReturn(client)
         cache = mock()
 
-        with pytest.raises(RefreshTokenExpiredError):
+        with pytest.raises(SessionInvalidError):
             refresh_bearer(_ctx(), _account(), cached, cache)
 
     def test_context_client_secret_takes_precedence_over_cache(self) -> None:

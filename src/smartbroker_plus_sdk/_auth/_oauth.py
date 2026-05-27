@@ -16,7 +16,8 @@ import httpx
 
 from smartbroker_plus_sdk._exceptions import (
     AuthenticationError,
-    RefreshTokenExpiredError,
+    SessionInvalidCause,
+    SessionInvalidError,
 )
 from smartbroker_plus_sdk._models._auth import TokenResponse
 
@@ -117,7 +118,14 @@ def _raise_for_oauth_error(response: httpx.Response) -> None:
     parts = [part for part in (error, description) if part]
     message = ": ".join(parts) if parts else f"HTTP {response.status_code}"
     if error == "invalid_grant":
-        raise RefreshTokenExpiredError(message)
+        # SessionInvalidCause.REFRESH_JWT_EXPIRED is reserved on the enum
+        # but not matched here: Keycloak's wire phrasing for an aged-out
+        # refresh JWT has not been observed in our sandbox. See PRD #434.
+        if description == "Session not active":
+            cause = SessionInvalidCause.SERVER_SESSION_REVOKED
+        else:
+            cause = SessionInvalidCause.UNKNOWN
+        raise SessionInvalidError(message, cause=cause)
     raise AuthenticationError(message)
 
 

@@ -17,7 +17,7 @@ from smartbroker_plus_sdk._cli._two_factor_resolver import (
     TWO_FACTOR_MISSING_POINTER,
     resolve_two_factor_source,
 )
-from smartbroker_plus_sdk.exceptions import RefreshTokenExpiredError
+from smartbroker_plus_sdk.exceptions import SessionInvalidCause, SessionInvalidError
 
 
 @dataclass
@@ -204,8 +204,8 @@ class TestResolveFromCache:
         when(mock_cache).load(...).thenReturn(expired_bearer)
         when(resolver_mod).build_file_cache(...).thenReturn(mock_cache)
         when(resolver_mod).refresh_bearer(...).thenRaise(
-            RefreshTokenExpiredError("refresh token dead")
+            SessionInvalidError("refresh token dead", cause=SessionInvalidCause.UNKNOWN)
         )
 
-        with pytest.raises(RefreshTokenExpiredError):
+        with pytest.raises(SessionInvalidError):
             resolve_two_factor_source(_ctx(), override=None)

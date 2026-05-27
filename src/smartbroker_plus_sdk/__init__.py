@@ -31,9 +31,10 @@ from ._exceptions import NotFoundError as NotFoundError
 from ._exceptions import NumbersNotAllowedError as NumbersNotAllowedError
 from ._exceptions import OrderRejectedError as OrderRejectedError
 from ._exceptions import PennyStockLimitRequiredError as PennyStockLimitRequiredError
-from ._exceptions import RefreshTokenExpiredError as RefreshTokenExpiredError
 from ._exceptions import RetryExhaustedError as RetryExhaustedError
 from ._exceptions import ServerError as ServerError
+from ._exceptions import SessionInvalidCause as SessionInvalidCause
+from ._exceptions import SessionInvalidError as SessionInvalidError
 from ._exceptions import SmartbrokerApiError as SmartbrokerApiError
 from ._exceptions import StopLimitTooLowError as StopLimitTooLowError
 from ._exceptions import TwoFactorAuthFailedError as TwoFactorAuthFailedError
@@ -164,7 +165,8 @@ __all__ = [
     "NumbersNotAllowedError",
     "ServerError",
     "TwoFactorError",
-    "RefreshTokenExpiredError",
+    "SessionInvalidError",
+    "SessionInvalidCause",
     "TwoFactorTokenExpiredError",
     "TwoFactorAuthFailedError",
     "InteractiveApprovalRequired",

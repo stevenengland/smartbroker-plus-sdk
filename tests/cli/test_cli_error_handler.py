@@ -3,13 +3,15 @@
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Generator, cast
+from typing import Any, Callable, Generator, cast
 
+import httpx
 import pytest
 import typer
 from mockito import mock
 from mockito import verify as mv
 from mockito import when as mwhen
+from rich.console import Console
 
 import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
 import smartbroker_plus_sdk._cli._error_handler as error_handler_mod
@@ -35,7 +37,11 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
     TwoFactorGuardedHttpTransport,
 )
 from smartbroker_plus_sdk._exceptions import AuthenticationError, AuthorizationError
-from smartbroker_plus_sdk._exceptions import NotFoundError, RefreshTokenExpiredError
+from smartbroker_plus_sdk._exceptions import (
+    NotFoundError,
+    SessionInvalidCause,
+    SessionInvalidError,
+)
 from smartbroker_plus_sdk._exceptions import RetryExhaustedError, ServerError
 from smartbroker_plus_sdk._exceptions import SmartbrokerApiError, TwoFactorError
 from smartbroker_plus_sdk._exceptions import TwoFactorTokenExpiredError, ValidationError
@@ -211,7 +217,9 @@ class TestAutoReloginRetry:
         ).thenReturn(_make_token_response())
         mwhen(client).set_credentials(...).thenReturn(None)
 
-        app = self._make_retry_app(RefreshTokenExpiredError("expired"))
+        app = self._make_retry_app(
+            SessionInvalidError("expired", cause=SessionInvalidCause.UNKNOWN),
+        )
         with _fake_tty(True):
             result = runner.invoke(app, [])
 
@@ -226,7 +234,9 @@ class TestAutoReloginRetry:
         mwhen(client_factory_mod).get_active_session().thenReturn(None)
         mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
 
-        app = self._make_retry_app(RefreshTokenExpiredError("expired"))
+        app = self._make_retry_app(
+            SessionInvalidError("expired", cause=SessionInvalidCause.UNKNOWN),
+        )
         with _fake_tty(False):
             result = runner.invoke(app, [])
 
@@ -239,7 +249,10 @@ class TestAutoReloginRetry:
         mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
 
         app = self._make_retry_app(
-            RefreshTokenExpiredError("invalid_grant: Session not active"),
+            SessionInvalidError(
+                "invalid_grant: Session not active",
+                cause=SessionInvalidCause.SERVER_SESSION_REVOKED,
+            ),
         )
         with _fake_tty(False):
             result = runner.invoke(app, [])
@@ -278,7 +291,7 @@ class TestAutoReloginRetry:
         """Regression for #435.
 
         Server-revoked SSO surface: when the command body raises
-        ``RefreshTokenExpiredError`` and the retry path runs in a TTY, the
+        ``SessionInvalidError`` and the retry path runs in a TTY, the
         rendered error MUST be the ``Session Expired`` panel with no
         preceding ``Usage: sbplus … [OPTIONS]`` block (the symptom of the
         resolver falling through to ``BadParameter`` because
@@ -329,8 +342,14 @@ class TestAutoReloginRetry:
         mwhen(client).set_credentials(...).thenReturn(None)
 
         app = self._make_retry_app(
-            RefreshTokenExpiredError("invalid_grant: Session not active"),
-            RefreshTokenExpiredError("invalid_grant: Session not active"),
+            SessionInvalidError(
+                "invalid_grant: Session not active",
+                cause=SessionInvalidCause.SERVER_SESSION_REVOKED,
+            ),
+            SessionInvalidError(
+                "invalid_grant: Session not active",
+                cause=SessionInvalidCause.SERVER_SESSION_REVOKED,
+            ),
         )
         with _fake_tty(True):
             result = runner.invoke(app, [])
@@ -339,6 +358,128 @@ class TestAutoReloginRetry:
         assert "No environment configured" not in result.output
         assert "Session Expired" in result.output
         assert result.exit_code == 2
+
+
+@contextmanager
+def _captured_err_console() -> Generator[Console, None, None]:
+    """Swap ``error_handler_mod._err`` for a recording console and restore."""
+    console = Console(stderr=True, record=True, force_terminal=False)
+    real_err = error_handler_mod._err
+    error_handler_mod._err = console
+    try:
+        yield console
+    finally:
+        error_handler_mod._err = real_err
+
+
+def _fake_ctx_with(cli_ctx: CliContext) -> typer.Context:
+    fake = mock(typer.Context)
+    setattr(fake, "obj", cli_ctx)
+    return cast(typer.Context, fake)
+
+
+def _invoke_wrapped(wrapped: Callable[..., Any], ctx: typer.Context) -> int:
+    """Call a cli_error_handler-decorated function, returning typer.Exit code."""
+    try:
+        wrapped(ctx=ctx)
+    except typer.Exit as exit_exc:
+        return exit_exc.exit_code
+    return 0
+
+
+def _run_handler_with_verbose(exc: BaseException, verbose: int) -> tuple[int, str]:
+    """Invoke cli_error_handler against a body that raises *exc*.
+
+    Returns the resulting exit code and the recorded stderr text.
+    """
+
+    @cli_error_handler
+    def cmd(ctx: typer.Context) -> None:  # noqa: WPS441
+        raise exc
+
+    ctx = _fake_ctx_with(CliContext(verbose=verbose))
+    with _captured_err_console() as console, _fake_tty(False):
+        code = _invoke_wrapped(cmd, ctx)
+    return code, console.export_text()
+
+
+class TestSessionInvalidCauseRendering:
+    """AC3/AC4 — panel label is invariant; verbose mode appends cause hint."""
+
+    def test_panel_label_invariant_under_unknown_cause(self) -> None:
+        exc = SessionInvalidError("expired", cause=SessionInvalidCause.UNKNOWN)
+        code, output = _run_handler_with_verbose(exc, verbose=0)
+
+        assert "Session Expired" in output
+        assert "cause:" not in output
+        assert code == 2
+
+    def test_panel_label_invariant_under_server_revoked_cause(self) -> None:
+        exc = SessionInvalidError(
+            "Session not active", cause=SessionInvalidCause.SERVER_SESSION_REVOKED
+        )
+        _, output = _run_handler_with_verbose(exc, verbose=0)
+
+        assert "Session Expired" in output
+        assert "cause:" not in output
+
+    def test_verbose_appends_cause_hint_server_session_revoked(self) -> None:
+        exc = SessionInvalidError(
+            "Session not active", cause=SessionInvalidCause.SERVER_SESSION_REVOKED
+        )
+        code, output = _run_handler_with_verbose(exc, verbose=1)
+
+        assert "Session Expired" in output
+        assert "cause: server_session_revoked" in output
+        assert code == 2
+
+    def test_verbose_appends_cause_hint_unknown(self) -> None:
+        exc = SessionInvalidError("nope", cause=SessionInvalidCause.UNKNOWN)
+        _, output = _run_handler_with_verbose(exc, verbose=1)
+
+        assert "cause: unknown" in output
+
+    def test_end_to_end_session_not_active_exits_2_with_cause(self) -> None:
+        """AC4 — drive the real OAuth raise-site path.
+
+        ``_raise_for_oauth_error`` runs for real against a fake
+        ``{"error":"invalid_grant","error_description":"Session not active"}``
+        body. Verifies that
+        ``SessionInvalidError(cause=SERVER_SESSION_REVOKED)`` propagates
+        through ``cli_error_handler``, the panel says ``Session Expired``,
+        and the resulting exit code is ``2``.
+        """
+        from smartbroker_plus_sdk._auth import _oauth as oauth_mod
+
+        captured: dict[str, BaseException] = {}
+
+        def _record(raised: BaseException) -> None:
+            captured["exc"] = raised
+
+        @cli_error_handler
+        def cmd(ctx: typer.Context) -> None:  # noqa: WPS441
+            response = httpx.Response(
+                400,
+                json={
+                    "error": "invalid_grant",
+                    "error_description": "Session not active",
+                },
+            )
+            try:
+                oauth_mod._raise_for_oauth_error(response)
+            except BaseException as raised:
+                _record(raised)
+                raise
+
+        ctx = _fake_ctx_with(CliContext(verbose=0))
+        with _captured_err_console() as console, _fake_tty(False):
+            code = _invoke_wrapped(cmd, ctx)
+
+        propagated = captured["exc"]
+        assert isinstance(propagated, SessionInvalidError)
+        assert propagated.cause == SessionInvalidCause.SERVER_SESSION_REVOKED
+        assert "Session Expired" in console.export_text()
+        assert code == 2
 
 
 # --- _reauth_oauth + 2FA retry contract ---

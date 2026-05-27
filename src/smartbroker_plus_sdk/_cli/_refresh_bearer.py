@@ -40,7 +40,7 @@ def refresh_bearer(
         ``key_for(credential)``.
 
     Raises:
-        RefreshTokenExpiredError: When the OAuth server rejects the
+        SessionInvalidError: When the OAuth server rejects the
             refresh token with ``invalid_grant``.
     """
     client_secret = cli_ctx.client_secret or cached.client_secret or ""

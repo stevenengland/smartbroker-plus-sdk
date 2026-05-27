@@ -21,7 +21,7 @@ from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSo
 from smartbroker_plus_sdk._cli._credential import key_for
 from smartbroker_plus_sdk._cli._credential_resolver import build_file_cache
 from smartbroker_plus_sdk._exceptions import AuthenticationError, AuthorizationError
-from smartbroker_plus_sdk._exceptions import NotFoundError, RefreshTokenExpiredError
+from smartbroker_plus_sdk._exceptions import NotFoundError, SessionInvalidError
 from smartbroker_plus_sdk._exceptions import RetryExhaustedError, ServerError
 from smartbroker_plus_sdk._exceptions import (
     SmartbrokerApiError,
@@ -47,7 +47,7 @@ _EXIT_CODES: dict[type, int] = {
 }
 
 _LABELS: dict[type, str] = {
-    RefreshTokenExpiredError: "Session Expired",
+    SessionInvalidError: "Session Expired",
     AuthenticationError: "Authentication Error",
     AuthorizationError: "Authorization Error",
     NotFoundError: "Not Found",
@@ -90,13 +90,15 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
         _err.print(str(exc))
         return
     label = _label_for(exc)
-    if isinstance(exc, RefreshTokenExpiredError):
+    if isinstance(exc, SessionInvalidError):
         message = _REFRESH_EXPIRED_MESSAGE
     elif isinstance(exc, TwoFactorAuthFailedError):
         message = _TWO_FACTOR_FAILED_MESSAGE
     else:
         message = str(exc) or repr(exc)
     _err.print(f"\n[bold red]{label}:[/bold red] {message}")
+    if isinstance(exc, SessionInvalidError) and verbose >= 1:
+        _err.print(f"  [dim]cause:[/dim] {exc.cause.value}")
     if isinstance(exc, SmartbrokerApiError) and exc.problem_detail:
         pd = exc.problem_detail
         violations = _extract_violations(pd)
@@ -186,7 +188,7 @@ def _run_with_retry(
     """Run *func* once; on token-expiry, re-authenticate and retry once."""
     try:
         return func(*args, **kwargs)
-    except RefreshTokenExpiredError:
+    except SessionInvalidError:
         if not _stdin_is_tty():
             raise
         _reauth_oauth()
