@@ -352,3 +352,47 @@ class TestSpotResolverCaptureSuppression:
         assert spot == Decimal("100")
         assert observed == [None]
         assert os.environ["SB_SANDBOX_CAPTURE_DIR"] == "/tmp/capture"
+
+
+class TestTeardownCaptureRun:
+    """Run-final teardown chains the full cleanup registry contract.
+
+    Bracket-driven SELL descriptors call
+    ``registry.register_open_position`` before placing the resting SELL
+    (see ``tests/sandbox/mutating/_bracketing.py``). A partial-bracket
+    failure leaves inventory on the depot, so the capture script's
+    teardown must mirror the conftest fixture and chain
+    ``cancel_all`` → ``flatten_positions`` → ``assert_drained``.
+    Otherwise a silent leak accumulates against the finite sandbox
+    budget across re-runs.
+    """
+
+    def teardown_method(self) -> None:
+        unstub()
+
+    def test_chains_cancel_flatten_and_drain_in_order(self) -> None:
+        session = capture_responses.CaptureSession()
+        registry = mock(CleanupRegistry)
+        client = mock(SmartbrokerClient)
+        httpx_client = mock()
+        order: list[str] = []
+        when(registry).cancel_all(...).thenAnswer(
+            lambda *_a, **_kw: order.append("cancel_all"),
+        )
+        when(registry).flatten_positions(...).thenAnswer(
+            lambda *_a, **_kw: order.append("flatten_positions"),
+        )
+        when(registry).assert_drained(...).thenAnswer(
+            lambda *_a, **_kw: order.append("assert_drained"),
+        )
+        when(httpx_client).close().thenReturn(None)
+
+        capture_responses._teardown_capture_run(
+            session,
+            cast(CleanupRegistry, registry),
+            cast(SmartbrokerClient, client),
+            httpx_client,
+        )
+
+        assert order == ["cancel_all", "flatten_positions", "assert_drained"]
+        verify(httpx_client).close()

@@ -23,11 +23,20 @@ captured_responses/<model>/<direction>/<method>_<endpoint>.json
 One file per endpoint per order model per direction. `<model>` is the
 order model under test (e.g. `market`, `limit`, `oco`, `quote`);
 `<direction>` is `buy` or `sell`; `<method>` is the HTTP verb;
-`<endpoint>` is the slugged request path. Filling models (`market`,
-`quote`) carry both a `buy/` and a `sell/` sub-path from the round-trip
-capture; the resting `limit` carries `buy/` only.
+`<endpoint>` is the slugged request path.
 
-All mutating-tier models now follow this `<model>/<direction>/` layout.
+All mutating-tier models follow the `<model>/<direction>/` layout, but
+the set of directions present per model reflects how each model is
+captured:
+
+- Filling models (`market`, `quote`) carry both `buy/` and `sell/` from
+  the round-trip capture.
+- The resting `limit` model carries both `buy/` and `sell/`: `buy/`
+  from the original LIMIT-BUY capture and `sell/` from the
+  bracket-driven SELL capture.
+- The four other resting models (`stop_loss`, `stop_limit`, `oco`,
+  `trailing_stop_loss`) carry `sell/` only, captured via the same
+  MARKET-BUY → resting-SELL → cancel → MARKET-SELL bracket.
 
 ## Redaction contract
 

@@ -440,19 +440,30 @@ def _teardown_capture_run(
     client: SmartbrokerClient,
     httpx_client: object,
 ) -> None:
-    """Drop per-run state, cancel placed orders, and close the client.
+    """Drop per-run state, drain registry-tracked artefacts, close client.
 
-    Bundles the three teardown steps so the ``finally`` block in
+    Bundles the teardown steps so the ``finally`` block in
     :func:`_capture_all` stays short enough to satisfy WPS243.
+
+    The full cleanup chain (cancel placed orders → flatten any open
+    depot positions → assert the registry is drained) mirrors the
+    mutating conftest fixture. Bracket-driven SELL descriptors call
+    ``register_open_position`` before placing the resting SELL, so a
+    partial-bracket failure leaves inventory on the depot; without the
+    flatten step that inventory would leak across re-runs and silently
+    bleed the finite sandbox budget.
 
     Args:
         session: Per-run state; ``spot_cache`` is dropped.
-        registry: Cleanup registry whose registered orders are cancelled.
+        registry: Cleanup registry whose registered orders are cancelled
+            and whose registered open positions are flattened.
         client: The recorder-hooked sync client used by the cancellation.
         httpx_client: The owning ``httpx`` client to close.
     """
     session.clear()
     registry.cancel_all(client, _logger)
+    registry.flatten_positions(client, _logger)
+    registry.assert_drained(client, _logger)
     closer = getattr(httpx_client, "close", None)
     if callable(closer):
         closer()

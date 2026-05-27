@@ -276,6 +276,53 @@ def test_cancel_failed_returns_bracket_failure_after_sell_registered() -> None:
     verifyNoMoreInteractions(registry)
 
 
+def test_modify_failure_runs_cancel_before_surfacing() -> None:
+    """A non-fatal ``get_modification_properties`` failure surfaces only
+    after the resting SELL is cancelled.
+
+    The branch matters for budget safety: modification-properties is
+    best-effort, but the SELL's reservation must release on every
+    code path. A regression that short-circuits on the modify error
+    would leak a reservation per failed bracket.
+    """
+    buy_order = _placed_order(order_id="buy-1", order_number="buy-num")
+    sell_order = _placed_order(order_id="sell-1", order_number="sell-num")
+    closing_order = _placed_order(order_id="close-1", order_number="close-num")
+    modify_err = SmartbrokerApiError("modification-properties 500")
+    client = _client_with_calculate_chain(
+        buy_calc=_calc_result(object()),
+        sell_calc=_calc_result(_SELL_ORDER_DATA),
+        closing_calc=_calc_result(object()),
+    )
+    _stub_place_chain(client, [buy_order, sell_order, closing_order])
+    _stub_get_executed(client)
+    _stub_cancel_ok(client)
+    when(client.order_modifications).get_modification_properties(
+        portfolio_id=ANY, order_id=ANY
+    ).thenRaise(modify_err)
+    descriptor = _resting_sell_descriptor()
+    registry = _stubbed_registry()
+
+    result = bracket_resting_sell(
+        client,
+        _PORTFOLIO_ID,
+        descriptor,
+        registry,
+        spot_resolver=_spot_resolver_noop(),
+        account_lookup=_account_lookup_noop(),
+    )
+
+    assert isinstance(result, BracketFailure)
+    assert result.stage == "modify"
+    assert result.exc is modify_err
+    # Cancel ran on the resting SELL's number despite the modify failure.
+    verify(client.orders).cancel(_PORTFOLIO_ID, "sell-num")
+    # Only BUY + resting SELL were placed; the closing MARKET SELL must
+    # not run on a modify failure — the bracket surfaces the failure
+    # instead of flattening.
+    verify(client.orders, times=2).place(_PORTFOLIO_ID, ANY)
+
+
 def test_closing_sell_failed_returns_bracket_failure_after_sell_registered() -> None:
     buy_order = _placed_order(order_id="buy-1", order_number="buy-num")
     sell_order = _placed_order(order_id="sell-1", order_number="sell-num")
