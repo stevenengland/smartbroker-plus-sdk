@@ -32,19 +32,20 @@ from smartbroker_plus_sdk.trading import (
 )
 from tests.sandbox._guards import BelowSpot, resolve_spot
 from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
+from tests.sandbox.mutating._bracketing import bracket_resting_sell
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import OrderDescriptor, StopLossDescriptor
 from tests.sandbox.mutating._round_trip import place_market, poll_until_executed
 
-CREATE_DESCRIPTORS: list[OrderDescriptor] = [
-    StopLossDescriptor(
-        name="stop_loss_basic",
-        direction="SELL",
-        units=1.0,
-        asset=MERCEDES_BENZ_GETTEX,
-        stop_limit=BelowSpot(pct=Decimal("0.20")),
-    ),
-]
+STOP_LOSS_SELL_DESCRIPTOR = StopLossDescriptor(
+    name="stop_loss_sell_basic",
+    direction="SELL",
+    units=1.0,
+    asset=MERCEDES_BENZ_GETTEX,
+    stop_limit=BelowSpot(pct=Decimal("0.20")),
+)
+
+CREATE_DESCRIPTORS: list[OrderDescriptor] = [STOP_LOSS_SELL_DESCRIPTOR]
 
 
 _CAPABILITY_TO_FIELD: dict[str, str] = {
@@ -195,35 +196,40 @@ def _flatten_resting(
     )
 
 
-@pytest.mark.parametrize("descriptor", CREATE_DESCRIPTORS, ids=lambda d: d.name)
-def test_create(
+def test_stop_loss_sell_basic(
     sandbox_mutating_client: SmartbrokerClient,
     mutating_portfolio_id: str,
     cleanup_registry: CleanupRegistry,
-    descriptor: OrderDescriptor,
 ) -> None:
-    """Self-bracket: buy inventory, place the resting SELL, then flatten."""
-    account_lookup = _acquire_inventory(
+    """Bracketed-SELL tracer: MARKET-BUY inventory → resting STOP_LOSS SELL → cancel → flatten.
+
+    Drives a live MBG@GETTEX cycle via
+    :func:`tests.sandbox.mutating._bracketing.bracket_resting_sell`,
+    which registers every placed order plus the BUY's open position
+    with :class:`CleanupRegistry` so a mid-cycle failure still
+    flattens the depot. A clean cycle returns :data:`None`.
+    """
+    spot_cache: dict[tuple[str, str], Decimal] = {}
+
+    def _spot_resolver(isin: str, exchange: str, units: Decimal) -> Decimal:
+        return resolve_spot(
+            sandbox_mutating_client,
+            isin=isin,
+            exchange=exchange,
+            units=units,
+            portfolio_id=mutating_portfolio_id,
+            cache=spot_cache,
+        )
+
+    failure = bracket_resting_sell(
         sandbox_mutating_client,
         mutating_portfolio_id,
+        STOP_LOSS_SELL_DESCRIPTOR,
         cleanup_registry,
-        descriptor,
+        spot_resolver=_spot_resolver,
+        account_lookup=_make_account_lookup(sandbox_mutating_client),
     )
-    order = _place_stop_loss_order(
-        sandbox_mutating_client,
-        mutating_portfolio_id,
-        descriptor,
-    )
-    assert order.id, f"missing order id in response: {order!r}"
-    cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
-    _flatten_resting(
-        sandbox_mutating_client,
-        mutating_portfolio_id,
-        cleanup_registry,
-        descriptor,
-        account_lookup,
-        order,
-    )
+    assert failure is None, f"bracket cycle failed: {failure!r}"
 
 
 @pytest.mark.parametrize("descriptor", CREATE_DESCRIPTORS, ids=lambda d: d.name)
