@@ -652,3 +652,165 @@ class TestRunContinuesAfterFailure:
 
         assert attempted == ["first", "second", "third"]
         assert len(session.failures) == 1
+
+
+class TestRestingSellManifest:
+    """The capture manifest now carries the five resting-SELL descriptors."""
+
+    def test_capture_descriptors_includes_five_resting_sell_basics(self) -> None:
+        names = {
+            descriptor.name
+            for _model, _direction, descriptor in capture_responses._CAPTURE_DESCRIPTORS
+        }
+        assert {
+            "limit_sell_basic",
+            "stop_loss_sell_basic",
+            "stop_limit_sell_basic",
+            "oco_sell_basic",
+            "trailing_stop_loss_sell_basic",
+        }.issubset(names)
+
+    def test_each_resting_sell_descriptor_is_direction_sell_one_unit_gettex(
+        self,
+    ) -> None:
+        resting_names = {
+            "limit_sell_basic",
+            "stop_loss_sell_basic",
+            "stop_limit_sell_basic",
+            "oco_sell_basic",
+            "trailing_stop_loss_sell_basic",
+        }
+        seen: set[str] = set()
+        for model, direction, descriptor in capture_responses._CAPTURE_DESCRIPTORS:
+            if descriptor.name not in resting_names:
+                continue
+            seen.add(descriptor.name)
+            assert direction == "sell"
+            assert cast(MarketDescriptor, descriptor).direction == "SELL"
+            assert cast(MarketDescriptor, descriptor).units == pytest.approx(1.0)
+            assert cast(MarketDescriptor, descriptor).asset is MERCEDES_BENZ_GETTEX
+            assert (
+                cast(MarketDescriptor, descriptor).validity_type == "GOOD_FOR_THE_DAY"
+            )
+            assert model in {
+                "limit",
+                "stop_loss",
+                "stop_limit",
+                "oco",
+                "trailing_stop_loss",
+            }
+        assert seen == resting_names
+
+
+class TestDispatchRoutesRestingSellToBracket:
+    """``_drive_descriptors`` routes resting-SELL entries through the bracket."""
+
+    def teardown_method(self) -> None:
+        unstub()
+
+    def test_resting_sell_descriptor_invokes_bracket_helper(self) -> None:
+        client = _client_stub()
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+
+        descriptor = next(
+            entry[2]
+            for entry in capture_responses._CAPTURE_DESCRIPTORS
+            if entry[2].name == "limit_sell_basic"
+        )
+
+        captured: list[str] = []
+
+        def _fake_bracket(*_args: object, **kwargs: object) -> None:
+            seen = kwargs.get("descriptor", _args[2])
+            captured.append(cast(LimitDescriptor, seen).name)
+
+        when(capture_responses).bracket_resting_sell(
+            ANY, ANY, ANY, ANY, spot_resolver=ANY, account_lookup=ANY
+        ).thenAnswer(_fake_bracket)
+        # Stub _drive_model to assert it is NOT invoked for the resting SELL.
+        drive_calls: list[str] = []
+
+        def _record_drive(*args: object, **_kw: object) -> None:
+            drive_calls.append(cast(str, args[3]))
+
+        when(capture_responses)._drive_model(...).thenAnswer(_record_drive)
+
+        capture_responses._drive_descriptors(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            [("limit", "sell", descriptor)],
+            registry,
+            session,
+        )
+
+        assert captured == ["limit_sell_basic"]
+        assert drive_calls == []
+        assert session.failures == []
+
+    def test_bracket_failure_is_folded_into_session_failures(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        from tests.sandbox.mutating._bracketing import BracketFailure
+
+        client = _client_stub()
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+
+        descriptor = next(
+            entry[2]
+            for entry in capture_responses._CAPTURE_DESCRIPTORS
+            if entry[2].name == "limit_sell_basic"
+        )
+
+        rejection = RuntimeError("SELL place rejected")
+        when(capture_responses).bracket_resting_sell(
+            ANY, ANY, ANY, ANY, spot_resolver=ANY, account_lookup=ANY
+        ).thenReturn(BracketFailure(stage="place", exc=rejection))
+
+        with caplog.at_level(logging.ERROR, logger="sandbox.capture"):
+            capture_responses._drive_descriptors(
+                cast(SmartbrokerClient, client),
+                "P-MUT",
+                [("limit", "sell", descriptor)],
+                registry,
+                session,
+            )
+
+        assert len(session.failures) == 1
+        failure = session.failures[0]
+        assert failure.descriptor == "limit_sell_basic"
+        assert failure.stage == "place"
+        assert failure.detail == "SELL place rejected"
+
+    def test_filling_descriptor_still_takes_drive_model_path(self) -> None:
+        client = _client_stub()
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+        session = capture_responses.CaptureSession()
+        descriptor = _market_descriptor()
+
+        drive_calls: list[str] = []
+
+        def _record_drive(*args: object, **_kw: object) -> None:
+            drive_calls.append(cast(str, args[3]))
+
+        when(capture_responses)._drive_model(...).thenAnswer(_record_drive)
+        bracket_calls: list[object] = []
+
+        def _record_bracket(*args: object, **_kw: object) -> None:
+            bracket_calls.append(args)
+
+        when(capture_responses).bracket_resting_sell(
+            ANY, ANY, ANY, ANY, spot_resolver=ANY, account_lookup=ANY
+        ).thenAnswer(_record_bracket)
+
+        capture_responses._drive_descriptors(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            [("market", "buy", descriptor)],
+            registry,
+            session,
+        )
+
+        assert drive_calls == ["market"]
+        assert bracket_calls == []

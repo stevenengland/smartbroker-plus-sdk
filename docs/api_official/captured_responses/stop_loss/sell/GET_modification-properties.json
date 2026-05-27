@@ -1,0 +1,47 @@
+{
+  "capabilities": {
+    "allowedOrderModels": [],
+    "allowedTrailingStopTypes": [],
+    "allowedValidityTypes": [
+      "GOOD_FOR_THE_DAY",
+      "GOOD_TILL_CANCELLED",
+      "GOOD_FOR_DATE"
+    ],
+    "canChangeLimit": true,
+    "canChangeModel": false,
+    "canChangeStopLimit": true,
+    "canChangeTrailingStop": false,
+    "canChangeValidityDateTime": true
+  },
+  "currentValues": {
+    "model": "STOP_MARKET",
+    "stopLimit": 40.84,
+    "validityDateTime": "2026-05-27T00:00:00",
+    "validityType": "GOOD_FOR_THE_DAY"
+  },
+  "orderData": {
+    "assetName": "Mercedes-Benz Group AG",
+    "assetQuotation": "UNIT",
+    "assetShortCode": "MERCEDES-BENZ GRP NA O.N.",
+    "creationDateTime": "2026-05-27T07:33:22",
+    "direction": "SELL",
+    "exchange": "GETTEX",
+    "fee": 1.0,
+    "id": 7913130,
+    "instrumentType": "SHARE",
+    "isCancellable": true,
+    "isModifiable": false,
+    "isin": "DE0007100000",
+    "model": "STOP_MARKET",
+    "number": "7922045",
+    "partialExecution": false,
+    "partialExecutionSummaryEntry": false,
+    "status": "OPEN",
+    "stopLimit": 40.84,
+    "sumOfPartialExecutions": 0,
+    "tradeCurrency": "EUR",
+    "units": 1.0,
+    "validityDateTime": "2026-05-27T00:00:00",
+    "validityType": "GOOD_FOR_THE_DAY"
+  }
+}

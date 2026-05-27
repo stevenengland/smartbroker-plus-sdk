@@ -27,9 +27,7 @@ order model under test (e.g. `market`, `limit`, `oco`, `quote`);
 `quote`) carry both a `buy/` and a `sell/` sub-path from the round-trip
 capture; the resting `limit` carries `buy/` only.
 
-Older models not yet regenerated under this scheme (`oco`, `stop_limit`,
-`stop_loss`, `trailing_stop_loss`) keep the flat `<model>/` layout until
-their spend-aware capture lands (#335).
+All mutating-tier models now follow this `<model>/<direction>/` layout.
 
 ## Redaction contract
 

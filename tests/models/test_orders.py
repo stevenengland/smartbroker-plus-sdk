@@ -755,7 +755,9 @@ class TestOrders:
 class TestCalculationResponseFromCorpus:
     """CalculationResponse deserializes real captured sandbox responses."""
 
-    @pytest.mark.parametrize("order_model", ["market/buy", "limit/buy", "stop_limit"])
+    @pytest.mark.parametrize(
+        "order_model", ["market/buy", "limit/buy", "stop_limit/sell"]
+    )
     def test_calculation_response_deserializes_from_corpus(
         self, order_model: str
     ) -> None:

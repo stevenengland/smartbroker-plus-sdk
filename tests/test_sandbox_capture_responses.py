@@ -192,10 +192,10 @@ def test_write_redacted_corpus_chains_url_redaction_after_field_redaction(
     # given — a payload carrying both a body-field leak and a URL-string leak
     raw_dir = tmp_path / "raw"
     raw_dir.mkdir()
-    real_id = "<PORTFOLIO_ID>"
+    real_id = "8912345678"
     leaky_instance = f"/b2b/api/v1/portfolios/{real_id}/orders/calculate/basic"
     (
-        raw_dir / "POST_b2b_api_v1_portfolios_<PORTFOLIO_ID>_orders_calculate_basic.json"
+        raw_dir / "POST_b2b_api_v1_portfolios_8912345678_orders_calculate_basic.json"
     ).write_text(
         json.dumps({"depotNumber": real_id, "instance": leaky_instance}),
     )

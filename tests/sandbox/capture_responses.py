@@ -44,7 +44,8 @@ from smartbroker_plus_sdk.exceptions import (
     StopLimitTooLowError,
 )
 from smartbroker_plus_sdk.trading import RealtimeOrderRequest
-from tests.sandbox._guards import BelowSpot, SpotResolutionError, resolve_spot
+from tests.sandbox._capture_manifest import CAPTURE_DESCRIPTORS, CaptureEntry
+from tests.sandbox._guards import SpotResolutionError, resolve_spot
 from tests.sandbox._response_recorder import record_response
 from tests.sandbox._response_redactor import load_redaction_config, redact
 from tests.sandbox._url_redactor import (
@@ -57,10 +58,12 @@ from tests.sandbox._sandbox_client import (
     install_two_factor_source,
 )
 from tests.sandbox.bootstrap_token import _load_env_file, check_sand_guard
-from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
+from tests.sandbox.mutating._bracketing import (
+    RestingSellDescriptor,
+    bracket_resting_sell,
+)
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import (
-    LimitDescriptor,
     MarketDescriptor,
     OrderDescriptor,
     QuoteDescriptor,
@@ -86,10 +89,19 @@ _ENDPOINT_STEM_MARKERS: tuple[tuple[str, str], ...] = (
 _logger = logging.getLogger("sandbox.capture")
 
 
-Stage = Literal["resolve", "calculate", "place", "modify", "settle"]
+Stage = Literal[
+    "resolve",
+    "calculate",
+    "place",
+    "modify",
+    "settle",
+    "buy",
+    "cancel",
+    "closing-sell",
+]
 
 # A capture-manifest entry: ``(model bucket, direction, descriptor)``.
-_CaptureEntry = tuple[str, str, OrderDescriptor]
+_CaptureEntry = CaptureEntry
 # ``(model, direction) -> raw-capture directory`` callback.
 _CaptureDirFactory = Callable[[tuple[str, str]], str]
 
@@ -157,68 +169,11 @@ class CaptureSession:
         self.spot_cache.clear()
 
 
-# Capture manifest — ``(bucket, direction, descriptor)`` triples.
-#
-# Budget-safe ordering: a SELL leg follows its BUY leg so the SELL
-# consumes the depot inventory the BUY just created. Filling models
-# (MARKET, QUOTE) round-trip BUY then SELL; the resting LIMIT BUY
-# (priced below spot) is captured then cancelled, net-zero.
-#
-# The five price-bearing *resting SELL* descriptors (limit/stop/oco/
-# trailing) stay out — their spend-aware capture is #335's restoration.
-_CAPTURE_DESCRIPTORS: list[_CaptureEntry] = [
-    (
-        "limit",
-        "buy",
-        LimitDescriptor(
-            name="limit_buy_basic",
-            direction="BUY",
-            units=1.0,
-            asset=MERCEDES_BENZ_GETTEX,
-            limit=BelowSpot(pct=Decimal("0.20")),
-        ),
-    ),
-    (
-        "market",
-        "buy",
-        MarketDescriptor(
-            name="market_buy_equity",
-            direction="BUY",
-            units=1.0,
-            asset=MERCEDES_BENZ_GETTEX,
-        ),
-    ),
-    (
-        "market",
-        "sell",
-        MarketDescriptor(
-            name="market_sell_equity",
-            direction="SELL",
-            units=1.0,
-            asset=MERCEDES_BENZ_GETTEX,
-        ),
-    ),
-    (
-        "quote",
-        "buy",
-        QuoteDescriptor(
-            name="quote_buy_equity",
-            direction="BUY",
-            units=1.0,
-            asset=MERCEDES_BENZ_GETTEX,
-        ),
-    ),
-    (
-        "quote",
-        "sell",
-        QuoteDescriptor(
-            name="quote_sell_equity",
-            direction="SELL",
-            units=1.0,
-            asset=MERCEDES_BENZ_GETTEX,
-        ),
-    ),
-]
+# Capture manifest re-export so existing call sites and tests keep
+# referring to ``capture_responses._CAPTURE_DESCRIPTORS``. The
+# manifest itself lives in :mod:`tests.sandbox._capture_manifest` so
+# the descriptor-class imports do not push this module over WPS203.
+_CAPTURE_DESCRIPTORS: list[_CaptureEntry] = CAPTURE_DESCRIPTORS
 
 
 def validate_env_vars(env: Optional[dict[str, str]] = None) -> None:
@@ -533,14 +488,66 @@ def _drive_descriptors(
     """
     for model, direction, descriptor in descriptors:
         if capture_dir_factory is None:
-            _drive_model(client, portfolio_id, descriptor, model, registry, session)
+            _dispatch_descriptor(
+                client, portfolio_id, descriptor, model, registry, session
+            )
             continue
         raw_dir = capture_dir_factory((model, direction))
         os.environ[_ENV_CAPTURE_DIR] = raw_dir
         try:
-            _drive_model(client, portfolio_id, descriptor, model, registry, session)
+            _dispatch_descriptor(
+                client, portfolio_id, descriptor, model, registry, session
+            )
         finally:
             os.environ.pop(_ENV_CAPTURE_DIR, None)
+
+
+def _dispatch_descriptor(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    descriptor: OrderDescriptor,
+    model: str,
+    registry: CleanupRegistry,
+    session: CaptureSession,
+) -> None:
+    """Route ``descriptor`` to ``_drive_model`` or ``bracket_resting_sell``.
+
+    Filling models (MARKET, QUOTE) and the resting LIMIT BUY stay on
+    :func:`_drive_model`. Resting SELL descriptors take the
+    self-bracketing path via :func:`bracket_resting_sell` so the
+    capture loop can record the SELL leg without leaking inventory.
+    A :class:`BracketFailure` from the bracket helper is folded into
+    ``session.failures`` via :func:`_record_failure`.
+    """
+    if _is_resting_sell(descriptor):
+        spot_resolver = _make_spot_resolver(client, portfolio_id, session)
+        # ``_is_resting_sell`` narrows to a resting descriptor whose
+        # ``asset`` / ``units`` / ``direction`` attributes satisfy
+        # :class:`RestingSellDescriptor`; mypy needs the explicit cast.
+        resting = cast(RestingSellDescriptor, descriptor)
+        failure = bracket_resting_sell(
+            client,
+            portfolio_id,
+            resting,
+            registry,
+            spot_resolver=spot_resolver,
+            account_lookup=lambda _cls: None,
+        )
+        if failure is not None:
+            _record_failure(
+                session,
+                descriptor.name,
+                _AttemptFailure(stage=failure.stage, exc=failure.exc),
+            )
+        return
+    _drive_model(client, portfolio_id, descriptor, model, registry, session)
+
+
+def _is_resting_sell(descriptor: OrderDescriptor) -> bool:
+    """Return True when ``descriptor`` is a resting model with direction SELL."""
+    if _is_filling(descriptor):
+        return False
+    return getattr(descriptor, "direction", None) == "SELL"
 
 
 def _drive_model(

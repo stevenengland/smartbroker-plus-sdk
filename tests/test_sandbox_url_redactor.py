@@ -66,7 +66,7 @@ class TestRedactUrls:
         spec = _write_spec(tmp_path, "multi.yaml", _SPEC_MULTI_PARAM)
         templates = load_url_templates([spec])
         payload: dict[str, JsonValue] = {
-            "instance": "/b2b/api/v1/portfolios/<PORTFOLIO_ID>/orders/77654321/modify",
+            "instance": "/b2b/api/v1/portfolios/8912345678/orders/77654321/modify",
         }
 
         result = redact_urls(payload, templates)
@@ -80,7 +80,7 @@ class TestRedactUrls:
     ) -> None:
         spec = _write_spec(tmp_path, "single.yaml", _SPEC_SINGLE_PARAM)
         templates = load_url_templates([spec])
-        original_url = "/b2b/api/v1/portfolios/<PORTFOLIO_ID>/orders/calculate/basic"
+        original_url = "/b2b/api/v1/portfolios/8912345678/orders/calculate/basic"
         inner_first: dict[str, JsonValue] = {"instance": original_url, "code": 400}
         inner_deep: dict[str, JsonValue] = {"instance": original_url, "label": "keep"}
         payload: dict[str, JsonValue] = {
