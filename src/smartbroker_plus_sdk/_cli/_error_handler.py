@@ -60,7 +60,7 @@ _LABELS: dict[type, str] = {
     RetryExhaustedError: "Retry Exhausted",
 }
 
-_REFRESH_EXPIRED_MESSAGE = (
+_SESSION_EXPIRED_MESSAGE = (
     "Your session has expired. Run 'sbplus auth login' to sign in again."
 )
 _TWO_FACTOR_FAILED_MESSAGE = (
@@ -96,7 +96,7 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
         return
     label = _label_for(exc)
     if isinstance(exc, SessionInvalidError):
-        message = _REFRESH_EXPIRED_MESSAGE
+        message = _SESSION_EXPIRED_MESSAGE
     elif isinstance(exc, TwoFactorAuthFailedError):
         message = _TWO_FACTOR_FAILED_MESSAGE
     else:
@@ -176,9 +176,9 @@ def _reacquire_two_factor() -> None:
     session = _factory.get_active_session()
     if session is None:
         return
-    client, cli_ctx, account = session
+    client, cli_ctx, credential = session
     cache = build_file_cache(cli_ctx)
-    key = key_for(account)
+    key = key_for(credential)
     source = TwoFactorTokenSource(client.two_factor, cache, key)
     source.get(client.get_valid_access_token())
 
