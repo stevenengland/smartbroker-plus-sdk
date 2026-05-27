@@ -15,6 +15,7 @@ from smartbroker_plus_sdk._auth._oauth import (
     generate_code_verifier,
 )
 from smartbroker_plus_sdk._cli import _client_factory as _factory
+from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSource
@@ -36,6 +37,7 @@ logger = logging.getLogger(__name__)
 _CommandFunc = TypeVar("_CommandFunc", bound=Callable[..., Any])
 
 _EXIT_CODES: dict[type, int] = {
+    CliConfigurationError: 2,
     NotConfiguredError: 2,
     AuthenticationError: 2,
     AuthorizationError: 2,
@@ -47,6 +49,7 @@ _EXIT_CODES: dict[type, int] = {
 }
 
 _LABELS: dict[type, str] = {
+    CliConfigurationError: "Configuration Error",
     SessionInvalidError: "Session Expired",
     AuthenticationError: "Authentication Error",
     AuthorizationError: "Authorization Error",
@@ -86,7 +89,9 @@ def _label_for(exc: BaseException) -> str:
 
 
 def _render_error(exc: BaseException, verbose: int = 0) -> None:
-    if isinstance(exc, NotConfiguredError):
+    if isinstance(exc, NotConfiguredError) and not isinstance(
+        exc, CliConfigurationError
+    ):
         _err.print(str(exc))
         return
     label = _label_for(exc)

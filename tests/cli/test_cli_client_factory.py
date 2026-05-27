@@ -4,7 +4,6 @@ import time
 from pathlib import Path
 
 import pytest
-import typer
 from mockito import when
 
 import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
@@ -18,6 +17,7 @@ from smartbroker_plus_sdk._cli._credential import Credential
 from smartbroker_plus_sdk._cli._credential_resolver import build_prefs_store
 from smartbroker_plus_sdk._cli._client_factory import make_client_no_auth
 from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 
 _BASE = "http://api.example.com"
 _CLIENT_ID = "test-client"
@@ -116,11 +116,20 @@ class TestResolveEndpointsPrefFallback:
         )
         assert endpoints.token_url.startswith(custom_base)
 
-    def test_raises_bad_parameter_when_no_env_and_no_pref(self, tmp_path: Path) -> None:
+    def test_raises_configuration_error_when_no_env_and_no_pref(
+        self, tmp_path: Path
+    ) -> None:
         ctx = self._ctx_no_env(tmp_path)
         credential = Credential(base_url=_BASE, client_id=_CLIENT_ID)
-        with pytest.raises(typer.BadParameter):
+        with pytest.raises(CliConfigurationError) as excinfo:
             client_factory_mod._resolve_endpoints_or_raise(ctx, credential=credential)
+        assert "No environment configured" in str(excinfo.value)
+        assert "sbplus auth login" in str(excinfo.value)
+
+    def test_resolver_does_not_import_typer_bad_parameter(self) -> None:
+        """AC3: the resolver module no longer references ``typer.BadParameter``."""
+        source = Path(client_factory_mod.__file__).read_text()
+        assert "BadParameter" not in source
 
     def test_explicit_env_overrides_pref(self, tmp_path: Path) -> None:
         prefs_store = CredentialPreferencesStore(tmp_path)

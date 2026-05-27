@@ -5,13 +5,13 @@ from contextvars import ContextVar
 from typing import Callable, Optional
 
 import httpx
-import typer
 
 from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSource
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._credential import Credential, key_for
 from smartbroker_plus_sdk._cli._credential_gate import require_active_credential
+from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 from smartbroker_plus_sdk._cli._credential_resolver import (
     build_file_cache,
     build_prefs_store,
@@ -53,17 +53,10 @@ def _resolve_endpoints_or_raise(
     credential: Credential,
 ) -> AuthEndpoints:
     if ctx.environment:
-        try:
-            return resolve(
-                Environment(ctx.environment),
-                override_auth_base=ctx.auth_base_override or None,
-            )
-        except ValueError:
-            valid = ", ".join(env_item.value for env_item in Environment)
-            raise typer.BadParameter(
-                f"'{ctx.environment}' is not a valid environment. Choose from: {valid}",
-                param_hint="'--env'",
-            )
+        return resolve(
+            Environment(ctx.environment),
+            override_auth_base=ctx.auth_base_override or None,
+        )
     if ctx.auth_base_override:
         return resolve_custom(ctx.auth_base_override)
     prefs_store = build_prefs_store(ctx)
@@ -74,9 +67,8 @@ def _resolve_endpoints_or_raise(
             return resolve(Environment(pref.environment))
         if pref.auth_base_override is not None:
             return resolve_custom(pref.auth_base_override)
-    raise typer.BadParameter(
+    raise CliConfigurationError(
         "No environment configured. Run 'sbplus auth login' first.",
-        param_hint="'--env'",
     )
 
 

@@ -28,6 +28,8 @@ from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenC
 from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
 from smartbroker_plus_sdk._cli._credential import Credential
 from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
+from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._auth._environments import AuthEndpoints, Environment, resolve
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
@@ -701,3 +703,50 @@ class TestTokenPersistAfterCommand:
         runner.invoke(_persist_app, ["cmd-that-fails"])
 
         mv(client_factory_mod, times=1).persist_tokens(...)
+
+
+class TestCliConfigurationErrorRendering:
+    """``CliConfigurationError`` renders via the labelled Rich panel."""
+
+    def test_exit_code_is_two(self, runner: Any) -> None:
+        result = runner.invoke(
+            _make_app_raising(
+                CliConfigurationError(
+                    "No environment configured. Run 'sbplus auth login' first.",
+                )
+            ),
+            [],
+        )
+        assert result.exit_code == 2
+
+    def test_rendered_with_configuration_error_label(self, runner: Any) -> None:
+        result = runner.invoke(
+            _make_app_raising(
+                CliConfigurationError(
+                    "No environment configured. Run 'sbplus auth login' first.",
+                )
+            ),
+            [],
+        )
+        assert "Configuration Error" in result.output
+        assert "No environment configured" in result.output
+
+    def test_no_usage_block(self, runner: Any) -> None:
+        result = runner.invoke(
+            _make_app_raising(
+                CliConfigurationError(
+                    "No environment configured. Run 'sbplus auth login' first.",
+                )
+            ),
+            [],
+        )
+        assert "Usage:" not in result.output
+
+    def test_bare_not_configured_error_unchanged(self, runner: Any) -> None:
+        """Plain ``NotConfiguredError`` still renders the bare message."""
+        result = runner.invoke(
+            _make_app_raising(NotConfiguredError("some bare message")),
+            [],
+        )
+        assert "Configuration Error" not in result.output
+        assert "some bare message" in result.output

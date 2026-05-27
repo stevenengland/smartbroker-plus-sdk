@@ -11,6 +11,8 @@ from mockito import mock, verify, when
 from smartbroker_plus_sdk._auth._active_credential._active_credential import (
     ActiveCredential,
 )
+from smartbroker_plus_sdk._cli._credential import CredentialEntry
+from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 from smartbroker_plus_sdk._auth._active_credential._active_credential_store import (
     ActiveCredentialStore,
 )
@@ -1163,3 +1165,24 @@ class TestCliAuthUseAccountsNoActivePointer:
         assert result.exit_code == 0
         store = ActiveCredentialStore(tmp_path)
         assert store.load() is not None
+
+
+class TestResolveEntryEndpointsRaisesCliConfigurationError:
+    """``_resolve_entry_endpoints`` raises ``CliConfigurationError`` when an
+    entry has neither ``environment`` nor ``auth_base_override`` set."""
+
+    def _entry_without_config(self) -> CredentialEntry:
+        return CredentialEntry(
+            cache_key=_ACCOUNT_KEY,
+            base_url=_BASE_URL,
+            client_id=_CLIENT_ID,
+            alias=None,
+            environment=None,
+            auth_base_override=None,
+            is_active=False,
+        )
+
+    def test_raises_cli_configuration_error(self) -> None:
+        with pytest.raises(CliConfigurationError) as excinfo:
+            auth_cmd_mod._resolve_entry_endpoints(self._entry_without_config())
+        assert "No environment configured for this credential" in str(excinfo.value)

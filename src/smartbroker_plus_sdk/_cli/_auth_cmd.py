@@ -58,6 +58,7 @@ from smartbroker_plus_sdk._cli._environments import (
     resolve_custom,
 )
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
+from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._cli._output import print_error, print_success
@@ -489,10 +490,9 @@ def _resolve_entry_endpoints(entry: CredentialEntry) -> AuthEndpoints:
         return resolve(Environment(entry.environment))
     if entry.auth_base_override:
         return resolve_custom(entry.auth_base_override)
-    raise typer.BadParameter(
+    raise CliConfigurationError(
         "No environment configured for this credential."
         " Re-authenticate via 'auth login --env …' or 'auth login --auth-base-url …'.",
-        param_hint="'--env'",
     )
 
 
