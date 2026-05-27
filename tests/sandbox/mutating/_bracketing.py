@@ -1,21 +1,26 @@
 """Self-bracketing helper for resting-SELL capture descriptors.
 
-The capture script records ``calculate``, ``place``, and
-``modification-properties`` responses by driving the SDK against the
-sandbox under a recorder-installed event hook. Resting SELL models
+The capture script records the resting SELL's ``calculate``, ``place``,
+``modification-properties``, ``calculate-modification``, and ``modify``
+responses by driving the SDK against the sandbox under a
+recorder-installed event hook. Resting SELL models
 (LIMIT/STOP_LOSS/STOP_LIMIT/OCO/TRAILING_STOP_LOSS) reserve units, so
 they need an inventory leg before they can be calculated, and a
 flatten leg after they cancel, for the capture run to stay net-zero
 on a funded sandbox account.
 
-:func:`bracket_resting_sell` orchestrates the four-step
-MARKET-BUY → resting-SELL → cancel → MARKET-SELL cycle. The BUY leg
-acquires the units the SELL leg reserves; the cancel releases the
-SELL's reservation; the closing MARKET SELL flattens the depot. Only
-the SELL leg's three corpus responses are captured — the other legs
-suppress recording via :func:`_no_recording` so they do not clobber
-the SELL's files in the ``POST_calculate.json`` / ``POST_place.json``
-/ ``GET_modification-properties.json`` triplet.
+:func:`bracket_resting_sell` orchestrates the five-step
+MARKET-BUY → resting-SELL → modify → cancel → MARKET-SELL cycle. The
+BUY leg acquires the units the SELL leg reserves; the modify leg
+exercises the descriptor's optional single-field mutation against the
+resting SELL; the cancel releases the SELL's reservation; the closing
+MARKET SELL flattens the depot. Only the SELL leg's responses are
+captured — the BUY, cancel, and closing-SELL legs suppress recording
+via :func:`_no_recording` so they do not clobber the SELL's corpus
+files (the ``POST_calculate.json`` / ``POST_place.json`` /
+``GET_modification-properties.json`` triplet, plus
+``POST_calculate_modification.json`` / ``POST_modify.json`` when the
+descriptor returns a non-``None`` modification request).
 """
 
 from __future__ import annotations
@@ -23,14 +28,20 @@ from __future__ import annotations
 import os
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Generator, Literal, Optional, Protocol, Union
+from typing import Any, Generator, Literal, Optional, Protocol, Union
 
 from pydantic import ValidationError
 
 from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import NotFoundError
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
-from smartbroker_plus_sdk.trading import OrderRequest
+from smartbroker_plus_sdk.trading import (
+    CalculatedOrder,
+    ModificationCalculationRequest,
+    ModificationProperties,
+    ModificationRequest,
+    OrderRequest,
+)
 from tests.sandbox._guards import SpotResolutionError
 from tests.sandbox.mutating._assets import _AssetRef
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
@@ -106,6 +117,27 @@ class RestingSellDescriptor(Protocol):
         """Materialise the SDK request model for this descriptor."""
         ...
 
+    def build_modification(
+        self,
+        modification_properties: ModificationProperties,
+        calculated_values: CalculatedOrder,
+    ) -> Optional[ModificationRequest]:
+        """Build the in-bracket modification request, or ``None`` to skip.
+
+        Args:
+            modification_properties: Live properties returned by
+                ``get_modification_properties`` against the resting SELL.
+            calculated_values: The SELL's place-time calculated
+                ``order_data``, threaded so descriptors can mutate single
+                fields relative to the live order shape.
+
+        Returns:
+            A :class:`ModificationRequest` to push through the
+            ``calculate_modification`` → ``modify_order`` pair, or
+            ``None`` to skip the modify stage entirely.
+        """
+        ...
+
 
 _ENV_CAPTURE_DIR = "SB_SANDBOX_CAPTURE_DIR"
 
@@ -123,8 +155,10 @@ def _no_recording() -> Generator[None, None, None]:
 
     Pops ``SB_SANDBOX_CAPTURE_DIR`` from the environment and restores
     it on exit so the BUY, cancel, and closing-SELL legs do not
-    clobber the resting SELL's three corpus files (POST_calculate,
-    POST_place, GET_modification-properties).
+    clobber the resting SELL's corpus files (POST_calculate,
+    POST_place, GET_modification-properties, and — when the descriptor
+    contributes a modification — POST_calculate_modification and
+    POST_modify).
     """
     saved = os.environ.pop(_ENV_CAPTURE_DIR, None)
     try:
@@ -178,13 +212,73 @@ class _CaptureOk:
     Args:
         sell_number: The placed SELL's vendor number; the cancel leg
             addresses the DELETE endpoint with it.
-        modify_exc: Any non-fatal exception from
-            ``get_modification_properties``; surfaced as a
-            ``modify``-stage failure only after the cancel succeeds.
+        modify_exc: Any non-fatal exception from the modify stage —
+            ``get_modification_properties``, ``calculate_modification``,
+            or ``modify_order``. Surfaced as a ``modify``-stage failure
+            only after the cancel succeeds, so the SELL's reservation
+            always releases first.
     """
 
     sell_number: str
     modify_exc: Optional[Exception]
+
+
+def _to_calculation_request(
+    request: ModificationRequest,
+) -> ModificationCalculationRequest:
+    """Project a ``ModificationRequest`` onto the calculate-modification shape.
+
+    The two request models duplicate most fields (every modifiable
+    leaf plus ``order_data``); this helper carries those fields over so
+    the bracket can drive ``calculate_modification`` from the same
+    descriptor return that feeds ``modify_order``.
+    ``model_construct`` skips validation — descriptors produce valid
+    Pydantic models in production, and mockito attribute mocks pass
+    through unchanged in unit tests.
+    """
+    values = request.modification_values
+    return ModificationCalculationRequest.model_construct(
+        order_data=request.order_data,
+        model=values.model,
+        limit=values.limit,
+        stop_limit=values.stop_limit,
+        trailing_stop=values.trailing_stop,
+        trailing_stop_type=values.trailing_stop_type,
+        validity_type=values.validity_type,
+        validity_date_time=values.validity_date_time,
+    )
+
+
+def _run_modify_stage(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    sell_order_number: str,
+    request: ModificationRequest,
+) -> None:
+    """Run ``calculate_modification`` then ``modify_order`` for the SELL.
+
+    The descriptor-returned request carries the new field values; the
+    calculate-modification response supplies the exante request id the
+    vendor requires on the modify call. Recording stays on so the two
+    modify-stage responses land in the SELL's corpus directory.
+    Raises on transport / validation failure; the caller folds the
+    exception into the ``modify`` stage of ``BracketFailure``.
+    """
+    calc_response = client.order_modifications.calculate_modification(
+        portfolio_id,
+        sell_order_number,
+        _to_calculation_request(request),
+    )
+    final_request = ModificationRequest.model_construct(
+        order_data=request.order_data,
+        calculated=calc_response.modification_values,
+        modification_values=request.modification_values,
+    )
+    client.order_modifications.modify_order(
+        portfolio_id,
+        sell_order_number,
+        final_request,
+    )
 
 
 def _capture_resting_sell(
@@ -222,15 +316,59 @@ def _capture_resting_sell(
         order_id=str(sell_order.id),
         order_number=str(sell_order.number),
     )
-    modify_exc: Optional[Exception] = None
+    modify_exc = _drive_modify_stage(
+        client,
+        portfolio_id,
+        descriptor,
+        sell_order=sell_order,
+        calc=calc,
+    )
+    return _CaptureOk(sell_number=str(sell_order.number), modify_exc=modify_exc)
+
+
+def _drive_modify_stage(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    descriptor: RestingSellDescriptor,
+    *,
+    sell_order: Any,
+    calc: Any,
+) -> Optional[Exception]:
+    """Drive ``get_modification_properties`` → ``build_modification`` →
+    ``calculate_modification`` → ``modify_order``; return the first
+    exception or ``None`` on a clean walk.
+
+    Each downstream step is gated on the prior having returned a value
+    (props ``is not None``, modification request ``is not None``). The
+    bracket's caller flushes any exception through
+    ``BracketFailure(stage="modify", ...)`` after cancel has run.
+    """
     try:
-        client.order_modifications.get_modification_properties(
+        props = client.order_modifications.get_modification_properties(
             portfolio_id=portfolio_id,
             order_id=str(sell_order.id),
         )
     except (SmartbrokerApiError, ValidationError) as exc:
-        modify_exc = exc
-    return _CaptureOk(sell_number=str(sell_order.number), modify_exc=modify_exc)
+        return exc
+    try:
+        mod_request = descriptor.build_modification(
+            modification_properties=props,
+            calculated_values=calc.order_data,
+        )
+    except (SmartbrokerApiError, ValidationError) as exc:
+        return exc
+    if mod_request is None:
+        return None
+    try:
+        _run_modify_stage(
+            client,
+            portfolio_id,
+            str(sell_order.number),
+            mod_request,
+        )
+    except (SmartbrokerApiError, ValidationError) as exc:
+        return exc
+    return None
 
 
 def _release_resting_sell(
@@ -293,7 +431,7 @@ def bracket_resting_sell(
     spot_resolver: SpotResolver,
     account_lookup: AccountLookup,
 ) -> Optional[BracketFailure]:
-    """Drive the MARKET-BUY → resting-SELL → cancel → MARKET-SELL cycle.
+    """Drive the MARKET-BUY → resting-SELL → modify → cancel → MARKET-SELL cycle.
 
     Step order on a clean cycle:
       1. Place a MARKET BUY for the descriptor's asset and units;
@@ -301,8 +439,10 @@ def bracket_resting_sell(
       2. Poll the BUY to ``EXECUTED`` so the depot carries the units
          the resting SELL is about to reserve.
       3. Build, calculate, place, and read modification-properties on
-         the resting SELL descriptor. These three corpus responses
-         are the only ones recorded.
+         the resting SELL descriptor; then, when the descriptor returns
+         a non-``None`` ``ModificationRequest``, run
+         ``calculate_modification`` + ``modify_order`` against the
+         resting SELL. All SELL-leg responses are recorded.
       4. Cancel the resting SELL so its reservation releases.
       5. Place a closing MARKET SELL to flatten the depot.
       6. Poll the closing SELL to ``EXECUTED``.

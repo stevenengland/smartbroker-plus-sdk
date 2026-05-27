@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Callable, Optional, Protocol, Union
+from typing import TYPE_CHECKING, Callable, Optional, Protocol, Union
 
 from smartbroker_plus_sdk.trading import (
     OrderDirection,
@@ -25,10 +25,26 @@ from smartbroker_plus_sdk.trading import (
 from tests.sandbox._guards import PriceIntent, SpotOffset, resolve_intent
 from tests.sandbox.mutating._assets import _AssetRef
 
+if TYPE_CHECKING:
+    from smartbroker_plus_sdk.trading import (
+        CalculatedOrder,
+        ModificationProperties,
+        ModificationRequest,
+    )
+
 AccountLookup = Callable[[str], Optional[str]]
 SpotResolver = Callable[[str, str, Decimal], Decimal]
 
 OrderPayload = Union[OrderRequest, RealtimeOrderRequest]
+
+MBG_GETTEX_EQUITY_TICK: Decimal = Decimal("0.01")
+"""Equity tick size for MBG@GETTEX, the curated mutating-tier instrument.
+
+Resting-SELL descriptors reference this constant when assembling
+single-tick modification mutations (e.g. ``limit_sell_basic`` raises
+``limit`` by one tick). Inlined magic numbers in descriptor bodies
+re-litigate the bikeshed reviewed in PRD #423 — point here instead.
+"""
 
 
 def _equity_custody(asset: _AssetRef, direction: OrderDirection) -> Optional[str]:
@@ -228,6 +244,13 @@ class LimitDescriptor:
             custody_country=_equity_custody(self.asset, direction),
         )
 
+    def build_modification(
+        self,
+        modification_properties: ModificationProperties,
+        calculated_values: CalculatedOrder,
+    ) -> Optional[ModificationRequest]:
+        """Return the modification to apply mid-bracket, or ``None`` to skip."""
+
 
 @dataclass(frozen=True)
 class StopLossDescriptor:
@@ -301,6 +324,13 @@ class StopLossDescriptor:
             validity_type=ValidityType(self.validity_type),
             custody_country=_equity_custody(self.asset, direction),
         )
+
+    def build_modification(
+        self,
+        modification_properties: ModificationProperties,
+        calculated_values: CalculatedOrder,
+    ) -> Optional[ModificationRequest]:
+        """Return the modification to apply mid-bracket, or ``None`` to skip."""
 
 
 @dataclass(frozen=True)
@@ -378,6 +408,13 @@ class StopLimitDescriptor:
             validity_type=ValidityType(self.validity_type),
             custody_country=_equity_custody(self.asset, direction),
         )
+
+    def build_modification(
+        self,
+        modification_properties: ModificationProperties,
+        calculated_values: CalculatedOrder,
+    ) -> Optional[ModificationRequest]:
+        """Return the modification to apply mid-bracket, or ``None`` to skip."""
 
 
 @dataclass(frozen=True)
@@ -459,6 +496,13 @@ class OcoDescriptor:
             validity_type=ValidityType(self.validity_type),
             custody_country=_equity_custody(self.asset, direction),
         )
+
+    def build_modification(
+        self,
+        modification_properties: ModificationProperties,
+        calculated_values: CalculatedOrder,
+    ) -> Optional[ModificationRequest]:
+        """Return the modification to apply mid-bracket, or ``None`` to skip."""
 
 
 @dataclass(frozen=True)
@@ -588,3 +632,10 @@ class TrailingStopDescriptor:
             validity_type=ValidityType(self.validity_type),
             custody_country=_equity_custody(self.asset, direction),
         )
+
+    def build_modification(
+        self,
+        modification_properties: ModificationProperties,
+        calculated_values: CalculatedOrder,
+    ) -> Optional[ModificationRequest]:
+        """Return the modification to apply mid-bracket, or ``None`` to skip."""
