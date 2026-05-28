@@ -355,19 +355,29 @@ def test_modify_order_failure_routes_to_modify_failure_after_cancel() -> None:
 
 
 def test_modify_stage_does_not_mint_fresh_two_factor_token() -> None:
-    """The bracket never directly mints a 2FA token between place and
-    modify — it relies on the SDK's transparent 2FA cache. A sentinel
-    ``TwoFactorClient`` mock injected as a fixture should see zero
-    interactions across the full bracket cycle.
+    """The bracket itself never touches ``TwoFactorClient`` between
+    place and modify; 2FA reuse is delegated to the SDK's transparent
+    token cache inside the HTTP transport. Exposing the 2FA client as
+    a sentinel on the ``SmartbrokerClient`` mock and asserting zero
+    interactions across the full cycle pins that contract: a future
+    refactor that wires bracket code into ``client.two_factor.*`` would
+    flip this red.
     """
     buy_order = _placed_order(order_id="buy-1", order_number="buy-num")
     sell_order = _placed_order(order_id="sell-1", order_number="sell-num")
     closing_order = _placed_order(order_id="close-1", order_number="close-num")
-    client = _client_with_calculate_chain(
-        buy_calc=_calc_result(object()),
-        sell_calc=_calc_result(_SELL_ORDER_DATA),
-        closing_calc=_calc_result(object()),
+    tfa_sentinel = mock(TwoFactorClient)
+    client = mock(
+        {
+            "orders": mock(),
+            "order_modifications": mock(),
+            "two_factor": tfa_sentinel,
+        },
+        spec=SmartbrokerClient,
     )
+    when(client.orders).calculate(_PORTFOLIO_ID, ANY).thenReturn(
+        _calc_result(object())
+    ).thenReturn(_calc_result(_SELL_ORDER_DATA)).thenReturn(_calc_result(object()))
     _stub_place_chain(client, [buy_order, sell_order, closing_order])
     _stub_get_executed(client)
     _stub_cancel_ok(client)
@@ -376,7 +386,6 @@ def test_modify_stage_does_not_mint_fresh_two_factor_token() -> None:
         modification_request=_modification_request_sentinel()
     )
     registry = _stubbed_registry()
-    tfa_sentinel = mock(TwoFactorClient)
 
     result = bracket_resting_sell(
         client,

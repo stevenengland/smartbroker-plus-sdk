@@ -38,6 +38,19 @@ captured:
   `trailing_stop_loss`) carry `sell/` only, captured via the same
   MARKET-BUY → resting-SELL → cancel → MARKET-SELL bracket.
 
+### Known absences
+
+The modify-stage pair (`POST_calculate_modification.json` +
+`POST_modify.json`) is captured for `limit/sell/`, `stop_loss/sell/`,
+and `stop_limit/sell/`. It is **intentionally absent** for
+`oco/sell/` and `trailing_stop_loss/sell/`: the sandbox vendor returns
+HTTP 400 on `calculate-modification` for both models (the capabilities
+block reports `canChangeTrailingStop: false` for TRAILING; OCO is
+rejected at the gateway). Descriptor + tracer code lands per
+`tests/sandbox/mutating/_descriptors.py`; corpus regeneration is parked
+on the vendor and tracked under #432 (OCO) and #446
+(TRAILING_STOP_LOSS).
+
 ## Redaction contract
 
 The corpus is **committed-redacted** — never committed raw, never only

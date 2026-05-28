@@ -204,6 +204,17 @@ def _flatten_resting(
     )
 
 
+@pytest.mark.xfail(
+    reason=(
+        "TRAILING_STOP_LOSS modify-stage capture vendor-blocked — the "
+        "capabilities block reports canChangeTrailingStop: false and "
+        "calculate-modification returns HTTP 400. Descriptor + tracer "
+        "ship per PRD #423 Conventions but corpus regeneration is "
+        "parked on the vendor. Strict=False so a vendor unblock flips "
+        "this green without manual intervention. See #446."
+    ),
+    strict=False,
+)
 def test_trailing_stop_loss_sell_basic(
     sandbox_mutating_client: SmartbrokerClient,
     mutating_portfolio_id: str,
@@ -216,6 +227,12 @@ def test_trailing_stop_loss_sell_basic(
     which registers every placed order plus the BUY's open position
     with :class:`CleanupRegistry` so a mid-cycle failure still
     flattens the depot. A clean cycle returns :data:`None`.
+
+    Marked ``xfail(strict=False)`` while the sandbox vendor returns
+    HTTP 400 on ``calculate-modification`` for TRAILING_STOP_LOSS SELL
+    (`canChangeTrailingStop: false` in the capabilities block) —
+    separates a vendor regression from an SDK regression in CI. See
+    #446.
     """
     spot_cache: dict[tuple[str, str], Decimal] = {}
 
