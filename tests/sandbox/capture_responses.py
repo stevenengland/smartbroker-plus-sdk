@@ -84,6 +84,7 @@ _ENDPOINT_STEM_MARKERS: tuple[tuple[str, str], ...] = (
     ("orders_create_basic", "POST_place"),
     ("orders_create_realtime", "POST_place"),
     ("modification-properties", "GET_modification-properties"),
+    ("modification-history", "GET_modification-history"),
     ("calculate-modification", "POST_calculate_modification"),
     ("_modify.json", "POST_modify"),
 )

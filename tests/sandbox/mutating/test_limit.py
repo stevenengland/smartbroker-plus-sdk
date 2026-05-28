@@ -212,13 +212,18 @@ def test_limit_sell_basic(
         "GET_modification-properties.json",
         "POST_calculate_modification.json",
         "POST_modify.json",
+        "GET_modification-history.json",
     }
     present = {entry.name for entry in _LIMIT_SELL_CORPUS.iterdir() if entry.is_file()}
     missing = expected_corpus - present
     assert not missing, f"missing LIMIT SELL corpus files: {sorted(missing)}"
 
     redaction_config = load_redaction_config(_REDACTION_CONFIG)
-    for filename in ("POST_calculate_modification.json", "POST_modify.json"):
+    for filename in (
+        "POST_calculate_modification.json",
+        "POST_modify.json",
+        "GET_modification-history.json",
+    ):
         payload = json.loads((_LIMIT_SELL_CORPUS / filename).read_text())
         assert (
             redact(payload, redaction_config) == payload

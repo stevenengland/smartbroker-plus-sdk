@@ -246,6 +246,7 @@ def test_stop_loss_sell_basic(
         "GET_modification-properties.json",
         "POST_calculate_modification.json",
         "POST_modify.json",
+        "GET_modification-history.json",
     }
     present = {
         entry.name for entry in _STOP_LOSS_SELL_CORPUS.iterdir() if entry.is_file()
@@ -254,7 +255,11 @@ def test_stop_loss_sell_basic(
     assert not missing, f"missing STOP_LOSS SELL corpus files: {sorted(missing)}"
 
     redaction_config = load_redaction_config(_REDACTION_CONFIG)
-    for filename in ("POST_calculate_modification.json", "POST_modify.json"):
+    for filename in (
+        "POST_calculate_modification.json",
+        "POST_modify.json",
+        "GET_modification-history.json",
+    ):
         payload = json.loads((_STOP_LOSS_SELL_CORPUS / filename).read_text())
         assert (
             redact(payload, redaction_config) == payload

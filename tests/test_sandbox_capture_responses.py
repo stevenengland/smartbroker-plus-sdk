@@ -88,6 +88,12 @@ def test_classify_endpoint_maps_order_flow_filenames() -> None:
         classify("POST_b2b_api_v1_portfolios_8904485001_orders_777_modify.json")
         == "POST_modify"
     )
+    assert (
+        classify(
+            "GET_b2b_api_v1_portfolios_8904485001_orders_777_modification-history.json"
+        )
+        == "GET_modification-history"
+    )
     assert classify("GET_b2b_api_v1_portfolios_8904485001.json") is None
 
 

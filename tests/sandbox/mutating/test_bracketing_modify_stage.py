@@ -3,18 +3,21 @@
 """Unit tests for the resting-SELL bracket's modify stage.
 
 The modify stage runs between the SELL place and the cancel: the
-bracket invokes ``calculate_modification`` then ``modify_order`` when
-the descriptor's ``build_modification`` returns a non-``None``
-``ModificationRequest``. Coverage is mockito-driven against a fake
-descriptor + fake client; no sandbox HTTP. The four tests assert,
-in order:
+bracket invokes ``calculate_modification``, ``modify_order``, then
+``get_modification_history`` when the descriptor's
+``build_modification`` returns a non-``None`` ``ModificationRequest``.
+Coverage is mockito-driven against a fake descriptor + fake client;
+no sandbox HTTP. The tests assert, in order:
 
-* the two endpoints fire (in order) when the descriptor returns a
-  modification request;
-* the stage is skipped when the descriptor returns ``None``;
-* a modify-stage exception (from either endpoint) folds into the
-  existing ``BracketFailure(stage="modify", ...)`` channel and never
-  blocks cancel + closing-SELL;
+* the calculate/modify pair fires (in order) when the descriptor
+  returns a modification request;
+* the modification-history GET fires after ``modify_order`` and
+  before cancel, addressing the SELL's number;
+* the whole stage — including the history GET — is skipped when the
+  descriptor returns ``None``;
+* a modify-stage exception (from any of the three endpoints) folds
+  into the existing ``BracketFailure(stage="modify", ...)`` channel
+  and never blocks cancel + closing-SELL;
 * the bracket never mints a fresh 2FA token between place and modify
   — it relies on the SDK's transparent 2FA cache.
 """
@@ -186,10 +189,17 @@ def _stub_modify_order_ok(client: Any) -> None:
     when(client.order_modifications).modify_order(ANY, ANY, ANY).thenReturn(mock())
 
 
+def _stub_get_modification_history_ok(client: Any) -> None:
+    when(client.order_modifications).get_modification_history(ANY, ANY).thenReturn(
+        mock()
+    )
+
+
 def _standard_modify_leg_stubs(client: Any) -> None:
     _stub_get_modification_properties_ok(client)
     _stub_calculate_modification_ok(client)
     _stub_modify_order_ok(client)
+    _stub_get_modification_history_ok(client)
 
 
 def test_modify_stage_invokes_calculate_then_modify_in_order() -> None:
@@ -238,6 +248,55 @@ def test_modify_stage_invokes_calculate_then_modify_in_order() -> None:
     verify(client.orders).cancel(_PORTFOLIO_ID, "sell-num")
 
 
+def test_modification_history_fetched_after_modify_before_cancel() -> None:
+    """After a successful ``modify_order``, the bracket fetches the
+    SELL's modification history — addressed by its number — before the
+    cancel releases the reservation.
+    """
+    buy_order = _placed_order(order_id="buy-1", order_number="buy-num")
+    sell_order = _placed_order(order_id="sell-1", order_number="sell-num")
+    closing_order = _placed_order(order_id="close-1", order_number="close-num")
+    client = _client_with_calculate_chain(
+        buy_calc=_calc_result(object()),
+        sell_calc=_calc_result(_SELL_ORDER_DATA),
+        closing_calc=_calc_result(object()),
+    )
+    _stub_place_chain(client, [buy_order, sell_order, closing_order])
+    _stub_get_executed(client)
+    _stub_cancel_ok(client)
+    _standard_modify_leg_stubs(client)
+    descriptor = _resting_sell_descriptor(
+        modification_request=_modification_request_sentinel()
+    )
+    registry = _stubbed_registry()
+
+    in_order = InOrder(client.order_modifications)
+
+    result = bracket_resting_sell(
+        client,
+        _PORTFOLIO_ID,
+        descriptor,
+        registry,
+        spot_resolver=_spot_resolver_noop(),
+        account_lookup=_account_lookup_noop(),
+    )
+
+    assert result is None
+    in_order.verify(client.order_modifications).get_modification_properties(
+        portfolio_id=_PORTFOLIO_ID, order_id="sell-1"
+    )
+    in_order.verify(client.order_modifications).calculate_modification(
+        _PORTFOLIO_ID, "sell-1", ANY
+    )
+    in_order.verify(client.order_modifications).modify_order(
+        _PORTFOLIO_ID, "sell-1", ANY
+    )
+    in_order.verify(client.order_modifications).get_modification_history(
+        _PORTFOLIO_ID, "sell-num"
+    )
+    verify(client.orders).cancel(_PORTFOLIO_ID, "sell-num")
+
+
 def test_descriptor_returning_none_skips_modify_stage() -> None:
     """A ``None`` return from ``build_modification`` skips both modify
     endpoints; the bracket still cancels and flattens.
@@ -269,6 +328,7 @@ def test_descriptor_returning_none_skips_modify_stage() -> None:
     assert result is None
     verify(client.order_modifications, times=0).calculate_modification(ANY, ANY, ANY)
     verify(client.order_modifications, times=0).modify_order(ANY, ANY, ANY)
+    verify(client.order_modifications, times=0).get_modification_history(ANY, ANY)
     verify(client.orders).cancel(_PORTFOLIO_ID, "sell-num")
 
 
@@ -351,6 +411,52 @@ def test_modify_order_failure_routes_to_modify_failure_after_cancel() -> None:
     assert isinstance(result, BracketFailure)
     assert result.stage == "modify"
     assert result.exc is modify_err
+    verify(client.orders).cancel(_PORTFOLIO_ID, "sell-num")
+
+
+def test_modification_history_failure_routes_to_modify_failure_after_cancel() -> None:
+    """A ``get_modification_history`` exception folds into
+    ``BracketFailure(stage="modify", ...)`` and surfaces only after
+    cancel runs; the preceding ``modify_order`` still completed.
+    """
+    buy_order = _placed_order(order_id="buy-1", order_number="buy-num")
+    sell_order = _placed_order(order_id="sell-1", order_number="sell-num")
+    closing_order = _placed_order(order_id="close-1", order_number="close-num")
+    history_err = SmartbrokerApiError("modification-history 500")
+    client = _client_with_calculate_chain(
+        buy_calc=_calc_result(object()),
+        sell_calc=_calc_result(_SELL_ORDER_DATA),
+        closing_calc=_calc_result(object()),
+    )
+    _stub_place_chain(client, [buy_order, sell_order, closing_order])
+    _stub_get_executed(client)
+    _stub_cancel_ok(client)
+    _stub_get_modification_properties_ok(client)
+    _stub_calculate_modification_ok(client)
+    _stub_modify_order_ok(client)
+    when(client.order_modifications).get_modification_history(ANY, ANY).thenRaise(
+        history_err
+    )
+    descriptor = _resting_sell_descriptor(
+        modification_request=_modification_request_sentinel()
+    )
+    registry = _stubbed_registry()
+
+    result = bracket_resting_sell(
+        client,
+        _PORTFOLIO_ID,
+        descriptor,
+        registry,
+        spot_resolver=_spot_resolver_noop(),
+        account_lookup=_account_lookup_noop(),
+    )
+
+    assert isinstance(result, BracketFailure)
+    assert result.stage == "modify"
+    assert result.exc is history_err
+    verify(client.order_modifications, times=1).modify_order(
+        _PORTFOLIO_ID, "sell-1", ANY
+    )
     verify(client.orders).cancel(_PORTFOLIO_ID, "sell-num")
 
 

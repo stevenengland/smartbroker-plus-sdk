@@ -1,9 +1,9 @@
 """Self-bracketing helper for resting-SELL capture descriptors.
 
 The capture script records the resting SELL's ``calculate``, ``place``,
-``modification-properties``, ``calculate-modification``, and ``modify``
-responses by driving the SDK against the sandbox under a
-recorder-installed event hook. Resting SELL models
+``modification-properties``, ``calculate-modification``, ``modify``, and
+``modification-history`` responses by driving the SDK against the
+sandbox under a recorder-installed event hook. Resting SELL models
 (LIMIT/STOP_LOSS/STOP_LIMIT/OCO/TRAILING_STOP_LOSS) reserve units, so
 they need an inventory leg before they can be calculated, and a
 flatten leg after they cancel, for the capture run to stay net-zero
@@ -19,8 +19,9 @@ captured — the BUY, cancel, and closing-SELL legs suppress recording
 via :func:`_no_recording` so they do not clobber the SELL's corpus
 files (the ``POST_calculate.json`` / ``POST_place.json`` /
 ``GET_modification-properties.json`` triplet, plus
-``POST_calculate_modification.json`` / ``POST_modify.json`` when the
-descriptor returns a non-``None`` modification request).
+``POST_calculate_modification.json`` / ``POST_modify.json`` /
+``GET_modification-history.json`` when the descriptor returns a
+non-``None`` modification request).
 """
 
 from __future__ import annotations
@@ -158,8 +159,8 @@ def _no_recording() -> Generator[None, None, None]:
     it on exit so the BUY, cancel, and closing-SELL legs do not
     clobber the resting SELL's corpus files (POST_calculate,
     POST_place, GET_modification-properties, and — when the descriptor
-    contributes a modification — POST_calculate_modification and
-    POST_modify).
+    contributes a modification — POST_calculate_modification,
+    POST_modify, and GET_modification-history).
     """
     saved = os.environ.pop(_ENV_CAPTURE_DIR, None)
     try:
@@ -215,9 +216,9 @@ class _CaptureOk:
             addresses the DELETE endpoint with it.
         modify_exc: Any non-fatal exception from the modify stage —
             ``get_modification_properties``, ``calculate_modification``,
-            or ``modify_order``. Surfaced as a ``modify``-stage failure
-            only after the cancel succeeds, so the SELL's reservation
-            always releases first.
+            ``modify_order``, or ``get_modification_history``. Surfaced
+            as a ``modify``-stage failure only after the cancel
+            succeeds, so the SELL's reservation always releases first.
     """
 
     sell_number: str
@@ -296,13 +297,13 @@ def _capture_resting_sell(
     spot_resolver: SpotResolver,
     account_lookup: AccountLookup,
 ) -> Union[BracketFailure, _CaptureOk]:
-    """Drive the resting SELL leg and capture its three corpus responses.
+    """Drive the resting SELL leg and capture its corpus responses.
 
     Returns the first :class:`BracketFailure` observed, or a
     :class:`_CaptureOk` carrying the placed SELL's number and any
-    non-fatal ``get_modification_properties`` exception. The cancel
-    leg still runs on a non-fatal modify failure so the SELL's
-    reservation is released before the failure surfaces.
+    non-fatal modify-stage exception. The cancel leg still runs on a
+    non-fatal modify failure so the SELL's reservation is released
+    before the failure surfaces.
     """
     try:
         payload = descriptor.build_order_data(
@@ -380,13 +381,21 @@ def _drive_modify_stage(
     calc: Any,
 ) -> Optional[Exception]:
     """Drive ``get_modification_properties`` → ``build_modification`` →
-    ``calculate_modification`` → ``modify_order``; return the first
-    exception or ``None`` on a clean walk.
+    ``calculate_modification`` → ``modify_order`` → ``modification-history``;
+    return the first exception or ``None`` on a clean walk.
 
     Each downstream step is gated on the prior having returned a value
-    (props ``is not None``, modification request ``is not None``). The
-    bracket's caller flushes any exception through
+    (props ``is not None``, modification request ``is not None``). After
+    a successful modify, the resting SELL's modification history is read
+    so the GET response lands in the corpus alongside the modify pair.
+    The bracket's caller flushes any exception through
     ``BracketFailure(stage="modify", ...)`` after cancel has run.
+
+    Unlike ``calculate_modification`` / ``modify_order`` (which address
+    the numeric ``Order.id``), ``get_modification_history`` addresses
+    the ``Order.number`` — the path segment the vendor expects for that
+    endpoint (see the SDK signature and the b2b ``modification-history``
+    example).
     """
     try:
         props = _poll_until_modifiable(
@@ -411,6 +420,10 @@ def _drive_modify_stage(
             portfolio_id,
             str(sell_order.id),
             mod_request,
+        )
+        client.order_modifications.get_modification_history(
+            portfolio_id,
+            str(sell_order.number),
         )
     except (SmartbrokerApiError, ValidationError) as exc:
         return exc
@@ -487,8 +500,9 @@ def bracket_resting_sell(
       3. Build, calculate, place, and read modification-properties on
          the resting SELL descriptor; then, when the descriptor returns
          a non-``None`` ``ModificationRequest``, run
-         ``calculate_modification`` + ``modify_order`` against the
-         resting SELL. All SELL-leg responses are recorded.
+         ``calculate_modification`` + ``modify_order`` and read the
+         ``modification-history`` against the resting SELL. All SELL-leg
+         responses are recorded.
       4. Cancel the resting SELL so its reservation releases.
       5. Place a closing MARKET SELL to flatten the depot.
       6. Poll the closing SELL to ``EXECUTED``.
