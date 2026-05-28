@@ -26,6 +26,7 @@ descriptor returns a non-``None`` modification request).
 from __future__ import annotations
 
 import os
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Generator, Literal, Optional, Protocol, Union
@@ -252,7 +253,7 @@ def _to_calculation_request(
 def _run_modify_stage(
     client: SmartbrokerClient,
     portfolio_id: str,
-    sell_order_number: str,
+    sell_order_id: str,
     request: ModificationRequest,
 ) -> None:
     """Run ``calculate_modification`` then ``modify_order`` for the SELL.
@@ -263,10 +264,16 @@ def _run_modify_stage(
     modify-stage responses land in the SELL's corpus directory.
     Raises on transport / validation failure; the caller folds the
     exception into the ``modify`` stage of ``BracketFailure``.
+
+    The path segment is the numeric ``Order.id`` (not ``Order.number``):
+    the vendor's ``calculate-modification`` and ``modify`` endpoints
+    return 400 ``TRANSACTION_NOT_FOUND`` when given the number, while
+    ``GET .../modification-properties`` and ``DELETE`` already use the
+    id/number they expect (see #432).
     """
     calc_response = client.order_modifications.calculate_modification(
         portfolio_id,
-        sell_order_number,
+        sell_order_id,
         _to_calculation_request(request),
     )
     final_request = ModificationRequest.model_construct(
@@ -276,7 +283,7 @@ def _run_modify_stage(
     )
     client.order_modifications.modify_order(
         portfolio_id,
-        sell_order_number,
+        sell_order_id,
         final_request,
     )
 
@@ -326,6 +333,44 @@ def _capture_resting_sell(
     return _CaptureOk(sell_number=str(sell_order.number), modify_exc=modify_exc)
 
 
+_MODIFIABLE_POLL_INTERVAL_S = 2.0
+_MODIFIABLE_POLL_MAX = 15
+
+
+def _poll_until_modifiable(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    order_id: str,
+) -> ModificationProperties:
+    """Poll ``get_modification_properties`` until ``isModifiable`` is true.
+
+    The sandbox vendor reports ``isModifiable: false`` immediately
+    after place; the flag flips to ``true`` once the order settles
+    into its modifiable window (~a few seconds in practice). Polling
+    is bounded at ``_MODIFIABLE_POLL_MAX`` attempts at
+    ``_MODIFIABLE_POLL_INTERVAL_S`` spacing (~30 s window). Returns
+    the latest ``ModificationProperties`` once the flag is true, or
+    the last seen properties if the window elapses (the caller surfaces
+    the downstream ``cannot be modified`` error).
+    """
+    props: ModificationProperties = (
+        client.order_modifications.get_modification_properties(
+            portfolio_id=portfolio_id,
+            order_id=order_id,
+        )
+    )
+    for attempt in range(_MODIFIABLE_POLL_MAX):
+        if props.order_data.is_modifiable:
+            return props
+        if attempt + 1 < _MODIFIABLE_POLL_MAX:
+            time.sleep(_MODIFIABLE_POLL_INTERVAL_S)
+        props = client.order_modifications.get_modification_properties(
+            portfolio_id=portfolio_id,
+            order_id=order_id,
+        )
+    return props
+
+
 def _drive_modify_stage(
     client: SmartbrokerClient,
     portfolio_id: str,
@@ -344,9 +389,10 @@ def _drive_modify_stage(
     ``BracketFailure(stage="modify", ...)`` after cancel has run.
     """
     try:
-        props = client.order_modifications.get_modification_properties(
-            portfolio_id=portfolio_id,
-            order_id=str(sell_order.id),
+        props = _poll_until_modifiable(
+            client,
+            portfolio_id,
+            str(sell_order.id),
         )
     except (SmartbrokerApiError, ValidationError) as exc:
         return exc
@@ -363,7 +409,7 @@ def _drive_modify_stage(
         _run_modify_stage(
             client,
             portfolio_id,
-            str(sell_order.number),
+            str(sell_order.id),
             mod_request,
         )
     except (SmartbrokerApiError, ValidationError) as exc:

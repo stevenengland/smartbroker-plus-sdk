@@ -1,0 +1,9 @@
+{
+  "modificationValues": {
+    "exanteRequestid": "52DCF549-01D2-7C66-E063-150C260AD30F",
+    "model": "STOP_MARKET",
+    "stopLimit": 41.62,
+    "validityDateTime": "2026-05-28T00:00:00",
+    "validityType": "GOOD_FOR_THE_DAY"
+  }
+}

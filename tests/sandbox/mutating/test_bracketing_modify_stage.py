@@ -170,9 +170,10 @@ def _stub_cancel_ok(client: Any) -> None:
 
 
 def _stub_get_modification_properties_ok(client: Any) -> None:
+    props = mock({"order_data": mock({"is_modifiable": True})})
     when(client.order_modifications).get_modification_properties(
         portfolio_id=ANY, order_id=ANY
-    ).thenReturn(mock())
+    ).thenReturn(props)
 
 
 def _stub_calculate_modification_ok(client: Any) -> None:
@@ -194,7 +195,7 @@ def _standard_modify_leg_stubs(client: Any) -> None:
 def test_modify_stage_invokes_calculate_then_modify_in_order() -> None:
     """When the descriptor returns a modification request, the bracket
     invokes ``calculate_modification`` then ``modify_order`` against the
-    SELL's order number, both before cancel.
+    SELL's order id, both before cancel.
     """
     buy_order = _placed_order(order_id="buy-1", order_number="buy-num")
     sell_order = _placed_order(order_id="sell-1", order_number="sell-num")
@@ -229,10 +230,10 @@ def test_modify_stage_invokes_calculate_then_modify_in_order() -> None:
         client.order_modifications
     ).get_modification_properties(portfolio_id=_PORTFOLIO_ID, order_id="sell-1")
     modify_order_in_order.verify(client.order_modifications).calculate_modification(
-        _PORTFOLIO_ID, "sell-num", ANY
+        _PORTFOLIO_ID, "sell-1", ANY
     )
     modify_order_in_order.verify(client.order_modifications).modify_order(
-        _PORTFOLIO_ID, "sell-num", ANY
+        _PORTFOLIO_ID, "sell-1", ANY
     )
     verify(client.orders).cancel(_PORTFOLIO_ID, "sell-num")
 
@@ -390,5 +391,5 @@ def test_modify_stage_does_not_mint_fresh_two_factor_token() -> None:
     verifyZeroInteractions(tfa_sentinel)
     verify(client.orders, times=3).place(_PORTFOLIO_ID, ANY)
     verify(client.order_modifications, times=1).modify_order(
-        _PORTFOLIO_ID, "sell-num", ANY
+        _PORTFOLIO_ID, "sell-1", ANY
     )
