@@ -49,6 +49,18 @@ single-tick modification mutations (e.g. ``limit_sell_basic`` raises
 re-litigate the bikeshed reviewed in PRD #423 — point here instead.
 """
 
+MBG_GETTEX_TRAILING_STEP: Decimal = Decimal("1")
+"""One unit of trailing-stop offset for MBG@GETTEX.
+
+A "unit" here is mode-agnostic — one currency unit when the descriptor
+declares ``TrailingStopType.ABSOLUTE`` and one percentage point when
+the descriptor declares ``TrailingStopType.PERCENTAGE``. Distinct from
+:data:`MBG_GETTEX_EQUITY_TICK`: price-level moves snap to the equity
+tick grid, while trailing offsets are vendor-side parameters with
+coarser granularity. ``trailing_stop_loss_sell_basic`` widens its
+trailing offset by this constant during the bracket's modify stage.
+"""
+
 
 def _equity_custody(asset: _AssetRef, direction: OrderDirection) -> Optional[str]:
     """Return the custody country an equity order should carry.
@@ -809,4 +821,53 @@ class TrailingStopDescriptor:
         modification_properties: ModificationProperties,
         calculated_values: CalculatedOrder,
     ) -> Optional[ModificationRequest]:
-        """Return the modification to apply mid-bracket, or ``None`` to skip."""
+        """Widen the SELL's ``trailing_stop`` by one unit; preserve the type.
+
+        The mutation enlarges the trailing offset so the resting
+        TRAILING_STOP_LOSS SELL drifts further from the market and
+        stays unfilled through the modify and subsequent cancel. The
+        order's ``trailing_stop_type`` (ABSOLUTE or PERCENTAGE, as
+        declared by the descriptor) is byte-identical to the placed
+        order — ``model_copy`` leaves every field not listed in
+        ``update`` untouched. Returns ``None`` when the live properties
+        carry no ``trailing_stop`` (defensive: a TRAILING_STOP_LOSS
+        without an offset would not be a valid candidate for the
+        bracket cycle, but the protocol's skip path is documented as
+        the explicit no-op).
+
+        The modification payload echoes the SELL's full
+        ``currentValues`` block — ``model``, ``stopLimit``,
+        ``trailingStop``, ``trailingStopType``, ``validityType``,
+        ``validityDateTime`` — with only ``trailingStop`` flipped to
+        the new value. The vendor's ``calculate-modification`` endpoint
+        requires every current top-level field to be present even when
+        its value is unchanged; sending the delta alone produces
+        ``HTTP 500``.
+
+        Args:
+            modification_properties: Live properties returned by
+                ``get_modification_properties`` against the resting SELL.
+                Both ``order_data`` and ``current_values`` are reused.
+            calculated_values: The SELL's place-time
+                ``CalculatedOrder``. Read for the ``exante_request_id``
+                threaded through to the downstream call.
+
+        Returns:
+            A :class:`ModificationRequest` whose ``modification_values``
+            preserves every current value except ``trailing_stop`` (one
+            unit larger), or ``None`` when no current trailing offset
+            is present.
+        """
+        current_trailing = modification_properties.current_values.trailing_stop
+        if current_trailing is None:
+            return None
+        new_trailing = float(Decimal(str(current_trailing)) + MBG_GETTEX_TRAILING_STEP)
+        return ModificationRequest.model_construct(
+            order_data=modification_properties.order_data,
+            calculated=CalculatedModificationValues.model_construct(
+                exante_request_id=calculated_values.exante_request_id,
+            ),
+            modification_values=modification_properties.current_values.model_copy(
+                update={"trailing_stop": new_trailing},
+            ),
+        )
