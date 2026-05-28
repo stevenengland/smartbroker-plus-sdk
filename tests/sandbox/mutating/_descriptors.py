@@ -252,7 +252,49 @@ class LimitDescriptor:
         modification_properties: ModificationProperties,
         calculated_values: CalculatedOrder,
     ) -> Optional[ModificationRequest]:
-        """Return the modification to apply mid-bracket, or ``None`` to skip."""
+        """Raise the SELL's ``limit`` by one tick.
+
+        The mutation moves the limit further from the market so the
+        resting LIMIT SELL stays unfilled through the modify and
+        subsequent cancel. Returns ``None`` when the live properties
+        carry no ``limit`` (defensive: a LIMIT order without a price
+        would not be a valid candidate for the bracket cycle, but the
+        protocol's skip path is documented as the explicit no-op).
+
+        The modification payload echoes the SELL's full
+        ``currentValues`` block — ``model``, ``limit``,
+        ``validityType``, ``validityDateTime`` — with only ``limit``
+        flipped to the new value. The vendor's
+        ``calculate-modification`` endpoint requires every current
+        top-level field to be present even when its value is
+        unchanged; sending the delta alone produces ``HTTP 500``.
+
+        Args:
+            modification_properties: Live properties returned by
+                ``get_modification_properties`` against the resting SELL.
+                Both ``order_data`` and ``current_values`` are reused.
+            calculated_values: The SELL's place-time
+                ``CalculatedOrder``. Read for the ``exante_request_id``
+                threaded through to the downstream call.
+
+        Returns:
+            A :class:`ModificationRequest` whose ``modification_values``
+            preserves every current value except ``limit`` (one tick
+            higher), or ``None`` when no current limit is present.
+        """
+        current_limit = modification_properties.current_values.limit
+        if current_limit is None:
+            return None
+        new_limit = float(Decimal(str(current_limit)) + MBG_GETTEX_EQUITY_TICK)
+        return ModificationRequest.model_construct(
+            order_data=modification_properties.order_data,
+            calculated=CalculatedModificationValues.model_construct(
+                exante_request_id=calculated_values.exante_request_id,
+            ),
+            modification_values=modification_properties.current_values.model_copy(
+                update={"limit": new_limit},
+            ),
+        )
 
 
 @dataclass(frozen=True)

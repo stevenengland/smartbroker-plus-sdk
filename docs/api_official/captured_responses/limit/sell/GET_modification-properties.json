@@ -14,34 +14,34 @@
     "canChangeValidityDateTime": true
   },
   "currentValues": {
-    "limit": 61.28,
+    "limit": 62.45,
     "model": "LIMIT",
-    "validityDateTime": "2026-05-27T00:00:00",
+    "validityDateTime": "2026-05-28T00:00:00",
     "validityType": "GOOD_FOR_THE_DAY"
   },
   "orderData": {
     "assetName": "Mercedes-Benz Group AG",
     "assetQuotation": "UNIT",
     "assetShortCode": "MERCEDES-BENZ GRP NA O.N.",
-    "creationDateTime": "2026-05-27T07:33:15",
+    "creationDateTime": "2026-05-28T11:26:59",
     "direction": "SELL",
     "exchange": "GETTEX",
     "fee": 1.0,
-    "id": 7913127,
+    "id": 7915715,
     "instrumentType": "SHARE",
     "isCancellable": true,
     "isModifiable": true,
     "isin": "DE0007100000",
-    "limit": 61.28,
+    "limit": 62.45,
     "model": "LIMIT",
-    "number": "7922042",
+    "number": "7924702",
     "partialExecution": false,
     "partialExecutionSummaryEntry": false,
     "status": "OPEN",
     "sumOfPartialExecutions": 0,
     "tradeCurrency": "EUR",
     "units": 1.0,
-    "validityDateTime": "2026-05-27T00:00:00",
+    "validityDateTime": "2026-05-28T00:00:00",
     "validityType": "GOOD_FOR_THE_DAY"
   }
 }
