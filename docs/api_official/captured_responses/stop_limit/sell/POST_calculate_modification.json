@@ -1,0 +1,10 @@
+{
+  "modificationValues": {
+    "exanteRequestid": "52DDF798-2FF9-05E5-E063-150C260AE243",
+    "limit": 39.36,
+    "model": "STOP_LIMIT",
+    "stopLimit": 41.98,
+    "validityDateTime": "2026-05-28T00:00:00",
+    "validityType": "GOOD_FOR_THE_DAY"
+  }
+}

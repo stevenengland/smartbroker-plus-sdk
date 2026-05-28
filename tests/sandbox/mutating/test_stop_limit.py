@@ -14,7 +14,9 @@ zero cases (empty modifiable-fields ⇒ no parametrize ids).
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, Callable, Optional, cast
 
 import pytest
@@ -28,10 +30,17 @@ from smartbroker_plus_sdk.trading import (
     OrderRequest,
 )
 from tests.sandbox._guards import BelowSpot, resolve_spot
+from tests.sandbox._response_redactor import load_redaction_config, redact
 from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
 from tests.sandbox.mutating._bracketing import bracket_resting_sell
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import OrderDescriptor, StopLimitDescriptor
+
+_STOP_LIMIT_SELL_CORPUS = (
+    Path(__file__).resolve().parents[3]
+    / "docs/api_official/captured_responses/stop_limit/sell"
+)
+_REDACTION_CONFIG = Path(__file__).resolve().parents[2] / "_redaction.toml"
 
 CREATE_DESCRIPTORS: list[OrderDescriptor] = [
     StopLimitDescriptor(
@@ -199,6 +208,26 @@ def test_stop_limit_sell_basic(
         account_lookup=_make_account_lookup(sandbox_mutating_client),
     )
     assert failure is None, f"bracket cycle failed: {failure!r}"
+
+    expected_corpus = {
+        "POST_calculate.json",
+        "POST_place.json",
+        "GET_modification-properties.json",
+        "POST_calculate_modification.json",
+        "POST_modify.json",
+    }
+    present = {
+        entry.name for entry in _STOP_LIMIT_SELL_CORPUS.iterdir() if entry.is_file()
+    }
+    missing = expected_corpus - present
+    assert not missing, f"missing STOP_LIMIT SELL corpus files: {sorted(missing)}"
+
+    redaction_config = load_redaction_config(_REDACTION_CONFIG)
+    for filename in ("POST_calculate_modification.json", "POST_modify.json"):
+        payload = json.loads((_STOP_LIMIT_SELL_CORPUS / filename).read_text())
+        assert (
+            redact(payload, redaction_config) == payload
+        ), f"{filename} still carries unredacted identifier fields"
 
 
 @pytest.mark.parametrize("descriptor", CREATE_DESCRIPTORS, ids=lambda d: d.name)
