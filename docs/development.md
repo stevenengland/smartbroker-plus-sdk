@@ -92,6 +92,15 @@ the `.sand.` URL safety check before doing anything.
 See [`docs/api_official/captured_responses/README.md`](api_official/captured_responses/README.md)
 for the corpus layout and redaction contract.
 
+The capture operator is the **producer** of the corpus; the `mutating`
+tier verifies it. They share the SELL resting descriptors, the
+`bracket_resting_sell` helper, and the `MERCEDES_BENZ_GETTEX` asset, but
+split by role: capture writes the corpus best-effort, while the mutating
+tests hard-fail and assert the committed corpus is complete and redacted
+without rewriting it. See the
+[mutating tier README](../tests/sandbox/mutating/README.md#relationship-to-the-captured-responses-corpus)
+for the full comparison.
+
 ### CI
 
 Set `SB_SANDBOX_ACCESS_TOKEN` and `SB_SANDBOX_REFRESH_TOKEN` from

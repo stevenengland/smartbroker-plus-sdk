@@ -121,3 +121,14 @@ the SDK against the sandbox, redacts each response, and writes the
 files here. Capture is **best-effort**: when an endpoint returns an
 error body, that error body is recorded as-is — it is observed reality,
 not a capture failure.
+
+This operator is the **producer** of this corpus; the mutating-tier
+tests (`--sandbox=mutating`) are its **verifiers**. Both share the SELL
+resting descriptors, the `bracket_resting_sell` helper, and the
+`MERCEDES_BENZ_GETTEX` asset under `tests/sandbox/mutating/`. The split
+is by role and failure semantics: this operator writes the corpus
+best-effort (recording error bodies as observed reality), while the
+tests hard-fail and assert that the committed files here exist and are
+redacted — they never rewrite the corpus. See
+[`tests/sandbox/mutating/README.md`](../../../tests/sandbox/mutating/README.md#relationship-to-the-captured-responses-corpus)
+for the full comparison.

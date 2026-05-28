@@ -13,6 +13,44 @@ in-process by the session fixture — no separate command required. The
 shared `cleanup_registry` fixture cancels every registered order on
 session teardown; cancel is idempotent (404 tolerated).
 
+## Relationship to the captured-responses corpus
+
+This tier and the `capture_responses` operator
+(`python -m tests.sandbox.capture_responses`) are tightly coupled, not
+parallel-but-separate. They share the same SELL resting descriptors
+(identical names — `limit_sell_basic`, `stop_loss_sell_basic`,
+`stop_limit_sell_basic`, `oco_sell_basic`,
+`trailing_stop_loss_sell_basic`), the same `bracket_resting_sell` helper
+(`_bracketing.py`), the same `_cleanup_registry.py`, and the same
+`MERCEDES_BENZ_GETTEX` asset (`_assets.py`). The split is by **role**,
+not by fixtures:
+
+| | This tier (`--sandbox=mutating`) | `capture_responses` operator |
+| --- | --- | --- |
+| Role | Behavioral test **+ corpus guard** | Corpus **producer** |
+| On error | Hard-fail (pytest) | Best-effort — records the error body as observed reality |
+| Writes the corpus? | No — asserts the committed files exist and are redacted | Yes — drives the SDK, redacts, writes `docs/api_official/captured_responses/` |
+| Asset | `MERCEDES_BENZ_GETTEX` (+ Bitcoin/`HYPHE` for the crypto MARKET path) | `MERCEDES_BENZ_GETTEX` |
+
+Concretely, a per-model SELL tracer such as `test_stop_loss_sell_basic`
+drives the same live `bracket_resting_sell` cycle the operator uses, then
+asserts that the committed
+[`captured_responses/<model>/sell/`](../../../docs/api_official/captured_responses/README.md)
+files exist and that the modify-stage files are redacted. The operator
+regenerates those files; this tier proves the round-trip still works and
+that the committed corpus stays complete and clean.
+
+Why they stay separate, rather than one run that both asserts and writes:
+
+- **Failure semantics clash.** The operator must keep going and record
+  error bodies as observed reality; the tests must hard-fail.
+- **Side-effects differ.** Pytest must not rewrite the committed,
+  redacted, reviewed corpus as a side-effect of a normal run.
+
+There is no fixture duplication to eliminate — the descriptor, bracket,
+cleanup, and asset layers are already shared. The cost of the split is
+one extra live cycle when you run both; each is individually net-zero.
+
 ## Prerequisites
 
 - **Env vars** — `SB_SANDBOX_MUTATING_PORTFOLIO_ID` (required). The
@@ -21,8 +59,9 @@ session teardown; cancel is idempotent (404 tolerated).
   `SB_SANDBOX_RUN_ID` (optional; auto-generated short uuid if absent
   and logged at session start).
 - **Portfolio** — partner-team-provisioned, funded, with tradeable
-  assets covering the descriptors below (Apple equity on `NAD`, Bitcoin
-  crypto on `HYPHE` with a `DE_CRYPTO` custody account). A single
+  assets covering the descriptors below (Mercedes-Benz equity
+  `DE0007100000` on `GETTEX`, and — for the MARKET crypto leg — Bitcoin
+  `XC000A2YY6Q6` on `HYPHE` with a `DE_CRYPTO` custody account). A single
   shared portfolio across tiers is acceptable.
 - **2FA device** — push-notification capable; the test session prompts
   for approval on first mint and refreshes via
@@ -46,60 +85,84 @@ python tools/tests.py --sandbox=reachability \
     tests/sandbox/reachability/test_2fa_token_mintable.py
 ```
 
-## CLI parity table — MARKET
+## Test structure
 
-| Test ID | CLI Equivalent | Expected Outcome | Notes |
-| --- | --- | --- | --- |
-| `test_market.py::test_create[market_buy_equity]` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model MARKET --direction BUY --units 1.0 > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Apple equity. `orders calculate` prints JSON to stdout — redirect to `calc.json` (or pipe with `--order-data-file -`) before `orders place`. |
-| `test_market.py::test_create[market_buy_crypto]` | `sbplus orders calculate --portfolio $PID --isin XC000A2YY6Q6 --exchange HYPHE --model MARKET --direction BUY --units 0.001 --custody-country DE_CRYPTO --account-number $CRYPTO_ACCT > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Bitcoin crypto. `$CRYPTO_ACCT` is the crypto account number from `sbplus portfolios list`. |
-| `test_market.py::test_modification_properties[market_buy_equity]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Equity. Positional args, no flags. |
-| `test_market.py::test_modification_properties[market_buy_crypto]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Crypto. Positional args, no flags. |
-| `test_market.py::test_modify[*]` | `sbplus orders modification calculate $PID $OID --order-data-file mod.json` <br>then<br> `sbplus orders modification modify $PID $OID --order-data-file mod.json` | Modified order returned (id matches the original) | One row per modifiable field surfaced by `get_modification_properties` at runtime. Collects zero rows when the vendor reports no modifiable fields. |
-| `cleanup_registry teardown` | `sbplus orders cancel <order-id> --portfolio $PID` | Order cancelled (404 tolerated) | Per-order, idempotent. Session-scoped teardown cancels every id registered during the run; errors are logged, never suppress the original test failure. |
+Every model file (`test_<model>.py`) follows the same shape. All
+descriptors trade **Mercedes-Benz on `GETTEX`** (ISIN `DE0007100000`);
+MARKET additionally carries a **Bitcoin/`HYPHE`** crypto descriptor that
+skips when the portfolio has no provisioned crypto account. Resting price
+levels are **spot-relative** — each descriptor expresses its limit / stop
+as a percentage above or below the live spot, resolved at runtime, so the
+order queues rather than fills.
 
-## CLI parity table — LIMIT
+Test functions per file:
 
-| Test ID | CLI Equivalent | Expected Outcome | Notes |
-| --- | --- | --- | --- |
-| `test_limit.py::test_create[limit_buy_basic]` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model LIMIT --direction BUY --units 1.0 --limit 150.0 > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Apple equity, sub-market limit so the order queues rather than fills immediately. |
-| `test_limit.py::test_modification_properties[limit_buy_basic]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Positional args, no flags. |
-| `test_limit.py::test_modify[limit_buy_basic-*]` | `sbplus orders modification calculate $PID $OID --order-data-file mod.json` <br>then<br> `sbplus orders modification modify $PID $OID --order-data-file mod.json` | Modified order returned (id matches the original) | One row per modifiable field surfaced by `get_modification_properties` at runtime. Collects zero rows when the vendor reports no modifiable fields. |
+- **`test_create`** *(MARKET, LIMIT, STOP_LIMIT, OCO, QUOTE)* — calculate
+  → place a BUY, assert an order id, register it for cleanup. MARKET and
+  QUOTE fill synchronously and are flattened by a closing MARKET-SELL;
+  LIMIT / STOP_LIMIT / OCO queue and are cancelled at teardown. STOP_LOSS
+  and TRAILING_STOP_LOSS have **no** `test_create` — their sole descriptor
+  is the SELL one driven by the bracket tracer below.
+- **`test_<model>_sell_basic`** *(LIMIT, STOP_LOSS, STOP_LIMIT, OCO,
+  TRAILING_STOP_LOSS)* — the resting-SELL bracket tracer. Runs
+  `bracket_resting_sell`: MARKET-BUY inventory → place resting SELL → read
+  modification-properties → calculate-modification → modify → cancel →
+  closing MARKET-SELL. Then asserts the committed
+  `captured_responses/<model>/sell/` corpus carries `POST_calculate.json`,
+  `POST_place.json`, `GET_modification-properties.json`,
+  `POST_calculate_modification.json`, and `POST_modify.json`, and that the
+  two modify-stage files are redacted. **This is where the live
+  modify-stage actually runs.**
+- **`test_modification_properties`** — place the order (SELL-only models
+  bracket-acquire inventory first), read modification-properties, assert
+  the modifiable-field list is well-formed. SELL-only models flatten
+  afterward.
+- **`test_modify`** — parametrized from a live-discovery generator that is
+  currently **network-free and yields zero cases**, so no standalone
+  modify runs here; the empty `parametrize` placeholder is deselected by
+  the sibling `conftest.py`. Modify-stage coverage comes from the SELL
+  bracket tracers.
 
-## CLI parity table — STOP_LOSS
+Cleanup: the session-scoped `cleanup_registry` cancels every registered
+order and flattens every registered open position on teardown — cancel is
+idempotent (404 tolerated), errors are logged and never mask the original
+test failure.
 
-| Test ID | CLI Equivalent | Expected Outcome | Notes |
-| --- | --- | --- | --- |
-| `test_stop_loss.py::test_create[stop_loss_basic]` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model STOP_MARKET --direction BUY --units 1.0 --stop-limit 100.0 > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Apple equity, sub-market stop trigger. SDK/API enum is `STOP_MARKET`; business domain calls this STOP_LOSS. |
-| `test_stop_loss.py::test_modification_properties[stop_loss_basic]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Positional args, no flags. |
-| `test_stop_loss.py::test_modify[stop_loss_basic-*]` | `sbplus orders modification calculate $PID $OID --order-data-file mod.json` <br>then<br> `sbplus orders modification modify $PID $OID --order-data-file mod.json` | Modified order returned (id matches the original) | One row per modifiable field surfaced by `get_modification_properties` at runtime. Collects zero rows when the vendor reports no modifiable fields. |
+## CLI parity
 
-## CLI parity table — STOP_LIMIT
+Each tracer maps onto `sbplus` commands. `orders calculate` prints the
+calculated order JSON to stdout — redirect to a file (or pipe with
+`--order-data-file -`) before `orders place`:
 
-| Test ID | CLI Equivalent | Expected Outcome | Notes |
-| --- | --- | --- | --- |
-| `test_stop_limit.py::test_create[stop_limit_basic]` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model STOP_LIMIT --direction BUY --units 1.0 --stop-limit 100.0 --limit 95.0 > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Apple equity, sub-market stop trigger and limit so the order queues rather than fills immediately. |
-| `test_stop_limit.py::test_modification_properties[stop_limit_basic]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Positional args, no flags. |
-| `test_stop_limit.py::test_modify[stop_limit_basic-*]` | `sbplus orders modification calculate $PID $OID --order-data-file mod.json` <br>then<br> `sbplus orders modification modify $PID $OID --order-data-file mod.json` | Modified order returned (id matches the original) | One row per modifiable field surfaced by `get_modification_properties` at runtime. Collects zero rows when the vendor reports no modifiable fields. |
+```bash
+sbplus orders calculate --portfolio $PID --isin DE0007100000 \
+    --exchange GETTEX --model <MODEL> --direction <DIR> --units <UNITS> \
+    [price flags] > calc.json
+sbplus orders place --portfolio $PID --order-data-file calc.json
+```
 
-## CLI parity table — TRAILING_STOP_LOSS
+The vendor requires `--custody-country DE` on every **SELL** payload
+(equity); BUY equity omits it. The crypto MARKET leg adds
+`--custody-country DE_CRYPTO --account-number $CRYPTO_ACCT` (the crypto
+account number from `sbplus portfolios list`).
 
-| Test ID | CLI Equivalent | Expected Outcome | Notes |
-| --- | --- | --- | --- |
-| `test_trailing_stop_loss.py::test_create[trailing_stop_loss_basic]` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model TRAILING_STOP_LOSS --direction BUY --units 1.0 --trailing-stop 10.0 --trailing-stop-type ABSOLUTE --stop-limit 15.0 > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Apple equity, absolute trailing stop of $10 with $15 floor. |
-| `test_trailing_stop_loss.py::test_modification_properties[trailing_stop_loss_basic]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Positional args, no flags. |
-| `test_trailing_stop_loss.py::test_modify[trailing_stop_loss_basic-*]` | `sbplus orders modification calculate $PID $OID --order-data-file mod.json` <br>then<br> `sbplus orders modification modify $PID $OID --order-data-file mod.json` | Modified order returned (id matches the original) | One row per modifiable field surfaced by `get_modification_properties` at runtime. Collects zero rows when the vendor reports no modifiable fields. |
+Shared steps, identical across models:
 
-## CLI parity table — OCO
+| Step | CLI |
+| --- | --- |
+| Modification properties | `sbplus orders modification properties $PID $OID` |
+| Modify (calculate → modify) | `sbplus orders modification calculate $PID $OID --order-data-file mod.json` then `sbplus orders modification modify $PID $OID --order-data-file mod.json` |
+| Cancel (cleanup) | `sbplus orders cancel <order-id> --portfolio $PID` (idempotent, 404 tolerated) |
 
-| Test ID | CLI Equivalent | Expected Outcome | Notes |
-| --- | --- | --- | --- |
-| `test_oco.py::test_create[oco_basic]` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model ONE_CANCELS_THE_OTHER --direction BUY --units 1.0 --limit 135.0 --stop-limit 160.0 > calc.json` <br>then<br> `sbplus orders place --portfolio $PID --order-data-file calc.json` | Order id returned; registered for cleanup | Apple equity, sub-market limit and above-market stop-limit so both legs queue rather than trigger immediately. |
-| `test_oco.py::test_modification_properties[oco_basic]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Positional args, no flags. |
-| `test_oco.py::test_modify[oco_basic-*]` | `sbplus orders modification calculate $PID $OID --order-data-file mod.json` <br>then<br> `sbplus orders modification modify $PID $OID --order-data-file mod.json` | Modified order returned (id matches the original) | One row per modifiable field surfaced by `get_modification_properties` at runtime. Collects zero rows when the vendor reports no modifiable fields. |
+Per-model `calculate` parameters. Price levels are shown as the
+descriptor's spot-relative intent (pass a concrete value on the CLI):
 
-## CLI parity table — QUOTE
-
-| Test ID | CLI Equivalent | Expected Outcome | Notes |
-| --- | --- | --- | --- |
-| `test_quote.py::test_create[quote_basic]` | `sbplus orders realtime calculate --portfolio $PID --isin DE0007100000 --exchange EDG --model QUOTE --direction BUY --units 1.0 > calc.json` <br>then<br> `sbplus orders realtime place --portfolio $PID --order-data-file calc.json --yes` | Order id returned; registered for cleanup | Mercedes-Benz Group AG on EDG. QUOTE dispatches through the realtime endpoints (`/orders/calculate/realtime`, `/orders/create/realtime`) since #282 — not the basic flow. `US67066G1040` / `NAD` does not return a live realtime quote against the current sandbox; EDG + `DE0007100000` is the canonical example from Bruno. |
-| `test_quote.py::test_modification_properties[quote_basic]` | `sbplus orders modification properties $PID $OID` | Modification-properties response with `capabilities` and `order_data` | Positional args, no flags. QUOTE is expected to expose zero modifiable fields; `test_modify` collects no cases for this model. |
+| Model | `--model` | Direction(s) under test | Price flags | Notes |
+| --- | --- | --- | --- | --- |
+| MARKET | `MARKET` | BUY (equity + crypto) | — | Fills synchronously, flattened by a closing SELL. Crypto leg uses Bitcoin `XC000A2YY6Q6`/`HYPHE`, `--units 0.001`, and the crypto custody/account flags; skipped when no crypto account is provisioned. |
+| LIMIT | `LIMIT` | BUY create (limit ≈20% below spot); SELL tracer (limit ≈20% above spot) | `--limit` | Sub-/above-spot so the order queues. |
+| STOP_LOSS | `STOP_MARKET` | SELL tracer (stop ≈20% below spot) | `--stop-limit` | SDK/API enum is `STOP_MARKET`; the domain calls it STOP_LOSS. No BUY `test_create`. |
+| STOP_LIMIT | `STOP_LIMIT` | BUY create (stop ≈30% / limit ≈35% below spot); SELL tracer (stop ≈20% / limit ≈25% below spot) | `--stop-limit --limit` | |
+| TRAILING_STOP_LOSS | `TRAILING_STOP_LOSS` | SELL tracer (trailing 10%, stop ≈20% below spot) | `--trailing-stop 10.0 --trailing-stop-type PERCENTAGE --stop-limit` | No BUY `test_create`. SELL tracer is `xfail(strict=False)` — vendor returns HTTP 400 on calculate-modification (`canChangeTrailingStop: false`); see #446. |
+| OCO | `ONE_CANCELS_THE_OTHER` | BUY create (limit ≈10% below / stop ≈80% above spot); SELL tracer (limit ≈20% above / stop ≈20% below spot) | `--limit --stop-limit` | SELL tracer is `xfail(strict=False)` — vendor returns HTTP 400 on calculate-modification at the gateway; see #432. |
+| QUOTE | `QUOTE` | BUY (realtime) | — | Uses the realtime endpoints — `sbplus orders realtime calculate …` then `sbplus orders realtime place … --yes`. Fills synchronously; flattened by a closing SELL. Exposes zero modifiable fields, so `test_modify` collects no cases. |
