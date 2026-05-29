@@ -229,6 +229,13 @@ class TestTradeableExchanges:
         te = TradeableExchanges.model_validate(raw)
         assert te.is_turbo_certificate_blocked is False
 
+    def test_turbo_certificate_not_blocked_when_authorized(self) -> None:
+        raw = _tradeable_exchanges_json()
+        raw["authorized"] = True
+        raw["authorizedReasons"] = [TURBOCERTIFICATE_NOT_ALLOWED]
+        te = TradeableExchanges.model_validate(raw)
+        assert te.is_turbo_certificate_blocked is False
+
 
 class TestTurboCertificateNotAllowedConstant:
     """TURBOCERTIFICATE_NOT_ALLOWED is part of the public surface."""

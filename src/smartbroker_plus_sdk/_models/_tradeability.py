@@ -76,7 +76,7 @@ class TradeableExchanges(BaseModel):
 
     @property
     def is_turbo_certificate_blocked(self) -> bool:
-        """True only when buying is blocked by the turbo-certificate restriction."""
+        """True only when this side is blocked by the turbo-certificate restriction."""
         return (
             self.authorized is False
             and TURBOCERTIFICATE_NOT_ALLOWED in self.authorized_reasons
