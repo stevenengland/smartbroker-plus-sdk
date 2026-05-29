@@ -13,6 +13,7 @@ from smartbroker_plus_sdk import (
     Tradeability,
     TradeableExchanges,
 )
+from smartbroker_plus_sdk import TURBOCERTIFICATE_NOT_ALLOWED
 from smartbroker_plus_sdk import ValidityType
 
 
@@ -204,6 +205,43 @@ class TestTradeableExchanges:
         te = TradeableExchanges.model_validate(raw)
         assert te.authorized is False
         assert "KYC_INCOMPLETE" in te.authorized_reasons
+
+    def test_turbo_certificate_blocked_when_unauthorized_and_reason_present(
+        self,
+    ) -> None:
+        raw = _tradeable_exchanges_json()
+        raw["authorized"] = False
+        raw["authorizedReasons"] = [TURBOCERTIFICATE_NOT_ALLOWED]
+        te = TradeableExchanges.model_validate(raw)
+        assert te.is_turbo_certificate_blocked is True
+
+    def test_turbo_certificate_not_blocked_when_authorized_unknown(self) -> None:
+        raw = _tradeable_exchanges_json()
+        raw["authorized"] = None
+        raw["authorizedReasons"] = [TURBOCERTIFICATE_NOT_ALLOWED]
+        te = TradeableExchanges.model_validate(raw)
+        assert te.is_turbo_certificate_blocked is False
+
+    def test_turbo_certificate_not_blocked_when_reason_absent(self) -> None:
+        raw = _tradeable_exchanges_json()
+        raw["authorized"] = False
+        raw["authorizedReasons"] = ["KYC_INCOMPLETE"]
+        te = TradeableExchanges.model_validate(raw)
+        assert te.is_turbo_certificate_blocked is False
+
+
+class TestTurboCertificateNotAllowedConstant:
+    """TURBOCERTIFICATE_NOT_ALLOWED is part of the public surface."""
+
+    def test_importable_from_package_top_level(self) -> None:
+        from smartbroker_plus_sdk import TURBOCERTIFICATE_NOT_ALLOWED
+
+        assert TURBOCERTIFICATE_NOT_ALLOWED == "TURBOCERTIFICATE_NOT_ALLOWED"
+
+    def test_importable_from_market_namespace(self) -> None:
+        from smartbroker_plus_sdk.market import TURBOCERTIFICATE_NOT_ALLOWED
+
+        assert TURBOCERTIFICATE_NOT_ALLOWED == "TURBOCERTIFICATE_NOT_ALLOWED"
 
 
 class TestTradeability:

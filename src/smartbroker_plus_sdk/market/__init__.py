@@ -14,6 +14,9 @@ from .._models._tradeability import Exchange as Exchange
 from .._models._tradeability import RiskHint as RiskHint
 from .._models._tradeability import Tradeability as Tradeability
 from .._models._tradeability import TradeableExchanges as TradeableExchanges
+from .._models._tradeability import (
+    TURBOCERTIFICATE_NOT_ALLOWED as TURBOCERTIFICATE_NOT_ALLOWED,
+)
 
 __all__ = [
     "Marketstate",
@@ -24,6 +27,7 @@ __all__ = [
     "Exchange",
     "RiskHint",
     "TradeableExchanges",
+    "TURBOCERTIFICATE_NOT_ALLOWED",
     "AssetQuotation",
     "InstrumentType",
 ]

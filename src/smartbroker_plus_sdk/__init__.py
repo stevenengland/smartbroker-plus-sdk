@@ -118,6 +118,9 @@ from ._models._tradeability import Exchange as Exchange
 from ._models._tradeability import RiskHint as RiskHint
 from ._models._tradeability import Tradeability as Tradeability
 from ._models._tradeability import TradeableExchanges as TradeableExchanges
+from ._models._tradeability import (
+    TURBOCERTIFICATE_NOT_ALLOWED as TURBOCERTIFICATE_NOT_ALLOWED,
+)
 from ._models._transactions import Transaction as Transaction
 from ._models._transactions import TransactionDetail as TransactionDetail
 from ._models._transactions import TransactionDetailType as TransactionDetailType
@@ -234,6 +237,7 @@ __all__ = [
     "Exchange",
     "TradeableExchanges",
     "Tradeability",
+    "TURBOCERTIFICATE_NOT_ALLOWED",
     # Paging
     "Paging",
     # Filters

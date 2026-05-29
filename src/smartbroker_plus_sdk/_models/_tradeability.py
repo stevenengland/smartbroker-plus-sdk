@@ -12,6 +12,9 @@ from smartbroker_plus_sdk._models._common import (
     ValidityType,
 )
 
+TURBOCERTIFICATE_NOT_ALLOWED = "TURBOCERTIFICATE_NOT_ALLOWED"
+"""Authorized-reason code marking turbo-certificate trading as blocked."""
+
 _POPULATE_BY_NAME = ConfigDict(populate_by_name=True)
 
 
@@ -70,6 +73,14 @@ class TradeableExchanges(BaseModel):
     )
 
     model_config = _POPULATE_BY_NAME
+
+    @property
+    def is_turbo_certificate_blocked(self) -> bool:
+        """True only when buying is blocked by the turbo-certificate restriction."""
+        return (
+            self.authorized is False
+            and TURBOCERTIFICATE_NOT_ALLOWED in self.authorized_reasons
+        )
 
 
 class Tradeability(BaseModel):

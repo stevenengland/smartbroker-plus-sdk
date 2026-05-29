@@ -14,6 +14,7 @@ EXPECTED_SYMBOLS = frozenset(
         "Exchange",
         "RiskHint",
         "TradeableExchanges",
+        "TURBOCERTIFICATE_NOT_ALLOWED",
         "AssetQuotation",
         "InstrumentType",
     }

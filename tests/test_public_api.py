@@ -112,6 +112,7 @@ EXPECTED_SYMBOLS = frozenset(
         "Exchange",
         "TradeableExchanges",
         "Tradeability",
+        "TURBOCERTIFICATE_NOT_ALLOWED",
         # Paging
         "Paging",
         # Filters
