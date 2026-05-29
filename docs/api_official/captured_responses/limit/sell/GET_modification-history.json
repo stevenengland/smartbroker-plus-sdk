@@ -1,0 +1,38 @@
+{
+  "modificationHistory": [
+    {
+      "createdOn": "2026-05-29T08:03:57",
+      "id": 12515,
+      "limit": 63.48,
+      "modifiedOn": "2026-05-29T08:03:57",
+      "requestNumber": "01",
+      "status": "ACTIVE",
+      "validityType": "GOOD_FOR_THE_DAY"
+    }
+  ],
+  "orderData": {
+    "assetName": "Mercedes-Benz Group AG",
+    "assetQuotation": "UNIT",
+    "assetShortCode": "MERCEDES-BENZ GRP NA O.N.",
+    "creationDateTime": "2026-05-29T08:03:54",
+    "direction": "SELL",
+    "exchange": "GETTEX",
+    "fee": 1.0,
+    "id": 7932369,
+    "instrumentType": "SHARE",
+    "isCancellable": true,
+    "isModifiable": false,
+    "isin": "DE0007100000",
+    "limit": 63.47,
+    "model": "LIMIT",
+    "number": "7941498",
+    "partialExecution": false,
+    "partialExecutionSummaryEntry": false,
+    "status": "OPEN",
+    "sumOfPartialExecutions": 0,
+    "tradeCurrency": "EUR",
+    "units": 1.0,
+    "validityDateTime": "2026-05-29T00:00:00",
+    "validityType": "GOOD_FOR_THE_DAY"
+  }
+}
