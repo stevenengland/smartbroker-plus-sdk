@@ -255,6 +255,7 @@ def test_modification_properties(
     )
 
 
+# Inert by design; see README "Test structure" for rationale and revival path.
 def _discover_modify_cases() -> list[tuple[OrderDescriptor, str]]:
     """Live-discover ``(descriptor, modifiable_field)`` pairs.
 

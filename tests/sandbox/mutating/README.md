@@ -117,11 +117,25 @@ Test functions per file:
   bracket-acquire inventory first), read modification-properties, assert
   the modifiable-field list is well-formed. SELL-only models flatten
   afterward.
-- **`test_modify`** — parametrized from a live-discovery generator that is
-  currently **network-free and yields zero cases**, so no standalone
-  modify runs here; the empty `parametrize` placeholder is deselected by
-  the sibling `conftest.py`. Modify-stage coverage comes from the SELL
-  bracket tracers.
+- **`test_modify`** — *intentionally inert today.* The original intent
+  was a per-field modify check: live-discover each order's modifiable
+  fields, then parametrize one modify case per `(descriptor, field)`
+  pair. The scaffold (`_discover_modify_cases` → `pytest_generate_tests`
+  → `test_modify`) is still wired, but `_discover_modify_cases` returns
+  an empty list. That is deliberate: pytest **collection must stay
+  network-free**, and live field discovery would have to call the vendor
+  during collection. So `test_modify` collects **zero cases**, and the
+  empty `parametrize` leaves a `[NOTSET]` placeholder that the sibling
+  `conftest.py` deselects. Live modify-stage coverage therefore comes
+  from the SELL bracket tracers above, not from here.
+
+**Reviving the per-field scaffold.** Replace the network-free
+`_discover_modify_cases` stub with a **static `(model, field)` matrix** —
+hard-code the modifiable fields each model exposes instead of discovering
+them live. Collection stays network-free, while `test_modify`
+parametrizes one real case per pair. `_example_value_for_field` already
+maps the known fields (`limit`, `validity_type`, `validity_date_time`) to
+new values; extend its whitelist as the matrix grows.
 
 Cleanup: the session-scoped `cleanup_registry` cancels every registered
 order and flattens every registered open position on teardown — cancel is
