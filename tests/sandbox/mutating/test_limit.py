@@ -27,6 +27,7 @@ from smartbroker_plus_sdk.trading import (
     ModificationRequest,
     ModificationValues,
     OrderRequest,
+    ValidityType,
 )
 from tests.sandbox._guards import AboveSpot, BelowSpot, resolve_spot
 from tests.sandbox._response_redactor import load_redaction_config, redact
@@ -57,6 +58,15 @@ LIMIT_SELL_DESCRIPTOR = LimitDescriptor(
     units=1.0,
     asset=MERCEDES_BENZ_GETTEX,
     limit=AboveSpot(pct=Decimal("0.20")),
+)
+
+LIMIT_BUY_GTC_DESCRIPTOR = LimitDescriptor(
+    name="limit_buy_gtc",
+    direction="BUY",
+    units=1.0,
+    asset=MERCEDES_BENZ_GETTEX,
+    limit=BelowSpot(pct=Decimal("0.20")),
+    validity_type="GOOD_TILL_CANCELLED",
 )
 
 
@@ -169,6 +179,29 @@ def test_create(
     )
     assert order.id, f"missing order id in response: {order!r}"
     cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
+
+
+def test_limit_buy_gtc(
+    sandbox_mutating_client: SmartbrokerClient,
+    mutating_portfolio_id: str,
+    cleanup_registry: CleanupRegistry,
+) -> None:
+    """Non-default GTC validity round-trips through a live LIMIT BUY.
+
+    Places a sub-market resting BUY carrying
+    ``validity_type=GOOD_TILL_CANCELLED`` (so it rests rather than
+    executes), registers it for resting + cancel teardown (net-zero),
+    and asserts the placed order echoes the GTC validity. Assert-only:
+    no corpus capture (the ``limit/buy`` slot is the GFD basic).
+    """
+    order = _place_limit_order(
+        sandbox_mutating_client,
+        mutating_portfolio_id,
+        LIMIT_BUY_GTC_DESCRIPTOR,
+    )
+    assert order.id, f"missing order id in response: {order!r}"
+    cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
+    assert order.validity_type == ValidityType.GOOD_TILL_CANCELLED
 
 
 def test_limit_sell_basic(
