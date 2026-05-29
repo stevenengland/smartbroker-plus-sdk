@@ -32,6 +32,7 @@ class AssetDetails(BaseModel):
     instrument_type: InstrumentType = Field(alias="instrumentType")
     is_priip_necessary: bool = Field(alias="isPriipNecessary")
     is_kid_available: bool = Field(alias="isKidAvailable")
+    is_turbo_certificate: Optional[bool] = Field(None, alias="isTurboCertificate")
 
     model_config = _POPULATE_BY_NAME
 

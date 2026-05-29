@@ -108,6 +108,22 @@ class TestAssetDetails:
         restored = AssetDetails.model_validate(raw)
         assert restored == details
 
+    def test_turbo_certificate_true(self) -> None:
+        raw = _asset_details_json()
+        raw["isTurboCertificate"] = True
+        details = AssetDetails.model_validate(raw)
+        assert details.is_turbo_certificate is True
+
+    def test_turbo_certificate_false(self) -> None:
+        raw = _asset_details_json()
+        raw["isTurboCertificate"] = False
+        details = AssetDetails.model_validate(raw)
+        assert details.is_turbo_certificate is False
+
+    def test_turbo_certificate_absent_is_none(self) -> None:
+        details = AssetDetails.model_validate(_asset_details_json())
+        assert details.is_turbo_certificate is None
+
 
 class TestExchange:
     """Exchange deserializes vendor JSON with camelCase aliases."""
