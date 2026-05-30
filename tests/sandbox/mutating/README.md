@@ -85,6 +85,18 @@ python tools/tests.py --sandbox=reachability \
     tests/sandbox/reachability/test_2fa_token_mintable.py
 ```
 
+## Coverage is not done until a live run is green
+
+Collecting these tests with the default network-free `pytest` run only
+proves they import and parametrize; it does **not** exercise the live
+sandbox. A change to this tier — a new tracer, descriptor, or bracket
+step — is not done until `python tools/tests.py --sandbox=mutating`
+runs green against the live sandbox (bearer minted, 2FA approved).
+Live-only faults — a wrong harness path, a settlement/timing race on
+the flatten leg, a rejected order — surface only here, never in the
+network-free suite. Treat a green live run as a done-criterion, not an
+optional follow-up.
+
 ## Test structure
 
 Every model file (`test_<model>.py`) follows the same shape. All

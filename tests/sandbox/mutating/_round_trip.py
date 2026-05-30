@@ -17,6 +17,7 @@ import time
 from typing import Any, Callable, Optional
 
 from smartbroker_plus_sdk import SmartbrokerClient
+from smartbroker_plus_sdk.exceptions import InsufficientBalanceError
 from tests.sandbox.mutating._assets import _AssetRef
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
 from tests.sandbox.mutating._descriptors import MarketDescriptor
@@ -25,6 +26,15 @@ AccountLookup = Callable[[str], Optional[str]]
 
 _POLL_INTERVAL_S = 2.0
 _POLL_MAX = 10
+
+# A flatten SELL placed right after the resting SELL's cancel can race
+# the reservation release (the released units take a moment to become
+# sellable again), and a closing SELL can likewise race the opening
+# BUY's settlement. Both surface as a transient InsufficientBalanceError
+# that clears within seconds, so retry the calculate+place at the poll
+# cadence before giving up. BUY legs on a funded account never raise it.
+_PLACE_RETRY_INTERVAL_S = 2.0
+_PLACE_RETRY_MAX = 5
 
 
 def poll_until_executed(
@@ -57,6 +67,38 @@ def poll_until_executed(
     raise AssertionError(f"order {order_number} did not settle within the window")
 
 
+def _calculate_and_place(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    payload: Any,
+) -> Any:
+    """Calculate then place a MARKET order, retrying transient balance rejections.
+
+    A flatten SELL racing the cancel's reservation release — or a
+    closing SELL racing the opening BUY's settlement — can be rejected
+    with ``InsufficientBalanceError`` that clears within seconds. Retry
+    the calculate+place up to ``_PLACE_RETRY_MAX`` times at
+    ``_PLACE_RETRY_INTERVAL_S`` spacing; re-raise once the window is
+    exhausted.
+
+    Returns:
+        The placed :class:`Order`.
+
+    Raises:
+        InsufficientBalanceError: When the transient rejection does not
+            clear within the retry window.
+    """
+    for attempt in range(_PLACE_RETRY_MAX):
+        try:
+            calculated = client.orders.calculate(portfolio_id, payload)
+            return client.orders.place(portfolio_id, calculated.order_data)
+        except InsufficientBalanceError:
+            if attempt + 1 >= _PLACE_RETRY_MAX:
+                raise
+            time.sleep(_PLACE_RETRY_INTERVAL_S)
+    raise AssertionError("unreachable: place retry loop exited without returning")
+
+
 def place_market(
     client: SmartbrokerClient,
     portfolio_id: str,
@@ -84,6 +126,11 @@ def place_market(
 
     Returns:
         The placed :class:`Order`.
+
+    Raises:
+        InsufficientBalanceError: When a transient balance rejection
+            (e.g. a flatten SELL racing the cancel's reservation
+            release) does not clear within the retry window.
     """
     descriptor = MarketDescriptor(
         name=f"{direction.lower()}_{asset.isin}",
@@ -92,7 +139,6 @@ def place_market(
         asset=asset,
     )
     payload = descriptor.build_order_data(account_lookup=account_lookup)
-    calculated = client.orders.calculate(portfolio_id, payload)
-    order = client.orders.place(portfolio_id, calculated.order_data)
+    order = _calculate_and_place(client, portfolio_id, payload)
     registry.register(order_id=str(order.id), order_number=str(order.number))
     return order

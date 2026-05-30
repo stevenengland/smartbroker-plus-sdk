@@ -13,6 +13,7 @@ logged so they never suppress the original test failure.
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any, Dict, List, Tuple
 
 from smartbroker_plus_sdk._exceptions import NotFoundError
@@ -25,6 +26,12 @@ from tests.sandbox.mutating._assets import _AssetRef
 from tests.sandbox.mutating._descriptors import MarketDescriptor
 
 _RegisteredOrder = Tuple[str, str]
+
+# Cancellation propagates asynchronously: the open-orders listing can
+# still report a just-cancelled order for a moment after cancel_all.
+# Re-list a few times before declaring a leak.
+_DRAIN_POLL_INTERVAL_S = 2.0
+_DRAIN_POLL_MAX = 5
 
 
 class CleanupRegistry:
@@ -80,25 +87,42 @@ class CleanupRegistry:
 
         Leaks are matched on the order **id**: the open-orders listing
         reports an integer ``id``, which is compared as a string against
-        the registered ids.
+        the registered ids. Because :meth:`cancel_all`'s cancellations
+        propagate asynchronously, the listing can still report a
+        just-cancelled order; the check re-lists up to ``_DRAIN_POLL_MAX``
+        times at ``_DRAIN_POLL_INTERVAL_S`` spacing and only raises once a
+        registered order is still open after that window.
         """
+        registered_ids = {order_id for order_id, _number in self._orders}
+        leaked: List[Any] = []
+        for attempt in range(_DRAIN_POLL_MAX):
+            leaked = self._open_registered_orders(client, registered_ids)
+            if not leaked:
+                return
+            if attempt + 1 < _DRAIN_POLL_MAX:
+                logger.debug(
+                    "cleanup_registry: %d order(s) still open, re-checking",
+                    len(leaked),
+                )
+                time.sleep(_DRAIN_POLL_INTERVAL_S)
+        ids = ", ".join(str(order.id) for order in leaked)
+        raise AssertionError(f"cleanup_registry: leaked orders not cancelled: {ids}")
+
+    def _open_registered_orders(
+        self, client: Any, registered_ids: set[str]
+    ) -> List[Any]:
+        """Return the open orders whose id is in ``registered_ids``."""
         filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
         remaining = client.orders.list(
             self.portfolio_id,
             scope=OrderStateScope.OPEN,
             filters=filters,
         )
-        registered_ids = {order_id for order_id, _number in self._orders}
-        leaked = [
+        return [
             order
             for order in remaining.items
             if str(getattr(order, "id", None)) in registered_ids
         ]
-        if leaked:
-            ids = ", ".join(str(order.id) for order in leaked)
-            raise AssertionError(
-                f"cleanup_registry: leaked orders not cancelled: {ids}"
-            )
 
     def flatten_positions(self, client: Any, logger: logging.Logger) -> None:
         """Flatten any registered depot position still open on teardown.

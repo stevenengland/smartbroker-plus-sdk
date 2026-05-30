@@ -44,7 +44,7 @@ _STOP_LOSS_SELL_CORPUS = (
     Path(__file__).resolve().parents[3]
     / "docs/api_official/captured_responses/stop_loss/sell"
 )
-_REDACTION_CONFIG = Path(__file__).resolve().parents[2] / "_redaction.toml"
+_REDACTION_CONFIG = Path(__file__).resolve().parents[1] / "_redaction.toml"
 
 STOP_LOSS_SELL_DESCRIPTOR = StopLossDescriptor(
     name="stop_loss_sell_basic",

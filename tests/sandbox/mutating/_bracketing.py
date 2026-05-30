@@ -459,7 +459,8 @@ def _close_inventory(
     Flattens the inventory the opening BUY left in the depot so the
     next descriptor starts from a flat depot. Recording is suppressed
     so the closing order's responses do not clobber the resting
-    SELL's corpus files.
+    SELL's corpus files. ``place_market`` absorbs the transient
+    post-cancel reservation-release race (see :func:`place_market`).
     """
     with _no_recording():
         try:

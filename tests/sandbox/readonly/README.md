@@ -73,6 +73,15 @@ sandbox base URL changed — a reachability failure causes every
 `sandbox_readonly` test in the same session to skip with the
 originating cause rather than re-fail loudly.
 
+## Coverage is not done until a live run is green
+
+Default network-free collection only proves these tests import; it does
+**not** hit the sandbox. A change to this tier is not done until
+`python tools/tests.py --sandbox=readonly` runs green against the live
+sandbox. Live-only faults — a wrong CLI flag, an empty pending list
+that silently skips the assertion, a live price-query error — surface
+only on a real run, so treat a green live run as a done-criterion.
+
 ## CLI parity table — portfolios
 
 | Test ID | CLI Equivalent | Expected Outcome | Notes |
@@ -84,7 +93,7 @@ originating cause rather than re-fail loudly.
 | Test ID | CLI Equivalent | Expected Outcome | Notes |
 | --- | --- | --- | --- |
 | `test_positions_list.py::test_positions_list` | `sbplus positions list --portfolio $PID` | `Positions` page rendered (zero rows is acceptable) | SDK-level. Uses the session-resolved portfolio id. |
-| `test_positions_for_account_cli.py::test_positions_for_account_cli` | `sbplus positions for-account $ACCT --portfolio-id $PID` | Exit 0; non-empty stdout | CLI subprocess. `$ACCT` from `Portfolio.security_accounts[].accountNumber` or `crypto_accounts[].accountNumber`. |
+| `test_positions_for_account_cli.py::test_positions_for_account_cli` | `sbplus positions for-account $ACCT --portfolio $PID` | Exit 0; non-empty stdout | CLI subprocess. `$ACCT` from `Portfolio.security_accounts[].accountNumber` or `crypto_accounts[].accountNumber`. |
 
 ## CLI parity table — orders
 
@@ -99,14 +108,15 @@ originating cause rather than re-fail loudly.
 
 | Test ID | CLI Equivalent | Expected Outcome | Notes |
 | --- | --- | --- | --- |
-| `test_account_transactions_list.py::test_account_transactions_list` | `sbplus account-transactions list $ACCT --portfolio-id $PID` | `AccountTransactions` with a non-null `account_transaction_list` | SDK-level. `$ACCT` is the cash settlement account id (from `sandbox_cash_account_id` fixture or `SB_SANDBOX_CASH_ACCOUNT_ID`). |
-| `test_account_transactions_cli.py::test_account_transactions_list_cli` | `sbplus account-transactions list $ACCT --portfolio-id $PID` | Exit 0; non-empty stdout | CLI subprocess. Same shape as the SDK test, exercised via the installed entry point. |
+| `test_account_transactions_list.py::test_account_transactions_list` | `sbplus account-transactions list $ACCT --portfolio $PID` | `AccountTransactions` with a non-null `account_transaction_list` | SDK-level. `$ACCT` is the cash settlement account id (from `sandbox_cash_account_id` fixture or `SB_SANDBOX_CASH_ACCOUNT_ID`). |
+| `test_account_transactions_cli.py::test_account_transactions_list_cli` | `sbplus account-transactions list $ACCT --portfolio $PID` | Exit 0; non-empty stdout | CLI subprocess. Same shape as the SDK test, exercised via the installed entry point. |
 
 ## CLI parity table — transactions (pending)
 
 | Test ID | CLI Equivalent | Expected Outcome | Notes |
 | --- | --- | --- | --- |
 | `test_transactions_pending_list.py::test_transactions_pending_list` | `sbplus transactions list-pending` | Iterable of `Transaction` rows (possibly empty) | Lists TAN-pending transactions. Distinct from `account-transactions` (cash ledger). |
+| `test_transactions_status.py::test_transactions_status` | `sbplus transactions status $TXID` | `TransactionStatus` with a non-null `status` | Mints a 2FA token (one device push) when no TAN transaction is pending, so the status read is exercised rather than skipped. No depot state touched. |
 
 ## CLI parity table — profile
 

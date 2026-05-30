@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -8,7 +9,10 @@ from mockito import ANY, mock, unstub, verify, when
 
 from smartbroker_plus_sdk._exceptions import NotFoundError
 from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
-from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
+from tests.sandbox.mutating._cleanup_registry import (
+    _DRAIN_POLL_MAX,
+    CleanupRegistry,
+)
 
 
 def _make_fake_client() -> SimpleNamespace:
@@ -114,11 +118,41 @@ def test_assert_drained_matches_by_order_id_not_number() -> None:
                 total=1,
             ),
         )
+        when(time).sleep(ANY).thenReturn(None)
 
         reg = CleanupRegistry(portfolio_id="P-MUT")
         reg.register(order_id="1001", order_number="9001")
         with pytest.raises(AssertionError, match="1001"):
             reg.assert_drained(client, logging.getLogger("test"))
+
+        verify(client.orders, times=_DRAIN_POLL_MAX).list(
+            "P-MUT", scope=ANY, filters=ANY
+        )
+    finally:
+        unstub()
+
+
+def test_assert_drained_tolerates_late_cancel_propagation() -> None:
+    """A registered order still listed right after ``cancel_all`` but gone
+    on a re-list is not a leak — the drain check polls before raising.
+    """
+    try:
+        client = _make_fake_client()
+        when(client.orders).list("P-MUT", scope=ANY, filters=ANY).thenReturn(
+            SimpleNamespace(
+                items=[SimpleNamespace(id=1001, number="9001")],
+                size=1,
+                total=1,
+            ),
+        ).thenReturn(SimpleNamespace(items=[], size=0, total=0))
+        when(time).sleep(ANY).thenReturn(None)
+
+        reg = CleanupRegistry(portfolio_id="P-MUT")
+        reg.register(order_id="1001", order_number="9001")
+        reg.assert_drained(client, logging.getLogger("test"))
+
+        verify(client.orders, times=2).list("P-MUT", scope=ANY, filters=ANY)
+        verify(time, times=1).sleep(ANY)
     finally:
         unstub()
 

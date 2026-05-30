@@ -1,4 +1,4 @@
-"""Readonly sandbox: ``sbplus account-transactions list <acct> --portfolio-id <pid>``
+"""Readonly sandbox: ``sbplus account-transactions list <acct> --portfolio <pid>``
 against the live sandbox.
 
 Spawns the installed CLI entry point and asserts exit 0 with non-empty output.
@@ -31,7 +31,7 @@ def test_account_transactions_list_cli() -> None:
             "account-transactions",
             "list",
             account_id,
-            "--portfolio-id",
+            "--portfolio",
             portfolio_id,
         ],
         capture_output=True,

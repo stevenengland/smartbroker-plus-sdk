@@ -1,4 +1,4 @@
-"""Readonly sandbox: ``sbplus positions for-account <acct> --portfolio-id <pid>``
+"""Readonly sandbox: ``sbplus positions for-account <acct> --portfolio <pid>``
 against the live sandbox.
 
 Spawns the installed CLI entry point and asserts exit 0 with non-empty output.
@@ -31,7 +31,7 @@ def test_positions_for_account_cli() -> None:
             "positions",
             "for-account",
             account_number,
-            "--portfolio-id",
+            "--portfolio",
             portfolio_id,
         ],
         capture_output=True,
