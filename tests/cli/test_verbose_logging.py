@@ -72,7 +72,6 @@ def _client_with_mock(handler: httpx.MockTransport) -> SmartbrokerClient:
     return SmartbrokerClient(
         base_url="http://test",
         token_url="http://test/token",
-        api_key="k",
         httpx_client=httpx_client,
     )
 
@@ -146,8 +145,6 @@ class TestVerboseTwo:
         # Authorization header redacted.
         assert "acc-123" not in err
         assert "authorization: ***" in err.lower()
-        # API key redacted.
-        assert "x-api-key: ***" in err.lower()
         # Sensitive JSON key redacted in response.
         assert "secret-token" not in err
         assert '"access_token": "***"' in err

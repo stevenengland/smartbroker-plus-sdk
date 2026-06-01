@@ -1,5 +1,6 @@
 """Tests for SmartbrokerClient and AsyncSmartbrokerClient entry points."""
 
+import warnings
 from typing import Any, cast
 
 import httpx
@@ -43,7 +44,6 @@ from smartbroker_plus_sdk._resources._transactions import (
 
 BASE_URL = "https://api.example.com"
 TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
-API_KEY = "test-api-key"
 CLIENT_ID = "test-client-id"
 CLIENT_SECRET = "test-secret"
 
@@ -113,7 +113,7 @@ def test_client_exposes_resource(
     client_cls: type[Any], prop: str, expected_type: type
 ) -> None:
     client = client_cls(
-        base_url=BASE_URL, token_url=TOKEN_URL, api_key=API_KEY, client_id=CLIENT_ID
+        base_url=BASE_URL, token_url=TOKEN_URL, api_key=None, client_id=CLIENT_ID
     )
     assert isinstance(getattr(client, prop), expected_type)
 
@@ -133,7 +133,7 @@ class TestClientConstruction:
             client_cls(
                 base_url="",
                 token_url=TOKEN_URL,
-                api_key=API_KEY,
+                api_key=None,
                 client_id=CLIENT_ID,
             )
 
@@ -141,7 +141,7 @@ class TestClientConstruction:
         client = client_cls(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
-            api_key=API_KEY,
+            api_key=None,
             client_id=CLIENT_ID,
             client_secret=CLIENT_SECRET,
         )
@@ -151,7 +151,7 @@ class TestClientConstruction:
         client = client_cls(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
-            api_key=API_KEY,
+            api_key=None,
             client_id=CLIENT_ID,
         )
         assert client is not None
@@ -176,7 +176,7 @@ class TestSmartbrokerClientAuth:
         client = SmartbrokerClient(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
-            api_key=API_KEY,
+            api_key=None,
             client_id=CLIENT_ID,
             client_secret=CLIENT_SECRET,
             httpx_client=raw_httpx,
@@ -201,7 +201,7 @@ class TestSmartbrokerClientAuth:
         client = SmartbrokerClient(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
-            api_key=API_KEY,
+            api_key=None,
             client_id=CLIENT_ID,
             client_secret=CLIENT_SECRET,
             httpx_client=raw_httpx,
@@ -220,7 +220,7 @@ class TestSmartbrokerClientAuth:
         client = SmartbrokerClient(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
-            api_key=API_KEY,
+            api_key=None,
             client_id=CLIENT_ID,
             client_secret=CLIENT_SECRET,
             httpx_client=raw_httpx,
@@ -244,7 +244,7 @@ class TestSmartbrokerClientAuth:
         client = SmartbrokerClient(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
-            api_key=API_KEY,
+            api_key=None,
             client_id=CLIENT_ID,
             client_secret=CLIENT_SECRET,
             httpx_client=raw_httpx,
@@ -273,7 +273,7 @@ class TestAsyncSmartbrokerClientAuth:
         client = AsyncSmartbrokerClient(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
-            api_key=API_KEY,
+            api_key=None,
             client_id=CLIENT_ID,
             client_secret=CLIENT_SECRET,
             httpx_client=raw_httpx,
@@ -297,7 +297,7 @@ class TestAsyncSmartbrokerClientAuth:
         client = AsyncSmartbrokerClient(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
-            api_key=API_KEY,
+            api_key=None,
             client_id=CLIENT_ID,
             client_secret=CLIENT_SECRET,
             httpx_client=raw_httpx,
@@ -316,7 +316,7 @@ class TestAsyncSmartbrokerClientAuth:
         client = AsyncSmartbrokerClient(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
-            api_key=API_KEY,
+            api_key=None,
             client_id=CLIENT_ID,
             client_secret=CLIENT_SECRET,
             httpx_client=raw_httpx,
@@ -340,7 +340,7 @@ class TestAsyncSmartbrokerClientAuth:
         client = AsyncSmartbrokerClient(
             base_url=BASE_URL,
             token_url=TOKEN_URL,
-            api_key=API_KEY,
+            api_key=None,
             client_id=CLIENT_ID,
             client_secret=CLIENT_SECRET,
             httpx_client=raw_httpx,
@@ -410,6 +410,121 @@ class TestApiKeyNoneAsync:
             client_id=CLIENT_ID,
             httpx_client=raw_httpx,
         )
+        client.set_credentials(
+            access_token="access_abc",
+            refresh_token="refresh_xyz",
+            expires_in=300,
+        )
+        await client.portfolios.get_portfolios()
+
+        verify(raw_httpx).request(
+            "GET",
+            _PORTFOLIOS_PATH,
+            headers=_BEARER_ONLY_HEADERS,
+            json=None,
+            params=None,
+        )
+
+
+_REMOVAL_RELEASE_PHRASE = "next major release"
+
+
+class TestApiKeyDeprecation:
+    """The api_key parameter is soft-deprecated: accepted, warns, never sent."""
+
+    @pytest.mark.parametrize("client_cls", [SmartbrokerClient, AsyncSmartbrokerClient])
+    def test_non_empty_api_key_emits_deprecation_warning(
+        self, client_cls: type[Any]
+    ) -> None:
+        with pytest.warns(DeprecationWarning, match=_REMOVAL_RELEASE_PHRASE):
+            client_cls(
+                base_url=BASE_URL,
+                token_url=TOKEN_URL,
+                api_key="legacy-key",
+                client_id=CLIENT_ID,
+            )
+
+    @pytest.mark.parametrize(
+        ("client_cls", "api_key"),
+        [
+            (SmartbrokerClient, None),
+            (SmartbrokerClient, ""),
+            (AsyncSmartbrokerClient, None),
+            (AsyncSmartbrokerClient, ""),
+        ],
+    )
+    def test_unset_api_key_does_not_warn(
+        self, client_cls: type[Any], api_key: str | None
+    ) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DeprecationWarning)
+            client_cls(
+                base_url=BASE_URL,
+                token_url=TOKEN_URL,
+                api_key=api_key,
+                client_id=CLIENT_ID,
+            )
+
+
+class TestApiKeyNeverSentSync:
+    """SmartbrokerClient never sends X-API-KEY, even with a non-empty key."""
+
+    def test_set_api_key_omits_x_api_key_header(self) -> None:
+        raw_httpx = cast(httpx.Client, mock(httpx.Client))
+        when(raw_httpx).request(...).thenReturn(
+            httpx.Response(
+                200,
+                json=[_portfolio_json()],
+                request=httpx.Request("GET", f"{BASE_URL}{_PORTFOLIOS_PATH}"),
+            ),
+        )
+
+        with pytest.warns(DeprecationWarning):
+            client = SmartbrokerClient(
+                base_url=BASE_URL,
+                token_url=TOKEN_URL,
+                api_key="legacy-key",
+                client_id=CLIENT_ID,
+                httpx_client=raw_httpx,
+            )
+        client.set_credentials(
+            access_token="access_abc",
+            refresh_token="refresh_xyz",
+            expires_in=300,
+        )
+        client.portfolios.get_portfolios()
+
+        verify(raw_httpx).request(
+            "GET",
+            _PORTFOLIOS_PATH,
+            headers=_BEARER_ONLY_HEADERS,
+            json=None,
+            params=None,
+        )
+
+
+@pytest.mark.asyncio
+class TestApiKeyNeverSentAsync:
+    """AsyncSmartbrokerClient never sends X-API-KEY, even with a non-empty key."""
+
+    async def test_set_api_key_omits_x_api_key_header(self) -> None:
+        raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw_httpx).request(...).thenReturn(
+            httpx.Response(
+                200,
+                json=[_portfolio_json()],
+                request=httpx.Request("GET", f"{BASE_URL}{_PORTFOLIOS_PATH}"),
+            ),
+        )
+
+        with pytest.warns(DeprecationWarning):
+            client = AsyncSmartbrokerClient(
+                base_url=BASE_URL,
+                token_url=TOKEN_URL,
+                api_key="legacy-key",
+                client_id=CLIENT_ID,
+                httpx_client=raw_httpx,
+            )
         client.set_credentials(
             access_token="access_abc",
             refresh_token="refresh_xyz",

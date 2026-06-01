@@ -1,5 +1,7 @@
 """Sync and async entry-point clients for the Smartbroker+ API."""
 
+import warnings
+
 import httpx
 
 from smartbroker_plus_sdk._auth._oauth import (
@@ -10,8 +12,6 @@ from smartbroker_plus_sdk._auth._two_factor import AsyncTwoFactorClient, TwoFact
 from smartbroker_plus_sdk._logging import auto_configure_from_env
 from smartbroker_plus_sdk._models._auth import TokenResponse
 from smartbroker_plus_sdk._transport._auth_policy import (
-    ApiKeyBearerPolicy,
-    AsyncApiKeyBearerPolicy,
     AsyncBearerOnlyPolicy,
     AsyncNoAuthPolicy,
     BearerOnlyPolicy,
@@ -66,6 +66,23 @@ from smartbroker_plus_sdk._resources._transactions import (
 )
 
 _DEFAULT_TOKEN_SERVICE_BASE = "/token-service/api/v1"
+
+_API_KEY_DEPRECATION = (
+    "The 'api_key' parameter is deprecated: the Smartbroker+ API no longer "
+    "accepts the X-API-KEY header, so the value is never sent. The parameter "
+    "is retained only for backward compatibility and will be removed in the "
+    "next major release."
+)
+
+
+def _warn_if_api_key_supplied(api_key: str | None) -> None:
+    """Emit a DeprecationWarning when a non-empty api_key is supplied.
+
+    Args:
+        api_key: The api_key value passed to a client constructor.
+    """
+    if api_key:
+        warnings.warn(_API_KEY_DEPRECATION, DeprecationWarning, stacklevel=3)
 
 
 class _SyncClientResourcesMixin:  # noqa: WPS214
@@ -160,9 +177,11 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
     Args:
         base_url: Base URL of the Smartbroker+ API (required, no default).
         token_url: Full URL of the OAuth2 token endpoint.
-        api_key: API key for X-API-KEY header authentication. When ``None``
-            no ``X-API-KEY`` header is sent; useful for sandbox environments
-            that do not enforce the gateway key.
+        api_key: Deprecated and ignored. The Smartbroker+ API no longer
+            accepts the ``X-API-KEY`` header, so this value is never sent;
+            supplying a non-empty value emits a ``DeprecationWarning``. The
+            parameter is retained for backward compatibility and will be
+            removed in the next major release.
         client_id: OAuth2 client identifier.
         client_secret: OAuth2 client secret (optional for public clients).
         httpx_client: Pre-configured httpx.Client (created internally
@@ -182,6 +201,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
     ) -> None:
         if not base_url:
             raise TypeError("base_url must not be empty")
+        _warn_if_api_key_supplied(api_key)
         auto_configure_from_env()
         self._owns_client = httpx_client is None
         self._httpx = httpx_client or httpx.Client(
@@ -196,7 +216,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         )
         self._http = HttpTransport(
             client=self._httpx,
-            auth=ApiKeyBearerPolicy(api_key, self._oauth.get_valid_access_token),
+            auth=BearerOnlyPolicy(self._oauth.get_valid_access_token),
         )
         self._bearer = HttpTransport(
             client=self._httpx,
@@ -414,9 +434,11 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
     Args:
         base_url: Base URL of the Smartbroker+ API (required, no default).
         token_url: Full URL of the OAuth2 token endpoint.
-        api_key: API key for X-API-KEY header authentication. When ``None``
-            no ``X-API-KEY`` header is sent; useful for sandbox environments
-            that do not enforce the gateway key.
+        api_key: Deprecated and ignored. The Smartbroker+ API no longer
+            accepts the ``X-API-KEY`` header, so this value is never sent;
+            supplying a non-empty value emits a ``DeprecationWarning``. The
+            parameter is retained for backward compatibility and will be
+            removed in the next major release.
         client_id: OAuth2 client identifier.
         client_secret: OAuth2 client secret (optional for public clients).
         httpx_client: Pre-configured httpx.AsyncClient (created internally
@@ -436,6 +458,7 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
     ) -> None:
         if not base_url:
             raise TypeError("base_url must not be empty")
+        _warn_if_api_key_supplied(api_key)
         auto_configure_from_env()
         self._owns_client = httpx_client is None
         self._httpx = httpx_client or httpx.AsyncClient(
@@ -450,7 +473,7 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         )
         self._http = AsyncHttpTransport(
             client=self._httpx,
-            auth=AsyncApiKeyBearerPolicy(api_key, self._oauth.get_valid_access_token),
+            auth=AsyncBearerOnlyPolicy(self._oauth.get_valid_access_token),
         )
         self._bearer = AsyncHttpTransport(
             client=self._httpx,

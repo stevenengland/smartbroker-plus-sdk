@@ -17,7 +17,6 @@ from smartbroker_plus_sdk import (
 
 _BASE_URL = "https://api.example.com"
 _TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
-_API_KEY = "key"
 _CLIENT_ID = "cid"
 _CLIENT_SECRET = "secret"
 _PORTFOLIO = "P-1"
@@ -95,7 +94,7 @@ def _make_sync(raw: httpx.Client, body: object) -> SmartbrokerClient:
     client = SmartbrokerClient(
         base_url=_BASE_URL,
         token_url=_TOKEN_URL,
-        api_key=_API_KEY,
+        api_key=None,
         client_id=_CLIENT_ID,
         client_secret=_CLIENT_SECRET,
         httpx_client=raw,
@@ -110,7 +109,7 @@ async def _make_async(raw: httpx.AsyncClient, body: object) -> AsyncSmartbrokerC
     client = AsyncSmartbrokerClient(
         base_url=_BASE_URL,
         token_url=_TOKEN_URL,
-        api_key=_API_KEY,
+        api_key=None,
         client_id=_CLIENT_ID,
         client_secret=_CLIENT_SECRET,
         httpx_client=raw,

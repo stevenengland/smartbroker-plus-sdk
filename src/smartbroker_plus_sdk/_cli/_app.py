@@ -26,6 +26,13 @@ auth_app.add_typer(two_fa_app, name="2fa")
 auth_app.command()(auth_refresh)
 
 
+_API_KEY_DEPRECATION = (
+    "Warning: --api-key / SMARTBROKER_API_KEY is deprecated and ignored. "
+    "The API no longer accepts the X-API-KEY header, so the value is never "
+    "sent. The option will be removed in the next major release."
+)
+
+
 def _is_tty() -> bool:
     return click.get_text_stream("stdout").isatty()
 
@@ -120,7 +127,11 @@ def main(
     api_key: str = typer.Option(
         "",
         "--api-key",
-        help="API key.",
+        help=(
+            "DEPRECATED and ignored — the API no longer accepts the "
+            "X-API-KEY header, so this value is never sent. Removed in the "
+            "next major release."
+        ),
         envvar="SMARTBROKER_API_KEY",
     ),
     client_id: str = typer.Option(
@@ -156,6 +167,8 @@ def main(
 ) -> None:
     """Global options for the Smartbroker+ CLI."""
     configure_cli_logging(verbose)
+    if api_key:
+        typer.echo(_API_KEY_DEPRECATION, err=True)
     if (
         ctx.get_parameter_source("output") == click.core.ParameterSource.DEFAULT
         and not _is_tty()
