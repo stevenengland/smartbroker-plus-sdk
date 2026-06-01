@@ -11,6 +11,7 @@ from smartbroker_plus_sdk._exceptions import (
     InvalidLimitStepError,
 )
 from smartbroker_plus_sdk._exceptions import (
+    MinimumInvestmentExceedsBuyingPowerError,
     MinimumInvestmentNotReachedError,
     NotFoundError,
     NumbersNotAllowedError,
@@ -21,6 +22,7 @@ from smartbroker_plus_sdk._exceptions import (
     ServerError,
     SmartbrokerApiError,
     StopLimitTooLowError,
+    TurboCertificateNotAllowedError,
     ValidationError,
 )
 from smartbroker_plus_sdk._error_mapping import (
@@ -78,6 +80,18 @@ _MESSAGE_KEY_CASES = [
     ),
     pytest.param(
         "NUMBERS_NOT_ALLOWED", 400, NumbersNotAllowedError, id="NUMBERS_NOT_ALLOWED"
+    ),
+    pytest.param(
+        "TURBOCERTIFICATE_NOT_ALLOWED",
+        400,
+        TurboCertificateNotAllowedError,
+        id="TURBOCERTIFICATE_NOT_ALLOWED",
+    ),
+    pytest.param(
+        "MININVAMOUNT_EXCEEDS_BP",
+        400,
+        MinimumInvestmentExceedsBuyingPowerError,
+        id="MININVAMOUNT_EXCEEDS_BP",
     ),
     pytest.param("ASSET_NOT_FOUND", 404, NotFoundError, id="ASSET_NOT_FOUND"),
 ]
@@ -225,6 +239,11 @@ _VALIDATION_SUBCLASS_CASES = [
     ),
     pytest.param(PennyStockLimitRequiredError, id="PennyStockLimitRequiredError"),
     pytest.param(NumbersNotAllowedError, id="NumbersNotAllowedError"),
+    pytest.param(TurboCertificateNotAllowedError, id="TurboCertificateNotAllowedError"),
+    pytest.param(
+        MinimumInvestmentExceedsBuyingPowerError,
+        id="MinimumInvestmentExceedsBuyingPowerError",
+    ),
 ]
 
 

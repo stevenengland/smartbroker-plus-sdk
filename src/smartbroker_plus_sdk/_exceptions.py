@@ -127,6 +127,14 @@ class NumbersNotAllowedError(ValidationError):
     """Raised when numeric characters are not permitted in the given field (messageKey: NUMBERS_NOT_ALLOWED)."""
 
 
+class TurboCertificateNotAllowedError(ValidationError):
+    """Raised when turbo-certificate trading is not permitted without the required quiz (messageKey: TURBOCERTIFICATE_NOT_ALLOWED)."""
+
+
+class MinimumInvestmentExceedsBuyingPowerError(ValidationError):
+    """Raised when the minimum investment amount exceeds the available buying power (messageKey: MININVAMOUNT_EXCEEDS_BP)."""
+
+
 class ServerError(SmartbrokerApiError):
     """Raised on HTTP 5xx — vendor server-side failure."""
 
@@ -181,6 +189,8 @@ _MESSAGE_KEY_MAP = MappingProxyType(
         "MININVAMT_NOTREACHED": MinimumInvestmentNotReachedError,
         "PENNYSTOCKS_MANDATORYLIMIT": PennyStockLimitRequiredError,
         "NUMBERS_NOT_ALLOWED": NumbersNotAllowedError,
+        "TURBOCERTIFICATE_NOT_ALLOWED": TurboCertificateNotAllowedError,
+        "MININVAMOUNT_EXCEEDS_BP": MinimumInvestmentExceedsBuyingPowerError,
         "ASSET_NOT_FOUND": NotFoundError,
     }
 )

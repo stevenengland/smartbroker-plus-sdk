@@ -6,6 +6,7 @@ from ._exceptions import BuyingPowerExceededError as BuyingPowerExceededError
 from ._exceptions import InsufficientBalanceError as InsufficientBalanceError
 from ._exceptions import InvalidLimitStepError as InvalidLimitStepError
 from ._exceptions import (
+    MinimumInvestmentExceedsBuyingPowerError as MinimumInvestmentExceedsBuyingPowerError,
     MinimumInvestmentNotReachedError as MinimumInvestmentNotReachedError,
 )
 from ._exceptions import NotFoundError as NotFoundError
@@ -19,7 +20,10 @@ from ._exceptions import (
     SessionInvalidError as SessionInvalidError,
 )
 from ._exceptions import SmartbrokerApiError as SmartbrokerApiError
-from ._exceptions import StopLimitTooLowError as StopLimitTooLowError
+from ._exceptions import (
+    StopLimitTooLowError as StopLimitTooLowError,
+    TurboCertificateNotAllowedError as TurboCertificateNotAllowedError,
+)
 from ._exceptions import TwoFactorAuthFailedError as TwoFactorAuthFailedError
 from ._exceptions import TwoFactorError as TwoFactorError
 from ._exceptions import InteractiveApprovalRequired as InteractiveApprovalRequired
@@ -40,6 +44,8 @@ __all__ = [
     "MinimumInvestmentNotReachedError",
     "PennyStockLimitRequiredError",
     "NumbersNotAllowedError",
+    "TurboCertificateNotAllowedError",
+    "MinimumInvestmentExceedsBuyingPowerError",
     "ServerError",
     "TwoFactorError",
     "SessionInvalidError",

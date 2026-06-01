@@ -189,6 +189,8 @@ def test_named_logger() -> None:
         "ServerError",
         "TwoFactorError",
         "RetryExhaustedError",
+        "TurboCertificateNotAllowedError",
+        "MinimumInvestmentExceedsBuyingPowerError",
     ],
 )
 def test_exception_importable_from_public_module(exc_name: str) -> None:
@@ -225,6 +227,8 @@ def test_exceptions_module_all_matches_expected() -> None:
             "MinimumInvestmentNotReachedError",
             "PennyStockLimitRequiredError",
             "NumbersNotAllowedError",
+            "TurboCertificateNotAllowedError",
+            "MinimumInvestmentExceedsBuyingPowerError",
         ]
     )
     assert frozenset(mod.__all__) == expected

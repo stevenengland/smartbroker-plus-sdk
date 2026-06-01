@@ -10,6 +10,7 @@ from smartbroker_plus_sdk.exceptions import (
 )
 from smartbroker_plus_sdk.exceptions import (
     InvalidLimitStepError,
+    MinimumInvestmentExceedsBuyingPowerError,
     MinimumInvestmentNotReachedError,
     NotFoundError,
     NumbersNotAllowedError,
@@ -20,6 +21,7 @@ from smartbroker_plus_sdk.exceptions import (
     RetryExhaustedError,
     ServerError,
     StopLimitTooLowError,
+    TurboCertificateNotAllowedError,
 )
 from smartbroker_plus_sdk.exceptions import (
     SmartbrokerApiError,
@@ -192,6 +194,8 @@ class TestMapMessageKeyToException:
             ("MININVAMT_NOTREACHED", MinimumInvestmentNotReachedError),
             ("PENNYSTOCKS_MANDATORYLIMIT", PennyStockLimitRequiredError),
             ("NUMBERS_NOT_ALLOWED", NumbersNotAllowedError),
+            ("TURBOCERTIFICATE_NOT_ALLOWED", TurboCertificateNotAllowedError),
+            ("MININVAMOUNT_EXCEEDS_BP", MinimumInvestmentExceedsBuyingPowerError),
             ("ASSET_NOT_FOUND", NotFoundError),
         ],
         ids=lambda v: v if isinstance(v, str) else v.__name__,
