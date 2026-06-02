@@ -255,6 +255,74 @@ def test_write_redacted_corpus_chains_url_redaction_after_field_redaction(
     assert real_id not in target.read_text()
 
 
+def test_is_v2_list_file_matches_only_the_scoped_v2_get() -> None:
+    is_v2 = capture_responses._is_v2_list_file
+    assert is_v2("GET_b2b_api_v2_portfolios_8904485001_orders_open.json", "open")
+    # wrong scope
+    assert not is_v2(
+        "GET_b2b_api_v2_portfolios_8904485001_orders_open.json", "executed"
+    )
+    # v1 path is not the V2 list
+    assert not is_v2("GET_b2b_api_v1_portfolios_8904485001_orders_open.json", "open")
+    # token/auth calls and other methods are skipped
+    assert not is_v2(
+        "POST_realms_smartbroker_protocol_openid_connect_token.json", "open"
+    )
+
+
+def test_write_readonly_v2_list_corpus_lays_out_and_redacts(tmp_path: Path) -> None:
+    # given — a raw capture dir holding the V2 list GET plus a token call
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    (raw_dir / "GET_b2b_api_v2_portfolios_8904485001_orders_open.json").write_text(
+        json.dumps(
+            {
+                "items": [{"portfolioId": "8904485001", "number": "7921853"}],
+                "partialExecutionSummaries": {},
+                "size": 1,
+                "total": 1,
+            }
+        )
+    )
+    (raw_dir / "POST_realms_smartbroker_token.json").write_text(
+        json.dumps({"access_token": "skip-me"})
+    )
+    corpus_root = tmp_path / "corpus"
+    config = {"portfolioId": "<PORTFOLIO_ID>"}
+
+    # when
+    written = capture_responses.write_readonly_v2_list_corpus(
+        raw_dir, "open", corpus_root, config, []
+    )
+
+    # then — laid out under orders_v2/<scope>/, identifier redacted
+    target = corpus_root / "orders_v2" / "open" / "GET_orders_open.json"
+    assert written == target
+    payload = json.loads(target.read_text())
+    assert payload["items"][0]["portfolioId"] == "<PORTFOLIO_ID>"
+    assert payload["partialExecutionSummaries"] == {}
+    # the token call is never written into the corpus
+    assert (
+        not (corpus_root / "orders_v2" / "open")
+        .joinpath("POST_realms_smartbroker_token.json")
+        .exists()
+    )
+
+
+def test_write_readonly_v2_list_corpus_returns_none_without_a_match(
+    tmp_path: Path,
+) -> None:
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    (raw_dir / "POST_realms_smartbroker_token.json").write_text(
+        json.dumps({"access_token": "skip-me"})
+    )
+    written = capture_responses.write_readonly_v2_list_corpus(
+        raw_dir, "open", tmp_path / "corpus", {}, []
+    )
+    assert written is None
+
+
 class TestLoadUrlSpecFiles:
     def _write_config(self, tmp_path: Path, body: str) -> Path:
         config_path = tmp_path / "_redaction.toml"

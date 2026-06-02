@@ -38,6 +38,29 @@ captured:
   `trailing_stop_loss`) carry `sell/` only, captured via the same
   MARKET-BUY → resting-SELL → cancel → MARKET-SELL bracket.
 
+### Surface-family directories
+
+Non-order-model surfaces are laid out as their own top-level
+surface-family directory, treating each family as a `<model>` by analogy
+with the `<model>/<direction>/` rule above:
+
+```
+captured_responses/orders_v2/<scope>/GET_orders_<scope>.json
+```
+
+- `orders_v2/` — the V2 portfolio-scoped order list
+  (`include_partial_executions=True`, no account scope), which carries
+  `partialExecutionSummaries` as a separate top-level field. `<scope>` is
+  the order-state segment of the request path (`open`, `executed`, or
+  `all`); `executed/` is captured because the sandbox depot holds no open
+  orders at capture time but a populated executed history. Driven by the
+  readonly-capture seam in `tests/sandbox/capture_responses.py`
+  (`capture_readonly_v2_list`).
+
+The list response body carries only order `id` / `number` (left
+un-redacted, matching the order-flow corpus) — no account or portfolio
+identifier appears in it, so field redaction finds nothing to scrub here.
+
 ### Known absences
 
 The modify-stage responses (`POST_calculate_modification.json`,
@@ -52,6 +75,26 @@ Descriptor + tracer code lands per
 `tests/sandbox/mutating/_descriptors.py`; corpus regeneration is parked
 on the vendor and tracked under #432 (OCO) and #446
 (TRAILING_STOP_LOSS).
+
+A **populated** `partialExecutionSummaries` map is intentionally absent
+from `orders_v2/executed/GET_orders_executed.json`. The field is present
+but empty (`{}`) across every reachable scope (`open`, `executed`,
+`all`): no partially-executed order could be provoked on the sandbox — a
+partial fill requires an order to execute against insufficient
+counterparty volume, which the sandbox matching engine does not produce
+on demand. The captured fixture therefore exercises the field's
+*presence* (the V2 structure decodes with the key), not a populated
+value. Provoking a real partial fill and capturing the populated map is
+parked on vendor support and tracked under #481.
+
+### CLI parity
+
+The `sbplus orders list` command (`_cli/_orders_cmd.py`) exposes no
+`--include-partial-executions` / V2 flag, so there is **no CLI surface**
+for the V2 portfolio-scoped list. The readonly probe in
+`tests/sandbox/readonly/test_orders_v2_list.py` is SDK-only; no
+CLI-parity test exists and none is invented (a CLI flag would expand the
+public surface beyond this slice's scope).
 
 ## Redaction contract
 

@@ -38,6 +38,11 @@ from pydantic import ValidationError
 
 from smartbroker_plus_sdk import Order, SmartbrokerClient
 from smartbroker_plus_sdk import NotFoundError
+from smartbroker_plus_sdk import (
+    OrderDirectionFilter,
+    OrderListFilters,
+    OrderStateScope,
+)
 from smartbroker_plus_sdk.exceptions import (
     InvalidLimitStepError,
     SmartbrokerApiError,
@@ -251,6 +256,184 @@ def write_redacted_corpus(
     return written
 
 
+# Surface-family top-level corpus directory for the V2 order-list captures
+# (PRD #480 D3 — non-order-model surfaces are laid out as their own family
+# directory, by analogy with the ``<model>/<direction>/`` order-flow rule).
+_ORDERS_V2_FAMILY = "orders_v2"
+
+# Recorder-filename marker for the V2 portfolio-scoped order-list GET. The
+# recorder keys files by ``{METHOD}_{path}.json``; the V2 list path is
+# ``/b2b/api/v2/portfolios/{id}/orders/{scope}`` so its raw filename contains
+# ``b2b_api_v2_portfolios`` and ends in ``_orders_{scope}.json``.
+_V2_LIST_PATH_MARKER = "b2b_api_v2_portfolios"
+
+
+def _is_v2_list_file(raw_filename: str, scope: str) -> bool:
+    """Return True when ``raw_filename`` is the V2 list GET for ``scope``.
+
+    Args:
+        raw_filename: Recorder-produced filename.
+        scope: The order-state scope segment (``open``/``executed``/``all``).
+
+    Returns:
+        True when the file is the V2 portfolio-scoped list response for
+        the given scope, else False.
+    """
+    return (
+        raw_filename.startswith("GET_")
+        and _V2_LIST_PATH_MARKER in raw_filename
+        and raw_filename.endswith(f"_orders_{scope}.json")
+    )
+
+
+def write_readonly_v2_list_corpus(
+    raw_dir: Path,
+    scope: str,
+    corpus_root: Path,
+    config: Mapping[str, str],
+    url_templates: Sequence[CompiledTemplate],
+) -> Optional[Path]:
+    """Redact the captured V2 list response and write it into the corpus.
+
+    The single V2-list GET response in ``raw_dir`` is parsed, run through
+    field redaction then URL redaction, and written to
+    ``corpus_root / orders_v2 / <scope> / GET_orders_<scope>.json``.
+    Non-matching files (auth/token calls) are skipped.
+
+    Args:
+        raw_dir: Directory of recorder-produced raw response files.
+        scope: The order-state scope segment (``open``/``executed``/``all``).
+        corpus_root: Root of the captured-responses corpus tree.
+        config: Field-to-placeholder redaction mapping.
+        url_templates: Compiled URL templates; pass an empty sequence to
+            skip URL redaction.
+
+    Returns:
+        The corpus file path written, or ``None`` when ``raw_dir`` held no
+        V2-list response for ``scope``.
+    """
+    dest_dir = corpus_root / _ORDERS_V2_FAMILY / scope
+    for raw_file in sorted(raw_dir.glob("*.json")):
+        if not _is_v2_list_file(raw_file.name, scope):
+            continue
+        payload = json.loads(raw_file.read_text())
+        redacted = redact_urls(redact(payload, config), url_templates)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / f"GET_orders_{scope}.json"
+        rendered = json.dumps(redacted, indent=2, sort_keys=True)
+        dest.write_text(f"{rendered}\n")
+        return dest
+    return None
+
+
+def _close_httpx_client(httpx_client: object) -> None:
+    """Close an httpx client if it exposes a callable ``close``."""
+    closer = getattr(httpx_client, "close", None)
+    if callable(closer):
+        closer()
+
+
+def _corpus_writing_context(
+    config_path: Path,
+    repo_root: Path,
+) -> tuple[Path, dict[str, str], list[CompiledTemplate]]:
+    """Resolve the corpus root, redaction config and URL templates.
+
+    Shared by the mutating driver and the readonly-capture seam so both
+    write through the same redaction contract.
+
+    Args:
+        config_path: Path to ``_redaction.toml``.
+        repo_root: Repository root used to resolve URL-spec files.
+
+    Returns:
+        ``(corpus_root, config, url_templates)``.
+    """
+    corpus_root = repo_root / "docs" / "api_official" / "captured_responses"
+    config = load_redaction_config(config_path)
+    url_templates = load_url_templates(_load_url_spec_files(config_path, repo_root))
+    return corpus_root, config, url_templates
+
+
+def capture_readonly_v2_list(
+    env: Mapping[str, str],
+    *,
+    scope: OrderStateScope = OrderStateScope.OPEN,
+) -> Optional[Path]:
+    """Drive the readonly V2 portfolio-scoped order list and write its fixture.
+
+    Establishes the operator's readonly-capture seam: builds an
+    authenticated client with the response recorder attached, issues a
+    single ``GET /b2b/api/v2/portfolios/{id}/orders/{scope}`` with
+    ``include_partial_executions=True`` and no account scope, then redacts
+    and writes the response under the ``orders_v2/<scope>/`` corpus family.
+
+    The readonly portfolio is taken from ``SB_SANDBOX_PORTFOLIO_ID`` when
+    set, else ``SB_SANDBOX_MUTATING_PORTFOLIO_ID`` (sharing the value is a
+    valid configuration). No 2FA is installed — the surface is a GET.
+
+    Args:
+        env: Resolved environment mapping.
+        scope: Order-state scope to fetch; defaults to ``OPEN``.
+
+    Returns:
+        The corpus file path written, or ``None`` when the GET produced no
+        recordable response.
+    """
+    portfolio_id = env.get("SB_SANDBOX_PORTFOLIO_ID") or env.get(
+        "SB_SANDBOX_MUTATING_PORTFOLIO_ID", ""
+    )
+    config_path = Path(__file__).parent / "_redaction.toml"
+    repo_root = Path(__file__).parent.parent.parent
+    corpus_root, config, url_templates = _corpus_writing_context(config_path, repo_root)
+
+    client, httpx_client = build_mutating_client(
+        env=dict(env),
+        event_hooks={"response": [record_response]},
+    )
+    raw_dir = Path(tempfile.mkdtemp())
+    os.environ[_ENV_CAPTURE_DIR] = raw_dir.as_posix()
+    try:
+        client.orders.list(
+            portfolio_id,
+            scope=scope,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+            include_partial_executions=True,
+        )
+    finally:
+        os.environ.pop(_ENV_CAPTURE_DIR, None)
+        _close_httpx_client(httpx_client)
+
+    return write_readonly_v2_list_corpus(
+        raw_dir,
+        scope.value,
+        corpus_root,
+        config,
+        url_templates,
+    )
+
+
+def _capture_readonly_surfaces(env: dict[str, str]) -> list[Path]:
+    """Drive every readonly capture surface; collect the corpus paths written.
+
+    The readonly seam runs ahead of the mutating drive in
+    :func:`_capture_all`: it is cheap, places no orders, and seeds the
+    ``orders_v2/`` family that the mutating run never touches. A surface
+    that produces no response (empty ``raw_dir``) contributes nothing.
+
+    Args:
+        env: Resolved environment mapping.
+
+    Returns:
+        The corpus file paths written by the readonly surfaces.
+    """
+    written: list[Path] = []
+    v2_list = capture_readonly_v2_list(env, scope=OrderStateScope.OPEN)
+    if v2_list is not None:
+        written.append(v2_list)
+    return written
+
+
 def _capture_all(env: dict[str, str]) -> int:
     """Drive every order model through the recorder-hooked client.
 
@@ -271,16 +454,11 @@ def _capture_all(env: dict[str, str]) -> int:
         corpus files were produced.
     """
     portfolio_id = env["SB_SANDBOX_MUTATING_PORTFOLIO_ID"]
-    corpus_root = (
-        Path(__file__).parent.parent.parent
-        / "docs"
-        / "api_official"
-        / "captured_responses"
-    )
     config_path = Path(__file__).parent / "_redaction.toml"
-    config = load_redaction_config(config_path)
     repo_root = Path(__file__).parent.parent.parent
-    url_templates = load_url_templates(_load_url_spec_files(config_path, repo_root))
+    corpus_root, config, url_templates = _corpus_writing_context(config_path, repo_root)
+
+    readonly_written = _capture_readonly_surfaces(env)
 
     client, httpx_client = build_mutating_client(
         env=env,
@@ -316,11 +494,14 @@ def _capture_all(env: dict[str, str]) -> int:
         config,
         url_templates,
     )
+    written = readonly_written + written
 
     if not written:
         print("Error: capture produced no corpus files.", file=sys.stderr)
         return 1
 
+    for path in readonly_written:
+        print(f"readonly: {path.relative_to(corpus_root)}")
     for model, stems in captured.items():
         print(f"{model}: {', '.join(stems) or '(none)'}")
 
@@ -453,9 +634,7 @@ def _teardown_capture_run(
     registry.cancel_all(client, _logger)
     registry.flatten_positions(client, _logger)
     registry.assert_drained(client, _logger)
-    closer = getattr(httpx_client, "close", None)
-    if callable(closer):
-        closer()
+    _close_httpx_client(httpx_client)
 
 
 def _drive_descriptors(

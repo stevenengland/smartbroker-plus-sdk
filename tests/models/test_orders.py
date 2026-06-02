@@ -844,3 +844,40 @@ class TestCalculationResponseFromCorpus:
         assert order.status is None
         assert order.validity_type is None
         assert order.id and order.number
+
+
+class TestOrdersV2FromCorpus:
+    """The V2 portfolio-scoped order list parses from the committed corpus.
+
+    Network-free guard for ``orders_v2/<scope>/GET_orders_<scope>.json``:
+    the V2 list carries ``partialExecutionSummaries`` as a separate field,
+    and the committed fixture must keep decoding into ``Orders`` with that
+    field present (empty until a partial fill is provoked — see the corpus
+    README Known Absence).
+    """
+
+    def _fixture_path(self, scope: str) -> Path:
+        return (
+            Path(__file__).resolve().parents[2]
+            / "docs"
+            / "api_official"
+            / "captured_responses"
+            / "orders_v2"
+            / scope
+            / f"GET_orders_{scope}.json"
+        )
+
+    def test_executed_list_decodes_with_partial_execution_summaries_present(
+        self,
+    ) -> None:
+        payload = json.loads(self._fixture_path("executed").read_text(encoding="utf-8"))
+
+        orders = Orders.model_validate(payload)
+
+        assert "partialExecutionSummaries" in payload
+        # Present as captured — populated map is a documented Known Absence.
+        assert orders.partial_execution_summaries is None or isinstance(
+            orders.partial_execution_summaries, dict
+        )
+        assert orders.size == len(orders.items)
+        assert orders.total is not None and orders.total >= 0
