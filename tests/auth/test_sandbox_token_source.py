@@ -11,7 +11,7 @@ from pathlib import Path
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
 from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedTwoFactorToken
-from tests.sandbox._token_source import (
+from tests.sandbox._token_source import (  # private-import-allow: test-suite-internal helper
     REFRESH_SKEW_SECONDS,
     SandboxTokenSource,
     load_sandbox_tokens,

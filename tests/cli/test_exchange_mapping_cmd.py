@@ -5,9 +5,12 @@ from typing import Any
 import smartbroker_plus_sdk._cli._exchange_mapping_cmd as em_cmd_mod
 from mockito import when
 from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._exceptions import ServerError
+from smartbroker_plus_sdk import ServerError
 from smartbroker_plus_sdk import ExchangeMappingList
-from tests._exchange_mapping_fixtures import make_entry, make_list
+from tests._exchange_mapping_fixtures import (  # private-import-allow: test-suite-internal helper
+    make_entry,
+    make_list,
+)
 
 
 class _FakeExchangeMappingResource:

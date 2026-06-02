@@ -13,7 +13,7 @@ from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
 from smartbroker_plus_sdk._cli._orders_realtime_cmd import CALCULATED_REALTIME_VIEW
 from smartbroker_plus_sdk._cli._output import render_json
-from smartbroker_plus_sdk._models._common import (
+from smartbroker_plus_sdk import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,
@@ -21,7 +21,7 @@ from smartbroker_plus_sdk._models._common import (
     OrderState,
     ValidityType,
 )
-from smartbroker_plus_sdk._models._orders import (
+from smartbroker_plus_sdk import (
     CalculatedRealtimeOrder,
     CalculationRealtimeResponse,
     Order,

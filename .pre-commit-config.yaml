@@ -35,7 +35,39 @@ repos:
         pass_filenames: false
 
   - repo: https://github.com/stevenengland/sten-precommit-hooks
-    rev: v0.1.2
+    rev: v0.3.0
     hooks:
       - id: check-mockito
       - id: check-no-basic-config
+      - id: check-no-private-import
+        exclude: ^tests/sandbox/
+        args:
+          - "--allow=smartbroker_plus_sdk"
+          # tests/cli — CLI is the top integration layer wiring auth, transport,
+          # models and logging; its command tests legitimately drive those.
+          - "--allow-in-tests=tests/cli/**:smartbroker_plus_sdk._cli"
+          - "--allow-in-tests=tests/cli/**:smartbroker_plus_sdk._auth"
+          - "--allow-in-tests=tests/cli/**:smartbroker_plus_sdk._transport"
+          - "--allow-in-tests=tests/cli/**:smartbroker_plus_sdk._logging"
+          - "--allow-in-tests=tests/cli/**:smartbroker_plus_sdk._models"
+          # tests/auth — session/2FA tests inject a transport and exercise resources.
+          - "--allow-in-tests=tests/auth/**:smartbroker_plus_sdk._auth"
+          - "--allow-in-tests=tests/auth/**:smartbroker_plus_sdk._transport"
+          - "--allow-in-tests=tests/auth/**:smartbroker_plus_sdk._resources"
+          # tests/resources — resource tests inject a transport double and use models.
+          - "--allow-in-tests=tests/resources/**:smartbroker_plus_sdk._resources"
+          - "--allow-in-tests=tests/resources/**:smartbroker_plus_sdk._transport"
+          - "--allow-in-tests=tests/resources/**:smartbroker_plus_sdk._models"
+          - "--allow-in-tests=tests/transport/**:smartbroker_plus_sdk._transport"
+          - "--allow-in-tests=tests/models/**:smartbroker_plus_sdk._models"
+          # tests/architecture — invariant tests introspect the error-mapping and
+          # exception backends directly (they assert closure over the real modules).
+          - "--allow-in-tests=tests/architecture/**:smartbroker_plus_sdk._error_mapping"
+          - "--allow-in-tests=tests/architecture/**:smartbroker_plus_sdk._exceptions"
+          # tests/exceptions — exercises the exception backend behind the public surface.
+          - "--allow-in-tests=tests/exceptions/**:smartbroker_plus_sdk._exceptions"
+          # tests/log_setup — logging wiring spans cli, logging, sbp-log and transport.
+          - "--allow-in-tests=tests/log_setup/**:smartbroker_plus_sdk._cli"
+          - "--allow-in-tests=tests/log_setup/**:smartbroker_plus_sdk._logging"
+          - "--allow-in-tests=tests/log_setup/**:smartbroker_plus_sdk._sbp_log"
+          - "--allow-in-tests=tests/log_setup/**:smartbroker_plus_sdk._transport"

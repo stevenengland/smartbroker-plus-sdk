@@ -9,7 +9,7 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._output import render_list
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk._cli._tradeability_cmd import TRADEABILITY_VIEW
-from smartbroker_plus_sdk._models._tradeability import Tradeability, TradeableExchanges
+from smartbroker_plus_sdk import Tradeability, TradeableExchanges
 
 
 def test_tradeability_help(runner: Any) -> None:

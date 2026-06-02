@@ -26,8 +26,8 @@ from smartbroker_plus_sdk.trading import (
     ValidityType,
 )
 
-from tests.sandbox._guards import PriceIntent, SpotOffset, resolve_intent
-from tests.sandbox.mutating._assets import _AssetRef
+from .._guards import PriceIntent, SpotOffset, resolve_intent
+from ._assets import _AssetRef
 
 if TYPE_CHECKING:
     from smartbroker_plus_sdk.trading import (

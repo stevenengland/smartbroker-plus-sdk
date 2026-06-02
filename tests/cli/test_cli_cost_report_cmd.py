@@ -5,7 +5,7 @@ from typing import Any
 import smartbroker_plus_sdk._cli._cost_report_cmd as cost_report_cmd_mod
 from mockito import when
 from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._models._cost_report import CostReport
+from smartbroker_plus_sdk import CostReport
 
 
 def _make_report_with_n_positions(n: int) -> CostReport:

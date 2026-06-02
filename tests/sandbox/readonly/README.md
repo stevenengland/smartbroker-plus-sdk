@@ -102,7 +102,7 @@ only on a real run, so treat a green live run as a done-criterion.
 | `test_orders_list.py::test_orders_list_open` | `sbplus orders list --portfolio $PID --state open` | `Orders` page with `total >= 0` | SDK-level. `OrderDirectionFilter.ALL`. |
 | `test_orders_list.py::test_orders_list_executed` | `sbplus orders list --portfolio $PID --state executed` | `Orders` page with `total >= 0` | SDK-level. `OrderDirectionFilter.ALL`. |
 | `test_orders_calculate.py::test_calculate_basic_market_buy` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model MARKET --direction BUY --units 1.0` | `CalculationResponse` with non-null `order_data` and `fees` | Apple equity on `NAD`. Pure preview — no `X-2FA-TOKEN`, no placement. |
-| `test_orders_calculate.py::test_calculate_realtime_buy` | `sbplus orders realtime calculate --portfolio $PID --isin DE0007100000 --exchange EDG --direction BUY --units 1.0` | `CalculationRealtimeResponse` with non-null `order_data` and `fees` | Realtime-pricing preview path. |
+| `test_orders_calculate.py::test_calculate_realtime_buy` | `sbplus orders realtime calculate --portfolio $PID --isin DE0007100000 --exchange GETTEX --direction BUY --units 1.0` | `CalculationRealtimeResponse` with non-null `order_data` and `fees` | Realtime-pricing preview path. |
 
 ## CLI parity table — account transactions
 

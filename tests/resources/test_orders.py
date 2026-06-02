@@ -42,14 +42,14 @@ from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )
-from smartbroker_plus_sdk._models._common import (
+from smartbroker_plus_sdk import (
     AssetQuotation,
     InstrumentType,
     OrderState,
     ValidityType,
 )
-from smartbroker_plus_sdk._models._orders import Orders as OrdersModel
-from smartbroker_plus_sdk._models._paging import Paging
+from smartbroker_plus_sdk.trading import Orders as OrdersModel
+from smartbroker_plus_sdk import Paging
 
 _API_KEY = "key"
 _BEARER = "tok"

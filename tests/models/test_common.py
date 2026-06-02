@@ -273,7 +273,7 @@ class TestPaginatedResponse:
 
 
 def test_order_state_scope_has_expected_members() -> None:
-    from smartbroker_plus_sdk._models._common import OrderStateScope
+    from smartbroker_plus_sdk import OrderStateScope
 
     assert OrderStateScope.OPEN.value == "open"
     assert OrderStateScope.EXECUTED.value == "executed"

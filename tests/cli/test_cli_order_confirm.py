@@ -306,7 +306,7 @@ class TestConfirmModificationEnumFields:
     def test_enum_order_model_renders_bare_value(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        from smartbroker_plus_sdk._models._common import OrderModel
+        from smartbroker_plus_sdk import OrderModel
 
         _stub_tty(True)
         when(confirm_mod).typer_prompt(...).thenReturn("n")
@@ -324,7 +324,7 @@ class TestConfirmModificationEnumFields:
     def test_enum_validity_type_renders_bare_value(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        from smartbroker_plus_sdk._models._common import ValidityType
+        from smartbroker_plus_sdk import ValidityType
 
         _stub_tty(True)
         when(confirm_mod).typer_prompt(...).thenReturn("n")
@@ -342,7 +342,7 @@ class TestConfirmModificationEnumFields:
     def test_enum_trailing_stop_type_renders_bare_value(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        from smartbroker_plus_sdk._models._common import TrailingStopType
+        from smartbroker_plus_sdk import TrailingStopType
 
         _stub_tty(True)
         when(confirm_mod).typer_prompt(...).thenReturn("n")

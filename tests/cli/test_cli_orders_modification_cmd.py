@@ -13,7 +13,7 @@ from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._output import render_list
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
-from smartbroker_plus_sdk._models._common import (
+from smartbroker_plus_sdk import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,
@@ -21,17 +21,13 @@ from smartbroker_plus_sdk._models._common import (
     OrderState,
     ValidityType,
 )
-from smartbroker_plus_sdk._models._modifications import (
+from smartbroker_plus_sdk import (
     ModificationCalculationRequest,
     ModificationCapabilities,
     ModificationHistoryEntry,
     ModificationProperties,
 )
-from smartbroker_plus_sdk._models._orders import (
-    CalculatedOrder,
-    CalculationResponse,
-    Order,
-)
+from smartbroker_plus_sdk import CalculatedOrder, CalculationResponse, Order
 
 
 def _make_order_stub() -> Order:
@@ -704,7 +700,7 @@ class TestModifyOrder:
         self, runner: Any, tmp_path: Any
     ) -> None:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
-        from smartbroker_plus_sdk._exceptions import ValidationError
+        from smartbroker_plus_sdk import ValidationError
 
         modify_file = tmp_path / "modify.json"
         modify_file.write_text(json.dumps(_modify_request_json()))

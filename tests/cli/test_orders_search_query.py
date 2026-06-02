@@ -9,7 +9,7 @@ from smartbroker_plus_sdk._cli._orders_search_query import (
     SearchPlan,
     parse_search_query,
 )
-from smartbroker_plus_sdk._models._common import (
+from smartbroker_plus_sdk import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,
@@ -17,7 +17,7 @@ from smartbroker_plus_sdk._models._common import (
     OrderState,
     ValidityType,
 )
-from smartbroker_plus_sdk._models._orders import Order
+from smartbroker_plus_sdk import Order
 
 
 def _order(**overrides: object) -> Order:

@@ -8,19 +8,15 @@ import pytest
 
 import smartbroker_plus_sdk._cli._auth_cmd as auth_cmd_mod
 from mockito import mock, verify, when
-from smartbroker_plus_sdk._auth._active_credential._active_credential import (
-    ActiveCredential,
-)
+from smartbroker_plus_sdk import ActiveCredential
 from smartbroker_plus_sdk._cli._credential import CredentialEntry
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
-from smartbroker_plus_sdk._auth._active_credential._active_credential_store import (
-    ActiveCredentialStore,
-)
-from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
-from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
+from smartbroker_plus_sdk import ActiveCredentialStore
+from smartbroker_plus_sdk import CachedToken
+from smartbroker_plus_sdk import FileTokenCache
 from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._client import SmartbrokerClient
-from smartbroker_plus_sdk._models._auth import TokenResponse
+from smartbroker_plus_sdk import SmartbrokerClient
+from smartbroker_plus_sdk import TokenResponse
 
 _BASE_URL = "http://api.example.com"
 _CLIENT_ID = "test-client"
@@ -621,12 +617,8 @@ class TestAuthList:
         tmp_path: Path,
     ) -> None:
         """Active account is prefixed with '* '; others with '  '."""
-        from smartbroker_plus_sdk._auth._active_credential._active_credential import (
-            ActiveCredential,
-        )
-        from smartbroker_plus_sdk._auth._active_credential._active_credential_store import (
-            ActiveCredentialStore,
-        )
+        from smartbroker_plus_sdk import ActiveCredential
+        from smartbroker_plus_sdk import ActiveCredentialStore
 
         second_key = "http://other.example.com|other-client"
         cache = FileTokenCache(tmp_path)

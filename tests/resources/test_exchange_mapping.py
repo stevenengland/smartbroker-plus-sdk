@@ -25,7 +25,9 @@ from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from tests._exchange_mapping_fixtures import list_json
+from tests._exchange_mapping_fixtures import (  # private-import-allow: test-suite-internal helper
+    list_json,
+)
 
 
 def _make_response(json_body: object) -> httpx.Response:

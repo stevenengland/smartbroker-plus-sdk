@@ -2,7 +2,7 @@
 
 import inspect
 
-from smartbroker_plus_sdk._exceptions import SmartbrokerApiError
+from smartbroker_plus_sdk import SmartbrokerApiError
 import smartbroker_plus_sdk._exceptions as _exc_module
 
 

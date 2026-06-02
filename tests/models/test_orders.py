@@ -799,7 +799,7 @@ class TestCalculationResponseFromCorpus:
 
         response = CalculationResponse.model_validate(payload)
 
-        from smartbroker_plus_sdk._models._common import TrailingStopType as _TST
+        from smartbroker_plus_sdk import TrailingStopType as _TST
 
         assert response.order_data.trailing_stop_type is _TST.PERCENTAGE
 

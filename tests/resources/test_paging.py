@@ -2,7 +2,7 @@
 
 import pytest
 
-from smartbroker_plus_sdk._models._paging import Paging
+from smartbroker_plus_sdk import Paging
 
 
 class TestPagingDefaults:

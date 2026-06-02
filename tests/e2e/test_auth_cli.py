@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 import pytest
 
-from tests.e2e._support import FAKE_CLIENT_ID
+from ._support import FAKE_CLIENT_ID
 
 CliRunner = Callable[..., subprocess.CompletedProcess[str]]
 

@@ -12,12 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from smartbroker_plus_sdk._auth._active_credential._active_credential import (
-    ActiveCredential,
-)
-from smartbroker_plus_sdk._auth._active_credential._active_credential_store import (
-    ActiveCredentialStore,
-)
+from smartbroker_plus_sdk import ActiveCredential
+from smartbroker_plus_sdk import ActiveCredentialStore
 
 
 def test_round_trip(tmp_path: Path) -> None:

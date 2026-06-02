@@ -12,7 +12,7 @@ from smartbroker_plus_sdk._cli._output import render_list
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 import smartbroker_plus_sdk._cli._portfolios_cmd as portfolios_cmd_mod
 from smartbroker_plus_sdk._cli._portfolios_cmd import PORTFOLIO_VIEW
-from smartbroker_plus_sdk._models._portfolios import Portfolio
+from smartbroker_plus_sdk import Portfolio
 
 
 class _FakeClient:

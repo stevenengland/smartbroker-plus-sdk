@@ -8,25 +8,19 @@ from mockito import mock, verify, when
 
 import smartbroker_plus_sdk._auth._two_factor_poll as two_fa_poll_mod
 import smartbroker_plus_sdk._cli._auth_two_factor_cmd as two_fa_cmd_mod
-from smartbroker_plus_sdk._auth._active_credential._active_credential import (
-    ActiveCredential,
-)
-from smartbroker_plus_sdk._auth._active_credential._active_credential_store import (
-    ActiveCredentialStore,
-)
-from smartbroker_plus_sdk._auth._token_cache._cached_token import (
-    CachedToken,
-    CachedTwoFactorToken,
-)
-from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
+from smartbroker_plus_sdk import ActiveCredential
+from smartbroker_plus_sdk import ActiveCredentialStore
+from smartbroker_plus_sdk import CachedToken
+from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedTwoFactorToken
+from smartbroker_plus_sdk import FileTokenCache
 from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._client import SmartbrokerClient
-from smartbroker_plus_sdk._exceptions import (
+from smartbroker_plus_sdk import SmartbrokerClient
+from smartbroker_plus_sdk import (
     AuthenticationError,
     NotFoundError,
     TwoFactorTokenExpiredError,
 )
-from smartbroker_plus_sdk._models._auth import Token, TokenStatus
+from smartbroker_plus_sdk import Token, TokenStatus
 
 _BASE_URL = "http://api.example.com"
 _CLIENT_ID = "test-client"

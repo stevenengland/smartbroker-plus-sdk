@@ -12,7 +12,7 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_sdk._exceptions import (
+from smartbroker_plus_sdk import (
     AuthenticationError,
     AuthorizationError,
     NotFoundError,

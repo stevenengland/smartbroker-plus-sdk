@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 import pytest
 
-from tests.e2e._stubs import _PORTFOLIO_ID, _TRADEABILITY_ISIN, stub_check_tradeability
+from ._stubs import _PORTFOLIO_ID, _TRADEABILITY_ISIN, stub_check_tradeability
 
 CliRunner = Callable[..., subprocess.CompletedProcess[str]]
 

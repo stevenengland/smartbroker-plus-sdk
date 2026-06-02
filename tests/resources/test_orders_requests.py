@@ -4,7 +4,7 @@ import dataclasses
 
 import pytest
 
-from smartbroker_plus_sdk._models._common import OrderDirectionFilter, OrderStateScope
+from smartbroker_plus_sdk import OrderDirectionFilter, OrderStateScope
 from smartbroker_plus_sdk._resources import _orders_requests as req
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 

@@ -8,7 +8,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.sandbox._response_redactor import JsonValue, load_redaction_config, redact
+from tests.sandbox._response_redactor import (  # private-import-allow: test-suite-internal helper
+    JsonValue,
+    load_redaction_config,
+    redact,
+)
 
 
 def _write_config(tmp_path: Path) -> Path:

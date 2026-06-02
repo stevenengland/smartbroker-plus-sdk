@@ -7,8 +7,8 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_sdk._client import AsyncSmartbrokerClient, SmartbrokerClient
-from smartbroker_plus_sdk._models._portfolios import Portfolio
+from smartbroker_plus_sdk import AsyncSmartbrokerClient, SmartbrokerClient
+from smartbroker_plus_sdk import Portfolio
 from smartbroker_plus_sdk._resources._portfolios import AsyncPortfolios, Portfolios
 from smartbroker_plus_sdk._resources._order_modifications import (
     AsyncOrderModifications,

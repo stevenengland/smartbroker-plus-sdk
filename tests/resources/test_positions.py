@@ -14,7 +14,7 @@ from smartbroker_plus_sdk import (
     PositionListFilters,
     SortDirection,
 )
-from smartbroker_plus_sdk._models._positions import Positions as PositionsResponseModel
+from smartbroker_plus_sdk.trading import Positions as PositionsResponseModel
 from smartbroker_plus_sdk._resources._positions import (
     AsyncPositions,
     Positions,

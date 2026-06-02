@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e._stubs import (
+from ._stubs import (
     _ORDER_ID,
     _PORTFOLIO_ID,
     _POSITION_ISIN,

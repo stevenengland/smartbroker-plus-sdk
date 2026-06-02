@@ -3,28 +3,28 @@
 import pytest
 import httpx
 
-from smartbroker_plus_sdk._exceptions import (
+from smartbroker_plus_sdk import (
     AuthenticationError,
     AuthorizationError,
     BuyingPowerExceededError,
     InsufficientBalanceError,
     InvalidLimitStepError,
 )
-from smartbroker_plus_sdk._exceptions import (
-    MinimumInvestmentExceedsBuyingPowerError,
+from smartbroker_plus_sdk import (
     MinimumInvestmentNotReachedError,
     NotFoundError,
     NumbersNotAllowedError,
     OrderRejectedError,
     PennyStockLimitRequiredError,
 )
-from smartbroker_plus_sdk._exceptions import (
+from smartbroker_plus_sdk.exceptions import MinimumInvestmentExceedsBuyingPowerError
+from smartbroker_plus_sdk import (
     ServerError,
     SmartbrokerApiError,
     StopLimitTooLowError,
-    TurboCertificateNotAllowedError,
     ValidationError,
 )
+from smartbroker_plus_sdk.exceptions import TurboCertificateNotAllowedError
 from smartbroker_plus_sdk._error_mapping import (
     exception_class_for_status,
     exception_for_response,

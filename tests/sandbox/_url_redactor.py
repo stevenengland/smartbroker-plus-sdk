@@ -20,7 +20,7 @@ from typing import Sequence
 
 import yaml
 
-from tests.sandbox._response_redactor import JsonValue
+from ._response_redactor import JsonValue
 
 _PARAM_SEGMENT = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)\}")
 _CAMEL_BOUNDARY = re.compile(r"([a-z0-9])([A-Z])")

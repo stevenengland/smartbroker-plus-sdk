@@ -7,7 +7,9 @@ from mockito import unstub, when
 
 from smartbroker_plus_sdk import CachedToken
 from tests.sandbox import _sandbox_client
-from tests.sandbox._token_source import SandboxTokenSource
+from tests.sandbox._token_source import (  # private-import-allow: test-suite-internal helper
+    SandboxTokenSource,
+)
 
 
 def test_event_hooks_threaded_into_httpx_client() -> None:

@@ -11,7 +11,7 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_sdk._auth._oauth import AsyncOAuthClient, OAuthClient
+from smartbroker_plus_sdk import AsyncOAuthClient, OAuthClient
 from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier
 from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,

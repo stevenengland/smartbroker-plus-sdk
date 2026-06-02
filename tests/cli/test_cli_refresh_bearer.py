@@ -8,15 +8,13 @@ import pytest
 from mockito import mock, verify, when
 
 import smartbroker_plus_sdk._cli._refresh_bearer as refresh_mod
-from smartbroker_plus_sdk._auth._token_cache._cached_token import (
-    CachedToken,
-    CachedTwoFactorToken,
-)
+from smartbroker_plus_sdk import CachedToken
+from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedTwoFactorToken
 from smartbroker_plus_sdk._cli._credential import Credential, key_for
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._refresh_bearer import refresh_bearer
-from smartbroker_plus_sdk._client import SmartbrokerClient
-from smartbroker_plus_sdk._models._auth import TokenResponse
+from smartbroker_plus_sdk import SmartbrokerClient
+from smartbroker_plus_sdk import TokenResponse
 from smartbroker_plus_sdk.exceptions import SessionInvalidCause, SessionInvalidError
 
 

@@ -20,16 +20,14 @@ from pathlib import Path
 from mockito import mock, verify, when
 
 from smartbroker_plus_sdk import FileTokenCache
-from smartbroker_plus_sdk._auth._token_cache._cached_token import (
-    CachedToken,
-    CachedTwoFactorToken,
-)
-from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
+from smartbroker_plus_sdk import CachedToken
+from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedTwoFactorToken
+from smartbroker_plus_sdk import TwoFactorClient
 from smartbroker_plus_sdk._auth._two_factor_token_source import (
     evict_two_factor_from_cache,
 )
-from smartbroker_plus_sdk._models._auth import Token, TokenStatus
-from tests.sandbox._two_factor_source import load_sandbox_two_factor_token
+from smartbroker_plus_sdk import Token, TokenStatus
+from .._two_factor_source import load_sandbox_two_factor_token
 
 _CACHE_KEY = "https://api.sand.example|client-id"
 

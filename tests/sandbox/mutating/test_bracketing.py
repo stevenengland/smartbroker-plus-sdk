@@ -27,12 +27,9 @@ from mockito import (
 
 from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
-from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
-from tests.sandbox.mutating._bracketing import (
-    BracketFailure,
-    bracket_resting_sell,
-)
-from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
+from ._assets import MERCEDES_BENZ_GETTEX
+from ._bracketing import BracketFailure, bracket_resting_sell
+from ._cleanup_registry import CleanupRegistry
 
 _PORTFOLIO_ID = "portfolio-id"
 _SELL_PAYLOAD = object()
@@ -143,9 +140,10 @@ def _stub_cancel_ok(client: Any) -> None:
 
 
 def _stub_modify_ok(client: Any) -> None:
+    props = mock({"order_data": mock({"is_modifiable": True})})
     when(client.order_modifications).get_modification_properties(
         portfolio_id=ANY, order_id=ANY
-    ).thenReturn(None)
+    ).thenReturn(props)
 
 
 def test_happy_path_runs_full_cycle_and_registers_every_leg() -> None:

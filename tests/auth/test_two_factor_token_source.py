@@ -11,14 +11,12 @@ import time
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_sdk._auth._token_cache._cached_token import (
-    CachedToken,
-    CachedTwoFactorToken,
-)
+from smartbroker_plus_sdk import CachedToken
+from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedTwoFactorToken
 from smartbroker_plus_sdk._auth._token_cache._token_cache import TokenCache
-from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
-from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSource
-from smartbroker_plus_sdk._models._auth import Token, TokenStatus
+from smartbroker_plus_sdk import TwoFactorClient
+from smartbroker_plus_sdk import TwoFactorTokenSource
+from smartbroker_plus_sdk import Token, TokenStatus
 from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
     InteractiveApprovalRequired,
@@ -153,7 +151,7 @@ class TestSafetyMarginRefresh:
 
     def test_falls_back_to_mint_when_refresh_returns_empty_id(self, unstub):
         """Refresh returning id=None triggers the empty-id guard and re-mints."""
-        from smartbroker_plus_sdk._models._auth import Token
+        from smartbroker_plus_sdk import Token
 
         client = mock(TwoFactorClient)
         cache = mock(TokenCache)

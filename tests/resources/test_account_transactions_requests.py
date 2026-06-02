@@ -10,10 +10,10 @@ import dataclasses
 
 import pytest
 
-from smartbroker_plus_sdk._models._common import SortDirection
-from smartbroker_plus_sdk._models._paging import Paging
+from smartbroker_plus_sdk import SortDirection
+from smartbroker_plus_sdk import Paging
+from smartbroker_plus_sdk import AccountTransactionListFilters
 from smartbroker_plus_sdk._resources._account_transactions_requests import (
-    AccountTransactionListFilters,
     account_transactions_path,
     build_get_account_transactions_request,
 )

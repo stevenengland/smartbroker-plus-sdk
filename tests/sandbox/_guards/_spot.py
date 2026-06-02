@@ -25,7 +25,7 @@ from smartbroker_plus_sdk.trading import (
     RealtimeOrderRequest,
 )
 
-from tests.sandbox._guards._errors import SpotResolutionError
+from ._errors import SpotResolutionError
 
 SpotCache = MutableMapping[tuple[str, str], Decimal]
 

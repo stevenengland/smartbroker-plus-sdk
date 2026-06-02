@@ -12,7 +12,7 @@ import smartbroker_plus_sdk._cli._app as app_mod
 import smartbroker_plus_sdk._cli._orders_cmd as orders_cmd_mod
 from mockito import mock, when
 from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._models._common import (
+from smartbroker_plus_sdk import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,
@@ -21,8 +21,8 @@ from smartbroker_plus_sdk._models._common import (
     OrderStateScope,
     ValidityType,
 )
-from smartbroker_plus_sdk._models._orders import Order, Orders
-from smartbroker_plus_sdk._resources._orders_requests import OrderListFilters
+from smartbroker_plus_sdk import Order, Orders
+from smartbroker_plus_sdk import OrderListFilters
 
 
 def _make_order() -> Order:

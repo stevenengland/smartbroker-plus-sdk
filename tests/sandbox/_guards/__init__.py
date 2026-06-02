@@ -10,15 +10,10 @@ Underscore-prefixed submodules are internal implementation detail —
 import only from this package root.
 """
 
-from tests.sandbox._guards._errors import SpotResolutionError
-from tests.sandbox._guards._intents import (
-    AboveSpot,
-    BelowSpot,
-    PriceIntent,
-    SpotOffset,
-)
-from tests.sandbox._guards._resolver import resolve_intent
-from tests.sandbox._guards._spot import resolve_spot, resolve_spot_async
+from ._errors import SpotResolutionError
+from ._intents import AboveSpot, BelowSpot, PriceIntent, SpotOffset
+from ._resolver import resolve_intent
+from ._spot import resolve_spot, resolve_spot_async
 
 __all__ = [
     "AboveSpot",

@@ -13,10 +13,7 @@ from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._output import render_list
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
-from smartbroker_plus_sdk._models._account_transactions import (
-    AccountTransactions,
-    RestAccountTransaction,
-)
+from smartbroker_plus_sdk import AccountTransactions, RestAccountTransaction
 
 
 def _make_transactions(

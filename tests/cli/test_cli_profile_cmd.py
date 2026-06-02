@@ -11,7 +11,7 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._output import render_list
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk._cli._profile_cmd import _PROFILE_VIEW
-from smartbroker_plus_sdk._models._profile import CustomerProfileAccountNumbers
+from smartbroker_plus_sdk import CustomerProfileAccountNumbers
 
 
 def _make_account_numbers(

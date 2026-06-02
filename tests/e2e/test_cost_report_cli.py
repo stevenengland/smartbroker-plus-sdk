@@ -13,7 +13,7 @@ from collections.abc import Callable
 
 import pytest
 
-from tests.e2e._stubs import _EXANTE_REQUEST_ID, _PORTFOLIO_ID, stub_cost_report
+from ._stubs import _EXANTE_REQUEST_ID, _PORTFOLIO_ID, stub_cost_report
 
 CliRunner = Callable[..., subprocess.CompletedProcess[str]]
 

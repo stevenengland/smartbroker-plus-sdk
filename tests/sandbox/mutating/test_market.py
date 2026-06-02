@@ -25,14 +25,10 @@ from smartbroker_plus_sdk.trading import (
     ModificationValues,
     OrderRequest,
 )
-from tests.sandbox.mutating._assets import BITCOIN_CRYPTO, MERCEDES_BENZ_GETTEX
-from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
-from tests.sandbox.mutating._descriptors import MarketDescriptor, OrderDescriptor
-from tests.sandbox.mutating._round_trip import (
-    AccountLookup,
-    place_market,
-    poll_until_executed,
-)
+from ._assets import BITCOIN_CRYPTO, MERCEDES_BENZ_GETTEX
+from ._cleanup_registry import CleanupRegistry
+from ._descriptors import MarketDescriptor, OrderDescriptor
+from ._round_trip import AccountLookup, place_market, poll_until_executed
 
 CREATE_DESCRIPTORS: list[OrderDescriptor] = [
     MarketDescriptor(

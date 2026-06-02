@@ -4,13 +4,13 @@ from collections.abc import Generator
 import pytest
 from mockito import unstub as mockito_unstub
 
-from tests._strict_log_guard import (
+from tests._strict_log_guard import (  # private-import-allow: test-suite-internal helper
     install as _install_strict_log_guard,
 )
-from tests._strict_log_guard import (
-    strict_log_guard as strict_log_guard,  # autouse re-export
+from tests._strict_log_guard import (  # private-import-allow: test-suite-internal helper
+    strict_log_guard as strict_log_guard,
 )
-from tests._strict_log_guard import (
+from tests._strict_log_guard import (  # private-import-allow: test-suite-internal helper
     uninstall as _uninstall_strict_log_guard,
 )
 

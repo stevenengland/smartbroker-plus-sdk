@@ -21,16 +21,22 @@ import pytest
 from mockito import ANY, mock, unstub, verify, when
 
 from smartbroker_plus_sdk import SmartbrokerClient
-from smartbroker_plus_sdk._models._common import ProblemDetail
+from smartbroker_plus_sdk import ProblemDetail
 from smartbroker_plus_sdk.exceptions import (
     InvalidLimitStepError,
     StopLimitTooLowError,
 )
 from tests.sandbox import capture_responses
-from tests.sandbox._guards import BelowSpot
-from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
-from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
-from tests.sandbox.mutating._descriptors import (
+from tests.sandbox._guards import (  # private-import-allow: test-suite-internal helper
+    BelowSpot,
+)
+from tests.sandbox.mutating._assets import (  # private-import-allow: test-suite-internal helper
+    MERCEDES_BENZ_GETTEX,
+)
+from tests.sandbox.mutating._cleanup_registry import (  # private-import-allow: test-suite-internal helper
+    CleanupRegistry,
+)
+from tests.sandbox.mutating._descriptors import (  # private-import-allow: test-suite-internal helper
     LimitDescriptor,
     MarketDescriptor,
 )
@@ -751,7 +757,9 @@ class TestDispatchRoutesRestingSellToBracket:
     def test_bracket_failure_is_folded_into_session_failures(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        from tests.sandbox.mutating._bracketing import BracketFailure
+        from tests.sandbox.mutating._bracketing import (  # private-import-allow: test-suite-internal helper
+            BracketFailure,
+        )
 
         client = _client_stub()
         registry = CleanupRegistry(portfolio_id="P-MUT")

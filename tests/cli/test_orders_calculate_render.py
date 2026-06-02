@@ -11,10 +11,7 @@ import smartbroker_plus_sdk._cli._output as output_mod
 from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._cli._orders_cmd import CALCULATED_ORDER_VIEW
 from smartbroker_plus_sdk._cli._output import render_json
-from smartbroker_plus_sdk._models._orders import (
-    CalculationResponse,
-    OrderRequest,
-)
+from smartbroker_plus_sdk import CalculationResponse, OrderRequest
 
 
 def _make_calc_response() -> CalculationResponse:

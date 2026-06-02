@@ -5,9 +5,7 @@ from pathlib import Path
 import pytest
 from mockito import when
 
-from smartbroker_plus_sdk._auth._token_cache._path_resolver import (
-    resolve_cache_dir,
-)
+from smartbroker_plus_sdk import resolve_cache_dir
 
 
 class TestFlagValuePrecedence:

@@ -29,7 +29,7 @@ from smartbroker_plus_sdk.exceptions import (
     ValidationError,
 )
 from smartbroker_plus_sdk._exceptions import map_message_key_to_exception
-from smartbroker_plus_sdk._models._common import ProblemDetail
+from smartbroker_plus_sdk import ProblemDetail
 
 _ALL_EXCEPTION_SUBCLASSES = (
     AuthenticationError,

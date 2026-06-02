@@ -36,8 +36,11 @@ import pytest
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.waiting_utils import wait_for_logs
 
-from tests.e2e._stubs import stub_calculate_basic_order, stub_portfolios
-from tests.e2e._support import (
+from tests.e2e._stubs import (  # private-import-allow: test-suite-internal helper
+    stub_calculate_basic_order,
+    stub_portfolios,
+)
+from tests.e2e._support import (  # private-import-allow: test-suite-internal helper
     FAKE_CLIENT_ID,
     seed_active_credential,
     seed_token_cache,

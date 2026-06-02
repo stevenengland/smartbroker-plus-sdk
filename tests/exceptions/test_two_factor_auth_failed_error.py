@@ -1,6 +1,6 @@
 """Tests for TwoFactorAuthFailedError class hierarchy."""
 
-from smartbroker_plus_sdk._exceptions import (
+from smartbroker_plus_sdk import (
     TwoFactorAuthFailedError,
     TwoFactorError,
     TwoFactorTokenExpiredError,

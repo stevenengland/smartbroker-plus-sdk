@@ -7,9 +7,11 @@ from types import SimpleNamespace
 import pytest
 from mockito import ANY, mock, unstub, verify, when
 
-from smartbroker_plus_sdk._exceptions import NotFoundError
-from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
-from tests.sandbox.mutating._cleanup_registry import (
+from smartbroker_plus_sdk import NotFoundError
+from tests.sandbox.mutating._assets import (  # private-import-allow: test-suite-internal helper
+    MERCEDES_BENZ_GETTEX,
+)
+from tests.sandbox.mutating._cleanup_registry import (  # private-import-allow: test-suite-internal helper
     _DRAIN_POLL_MAX,
     CleanupRegistry,
 )

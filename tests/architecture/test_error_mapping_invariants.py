@@ -8,14 +8,14 @@ import pathlib
 import httpx
 import pytest
 
-from smartbroker_plus_sdk._exceptions import (
+from smartbroker_plus_sdk import (
     InvalidLimitStepError,
     MinimumInvestmentNotReachedError,
     NumbersNotAllowedError,
     PennyStockLimitRequiredError,
     SmartbrokerApiError,
 )
-from smartbroker_plus_sdk._exceptions import StopLimitTooLowError, ValidationError
+from smartbroker_plus_sdk import StopLimitTooLowError, ValidationError
 from smartbroker_plus_sdk._error_mapping import exception_for_response
 
 _SRC_ROOT = pathlib.Path(__file__).parents[2] / "src"

@@ -24,7 +24,7 @@ import httpx
 import pytest
 
 from smartbroker_plus_sdk._cli._logging_setup import configure_cli_logging
-from smartbroker_plus_sdk._client import SmartbrokerClient
+from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk._logging import _HANDLER_NAME
 from smartbroker_plus_sdk._transport import _log_formatting as lf
 from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport

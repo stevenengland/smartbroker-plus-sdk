@@ -11,7 +11,9 @@ from pathlib import Path
 
 import httpx
 
-from tests.sandbox._response_recorder import record_response
+from tests.sandbox._response_recorder import (  # private-import-allow: test-suite-internal helper
+    record_response,
+)
 
 _DEFAULT_URL = "https://api.sand.example.com/b2b/api/v1/portfolios/8904485001/orders/calculate/basic"
 

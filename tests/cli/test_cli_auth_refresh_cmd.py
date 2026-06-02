@@ -12,21 +12,17 @@ from typing import Any
 from mockito import mock, when
 
 import smartbroker_plus_sdk._cli._refresh_bearer as refresh_bearer_mod
-from smartbroker_plus_sdk._auth._active_credential._active_credential import (
-    ActiveCredential,
-)
-from smartbroker_plus_sdk._auth._active_credential._active_credential_store import (
-    ActiveCredentialStore,
-)
+from smartbroker_plus_sdk import ActiveCredential
+from smartbroker_plus_sdk import ActiveCredentialStore
 from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferences,
     CredentialPreferencesStore,
 )
-from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
-from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
+from smartbroker_plus_sdk import CachedToken
+from smartbroker_plus_sdk import FileTokenCache
 from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._client import SmartbrokerClient
-from smartbroker_plus_sdk._models._auth import TokenResponse
+from smartbroker_plus_sdk import SmartbrokerClient
+from smartbroker_plus_sdk import TokenResponse
 from smartbroker_plus_sdk.exceptions import SessionInvalidCause, SessionInvalidError
 
 _BASE_URL = "http://api.example.com"

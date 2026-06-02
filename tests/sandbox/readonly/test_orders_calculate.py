@@ -42,7 +42,7 @@ def test_calculate_realtime_buy(
         RealtimeOrderRequest(
             direction=OrderDirection.BUY,
             isin="DE0007100000",
-            exchange="EDG",
+            exchange="GETTEX",
             units=1.0,
         ),
     )

@@ -10,7 +10,7 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._output import render_list
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk._cli._positions_cmd import POSITION_VIEW
-from smartbroker_plus_sdk._exceptions import ServerError
+from smartbroker_plus_sdk import ServerError
 from smartbroker_plus_sdk.trading import Position, Positions
 
 _PORTFOLIO_ID = "8904485001"

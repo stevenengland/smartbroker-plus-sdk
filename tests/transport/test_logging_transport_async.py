@@ -24,7 +24,7 @@ from smartbroker_plus_sdk._transport._logging_transport_async import (
     AsyncLoggingTransport,
 )
 from smartbroker_plus_sdk._transport._retry import RetryPolicy
-from smartbroker_plus_sdk._client import AsyncSmartbrokerClient
+from smartbroker_plus_sdk import AsyncSmartbrokerClient
 
 _LOGGER_NAME = "smartbroker_plus_sdk._transport._logging_transport_async"
 

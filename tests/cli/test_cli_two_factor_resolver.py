@@ -7,10 +7,8 @@ import pytest
 from mockito import mock, verify, when
 
 import smartbroker_plus_sdk._cli._two_factor_resolver as resolver_mod
-from smartbroker_plus_sdk._auth._token_cache._cached_token import (
-    CachedToken,
-    CachedTwoFactorToken,
-)
+from smartbroker_plus_sdk import CachedToken
+from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedTwoFactorToken
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._cli._two_factor_resolver import (

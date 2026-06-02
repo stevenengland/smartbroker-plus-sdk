@@ -14,7 +14,7 @@ from collections.abc import Callable
 
 import pytest
 
-from tests.e2e._stubs import _PORTFOLIO_ID
+from ._stubs import _PORTFOLIO_ID
 
 CliRunner = Callable[..., subprocess.CompletedProcess[str]]
 

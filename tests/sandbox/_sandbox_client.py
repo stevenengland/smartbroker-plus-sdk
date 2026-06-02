@@ -19,16 +19,16 @@ from smartbroker_plus_sdk._auth._environments import (
     Environment,
     resolve as _resolve_endpoints,
 )
-from smartbroker_plus_sdk._auth._token_cache._path_resolver import resolve_cache_dir
+from smartbroker_plus_sdk import resolve_cache_dir
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
 from tests.sandbox import bootstrap_token as _bootstrap_token
-from tests.sandbox._token_source import (
+from ._token_source import (
     REFRESH_SKEW_SECONDS,
     SandboxTokenSource,
     load_sandbox_tokens,
     persist_refreshed,
 )
-from tests.sandbox._two_factor_source import load_sandbox_two_factor_token
+from ._two_factor_source import load_sandbox_two_factor_token
 
 _EventHooks = Mapping[str, list[Callable[..., Any]]]
 

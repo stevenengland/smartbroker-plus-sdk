@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import httpx
 
-from smartbroker_plus_sdk._client import SmartbrokerClient
+from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
 
 _BASE_URL = "https://api.example.com"

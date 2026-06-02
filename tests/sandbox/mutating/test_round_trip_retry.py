@@ -30,9 +30,9 @@ from smartbroker_plus_sdk.exceptions import (
     InsufficientBalanceError,
     SmartbrokerApiError,
 )
-from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
-from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
-from tests.sandbox.mutating._round_trip import _PLACE_RETRY_MAX, place_market
+from ._assets import MERCEDES_BENZ_GETTEX
+from ._cleanup_registry import CleanupRegistry
+from ._round_trip import _PLACE_RETRY_MAX, place_market
 
 _PORTFOLIO_ID = "portfolio-id"
 

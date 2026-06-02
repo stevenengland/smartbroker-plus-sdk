@@ -11,10 +11,7 @@ import smartbroker_plus_sdk._cli._error_handler as error_handler_mod
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
-from smartbroker_plus_sdk._exceptions import (
-    TwoFactorAuthFailedError,
-    TwoFactorTokenExpiredError,
-)
+from smartbroker_plus_sdk import TwoFactorAuthFailedError, TwoFactorTokenExpiredError
 
 
 @contextmanager

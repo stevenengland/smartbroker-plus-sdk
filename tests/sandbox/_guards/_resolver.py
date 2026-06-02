@@ -14,12 +14,7 @@ from decimal import ROUND_DOWN, ROUND_UP, Decimal
 
 from smartbroker_plus_sdk.trading import OrderDirection
 
-from tests.sandbox._guards._intents import (
-    AboveSpot,
-    BelowSpot,
-    PriceIntent,
-    SpotOffset,
-)
+from ._intents import AboveSpot, BelowSpot, PriceIntent, SpotOffset
 
 
 def _round_to_tick(value: Decimal, tick: Decimal, *, rounding: str) -> Decimal:

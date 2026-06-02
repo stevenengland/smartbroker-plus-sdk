@@ -20,7 +20,7 @@ from smartbroker_plus_sdk._cli._orders_modification_cmd import (
     CALCULATED_MODIFICATION_VIEW,
 )
 from smartbroker_plus_sdk._cli._output import render_json
-from smartbroker_plus_sdk._models._common import (
+from smartbroker_plus_sdk import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,
@@ -28,10 +28,8 @@ from smartbroker_plus_sdk._models._common import (
     OrderState,
     ValidityType,
 )
-from smartbroker_plus_sdk._models._modifications import (
-    CalculatedModificationValuesResponse,
-)
-from smartbroker_plus_sdk._models._orders import Order
+from smartbroker_plus_sdk import CalculatedModificationValuesResponse
+from smartbroker_plus_sdk import Order
 from smartbroker_plus_sdk.trading import (
     ModificationCalculationRequest,
     ModificationRequest,

@@ -3,7 +3,7 @@
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_sdk._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_sdk import AsyncTwoFactorClient, TwoFactorClient
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,

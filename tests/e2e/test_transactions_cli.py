@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 import pytest
 
-from tests.e2e._stubs import _TRANSACTION_ID, stub_list_pending_transactions
+from ._stubs import _TRANSACTION_ID, stub_list_pending_transactions
 
 CliRunner = Callable[..., subprocess.CompletedProcess[str]]
 

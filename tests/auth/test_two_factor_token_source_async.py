@@ -11,11 +11,9 @@ from mockito import mock, verify, when
 
 from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedTwoFactorToken
 from smartbroker_plus_sdk._auth._token_cache._token_cache import TokenCache
-from smartbroker_plus_sdk._auth._two_factor import AsyncTwoFactorClient
-from smartbroker_plus_sdk._auth._two_factor_token_source import (
-    AsyncTwoFactorTokenSource,
-)
-from smartbroker_plus_sdk._models._auth import Token, TokenStatus
+from smartbroker_plus_sdk import AsyncTwoFactorClient
+from smartbroker_plus_sdk import AsyncTwoFactorTokenSource
+from smartbroker_plus_sdk import Token, TokenStatus
 from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
     InteractiveApprovalRequired,

@@ -12,7 +12,7 @@ import tempfile
 from pathlib import Path
 
 from smartbroker_plus_sdk import FileTokenCache, SmartbrokerClient
-from tests.sandbox._two_factor_source import load_sandbox_two_factor_token
+from .._two_factor_source import load_sandbox_two_factor_token
 
 
 def test_two_factor_token_mintable(sandbox_client: SmartbrokerClient) -> None:

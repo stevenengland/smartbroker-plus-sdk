@@ -11,7 +11,7 @@ import sys
 from typing import Any, Mapping, Optional
 
 from smartbroker_plus_sdk import FileTokenCache
-from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSource
+from smartbroker_plus_sdk import TwoFactorTokenSource
 
 _ENV_TWO_FACTOR_TOKEN_ID = "SB_SANDBOX_TWO_FACTOR_TOKEN_ID"
 

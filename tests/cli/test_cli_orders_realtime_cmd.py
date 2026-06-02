@@ -8,7 +8,7 @@ from mockito import verify, when
 from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._cli._two_factor_resolver import TWO_FACTOR_MISSING_POINTER
-from smartbroker_plus_sdk._models._common import (
+from smartbroker_plus_sdk import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,
@@ -16,7 +16,7 @@ from smartbroker_plus_sdk._models._common import (
     OrderState,
     ValidityType,
 )
-from smartbroker_plus_sdk._models._orders import (
+from smartbroker_plus_sdk import (
     CalculatedOrder,
     CalculationResponse,
     CalculationRealtimeResponse,
@@ -274,7 +274,7 @@ class TestCalculateRealtimeOrder:
         assert result.exit_code == 2
 
     def test_vendor_4xx_surfaces_through_cli(self, runner: Any) -> None:
-        from smartbroker_plus_sdk._exceptions import ValidationError
+        from smartbroker_plus_sdk import ValidationError
 
         calc_response = _make_realtime_calc_response(OrderDirection.BUY)
         fake_orders = _FakeOrdersRealtimeCalculate(calc_response)
@@ -549,7 +549,7 @@ class TestOrdersRealtimePlace:
     def test_vendor_4xx_surfaces_through_error_handler(
         self, runner: Any, tmp_path: Any
     ) -> None:
-        from smartbroker_plus_sdk._exceptions import ValidationError
+        from smartbroker_plus_sdk import ValidationError
 
         calc_file = tmp_path / "calc.json"
         calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))

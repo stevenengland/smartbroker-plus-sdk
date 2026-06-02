@@ -37,14 +37,11 @@ from mockito import (
 )
 
 from smartbroker_plus_sdk import SmartbrokerClient
-from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
+from smartbroker_plus_sdk import TwoFactorClient
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
-from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
-from tests.sandbox.mutating._bracketing import (
-    BracketFailure,
-    bracket_resting_sell,
-)
-from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
+from ._assets import MERCEDES_BENZ_GETTEX
+from ._bracketing import BracketFailure, bracket_resting_sell
+from ._cleanup_registry import CleanupRegistry
 
 _PORTFOLIO_ID = "portfolio-id"
 _SELL_PAYLOAD = object()

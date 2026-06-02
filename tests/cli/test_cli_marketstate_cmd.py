@@ -11,7 +11,7 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._marketstate_cmd import _MARKETSTATE_VIEW
 from smartbroker_plus_sdk._cli._output import render_detail
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
-from smartbroker_plus_sdk._models._marketstate import Marketstate
+from smartbroker_plus_sdk import Marketstate
 
 
 class _FakeMarketstateResource:

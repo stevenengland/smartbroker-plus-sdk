@@ -12,23 +12,18 @@ from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
 from smartbroker_plus_sdk._cli._output import render_list
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk._cli._two_factor_resolver import TWO_FACTOR_MISSING_POINTER
-from smartbroker_plus_sdk._models._common import (
+from smartbroker_plus_sdk import (
     AssetQuotation,
     InstrumentType,
     OrderDirection,
     OrderModel,
     OrderState,
     OrderStateScope,
-    StatusDetail,
     ValidityType,
 )
-from smartbroker_plus_sdk._models._orders import (
-    CalculationResponse,
-    Order,
-    OrderRequest,
-    Orders,
-)
-from smartbroker_plus_sdk._resources._orders_requests import OrderListFilters
+from smartbroker_plus_sdk._models._common import StatusDetail
+from smartbroker_plus_sdk import CalculationResponse, Order, OrderRequest, Orders
+from smartbroker_plus_sdk import OrderListFilters
 
 
 def _make_order(order_id: int) -> Order:
@@ -267,7 +262,7 @@ class TestShowOrder:
         assert "No order with number 999 found." in (result.output + result.stderr)
 
     def test_not_found_on_transport_404_reports_message(self, runner: Any) -> None:
-        from smartbroker_plus_sdk._exceptions import NotFoundError
+        from smartbroker_plus_sdk import NotFoundError
 
         fake_orders = _FakeOrdersGet(result=_make_page([], total=0))
         when(fake_orders).get(...).thenRaise(NotFoundError("order not found"))
@@ -355,14 +350,14 @@ class TestListOrdersServerFilters:
         return fake_list
 
     def test_direction_flag_maps_to_filters(self, runner: Any) -> None:
-        from smartbroker_plus_sdk._models._common import OrderDirectionFilter
+        from smartbroker_plus_sdk import OrderDirectionFilter
 
         fake_list = self._run(runner, ["--direction", "buy"])
         assert fake_list.last_filters is not None
         assert fake_list.last_filters.order_direction == OrderDirectionFilter.BUY
 
     def test_direction_omitted_defaults_to_all(self, runner: Any) -> None:
-        from smartbroker_plus_sdk._models._common import OrderDirectionFilter
+        from smartbroker_plus_sdk import OrderDirectionFilter
 
         fake_list = self._run(runner, [])
         assert fake_list.last_filters is not None
@@ -403,7 +398,7 @@ class TestListOrdersServerFilters:
         assert result.exit_code == 2
 
     def test_sort_direction_flag_maps_to_filters(self, runner: Any) -> None:
-        from smartbroker_plus_sdk._models._common import SortDirection
+        from smartbroker_plus_sdk import SortDirection
 
         fake_list = self._run(runner, ["--sort-direction", "desc"])
         assert fake_list.last_filters is not None
@@ -809,7 +804,7 @@ class TestCalculateOrder:
         assert fake_orders.last_request.validity_date_time is None
 
     def test_vendor_4xx_surfaces_through_cli(self, runner: Any) -> None:
-        from smartbroker_plus_sdk._exceptions import ValidationError
+        from smartbroker_plus_sdk import ValidationError
 
         calc_response = _make_calc_response(OrderDirection.BUY)
         fake_orders = _FakeOrdersCalculate(calc_response)
@@ -1139,7 +1134,7 @@ class TestPlaceOrder:
     def test_vendor_4xx_surfaces_through_error_handler(
         self, runner: Any, tmp_path: Any
     ) -> None:
-        from smartbroker_plus_sdk._exceptions import ValidationError
+        from smartbroker_plus_sdk import ValidationError
 
         calc_file = tmp_path / "calc.json"
         calc_file.write_text(json.dumps(_make_raw_calc_response()))

@@ -8,12 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from smartbroker_plus_sdk._auth._token_cache._cached_token import (
-    CachedToken,
-)
-from smartbroker_plus_sdk._auth._token_cache._file_token_cache import (
-    FileTokenCache,
-)
+from smartbroker_plus_sdk import CachedToken
+from smartbroker_plus_sdk import FileTokenCache
 
 
 def _make_token(suffix: str = "") -> CachedToken:

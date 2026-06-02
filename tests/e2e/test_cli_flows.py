@@ -18,8 +18,8 @@ from pathlib import Path
 
 import pytest
 
-from tests.e2e._stubs import _PORTFOLIO_ID, stub_invalid_grant_on_refresh
-from tests.e2e._support import seed_token_cache
+from ._stubs import _PORTFOLIO_ID, stub_invalid_grant_on_refresh
+from ._support import seed_token_cache
 
 CliRunner = Callable[..., subprocess.CompletedProcess[str]]
 TEST_TOKEN = "e2e-fixture-token"

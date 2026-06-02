@@ -18,9 +18,9 @@ from typing import Any, Callable, Optional
 
 from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk.exceptions import InsufficientBalanceError
-from tests.sandbox.mutating._assets import _AssetRef
-from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
-from tests.sandbox.mutating._descriptors import MarketDescriptor
+from ._assets import _AssetRef
+from ._cleanup_registry import CleanupRegistry
+from ._descriptors import MarketDescriptor
 
 AccountLookup = Callable[[str], Optional[str]]
 

@@ -5,10 +5,7 @@ from typing import cast
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_sdk._exceptions import (
-    AuthenticationError,
-    TwoFactorAuthFailedError,
-)
+from smartbroker_plus_sdk import AuthenticationError, TwoFactorAuthFailedError
 from smartbroker_plus_sdk._resources._orders import (
     AsyncOrders,
     Orders as OrdersResource,

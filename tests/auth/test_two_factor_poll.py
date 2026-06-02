@@ -18,7 +18,7 @@ from smartbroker_plus_sdk._auth._two_factor_poll import (
     poll_flow,
     validate_poll_args,
 )
-from smartbroker_plus_sdk._models._auth import Token, TokenStatus
+from smartbroker_plus_sdk import Token, TokenStatus
 from smartbroker_plus_sdk.exceptions import TwoFactorError
 
 _TOKEN_ID = "tok-1"

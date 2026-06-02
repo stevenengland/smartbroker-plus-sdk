@@ -35,15 +35,11 @@ from typing import Optional
 import httpx
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache, SmartbrokerClient
-from smartbroker_plus_sdk._auth._oauth import (
-    build_authorize_url,
-    generate_code_challenge,
-    generate_code_verifier,
-)
+from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier
+from smartbroker_plus_sdk._auth._oauth import build_authorize_url
 from smartbroker_plus_sdk._auth._environments import Environment, resolve
-from smartbroker_plus_sdk._auth._token_cache._path_resolver import resolve_cache_dir
+from smartbroker_plus_sdk import resolve_cache_dir
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
-from smartbroker_plus_sdk._client import SmartbrokerClient
 
 _DEFAULT_REDIRECT_URI = "http://127.0.0.1:8765/callback"
 _REQUIRED_ENV_VARS = ("SB_SANDBOX_CLIENT_ID",)

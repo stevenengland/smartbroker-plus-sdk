@@ -24,9 +24,9 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from tests.sandbox._guards import AboveSpot, BelowSpot, SpotOffset
-from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
-from tests.sandbox.mutating._descriptors import (
+from ._guards import AboveSpot, BelowSpot, SpotOffset
+from .mutating._assets import MERCEDES_BENZ_GETTEX
+from .mutating._descriptors import (
     LimitDescriptor,
     MarketDescriptor,
     OcoDescriptor,

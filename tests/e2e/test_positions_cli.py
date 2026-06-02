@@ -18,7 +18,7 @@ from collections.abc import Callable
 import httpx
 import pytest
 
-from tests.e2e._stubs import _PORTFOLIO_ID, _POSITION_ISIN, stub_positions
+from ._stubs import _PORTFOLIO_ID, _POSITION_ISIN, stub_positions
 
 CliRunner = Callable[..., subprocess.CompletedProcess[str]]
 

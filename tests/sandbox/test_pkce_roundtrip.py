@@ -29,11 +29,8 @@ from smartbroker_plus_sdk import (
     SmartbrokerClient,
     TokenResponse,
 )
-from smartbroker_plus_sdk._auth._oauth import (
-    build_authorize_url,
-    generate_code_challenge,
-    generate_code_verifier,
-)
+from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier
+from smartbroker_plus_sdk._auth._oauth import build_authorize_url
 from smartbroker_plus_sdk._auth._environments import AuthEndpoints, Environment, resolve
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 

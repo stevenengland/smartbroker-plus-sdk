@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
-from smartbroker_plus_sdk._auth._token_cache._path_resolver import resolve_cache_dir
+from smartbroker_plus_sdk import resolve_cache_dir
 
 REFRESH_SKEW_SECONDS = 30
 _ENV_ACCESS_TOKEN = "SB_SANDBOX_ACCESS_TOKEN"
