@@ -61,6 +61,27 @@ The list response body carries only order `id` / `number` (left
 un-redacted, matching the order-flow corpus) — no account or portfolio
 identifier appears in it, so field redaction finds nothing to scrub here.
 
+#### Finding — V2 account-scoped list is reachable; the SDK guard is a gap
+
+`list_orders_path` refuses to build
+`GET /b2b/api/v2/portfolios/{id}/account/{accountId}/orders/{scope}`,
+raising `ValueError` and citing "no V2 account-scoped endpoint". The
+reachability probe
+`tests/sandbox/reachability/test_orders_v2_account_scoped.py` settles the
+question empirically by issuing the path raw. **Finding (sandbox,
+2026-06): the endpoint exists and returns HTTP 200** with the V2
+order-list structure (`items` + `partialExecutionSummaries`), matching the
+vendor 2026-05 note advertising V2 lists "by portfolio and account ID" and
+the Bruno "Get … Orders With AccountNo V2" requests. Two request details
+are load-bearing, both confirmed live: the account segment is the
+**securities** account number
+(`Portfolio.security_accounts[].account_number`), not the cash settlement
+account (the cash account yields a downstream 400); and the
+`orderDirection` query parameter is **required** (omitting it yields the
+same generic 400). The SDK guard is therefore a genuine gap. Per PRD #480
+`## Out of Scope`, removing the guard and wiring the path is **not** done
+here — it is follow-up owned by #456, where this finding is recorded.
+
 ### Known absences
 
 The modify-stage responses (`POST_calculate_modification.json`,

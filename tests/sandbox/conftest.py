@@ -258,6 +258,29 @@ def sandbox_cash_account_id(sandbox_client: SmartbrokerClient) -> str:
 
 
 @pytest.fixture(scope="session")
+def sandbox_security_account_id(
+    sandbox_client: SmartbrokerClient, sandbox_portfolio_id: str
+) -> str:
+    """Session-scoped securities account number for the sandbox portfolio.
+
+    Resolves from ``SB_SANDBOX_SECURITY_ACCOUNT_ID`` first, else the first
+    ``Portfolio.security_accounts[].account_number`` of the resolved
+    portfolio. This is the depot/securities account — distinct from the
+    cash settlement account exposed by ``sandbox_cash_account_id`` — and is
+    the segment the V2 account-scoped order endpoints expect.
+    """
+    env_val = os.environ.get("SB_SANDBOX_SECURITY_ACCOUNT_ID", "")
+    if env_val:
+        return env_val
+    for portfolio in sandbox_client.portfolios.get_portfolios():
+        if portfolio.id == sandbox_portfolio_id:
+            for account in portfolio.security_accounts:
+                if account.account_number:
+                    return account.account_number
+    pytest.skip("No securities account number found for sandbox portfolio")
+
+
+@pytest.fixture(scope="session")
 def mutating_portfolio_id() -> str:
     """Session-scoped mutating-tier portfolio id.
 
