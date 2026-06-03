@@ -125,6 +125,44 @@ Python's null for "doesn't apply" — while real trailing-stop
 values still validate strictly and any unknown value still raises
 `ValidationError`, so future vendor drift is not silently masked.
 
+## Bruno-vs-SDK request audit
+
+Systematic diff (issue #202) of every Bruno sample's request **body and
+query string** against the SDK request builder, with the Swagger schema as a
+third pillar to expose root cause. Method: read each `.bru` shape, the SDK
+builder's on-the-wire shape (Pydantic `serialization_alias` under
+`model_dump(by_alias=True, exclude_none=True)`, plus literal query keys), and
+the Swagger request schema; then classify any divergence as `sdk-wrong`
+(sub-cause `swagger-misled` when SDK matches Swagger but not Bruno),
+`bruno-wrong`, `swagger-gap`, or `unknown`. Triage rule: **Bruno wins** over
+Swagger. Sources: `sb_brunocollection/`, `src/.../_resources/*_requests.py` +
+`_models/`, `swagger/b2b-api-docs.yaml`. Audited 2026-06-03.
+
+**Headline: no `sdk-wrong` divergence found.** Every request the SDK puts on
+the wire matches the authoritative Bruno sample. The #194 failure mode
+(SDK followed Swagger against Bruno) does not recur in request construction.
+One reachability gap and several Swagger-only gaps are recorded below.
+
+| Endpoint (method + path) | Bruno body/params | SDK builder | Swagger | Divergence | Class | Follow-up |
+|---|---|---|---|---|---|---|
+| POST `/api/v1/portfolios/{id}/orders/calculate/basic` (incl. crypto, TSL) | `direction, isin, exchange, model, units, validityType?, custodyCountry?, accountNumber?, trailingStopType?, trailingStop?, stopLimit?, limit?` | `OrderRequest` — identical wire names via `serialization_alias` | `OrderRequest` discriminated union (per-model subtypes) — same names | none | — | — |
+| POST `/api/v1/portfolios/{id}/orders/calculate/realtime` | `direction, isin, exchange, units, model?` (`QUOTE`), `custodyCountry?` | `RealtimeOrderRequest` — same; `model: Optional` emitted when set | `RealtimeOrderRequest` **omits `model`**; `QUOTE` absent from basic `OrderModel` enum | SDK exposes `model` to match Bruno; Swagger silent | swagger-gap | none — SDK already follows Bruno (see *`QUOTE` missing…* above) |
+| POST `/api/v1/portfolios/{id}/orders/create/{basic,realtime}` | `{ "orderData": {…} }` (+ `customerId?` realtime) | `{orderData: …model_dump(by_alias, exclude_none)}` (+ `customerId?`) | `CalculatedOrderRequest` / `CalculatedRealtimeOrderRequest`: `orderData` | none | — | — |
+| GET `/api/v1/portfolios/{id}/positions` and `/account/{aid}/positions` | `pageOffset, pageSize, sortDirection, sortColumns` | `Paging.to_query_params` + `sortDirection`/`sortColumns` — same keys | same four params | none | — | — |
+| GET `/api/v1/portfolios/{id}/accounttransactions/{aid}` | `pageOffset, pageSize, sortDirection, sortColumns` | same | same | none | — | — |
+| GET `/api/v1/portfolios/{id}/orders/{all,open,executed}` (+ account-scoped, + V2 partial-exec) | `orderDirection, orderStates?, pageOffset, pageSize, sortDirection?, sortColumns?, from?, to?` | `build_list_params` — identical keys | same, plus `entryFrom`/`entryTo` (and `number`/`isin`/`exchange`) | SDK omits `entryFrom`/`entryTo`; neither in Bruno | swagger-gap | optional — add `entry_from`/`entry_to` only if a use case appears |
+| GET `/api/v1/portfolios/{id}/orders?orderStates=OPEN,CANCELLED` (bare collection) | `orderDirection, orderStates, pageOffset, pageSize` on the **segment-less** `/orders` path | **not constructible** — `OrderStateScope` forces an `/all\|/open\|/executed` segment; no scope-less builder | **no bare `/orders` path documented** | Bruno exercises an endpoint neither Swagger nor the SDK models | unknown | confirm whether `/orders/all?orderStates=…` is server-equivalent to bare `/orders?orderStates=…`; if not, add a scope-less list option |
+| GET `/api/v1/marketstate?isin=` | `isin` | `{"isin": isin}` | `isin` (required) | none | — | — |
+| GET `/api/v2/portfolios/{id}/tradeability/{isin}` (+ account-scoped) | `checkPortfolio?` | `checkPortfolio` (`str(bool).lower()`) | `checkPortfolio` (boolean) | none | — | — |
+| GET `/api/v1/portfolios/{id}/orders/costreport/{exanteId}` | path only | path only | path only | none | — | — |
+| No request shape to diff — GET health, GET order-by-number, DELETE cancel-order, GET `exchangeMappingList`, 2FA token create/status/refresh, logout, pending-transactions | no body/query | no body/query | — | none | — | — |
+
+**No-witness note (not a divergence).** The SDK V1 tradeability builder targets
+`/api/v1/portfolios/{id}/orders/tradeability?isin=…` — Swagger-documented
+(b2b-api-docs.yaml) but **not** exercised by any Bruno sample (the collection
+only ships V2 tradeability). It therefore can't be diffed against Bruno; left
+as-is on the Swagger witness.
+
 ## See also
 
 - Domain glossary: `../ubiquitous_language.md`
