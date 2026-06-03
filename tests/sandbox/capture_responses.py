@@ -713,7 +713,7 @@ def _capture_readonly_surfaces(env: dict[str, str]) -> list[Path]:
         The corpus file paths written by the readonly surfaces.
     """
     written: list[Path] = []
-    v2_list = capture_readonly_v2_list(env, scope=OrderStateScope.OPEN)
+    v2_list = capture_readonly_v2_list(env, scope=OrderStateScope.EXECUTED)
     if v2_list is not None:
         written.append(v2_list)
     tradeability_turbo = capture_readonly_tradeability_turbo(env)

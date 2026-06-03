@@ -4,7 +4,7 @@ The V2 list (``include_partial_executions=True``, no account scope) routes
 to ``GET /b2b/api/v2/portfolios/{id}/orders/{scope}`` and carries
 ``partialExecutionSummaries`` as a separate field. This probe is the
 ongoing drift signal for that surface; the committed fixture is guarded
-network-free in ``tests/corpus/test_orders_v2_corpus.py``.
+network-free in ``tests/models/test_orders.py`` (``TestOrdersV2FromCorpus``).
 
 There is no ``sbplus`` CLI surface for the V2/partial-executions path
 (``orders list`` exposes no such flag), so no CLI-parity test exists —
