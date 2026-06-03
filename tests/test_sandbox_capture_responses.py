@@ -323,6 +323,82 @@ def test_write_readonly_v2_list_corpus_returns_none_without_a_match(
     assert written is None
 
 
+def test_is_tradeability_file_matches_only_the_v2_tradeability_get() -> None:
+    is_trade = capture_responses._is_tradeability_file
+    assert is_trade(
+        "GET_b2b_api_v2_portfolios_8904485001_tradeability_DE000GQ749P5.json"
+    )
+    # the V2 order list is not a tradeability response
+    assert not is_trade("GET_b2b_api_v2_portfolios_8904485001_orders_open.json")
+    # token/auth calls and other methods are skipped
+    assert not is_trade("POST_realms_smartbroker_protocol_openid_connect_token.json")
+
+
+def test_write_readonly_tradeability_turbo_corpus_lays_out_and_redacts(
+    tmp_path: Path,
+) -> None:
+    # given — a raw capture dir holding the tradeability GET plus a token call
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    (
+        raw_dir / "GET_b2b_api_v2_portfolios_8904485001_tradeability_DE000GQ749P5.json"
+    ).write_text(
+        json.dumps(
+            {
+                "tradeable": True,
+                "buy": {
+                    "authorized": False,
+                    "tradeable": True,
+                    "assetDetails": {
+                        "name": "Goldman Sachs Bank Europe SE",
+                        "isin": "DE000GQ749P5",
+                        "portfolioId": "8904485001",
+                        "isTurboCertificate": True,
+                    },
+                    "authorizedReasons": ["FTG_NOT_ACCEPTED"],
+                },
+            }
+        )
+    )
+    (raw_dir / "POST_realms_smartbroker_token.json").write_text(
+        json.dumps({"access_token": "skip-me"})
+    )
+    corpus_root = tmp_path / "corpus"
+    config = {"portfolioId": "<PORTFOLIO_ID>"}
+
+    # when
+    written = capture_responses.write_readonly_tradeability_turbo_corpus(
+        raw_dir, corpus_root, config, []
+    )
+
+    # then — laid out under tradeability/turbo/, identifier redacted
+    target = corpus_root / "tradeability" / "turbo" / "GET_tradeability_check.json"
+    assert written == target
+    payload = json.loads(target.read_text())
+    assert payload["buy"]["assetDetails"]["portfolioId"] == "<PORTFOLIO_ID>"
+    assert payload["buy"]["assetDetails"]["isTurboCertificate"] is True
+    # the token call is never written into the corpus
+    assert (
+        not (corpus_root / "tradeability" / "turbo")
+        .joinpath("POST_realms_smartbroker_token.json")
+        .exists()
+    )
+
+
+def test_write_readonly_tradeability_turbo_corpus_returns_none_without_a_match(
+    tmp_path: Path,
+) -> None:
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    (raw_dir / "POST_realms_smartbroker_token.json").write_text(
+        json.dumps({"access_token": "skip-me"})
+    )
+    written = capture_responses.write_readonly_tradeability_turbo_corpus(
+        raw_dir, tmp_path / "corpus", {}, []
+    )
+    assert written is None
+
+
 class TestLoadUrlSpecFiles:
     def _write_config(self, tmp_path: Path, body: str) -> Path:
         config_path = tmp_path / "_redaction.toml"

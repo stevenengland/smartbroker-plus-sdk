@@ -1,5 +1,8 @@
 """Tests for tradeability models deserialization."""
 
+import json
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
@@ -275,3 +278,50 @@ class TestTradeability:
         raw = result.model_dump(by_alias=True, exclude_none=True)
         restored = Tradeability.model_validate(raw)
         assert restored == result
+
+
+class TestTradeabilityTurboFromCorpus:
+    """The turbo-certificate tradeability surface parses from the committed corpus.
+
+    Network-free guard for ``tradeability/turbo/GET_tradeability_check.json``:
+    the captured response for a real turbo-certificate ISIN must keep
+    decoding into ``Tradeability`` with ``isTurboCertificate`` surfaced on
+    the asset details. The sandbox test account is blocked one gate earlier
+    (``FTG_NOT_ACCEPTED``), which preempts the turbo-quiz gate, so the
+    ``TURBOCERTIFICATE_NOT_ALLOWED`` authorized-reason never appears in this
+    observed response — that combination is a documented Known Absence (see
+    the corpus README). The model's ability to surface the turbo reason is
+    covered separately by the synthetic unit tests above.
+    """
+
+    def _fixture_path(self) -> Path:
+        return (
+            Path(__file__).resolve().parents[2]
+            / "docs"
+            / "api_official"
+            / "captured_responses"
+            / "tradeability"
+            / "turbo"
+            / "GET_tradeability_check.json"
+        )
+
+    def test_decodes_with_turbo_certificate_flag_set(self) -> None:
+        payload = json.loads(self._fixture_path().read_text(encoding="utf-8"))
+
+        result = Tradeability.model_validate(payload)
+
+        assert result.buy is not None
+        assert result.buy.asset_details is not None
+        assert result.buy.asset_details.is_turbo_certificate is True
+
+    def test_authorized_reasons_decode_as_string_list(self) -> None:
+        payload = json.loads(self._fixture_path().read_text(encoding="utf-8"))
+
+        result = Tradeability.model_validate(payload)
+
+        assert result.buy is not None
+        # The observed block is FTG_NOT_ACCEPTED, which preempts the
+        # turbo-quiz gate — TURBOCERTIFICATE_NOT_ALLOWED is a Known Absence.
+        assert result.buy.authorized is False
+        assert all(isinstance(reason, str) for reason in result.buy.authorized_reasons)
+        assert TURBOCERTIFICATE_NOT_ALLOWED not in result.buy.authorized_reasons

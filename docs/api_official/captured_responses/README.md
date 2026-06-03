@@ -61,6 +61,20 @@ The list response body carries only order `id` / `number` (left
 un-redacted, matching the order-flow corpus) — no account or portfolio
 identifier appears in it, so field redaction finds nothing to scrub here.
 
+```
+captured_responses/tradeability/turbo/GET_tradeability_check.json
+```
+
+- `tradeability/` — the V2 portfolio-scoped tradeability check
+  (`GET /b2b/api/v2/portfolios/{id}/tradeability/{isin}`). The `turbo/`
+  sub-segment plays the `<direction>` role and holds the response for a
+  real turbo-certificate ISIN (the vendor example `DE000GQ749P5`), which
+  marks `isTurboCertificate: true` on the asset details. Driven by the
+  readonly-capture seam in `tests/sandbox/capture_responses.py`
+  (`capture_readonly_tradeability_turbo`). The response body is
+  asset-centric and carries no account or portfolio identifier, so field
+  redaction finds nothing to scrub here.
+
 #### Finding — V2 account-scoped list is reachable; the SDK guard is a gap
 
 `list_orders_path` refuses to build
@@ -108,6 +122,24 @@ on demand. The captured fixture therefore exercises the field's
 value. Provoking a real partial fill and capturing the populated map is
 parked on vendor support and tracked under #481.
 
+The `TURBOCERTIFICATE_NOT_ALLOWED` authorized-reason is intentionally
+absent from `tradeability/turbo/GET_tradeability_check.json`. The vendor
+2026-05 note documents that an unqualified customer buying a turbo
+certificate gets `authorized: false` with `authorizedReasons:
+["TURBOCERTIFICATE_NOT_ALLOWED"]`. On the sandbox, the only resolvable
+turbo-cert (`DE000GQ749P5`) is genuinely flagged `isTurboCertificate:
+true`, but the test account is blocked one gate earlier — it returns
+`authorizedReasons: ["FTG_NOT_ACCEPTED"]` (the framework-agreement gate),
+which preempts the turbo-quiz gate, so `TURBOCERTIFICATE_NOT_ALLOWED`
+never surfaces. Every other turbo-cert ISIN tried returns HTTP 404
+(`ASSET_NOT_FOUND`). The captured fixture therefore exercises
+`isTurboCertificate`'s *presence*, not the turbo authorized-reason; the
+model's ability to surface that reason is guarded by the synthetic unit
+tests in `tests/models/test_tradeability.py`
+(`is_turbo_certificate_blocked`). Provoking the real reason needs an
+FTG-accepted, turbo-quiz-incomplete sandbox account and is parked on
+vendor support, tracked under the parent PRD #480 / #483.
+
 ### CLI parity
 
 The `sbplus orders list` command (`_cli/_orders_cmd.py`) exposes no
@@ -116,6 +148,11 @@ for the V2 portfolio-scoped list. The readonly probe in
 `tests/sandbox/readonly/test_orders_v2_list.py` is SDK-only; no
 CLI-parity test exists and none is invented (a CLI flag would expand the
 public surface beyond this slice's scope).
+
+The turbo tradeability surface, by contrast, **does** have a CLI command
+(`sbplus tradeability check`, `_cli/_tradeability_cmd.py`), so
+`tests/sandbox/readonly/test_tradeability_turbo.py` carries both an
+SDK probe and a CLI-parity test against the turbo ISIN.
 
 ## Redaction contract
 

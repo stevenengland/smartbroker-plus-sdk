@@ -1,0 +1,119 @@
+{
+  "buy": {
+    "assetDetails": {
+      "instrumentType": "WARRANT",
+      "isKidAvailable": true,
+      "isPriipNecessary": true,
+      "isTurboCertificate": true,
+      "isin": "DE000GQ749P5",
+      "name": "Goldman Sachs Bank Europe SE",
+      "quotation": "UNIT"
+    },
+    "authorized": false,
+    "authorizedReasons": [
+      "FTG_NOT_ACCEPTED"
+    ],
+    "exchanges": [
+      {
+        "currencyShortCode": "EUR",
+        "displayName": "Gettex",
+        "models": [
+          "MARKET",
+          "ONE_CANCELS_THE_OTHER",
+          "STOP_LIMIT",
+          "QUOTE",
+          "LIMIT",
+          "STOP_MARKET"
+        ],
+        "shortCode": "GETTEX",
+        "validityTypes": [
+          "GOOD_FOR_THE_DAY",
+          "GOOD_TILL_CANCELLED",
+          "GOOD_FOR_DATE"
+        ]
+      },
+      {
+        "currencyShortCode": "EUR",
+        "displayName": "Stuttgart",
+        "models": [
+          "MARKET",
+          "ONE_CANCELS_THE_OTHER",
+          "STOP_LIMIT",
+          "LIMIT",
+          "STOP_MARKET"
+        ],
+        "shortCode": "EDS",
+        "validityTypes": [
+          "GOOD_FOR_THE_DAY",
+          "GOOD_TILL_CANCELLED",
+          "GOOD_FOR_DATE"
+        ]
+      }
+    ],
+    "riskHints": [
+      "NO_EXPERIENCE",
+      "NEGATIVE_TARGET_MARKET"
+    ],
+    "tradeable": true,
+    "tradeableReasons": []
+  },
+  "sell": {
+    "assetDetails": {
+      "instrumentType": "WARRANT",
+      "isKidAvailable": true,
+      "isPriipNecessary": true,
+      "isTurboCertificate": true,
+      "isin": "DE000GQ749P5",
+      "name": "Goldman Sachs Bank Europe SE",
+      "quotation": "UNIT"
+    },
+    "authorized": false,
+    "authorizedReasons": [],
+    "exchanges": [
+      {
+        "currencyShortCode": "EUR",
+        "displayName": "Gettex",
+        "models": [
+          "MARKET",
+          "STOP_MARKET",
+          "ONE_CANCELS_THE_OTHER",
+          "QUOTE",
+          "TRAILING_STOP_LOSS",
+          "LIMIT",
+          "STOP_LIMIT"
+        ],
+        "shortCode": "GETTEX",
+        "validityTypes": [
+          "GOOD_FOR_THE_DAY",
+          "GOOD_TILL_CANCELLED",
+          "GOOD_FOR_DATE"
+        ]
+      },
+      {
+        "currencyShortCode": "EUR",
+        "displayName": "Stuttgart",
+        "models": [
+          "MARKET",
+          "ONE_CANCELS_THE_OTHER",
+          "STOP_LIMIT",
+          "TRAILING_STOP_LOSS",
+          "LIMIT",
+          "STOP_MARKET"
+        ],
+        "shortCode": "EDS",
+        "validityTypes": [
+          "GOOD_FOR_THE_DAY",
+          "GOOD_TILL_CANCELLED",
+          "GOOD_FOR_DATE"
+        ]
+      }
+    ],
+    "riskHints": [
+      "NO_EXPERIENCE",
+      "NEGATIVE_TARGET_MARKET"
+    ],
+    "tradeable": true,
+    "tradeableReasons": []
+  },
+  "tradeable": true
+}

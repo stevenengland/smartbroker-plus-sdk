@@ -267,6 +267,24 @@ _ORDERS_V2_FAMILY = "orders_v2"
 # ``b2b_api_v2_portfolios`` and ends in ``_orders_{scope}.json``.
 _V2_LIST_PATH_MARKER = "b2b_api_v2_portfolios"
 
+# Surface-family top-level corpus directory for the turbo-certificate
+# tradeability capture (PRD #480 — non-order-model surfaces laid out as
+# their own family directory). The turbo sub-segment plays the
+# ``<direction>`` role by analogy with the order-flow rule.
+_TRADEABILITY_FAMILY = "tradeability"
+_TRADEABILITY_TURBO_SEGMENT = "turbo"
+
+# Recorder-filename marker for the V2 portfolio-scoped tradeability GET. The
+# path is ``/b2b/api/v2/portfolios/{id}/tradeability/{isin}`` so its raw
+# filename contains both ``b2b_api_v2_portfolios`` and ``tradeability``.
+_TRADEABILITY_PATH_MARKER = "tradeability"
+
+# Vendor turbo-certificate example ISIN (b2b_api_doc Change Notes). It is the
+# only turbo-cert that resolves on the sandbox; the unqualified test account
+# is FTG-blocked, so ``isTurboCertificate`` is observable but
+# ``TURBOCERTIFICATE_NOT_ALLOWED`` is a documented Known Absence.
+_TURBO_CERT_ISIN = "DE000GQ749P5"
+
 
 def _is_v2_list_file(raw_filename: str, scope: str) -> bool:
     """Return True when ``raw_filename`` is the V2 list GET for ``scope``.
@@ -320,6 +338,61 @@ def write_readonly_v2_list_corpus(
         redacted = redact_urls(redact(payload, config), url_templates)
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / f"GET_orders_{scope}.json"
+        rendered = json.dumps(redacted, indent=2, sort_keys=True)
+        dest.write_text(f"{rendered}\n")
+        return dest
+    return None
+
+
+def _is_tradeability_file(raw_filename: str) -> bool:
+    """Return True when ``raw_filename`` is the V2 tradeability-check GET.
+
+    Args:
+        raw_filename: Recorder-produced filename.
+
+    Returns:
+        True when the file is a V2 portfolio-scoped tradeability response,
+        else False (token/auth calls and other surfaces are skipped).
+    """
+    return (
+        raw_filename.startswith("GET_")
+        and _V2_LIST_PATH_MARKER in raw_filename
+        and _TRADEABILITY_PATH_MARKER in raw_filename
+    )
+
+
+def write_readonly_tradeability_turbo_corpus(
+    raw_dir: Path,
+    corpus_root: Path,
+    config: Mapping[str, str],
+    url_templates: Sequence[CompiledTemplate],
+) -> Optional[Path]:
+    """Redact the captured turbo tradeability response and write it to the corpus.
+
+    The single tradeability-check GET response in ``raw_dir`` is parsed, run
+    through field redaction then URL redaction, and written to
+    ``corpus_root / tradeability / turbo / GET_tradeability_check.json``.
+    Non-matching files (auth/token calls) are skipped.
+
+    Args:
+        raw_dir: Directory of recorder-produced raw response files.
+        corpus_root: Root of the captured-responses corpus tree.
+        config: Field-to-placeholder redaction mapping.
+        url_templates: Compiled URL templates; pass an empty sequence to
+            skip URL redaction.
+
+    Returns:
+        The corpus file path written, or ``None`` when ``raw_dir`` held no
+        tradeability response.
+    """
+    dest_dir = corpus_root / _TRADEABILITY_FAMILY / _TRADEABILITY_TURBO_SEGMENT
+    for raw_file in sorted(raw_dir.glob("*.json")):
+        if not _is_tradeability_file(raw_file.name):
+            continue
+        payload = json.loads(raw_file.read_text())
+        redacted = redact_urls(redact(payload, config), url_templates)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / "GET_tradeability_check.json"
         rendered = json.dumps(redacted, indent=2, sort_keys=True)
         dest.write_text(f"{rendered}\n")
         return dest
@@ -413,6 +486,58 @@ def capture_readonly_v2_list(
     )
 
 
+def capture_readonly_tradeability_turbo(
+    env: Mapping[str, str],
+    *,
+    isin: str = _TURBO_CERT_ISIN,
+) -> Optional[Path]:
+    """Drive the readonly turbo-certificate tradeability check and write its fixture.
+
+    Builds an authenticated client with the response recorder attached,
+    issues a single ``GET /b2b/api/v2/portfolios/{id}/tradeability/{isin}``
+    for a turbo-certificate ISIN, then redacts and writes the response under
+    the ``tradeability/turbo/`` corpus family.
+
+    The readonly portfolio is taken from ``SB_SANDBOX_PORTFOLIO_ID`` when
+    set, else ``SB_SANDBOX_MUTATING_PORTFOLIO_ID`` (sharing the value is a
+    valid configuration). No 2FA is installed — the surface is a GET.
+
+    Args:
+        env: Resolved environment mapping.
+        isin: Turbo-certificate ISIN to check; defaults to the vendor
+            example that resolves on the sandbox.
+
+    Returns:
+        The corpus file path written, or ``None`` when the GET produced no
+        recordable response.
+    """
+    portfolio_id = env.get("SB_SANDBOX_PORTFOLIO_ID") or env.get(
+        "SB_SANDBOX_MUTATING_PORTFOLIO_ID", ""
+    )
+    config_path = Path(__file__).parent / "_redaction.toml"
+    repo_root = Path(__file__).parent.parent.parent
+    corpus_root, config, url_templates = _corpus_writing_context(config_path, repo_root)
+
+    client, httpx_client = build_mutating_client(
+        env=dict(env),
+        event_hooks={"response": [record_response]},
+    )
+    raw_dir = Path(tempfile.mkdtemp())
+    os.environ[_ENV_CAPTURE_DIR] = raw_dir.as_posix()
+    try:
+        client.tradeability.check_tradeability(portfolio_id, isin)
+    finally:
+        os.environ.pop(_ENV_CAPTURE_DIR, None)
+        _close_httpx_client(httpx_client)
+
+    return write_readonly_tradeability_turbo_corpus(
+        raw_dir,
+        corpus_root,
+        config,
+        url_templates,
+    )
+
+
 def _capture_readonly_surfaces(env: dict[str, str]) -> list[Path]:
     """Drive every readonly capture surface; collect the corpus paths written.
 
@@ -431,6 +556,9 @@ def _capture_readonly_surfaces(env: dict[str, str]) -> list[Path]:
     v2_list = capture_readonly_v2_list(env, scope=OrderStateScope.OPEN)
     if v2_list is not None:
         written.append(v2_list)
+    tradeability_turbo = capture_readonly_tradeability_turbo(env)
+    if tradeability_turbo is not None:
+        written.append(tradeability_turbo)
     return written
 
 
