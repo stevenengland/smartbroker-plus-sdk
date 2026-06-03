@@ -399,6 +399,74 @@ def test_write_readonly_tradeability_turbo_corpus_returns_none_without_a_match(
     assert written is None
 
 
+def test_write_error_corpus_routes_by_message_key_and_redacts(
+    tmp_path: Path,
+) -> None:
+    # given — a raw calculate response holding an RFC 9457 error body whose
+    # properties.messageKey is the target key, alongside an auth call
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    (
+        raw_dir / "POST_b2b_api_v1_portfolios_8904485001_orders_calculate_basic.json"
+    ).write_text(
+        json.dumps(
+            {
+                "type": "about:blank",
+                "title": "Mindest-Anlagebetrag größer als Buyingpower",
+                "status": 400,
+                "detail": "Der Mindest-Anlagebetrag übersteigt die derzeitige Buyingpower.",
+                "instance": "/v1/portfolios/8904485001/orders/calculate/basic",
+                "properties": {"messageKey": "MININVAMOUNT_EXCEEDS_BP"},
+            }
+        )
+    )
+    (raw_dir / "POST_realms_smartbroker_token.json").write_text(
+        json.dumps({"access_token": "skip-me"})
+    )
+    corpus_root = tmp_path / "corpus"
+    spec_file = tmp_path / "spec.yaml"
+    spec_file.write_text(
+        "paths:\n"
+        "  /v1/portfolios/{portfolioId}/orders/calculate/basic:\n"
+        "    post: {}\n"
+    )
+    url_templates = list(load_url_templates([spec_file]))
+
+    # when
+    written = capture_responses.write_error_corpus(
+        raw_dir, "MININVAMOUNT_EXCEEDS_BP", corpus_root, {}, url_templates
+    )
+
+    # then — laid out under errors/<messageKey>.json, instance URL redacted
+    target = corpus_root / "errors" / "MININVAMOUNT_EXCEEDS_BP.json"
+    assert written == target
+    payload = json.loads(target.read_text())
+    assert payload["properties"]["messageKey"] == "MININVAMOUNT_EXCEEDS_BP"
+    assert "8904485001" not in payload["instance"]
+    # the token call is never written into the corpus
+    assert not (corpus_root / "errors" / "POST_realms_smartbroker_token.json").exists()
+
+
+def test_write_error_corpus_returns_none_without_a_matching_error_body(
+    tmp_path: Path,
+) -> None:
+    # given — only a successful calculate (orderData) and an auth call; no
+    # body carries the target messageKey
+    raw_dir = tmp_path / "raw"
+    raw_dir.mkdir()
+    (
+        raw_dir / "POST_b2b_api_v1_portfolios_8904485001_orders_calculate_basic.json"
+    ).write_text(json.dumps({"orderData": {"isin": "US67066G1040"}}))
+    (raw_dir / "POST_realms_smartbroker_token.json").write_text(
+        json.dumps({"access_token": "skip-me"})
+    )
+
+    written = capture_responses.write_error_corpus(
+        raw_dir, "MININVAMOUNT_EXCEEDS_BP", tmp_path / "corpus", {}, []
+    )
+    assert written is None
+
+
 class TestLoadUrlSpecFiles:
     def _write_config(self, tmp_path: Path, body: str) -> Path:
         config_path = tmp_path / "_redaction.toml"

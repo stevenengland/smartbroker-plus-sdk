@@ -75,6 +75,22 @@ captured_responses/tradeability/turbo/GET_tradeability_check.json
   asset-centric and carries no account or portfolio identifier, so field
   redaction finds nothing to scrub here.
 
+```
+captured_responses/errors/<messageKey>.json
+```
+
+- `errors/` — captured RFC 9457 problem-detail bodies, one file per
+  vendor `messageKey`. Error bodies get their own family so they never
+  collide with a model's success `POST_calculate.json`. The operator
+  records error bodies as observed reality (it already writes every
+  response body verbatim); the `errors/` writer routes a captured body to
+  `errors/<messageKey>.json` by matching on `properties.messageKey`, not
+  the request path, so any endpoint that surfaced the error qualifies.
+  The `instance` URL is scrubbed by the URL-redaction pass like every
+  other body. Driven by the per-error capture seams in
+  `tests/sandbox/capture_responses.py` (e.g.
+  `capture_error_mininvamount`).
+
 #### Finding — V2 account-scoped list is reachable; the SDK guard is a gap
 
 `list_orders_path` refuses to build
@@ -139,6 +155,27 @@ tests in `tests/models/test_tradeability.py`
 (`is_turbo_certificate_blocked`). Provoking the real reason needs an
 FTG-accepted, turbo-quiz-incomplete sandbox account and is parked on
 vendor support, tracked under the parent PRD #480 / #483.
+
+The `errors/MININVAMOUNT_EXCEEDS_BP.json` body is intentionally absent.
+The error fires only when an asset's **minimum investment amount exceeds
+the account's buying power**. On the sandbox the test account's buying
+power is large — **~149,718 EUR** (observed live, 2026-06, on a
+`MARKET`/`BUY` calculate) — and no resolvable sandbox asset carries a
+six-figure minimum: the documented and Bruno-referenced ISINs
+(`DE0007100000`, `US0378331005`, `XC000A2YY6Q6`) all have trivial
+minimums, and off-list ISINs return HTTP 404 `ASSET_NOT_FOUND` (the same
+narrow resolvable-asset wall the turbo-cert note hit above). There is no
+lever to lower buying power, so the no-2FA `calculate` path returns a
+successful `orderData` instead of the error and the provocation seam
+(`capture_error_mininvamount`) writes nothing. The committed-fixture and
+typed-exception mapping for this key are therefore guarded by the
+network-free unit tests in `tests/exceptions/` (the message-key map in
+`_exceptions.py` already routes `MININVAMOUNT_EXCEEDS_BP` to
+`MinimumInvestmentExceedsBuyingPowerError`). Capturing the real body
+needs a low-buying-power sandbox account or a high-minimum asset; it is
+parked on vendor support and tracked under #484 (parent PRD #480). When
+such a run lands the body, the `errors/` writer captures it through the
+existing seam with no further code change.
 
 ### CLI parity
 

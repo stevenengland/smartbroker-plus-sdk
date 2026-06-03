@@ -43,12 +43,12 @@ from smartbroker_plus_sdk import (
     OrderListFilters,
     OrderStateScope,
 )
+from smartbroker_plus_sdk import trading
 from smartbroker_plus_sdk.exceptions import (
     InvalidLimitStepError,
     SmartbrokerApiError,
     StopLimitTooLowError,
 )
-from smartbroker_plus_sdk.trading import RealtimeOrderRequest
 from ._capture_manifest import CAPTURE_DESCRIPTORS, CaptureEntry
 from ._guards import SpotResolutionError, resolve_spot
 from ._response_recorder import record_response
@@ -284,6 +284,79 @@ _TRADEABILITY_PATH_MARKER = "tradeability"
 # is FTG-blocked, so ``isTurboCertificate`` is observable but
 # ``TURBOCERTIFICATE_NOT_ALLOWED`` is a documented Known Absence.
 _TURBO_CERT_ISIN = "DE000GQ749P5"
+
+# Surface-family top-level corpus directory for captured RFC 9457 error
+# bodies (PRD #480 — error bodies get their own ``errors/`` family so they
+# never collide with a model's success ``POST_calculate.json``). The
+# ``<messageKey>`` plays the per-surface filename role.
+_ERRORS_FAMILY = "errors"
+
+
+def _error_message_key(payload: object) -> Optional[str]:
+    """Return the vendor ``messageKey`` from an RFC 9457 body, else ``None``.
+
+    The recorder writes every response body verbatim, including error
+    bodies (observed reality). An RFC 9457 problem detail carries the
+    vendor-specific key at ``properties.messageKey``.
+
+    Args:
+        payload: A parsed recorder response body.
+
+    Returns:
+        The ``messageKey`` string when the body is a problem detail that
+        carries one, else ``None`` (success bodies, auth calls).
+    """
+    if not isinstance(payload, dict):
+        return None
+    properties = payload.get("properties")
+    if not isinstance(properties, dict):
+        return None
+    message_key = properties.get("messageKey")
+    return message_key if isinstance(message_key, str) else None
+
+
+def write_error_corpus(
+    raw_dir: Path,
+    message_key: str,
+    corpus_root: Path,
+    config: Mapping[str, str],
+    url_templates: Sequence[CompiledTemplate],
+) -> Optional[Path]:
+    """Redact the captured error body for ``message_key`` and write it.
+
+    Scans ``raw_dir`` for a recorder response whose RFC 9457
+    ``properties.messageKey`` equals ``message_key`` — matching on the
+    body, not the filename, so any endpoint that surfaced the error
+    qualifies. The first match is run through field redaction then URL
+    redaction (notably scrubbing the ``instance`` URL) and written to
+    ``corpus_root / errors / <message_key>.json``. Non-matching files
+    (success bodies, auth/token calls) are skipped.
+
+    Args:
+        raw_dir: Directory of recorder-produced raw response files.
+        message_key: Vendor ``messageKey`` to capture (e.g.
+            ``"MININVAMOUNT_EXCEEDS_BP"``).
+        corpus_root: Root of the captured-responses corpus tree.
+        config: Field-to-placeholder redaction mapping.
+        url_templates: Compiled URL templates; pass an empty sequence to
+            skip URL redaction.
+
+    Returns:
+        The corpus file path written, or ``None`` when ``raw_dir`` held no
+        error body carrying ``message_key``.
+    """
+    dest_dir = corpus_root / _ERRORS_FAMILY
+    for raw_file in sorted(raw_dir.glob("*.json")):
+        payload = json.loads(raw_file.read_text())
+        if _error_message_key(payload) != message_key:
+            continue
+        redacted = redact_urls(redact(payload, config), url_templates)
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        dest = dest_dir / f"{message_key}.json"
+        rendered = json.dumps(redacted, indent=2, sort_keys=True)
+        dest.write_text(f"{rendered}\n")
+        return dest
+    return None
 
 
 def _is_v2_list_file(raw_filename: str, scope: str) -> bool:
@@ -538,6 +611,93 @@ def capture_readonly_tradeability_turbo(
     )
 
 
+# Default asset for the MININVAMOUNT_EXCEEDS_BP provocation. The error needs
+# an asset whose minimum investment amount exceeds the test account's buying
+# power; the vendor example equity is a placeholder — on the current sandbox
+# account (buying power far above any resolvable asset minimum) it does not
+# provoke the error, which is why the surface is a documented Known Absence
+# (see the corpus README). A credentialed run against a low-buying-power
+# account, or a high-minimum asset, captures the real body through this seam.
+_MININVAMOUNT_ISIN = "DE0007100000"
+_MININVAMOUNT_EXCHANGE = "GETTEX"
+_MININVAMOUNT_MESSAGE_KEY = "MININVAMOUNT_EXCEEDS_BP"
+
+
+def capture_error_mininvamount(
+    env: Mapping[str, str],
+    *,
+    isin: str = _MININVAMOUNT_ISIN,
+    exchange: str = _MININVAMOUNT_EXCHANGE,
+) -> Optional[Path]:
+    """Provoke and capture the ``MININVAMOUNT_EXCEEDS_BP`` error body.
+
+    Issues a single ``calculate`` on the no-2FA, no-placement path for an
+    asset whose minimum investment amount is expected to exceed the test
+    account's buying power. When the vendor rejects the request, the
+    recorder has already written the RFC 9457 error body verbatim
+    (observed reality); the typed exception raised by the SDK is swallowed
+    so the run continues, and the body is redacted and written under the
+    ``errors/`` corpus family. When ``calculate`` succeeds (the asset
+    minimum does not exceed buying power), nothing is captured and the
+    surface stays a documented Known Absence.
+
+    The portfolio is taken from ``SB_SANDBOX_PORTFOLIO_ID`` when set, else
+    ``SB_SANDBOX_MUTATING_PORTFOLIO_ID`` (sharing the value is a valid
+    configuration). No 2FA is installed — the calculate path needs none.
+
+    Args:
+        env: Resolved environment mapping.
+        isin: Instrument ISIN to calculate; defaults to the placeholder
+            equity that does not provoke on the current account.
+        exchange: Exchange short code for the calculate request.
+
+    Returns:
+        The corpus file path written, or ``None`` when no error body
+        carrying ``MININVAMOUNT_EXCEEDS_BP`` was produced.
+    """
+    portfolio_id = env.get("SB_SANDBOX_PORTFOLIO_ID") or env.get(
+        "SB_SANDBOX_MUTATING_PORTFOLIO_ID", ""
+    )
+    config_path = Path(__file__).parent / "_redaction.toml"
+    repo_root = Path(__file__).parent.parent.parent
+    corpus_root, config, url_templates = _corpus_writing_context(config_path, repo_root)
+
+    client, httpx_client = build_mutating_client(
+        env=dict(env),
+        event_hooks={"response": [record_response]},
+    )
+    raw_dir = Path(tempfile.mkdtemp())
+    os.environ[_ENV_CAPTURE_DIR] = raw_dir.as_posix()
+    try:
+        client.orders.calculate(
+            portfolio_id,
+            trading.OrderRequest(
+                direction=trading.OrderDirection.BUY,
+                isin=isin,
+                exchange=exchange,
+                model=trading.OrderModel.MARKET,
+                units=1.0,
+                validity_type=trading.ValidityType.GOOD_FOR_THE_DAY,
+            ),
+        )
+    except SmartbrokerApiError as exc:
+        # Expected when provocation succeeds: the recorder already wrote the
+        # error body. The typed exception is the SDK surfacing it; log and
+        # continue so the capture run is not aborted.
+        _logger.debug("mininvamount calculate rejected: %s", exc)
+    finally:
+        os.environ.pop(_ENV_CAPTURE_DIR, None)
+        _close_httpx_client(httpx_client)
+
+    return write_error_corpus(
+        raw_dir,
+        _MININVAMOUNT_MESSAGE_KEY,
+        corpus_root,
+        config,
+        url_templates,
+    )
+
+
 def _capture_readonly_surfaces(env: dict[str, str]) -> list[Path]:
     """Drive every readonly capture surface; collect the corpus paths written.
 
@@ -559,6 +719,9 @@ def _capture_readonly_surfaces(env: dict[str, str]) -> list[Path]:
     tradeability_turbo = capture_readonly_tradeability_turbo(env)
     if tradeability_turbo is not None:
         written.append(tradeability_turbo)
+    mininvamount = capture_error_mininvamount(env)
+    if mininvamount is not None:
+        written.append(mininvamount)
     return written
 
 
@@ -1090,7 +1253,7 @@ def _try_descriptor(
         )
     resolved_spot = spot_box[-1] if spot_box else None
     submitted_price = _extract_submitted_price(payload)
-    if isinstance(payload, RealtimeOrderRequest):
+    if isinstance(payload, trading.RealtimeOrderRequest):
         order, raw_err = _calc_place_realtime(client, portfolio_id, payload)
     else:
         order, raw_err = _calc_place_basic(client, portfolio_id, payload)
@@ -1128,7 +1291,7 @@ def _calc_place_basic(
 def _calc_place_realtime(
     client: SmartbrokerClient,
     portfolio_id: str,
-    payload: RealtimeOrderRequest,
+    payload: trading.RealtimeOrderRequest,
 ) -> _RawAttemptResult:
     """Drive the realtime ``calculate_realtime`` → ``place_realtime`` chain."""
     try:
