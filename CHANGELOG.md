@@ -1,5 +1,135 @@
 # Changelog
 
+## 0.5.0 - 2026-06-03
+
+### 0.5.0
+
+#### Features
+
+- feat(orders): account-scoped V2 order listing + CLI flag (#<!---->461) @stevenengland (old#490)
+- test(tooling): enforce no private-module imports in tests @stevenengland (old#479)
+- feat(client): soft-deprecate api_key, stop sending X-API-KEY @stevenengland (old#477)
+- feat(exceptions): typed errors for two order-refusal message keys (#<!---->475) @stevenengland (old#476)
+- fix(sandbox): OCO oco_sell_basic build_modification + tracer (#<!---->425) @stevenengland (old#431)
+- feat(sandbox): wire bracket modify stage between place and cancel (#<!---->424) @stevenengland (old#430)
+- feat(sandbox): bracket resting-SELL capture and complete <model>/<direction>/ rebaseline (#<!---->418) @stevenengland (old#420)
+- feat(auth): 'auth use' takes credential alias via resolver (#<!---->401) @stevenengland (old#409)
+- feat(auth): always-prompt alias with uniqueness gate and lazy legacy migration (#<!---->400) @stevenengland (old#408)
+- feat(sandbox): spec-driven URL redaction for captured responses (#<!---->391) @stevenengland (old#398)
+- feat(cli): echo env-sourced portfolio/account in order confirm prompt (#<!---->385) @stevenengland (old#394)
+- feat(cli)!: unify the 7 deviant portfolio commands on --portfolio @stevenengland (old#393)
+- feat(cli): SMARTBROKER_PORTFOLIO env support on --portfolio commands @stevenengland (old#392)
+- feat(cli): shared options module + env support for --page-size, --account, --exchange @stevenengland (old#387)
+- feat(cli): expose every server-side filter on orders list @stevenengland (old#375)
+- feat(cli): add Number column to orders list table @stevenengland (old#367)
+- feat(logging): -vvv enables httpx/httpcore DEBUG loggers @stevenengland (old#360)
+- feat(auth): promote OAuth lifecycle events to INFO with redaction tests @stevenengland (old#359)
+- feat(transport): retry attempts at WARNING (#<!---->302) @stevenengland (old#358)
+- feat(logging): add per-call latency to HTTP heartbeat line @stevenengland (old#357)
+- feat(logging): SBP_LOG env-var knob, CLI clamp, library-mode configure @stevenengland (old#356)
+- feat(cli): exchange-mapping list command @stevenengland (old#354)
+- feat(trading): exchange mapping SDK resource @stevenengland (old#353)
+- feat(cli): add auth refresh command (#<!---->339) @stevenengland (old#348)
+- feat(cli): auto-refresh expired bearer in 2FA resolver (#<!---->338) @stevenengland (old#347)
+- feat(cli): autodetect JSON output when stdout is not a terminal @stevenengland (old#315)
+- feat(cli): wire orders modification calculate+modify through render dispatch (#<!---->310) @stevenengland (old#314)
+- feat(cli): wire orders realtime calculate+place through render dispatch (#<!---->309) @stevenengland (old#313)
+- feat(cli): wire basic orders calculate + place through dispatch (#<!---->308) @stevenengland (old#312)
+- feat(auth): log on 2FA mint entry; lift CLI -v to surface SDK INFO @stevenengland (old#295)
+- feat(auth): add pre_approved_token_id and interactive knobs to 2FA cascade @stevenengland (old#292)
+- test(sandbox): sandbox response-capture driver + shared mutating-client assembly @stevenengland (old#286)
+- feat(sandbox): OCO + QUOTE mutating-tier verticals (#<!---->271) @stevenengland (old#276)
+- feat(sandbox): STOP_LIMIT + TRAILING_STOP_LOSS order verticals (#<!---->270) @stevenengland (old#275)
+- feat(sandbox): LIMIT + STOP_LOSS mutating verticals (#<!---->269) @stevenengland (old#274)
+- feat(sandbox): mutating tier infra + MARKET tracer (#<!---->267) @stevenengland (old#272)
+- feat(cli): migrate modifications to orders modification (#<!---->258) @stevenengland (old#259)
+- feat(cli): S2 — orders realtime place command @stevenengland (old#256)
+- feat(cli): S1 — orders place command with 2FA resolver and confirm helper @stevenengland (old#255)
+- feat(cli): orders realtime calculate command @stevenengland (old#251)
+- feat(trading): S4 — add OrderModel.QUOTE and RealtimeOrderRequest.model @stevenengland (old#250)
+- feat(cli): add --trailing-stop, --trailing-stop-type, --validity-date-time to orders calculate @stevenengland (old#249)
+- feat(cli): add --custody-country and --account-number to orders calculate @stevenengland (old#248)
+- feat(trading): add OrderDirectionInput enum + migrate CLI --direction @stevenengland (old#247)
+- feat(cli): gate 'auth use' behind require_any_account() @stevenengland (old#237)
+- feat(cli): gate non-auth commands behind require_active_account() @stevenengland (old#236)
+- feat(cli): self-healing 2FA status — refresh PENDING from token-service @stevenengland (old#230)
+- feat(cli): interactive 2FA recovery in _run_with_retry @stevenengland (old#225)
+- feat(sdk): cache-first TwoFactorTokenSource with guard callback (#<!---->211) @stevenengland (old#224)
+- feat(auth): sbplus auth 2fa status and refresh CLI commands @stevenengland (old#223)
+- feat(auth): 2FA 401 cascade with TwoFactorAuthFailedError @stevenengland (old#222)
+
+#### Bug Fixes
+
+- fix(orders): require stop_limit for STOP_MARKET orders @stevenengland (old#491)
+- fix(PRD): #<!---->480 cleanup — capstone findings @stevenengland (old#489)
+- fix(sandbox): STOP_LOSS stop_loss_sell_basic build_modification + tracer (#<!---->428) @stevenengland (old#433)
+- fix(cli): pass credential through _reauth_oauth, harden resolver signature @stevenengland (old#438)
+- fix(sandbox): OCO oco_sell_basic build_modification + tracer (#<!---->425) @stevenengland (old#431)
+- fix(PRD): #<!---->416 cleanup — capstone findings @stevenengland (old#422)
+- fix(sandbox): finish the MBG@<!---->GETTEX corpus rebaseline — clean LIMIT regeneration @stevenengland (old#415)
+- fix(PRD): #<!---->397 cleanup — capstone findings @stevenengland (old#414)
+- fix(sandbox): #<!---->390 capstone @stevenengland (old#406)
+- fix(PRD): #<!---->380 cleanup — capstone findings @stevenengland (old#396)
+- fix(orders): accept the total-less single-order response (#<!---->379) @stevenengland (old#381)
+- fix(PRD): #<!---->368 cleanup — capstone findings @stevenengland (old#377)
+- fix(orders): cancel by order number, modify by order id @stevenengland (old#364)
+- fix(logging): post-merge cleanup for #<!---->299 @stevenengland (old#361)
+- fix(PRD): #<!---->350 cleanup — capstone findings @stevenengland (old#355)
+- fix(PRD): #<!---->337 cleanup — capstone findings @stevenengland (old#349)
+- fix(PRD): #<!---->330 cleanup — capstone findings @stevenengland (old#346)
+- fix(tools): tighten pytest-line filter and add basicConfig guard (#<!---->331) @stevenengland (old#340)
+- fix(PRD): #<!---->320 cleanup — capstone findings @stevenengland (old#336)
+- fix(PRD): #<!---->307 cleanup — capstone findings @stevenengland (old#316)
+- fix(test/sandbox): cleanup_registry surface + MARKET-crypto skip (#<!---->284) @stevenengland (old#305)
+- fix(sandbox): flip STOP_LOSS and TRAILING_STOP_LOSS descriptors to SELL @stevenengland (old#298)
+- fix(sandbox): unblock OCO and route QUOTE through realtime @stevenengland (old#297)
+- fix(PRD): #<!---->289 cleanup — capstone findings @stevenengland (old#294)
+- fix(models): coerce CalculatedOrder.trailingStopType UNDEFINED sentinel to None @stevenengland (old#288)
+- fix(sandbox): preserve nested two_factor when rewriting bearer entry @stevenengland (old#287)
+- fix(PRD): #<!---->266 cleanup — capstone findings @stevenengland (old#277)
+- fix(PRD): #<!---->215 cleanup — capstone findings @stevenengland (old#265)
+- fix(PRD): #<!---->246 cleanup — capstone findings @stevenengland (old#262)
+- fix(PRD): #<!---->245 cleanup — capstone findings @stevenengland (old#257)
+- fix(PRD): #<!---->239 cleanup — capstone findings @stevenengland (old#254)
+- fix(cli): PRD #<!---->232 cleanup — gate, stderr, two_factor property @stevenengland (old#238)
+- fix(auth): guard eviction message and refreshed flag behind account check @stevenengland (old#231)
+- fix(2fa): wire cache-first source and dedupe related scaffolding @stevenengland (old#227)
+
+#### Documentation
+
+- docs(README): document changes for portfolio identifier in CLI commands @stevenengland (old#395)
+- docs(sandbox): retroactive READMEs for reachability + readonly tiers (#<!---->268) @stevenengland (old#273)
+- docs: 2FA ADR, module map, glossary, and dev guide (#<!---->213) @stevenengland (old#226)
+
+#### Maintenance
+
+<details>
+<summary>21 changes</summary>
+- test(sandbox): tracer for MININVAMOUNT_EXCEEDS_BP error surface @stevenengland (old#488)
+- test(sandbox): tracer for turbo-certificate tradeability (#<!---->483) @stevenengland (old#487)
+- test(sandbox): settle V2 account-scoped order-list existence (#<!---->482) @stevenengland (old#486)
+- test(sandbox): V2 portfolio-scoped order-list capture, probe & corpus guard (#<!---->481) @stevenengland (old#485)
+- test(tooling): enforce no private-module imports in tests @stevenengland (old#479)
+- test(sandbox): per-model bracketed-SELL tracer coverage on MBG@<!---->GETTEX (#<!---->419) @stevenengland (old#421)
+- refactor(auth): rename account vocabulary to credential foundation (#<!---->399) @stevenengland (old#407)
+- refactor(cli): rewire orders get to the dedicated endpoint (#<!---->369) @stevenengland (old#373)
+- test(sandbox): cull low-value scaffolding tests (#<!---->334) @stevenengland (old#345)
+- build(pre-commit): migrate mocking guards to sten-precommit-hooks v0.1.1 @stevenengland (old#344)
+- test(conftest): add strict-log session guard (#<!---->332) @stevenengland (old#341)
+- style: mockito-only guard + convert offenders (PRD #<!---->235) @stevenengland (old#329)
+- test(sandbox): S3 — drive-model rewrite + exit codes + bounded retry @stevenengland (old#327)
+- test(sandbox): S2 — convert stop-loss/stop-limit/oco/trailing descriptors to PriceIntent (#<!---->322) @stevenengland (old#326)
+- test(sandbox): S1 — price-guard framework infra + LIMIT tracer (#<!---->321) @stevenengland (old#325)
+- test(sandbox): #<!---->296 QUOTE realtime corpus capture (calc real, place GET-substituted) @stevenengland (old#319)
+- refactor(setup.cfg): shrink per-file-ignores (#<!---->61) @stevenengland (old#306)
+- refactor(sandbox): cut 2FA path over to TwoFactorTokenSource @stevenengland (old#293)
+- test(sandbox): sandbox response-capture driver + shared mutating-client assembly @stevenengland (old#286)
+- test(sandbox): readonly tests for orders calculate endpoints @stevenengland (old#264)
+- test(orders): SDK unit coverage for Orders.calculate facade (#<!---->260) @stevenengland (old#263)
+
+</details>
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.4.0...0.5.0
+
 ## 0.4.0 - 2026-05-06
 
 ### 0.4.0
@@ -38,10 +168,8 @@
 - refactor(cli): address PRD #<!---->177 capstone findings @stevenengland (old#182)
 - refactor(sandbox-tests): unify token cache and document tiers @stevenengland (old#175)
 - refactor(cli/auth): address PRD #<!---->165 capstone findings @stevenengland (old#171)
-
 </details>
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.3.0...0.4.0
-
 ## 0.3.0 - 2026-05-04
 
 ### 0.3.0
