@@ -322,14 +322,23 @@ class Order(BaseModel):
     model_config = _POPULATE_BY_NAME
 
 
-class Orders(BaseModel):
-    """Paginated list of orders (V1/V2 response)."""
+class _OrderListBase(BaseModel):
+    """Common shape for paginated order-list responses."""
 
     items: list[Order]  # noqa: WPS110
-    partial_execution_summaries: Optional[dict[str, Order]] = Field(
-        None, alias="partialExecutionSummaries"
-    )
     size: int
     total: Optional[int] = None
 
     model_config = _POPULATE_BY_NAME
+
+
+class Orders(_OrderListBase):
+    """Paginated list of orders (V1 response, no partial-execution summaries)."""
+
+
+class OrdersV2(_OrderListBase):
+    """Paginated list of orders (V2 response, with partial-execution summaries)."""
+
+    partial_execution_summaries: Optional[dict[str, Order]] = Field(
+        None, alias="partialExecutionSummaries"
+    )

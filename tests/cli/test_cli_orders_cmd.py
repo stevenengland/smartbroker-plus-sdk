@@ -78,6 +78,8 @@ class _FakeOrdersList:
         self._pages = iter(pages)
         self.last_scope: Optional[OrderStateScope] = None
         self.last_filters: Optional[OrderListFilters] = None
+        self.last_account_number: Optional[str] = None
+        self.last_include_partial_executions: bool = False
 
     def list(
         self,
@@ -90,6 +92,8 @@ class _FakeOrdersList:
     ) -> Orders:
         self.last_scope = scope
         self.last_filters = filters
+        self.last_account_number = account_number
+        self.last_include_partial_executions = include_partial_executions
         return next(self._pages)
 
 
@@ -348,6 +352,28 @@ class TestListOrdersServerFilters:
         assert result.exit_code == 0, result.output + result.stderr
         assert fake_list.last_filters is not None
         return fake_list
+
+    def test_account_and_partial_executions_reach_v2(self, runner: Any) -> None:
+        fake_list = _FakeOrdersList([_make_page([_make_order(1)], total=1)])
+        fake_client = _FakeClient(fake_list)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "list",
+                "--portfolio",
+                "P1",
+                "--account",
+                "ACC-9",
+                "--with-partial-executions",
+            ],
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert fake_list.last_account_number == "ACC-9"
+        assert fake_list.last_include_partial_executions is True
 
     def test_direction_flag_maps_to_filters(self, runner: Any) -> None:
         from smartbroker_plus_sdk import OrderDirectionFilter

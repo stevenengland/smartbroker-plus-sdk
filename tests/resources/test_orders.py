@@ -27,6 +27,7 @@ from smartbroker_plus_sdk import (
     OrderRequest,
     OrderStateScope,
     Orders,
+    OrdersV2,
     RealtimeOrderRequest,
 )
 from smartbroker_plus_sdk.exceptions import TwoFactorError
@@ -231,6 +232,15 @@ def _orders_response_json() -> dict[str, object]:
     }
 
 
+def _orders_v2_response_json() -> dict[str, object]:
+    return {
+        "items": [_order_response_json()],
+        "size": 1,
+        "total": 1,
+        "partialExecutionSummaries": {"7654321": _order_response_json()},
+    }
+
+
 def _single_order_response_json() -> dict[str, object]:
     return {
         "items": [_order_response_json()],
@@ -368,16 +378,55 @@ class TestOrdersListFacade:
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         )
 
-    def test_list_rejects_partial_executions_with_account(self) -> None:
+    def test_list_v2_account_scope_returns_ordersv2(self) -> None:
         raw = mock(httpx.Client)
-        with pytest.raises(ValueError, match="not supported with account_number"):
-            _sync_resource(raw).list(
-                "P-1",
-                scope=OrderStateScope.OPEN,
-                filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
-                account_number="ACC-9",
-                include_partial_executions=True,
-            )
+        when(raw).request(
+            "GET",
+            "/b2b/api/v2/portfolios/P-1/account/ACC-9/orders/all",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
+        ).thenReturn(_make_response(_orders_v2_response_json()))
+
+        result = _sync_resource(raw).list(
+            "P-1",
+            scope=OrderStateScope.ALL,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+            account_number="ACC-9",
+            include_partial_executions=True,
+        )
+
+        assert isinstance(result, OrdersV2)
+        assert result.partial_execution_summaries is not None
+        verify(raw).request(
+            "GET",
+            "/b2b/api/v2/portfolios/P-1/account/ACC-9/orders/all",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
+        )
+
+    @pytest.mark.asyncio
+    async def test_list_v2_account_scope_returns_ordersv2_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            "/b2b/api/v2/portfolios/P-1/account/ACC-9/orders/all",
+            headers=_default_headers(),
+            json=None,
+            params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
+        ).thenReturn(_make_response(_orders_v2_response_json()))
+
+        result = await _async_resource(raw).list(
+            "P-1",
+            scope=OrderStateScope.ALL,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+            account_number="ACC-9",
+            include_partial_executions=True,
+        )
+
+        assert isinstance(result, OrdersV2)
+        assert result.partial_execution_summaries is not None
 
     @pytest.mark.asyncio
     async def test_list_v1_portfolio_scope_async(self) -> None:

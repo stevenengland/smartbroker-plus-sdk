@@ -84,6 +84,7 @@ EXPECTED_SYMBOLS = frozenset(
         "CalculatedRealtimeOrderRequest",
         "Order",
         "Orders",
+        "OrdersV2",
         # Models — modifications
         "ModificationValues",
         "ModificationCapabilities",

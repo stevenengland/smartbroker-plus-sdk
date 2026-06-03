@@ -101,6 +101,7 @@ from ._models._orders import Fee as Fee
 from ._models._orders import Order as Order
 from ._models._orders import OrderRequest as OrderRequest
 from ._models._orders import Orders as Orders
+from ._models._orders import OrdersV2 as OrdersV2
 from ._models._orders import RealtimeOrderRequest as RealtimeOrderRequest
 from ._models._portfolios import CryptoAccount as CryptoAccount
 from ._models._portfolios import Portfolio as Portfolio
@@ -212,6 +213,7 @@ __all__ = [
     "CalculatedRealtimeOrderRequest",
     "Order",
     "Orders",
+    "OrdersV2",
     # Models — modifications
     "ModificationValues",
     "ModificationCapabilities",

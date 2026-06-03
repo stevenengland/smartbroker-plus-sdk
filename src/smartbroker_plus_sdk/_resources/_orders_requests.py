@@ -80,14 +80,15 @@ def list_orders_path(
     include_partial_executions: bool = False,
 ) -> str:
     """Build the list-orders endpoint path, routing v1/v2 based on parameters."""
-    if include_partial_executions and account_number is not None:
-        raise ValueError(
-            "include_partial_executions=True is not supported with account_number"
-            " (no V2 account-scoped endpoint)"
-        )
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
     segment = scope.value
     if include_partial_executions:
+        if account_number is not None:
+            validate_path_segment(account_number, "account_number")
+            return (
+                f"{_B2B_V2_BASE_PATH}/portfolios/{portfolio_id}"
+                f"/account/{account_number}/orders/{segment}"
+            )
         return f"{_B2B_V2_BASE_PATH}/portfolios/{portfolio_id}/orders/{segment}"
     if account_number is not None:
         validate_path_segment(account_number, "account_number")

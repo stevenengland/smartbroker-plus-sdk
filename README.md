@@ -136,6 +136,12 @@ sbplus auth logout
 
 Use `--output` (or `-o`) to change the format: `table` (default), `wide`, `detail`, `json`.
 
+Scope `orders list` to a single account with `--account` (env: `SMARTBROKER_ACCOUNT`), and add `--with-partial-executions` to receive the richer V2 listing whose entries carry partial-execution summaries:
+
+```bash
+sbplus orders list --portfolio <portfolioId> --account <accountId> --with-partial-executions
+```
+
 Increase log verbosity with `-v` (info), `-vv` (debug — full HTTP wire dump), or `-vvv` (trace). Setting `SBP_LOG=info|debug|trace` has the same effect without flags. See [docs/logging.md](docs/logging.md).
 
 ### Placing an Order

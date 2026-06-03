@@ -724,27 +724,77 @@ class TestOrders:
         assert orders.size == 1
         assert len(orders.items) == 1
 
+    def test_empty_items(self) -> None:
+        raw = {"items": [], "size": 0, "total": 0}
+        orders = Orders.model_validate(raw)
+        assert orders.items == []
+
+
+def test_orders_v1_has_no_summaries_field() -> None:
+    # given / when
+    from smartbroker_plus_sdk import Orders
+
+    # then
+    assert "partial_execution_summaries" not in Orders.model_fields
+
+
+def test_orders_v2_decodes_partial_execution_summaries() -> None:
+    # given
+    from smartbroker_plus_sdk import OrdersV2
+
+    body = {
+        "items": [],
+        "size": 0,
+        "total": 0,
+        "partialExecutionSummaries": {
+            "7654321": {
+                "id": 1,
+                "number": "7654321",
+                "isin": "US67066G1040",
+                "assetName": "NVIDIA Corp.",
+                "direction": "BUY",
+                "exchange": "EDG",
+                "units": 1.0,
+                "model": "MARKET",
+                "isCancellable": False,
+                "isModifiable": False,
+                "creationDateTime": "2025-07-15T13:44:32",
+                "tradeCurrency": "EUR",
+            }
+        },
+    }
+
+    # when
+    parsed = OrdersV2.model_validate(body)
+
+    # then
+    assert parsed.partial_execution_summaries is not None
+    assert parsed.partial_execution_summaries["7654321"].number == "7654321"
+
+
+class TestOrdersV2:
+    """OrdersV2 carries partial-execution summaries; V1 Orders does not."""
+
     def test_partial_execution_summaries(self) -> None:
+        from smartbroker_plus_sdk import OrdersV2
+
         raw = {
             "items": [_order_json()],
             "partialExecutionSummaries": {"ORD-001": _order_json()},
             "size": 1,
             "total": 1,
         }
-        orders = Orders.model_validate(raw)
+        orders = OrdersV2.model_validate(raw)
         assert orders.partial_execution_summaries is not None
         assert "ORD-001" in orders.partial_execution_summaries
         assert isinstance(orders.partial_execution_summaries["ORD-001"], Order)
 
     def test_partial_execution_summaries_defaults_to_none(self) -> None:
-        raw = {"items": [], "size": 0, "total": 0}
-        orders = Orders.model_validate(raw)
-        assert orders.partial_execution_summaries is None
+        from smartbroker_plus_sdk import OrdersV2
 
-    def test_empty_items(self) -> None:
         raw = {"items": [], "size": 0, "total": 0}
-        orders = Orders.model_validate(raw)
-        assert orders.items == []
+        orders = OrdersV2.model_validate(raw)
+        assert orders.partial_execution_summaries is None
 
 
 # ---------------------------------------------------------------------------
@@ -851,7 +901,7 @@ class TestOrdersV2FromCorpus:
 
     Network-free guard for ``orders_v2/<scope>/GET_orders_<scope>.json``:
     the V2 list carries ``partialExecutionSummaries`` as a separate field,
-    and the committed fixture must keep decoding into ``Orders`` with that
+    and the committed fixture must keep decoding into ``OrdersV2`` with that
     field present (empty until a partial fill is provoked — see the corpus
     README Known Absence).
     """
@@ -870,9 +920,11 @@ class TestOrdersV2FromCorpus:
     def test_executed_list_decodes_with_partial_execution_summaries_present(
         self,
     ) -> None:
+        from smartbroker_plus_sdk import OrdersV2
+
         payload = json.loads(self._fixture_path("executed").read_text(encoding="utf-8"))
 
-        orders = Orders.model_validate(payload)
+        orders = OrdersV2.model_validate(payload)
 
         assert "partialExecutionSummaries" in payload
         # Present as captured — populated map is a documented Known Absence.

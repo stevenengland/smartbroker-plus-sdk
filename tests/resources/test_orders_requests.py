@@ -83,17 +83,14 @@ def test_list_orders_path_v2_when_partial_executions_requested() -> None:
     assert path == "/b2b/api/v2/portfolios/P-1/orders/all"
 
 
-def test_list_orders_path_rejects_partial_executions_with_account() -> None:
-    with pytest.raises(
-        ValueError,
-        match="include_partial_executions=True is not supported with account_number",
-    ):
-        req.list_orders_path(
-            "P-1",
-            scope=OrderStateScope.OPEN,
-            account_number="ACC-9",
-            include_partial_executions=True,
-        )
+def test_list_orders_path_v2_account_scope() -> None:
+    path = req.list_orders_path(
+        "P-1",
+        scope=OrderStateScope.OPEN,
+        account_number="ACC-9",
+        include_partial_executions=True,
+    )
+    assert path == "/b2b/api/v2/portfolios/P-1/account/ACC-9/orders/open"
 
 
 def test_list_orders_path_validates_portfolio_id() -> None:
@@ -257,15 +254,15 @@ class TestBuildListOrdersRequest:
         )
         assert r.path == "/b2b/api/v1/portfolios/P-1/account/ACC-9/orders/executed"
 
-    def test_rejects_partial_executions_with_account(self) -> None:
-        with pytest.raises(ValueError, match="not supported with account_number"):
-            req.build_list_orders_request(
-                "P-1",
-                scope=OrderStateScope.OPEN,
-                filters=req.OrderListFilters(order_direction=OrderDirectionFilter.ALL),
-                account_number="ACC-9",
-                include_partial_executions=True,
-            )
+    def test_builds_v2_account_scope(self) -> None:
+        descriptor = req.build_list_orders_request(
+            "P-1",
+            scope=OrderStateScope.OPEN,
+            filters=req.OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+            account_number="ACC-9",
+            include_partial_executions=True,
+        )
+        assert descriptor.path == "/b2b/api/v2/portfolios/P-1/account/ACC-9/orders/open"
 
     def test_descriptor_is_frozen(self) -> None:
         r = req.build_list_orders_request(

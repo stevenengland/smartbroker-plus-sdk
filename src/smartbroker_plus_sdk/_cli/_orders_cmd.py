@@ -20,6 +20,7 @@ from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
 from smartbroker_plus_sdk._cli._orders_modification_cmd import orders_modification_app
 from smartbroker_plus_sdk._cli._orders_realtime_cmd import realtime_app
 from smartbroker_plus_sdk._cli._options import (
+    account_option,
     exchange_option,
     page_size_option,
     portfolio_option,
@@ -43,8 +44,10 @@ from smartbroker_plus_sdk.trading import (  # noqa: WPS235
     OrderListFilters,
     OrderModel,
     OrderRequest,
+    Orders,
     OrderState,
     OrderStateScope,
+    OrdersV2,
     Paging,
     SortDirection,
     TrailingStopType,
@@ -189,6 +192,15 @@ def list_orders(  # noqa: WPS211
         1, "--page-offset", help="Pagination offset (1-based)."
     ),
     page_size: int = page_size_option(),
+    account_number: Optional[str] = account_option(
+        help="List a specific securities account's orders (V2 account scope).",
+    ),
+    with_partial_executions: bool = typer.Option(
+        False,
+        "--with-partial-executions",
+        help="Request the richer V2 listing with partial-execution summaries.",
+        rich_help_panel="V2 listing",
+    ),
 ) -> None:
     """List orders for a portfolio."""
     cli_ctx: CliContext = ctx.obj
@@ -205,7 +217,21 @@ def list_orders(  # noqa: WPS211
         sort_direction=sort_direction,
         sort_columns=sort_columns or None,
     )
-    orders = client.orders.list(portfolio, scope=state, filters=filters)
+    if with_partial_executions:
+        orders: Orders | OrdersV2 = client.orders.list(
+            portfolio,
+            scope=state,
+            filters=filters,
+            account_number=account_number,
+            include_partial_executions=True,
+        )
+    else:
+        orders = client.orders.list(
+            portfolio,
+            scope=state,
+            filters=filters,
+            account_number=account_number,
+        )
     render_list(cli_ctx, orders.items, total=orders.total, view=ORDER_VIEW)
 
 

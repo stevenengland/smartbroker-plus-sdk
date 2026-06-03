@@ -47,6 +47,7 @@ from .._models._orders import Fee as Fee
 from .._models._orders import Order as Order
 from .._models._orders import OrderRequest as OrderRequest
 from .._models._orders import Orders as Orders
+from .._models._orders import OrdersV2 as OrdersV2
 from .._models._orders import RealtimeOrderRequest as RealtimeOrderRequest
 from .._models._paging import Paging as Paging
 from .._models._positions import Position as Position
@@ -72,6 +73,7 @@ __all__ = [
     "RealtimeOrderRequest",
     "Order",
     "Orders",
+    "OrdersV2",
     "Fee",
     "CalculatedOrder",
     "CalculatedOrderRequest",

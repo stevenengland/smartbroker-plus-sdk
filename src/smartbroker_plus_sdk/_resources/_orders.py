@@ -3,7 +3,7 @@
 import logging
 from collections.abc import AsyncIterator, Awaitable, Iterator
 from dataclasses import replace
-from typing import Callable, Optional
+from typing import Callable, Literal, Optional, overload
 
 from smartbroker_plus_sdk._models._orders import (
     CalculatedOrder,
@@ -12,8 +12,11 @@ from smartbroker_plus_sdk._models._orders import (
     CalculationResponse,
     Order,
     OrderRequest,
-    Orders as OrdersModel,
     RealtimeOrderRequest,
+)
+from smartbroker_plus_sdk._models._orders import (
+    Orders as OrdersModel,
+    OrdersV2 as OrdersV2Model,
 )
 from smartbroker_plus_sdk._models._common import OrderStateScope
 from smartbroker_plus_sdk._models._paging import Paging
@@ -58,6 +61,28 @@ class Orders(GuardedResourceMixin):
         super().__init__(http_guard, bearer_is_stale, bearer_refresher)
         self._http = http
 
+    @overload
+    def list(
+        self,
+        portfolio_id: str,
+        *,
+        scope: OrderStateScope,
+        filters: OrderListFilters,
+        account_number: Optional[str] = ...,
+        include_partial_executions: Literal[False] = ...,
+    ) -> OrdersModel: ...
+
+    @overload
+    def list(
+        self,
+        portfolio_id: str,
+        *,
+        scope: OrderStateScope,
+        filters: OrderListFilters,
+        account_number: Optional[str] = ...,
+        include_partial_executions: Literal[True],
+    ) -> OrdersV2Model: ...
+
     def list(
         self,
         portfolio_id: str,
@@ -66,7 +91,7 @@ class Orders(GuardedResourceMixin):
         filters: OrderListFilters,
         account_number: Optional[str] = None,
         include_partial_executions: bool = False,
-    ) -> OrdersModel:
+    ) -> OrdersModel | OrdersV2Model:
         """List orders by scope, optionally for a specific account or with partial-execution summaries.
 
         Args:
@@ -74,13 +99,10 @@ class Orders(GuardedResourceMixin):
             scope: Filter for open, executed, or all orders.
             filters: Query filters (direction, states, pagination, etc.).
             account_number: Optional account number for account-scoped listing.
-            include_partial_executions: When True, routes to v2 for richer response.
+            include_partial_executions: When True, routes to v2 for the richer response.
 
         Returns:
-            Paginated orders response.
-
-        Raises:
-            ValueError: When include_partial_executions=True and account_number is set.
+            ``OrdersV2`` when ``include_partial_executions`` is True, else ``Orders``.
         """
         logger.debug("Listing orders for portfolio %s", portfolio_id)
         req = build_list_orders_request(
@@ -90,6 +112,13 @@ class Orders(GuardedResourceMixin):
             account_number=account_number,
             include_partial_executions=include_partial_executions,
         )
+        if include_partial_executions:
+            return self._http.request(
+                req.method,
+                req.path,
+                response_model=OrdersV2Model,
+                query_params=req.query_params,
+            )
         return self._http.request(
             req.method,
             req.path,
@@ -294,6 +323,28 @@ class AsyncOrders(AsyncGuardedResourceMixin):
         super().__init__(http_guard, bearer_is_stale, bearer_refresher)
         self._http = http
 
+    @overload
+    async def list(
+        self,
+        portfolio_id: str,
+        *,
+        scope: OrderStateScope,
+        filters: OrderListFilters,
+        account_number: Optional[str] = ...,
+        include_partial_executions: Literal[False] = ...,
+    ) -> OrdersModel: ...
+
+    @overload
+    async def list(
+        self,
+        portfolio_id: str,
+        *,
+        scope: OrderStateScope,
+        filters: OrderListFilters,
+        account_number: Optional[str] = ...,
+        include_partial_executions: Literal[True],
+    ) -> OrdersV2Model: ...
+
     async def list(
         self,
         portfolio_id: str,
@@ -302,7 +353,7 @@ class AsyncOrders(AsyncGuardedResourceMixin):
         filters: OrderListFilters,
         account_number: Optional[str] = None,
         include_partial_executions: bool = False,
-    ) -> OrdersModel:
+    ) -> OrdersModel | OrdersV2Model:
         """List orders by scope, optionally for a specific account or with partial-execution summaries.
 
         Args:
@@ -310,13 +361,10 @@ class AsyncOrders(AsyncGuardedResourceMixin):
             scope: Filter for open, executed, or all orders.
             filters: Query filters (direction, states, pagination, etc.).
             account_number: Optional account number for account-scoped listing.
-            include_partial_executions: When True, routes to v2 for richer response.
+            include_partial_executions: When True, routes to v2 for the richer response.
 
         Returns:
-            Paginated orders response.
-
-        Raises:
-            ValueError: When include_partial_executions=True and account_number is set.
+            ``OrdersV2`` when ``include_partial_executions`` is True, else ``Orders``.
         """
         logger.debug("Listing orders for portfolio %s", portfolio_id)
         req = build_list_orders_request(
@@ -326,6 +374,13 @@ class AsyncOrders(AsyncGuardedResourceMixin):
             account_number=account_number,
             include_partial_executions=include_partial_executions,
         )
+        if include_partial_executions:
+            return await self._http.request(
+                req.method,
+                req.path,
+                response_model=OrdersV2Model,
+                query_params=req.query_params,
+            )
         return await self._http.request(
             req.method,
             req.path,

@@ -85,6 +85,7 @@ An **Order** is a customer's instruction to trade an instrument. Lifecycle:
 | **Calculate**       | Pre-flight pricing (basic or realtime) returning calculated order data + fees. Required before create.                  |
 | **Create**          | Submission of an order using the calculated payload. Requires 2FA token.                                                |
 | **Exante request ID** | Server correlation ID (`exanteRequestid`) tying a calculation to its create or modify follow-up.                      |
+| **Order listing**   | `list()` returns one of two models by requested capability: **`Orders`** (V1, plain entries) or **`OrdersV2`** (V2, entries plus `partial_execution_summaries`). Asking for partial-execution data implies V2; callers never pass a version. |
 
 **Units** is the canonical name for the traded quantity (per swagger). The
 vendor sometimes serializes the same value as `numbers` on calculated

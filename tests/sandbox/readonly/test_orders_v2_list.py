@@ -16,7 +16,7 @@ from __future__ import annotations
 from smartbroker_plus_sdk import (
     OrderDirectionFilter,
     OrderListFilters,
-    Orders,
+    OrdersV2,
     OrderStateScope,
     SmartbrokerClient,
 )
@@ -34,14 +34,12 @@ def test_orders_v2_list_executed_decodes_to_orders(
         include_partial_executions=True,
     )
 
-    assert isinstance(result, Orders)
+    assert isinstance(result, OrdersV2)
     assert result.total is not None
     assert result.total >= 0
     # The V2 structure surfaces partialExecutionSummaries as a separate
-    # field — present, though empty until a partial fill is provoked.
-    assert result.partial_execution_summaries is None or isinstance(
-        result.partial_execution_summaries, dict
-    )
+    # field on OrdersV2 — its decode is guarded network-free in
+    # tests/models/test_orders.py (TestOrdersV2FromCorpus).
 
 
 def test_orders_v2_list_open_decodes_to_orders(
@@ -56,6 +54,6 @@ def test_orders_v2_list_open_decodes_to_orders(
         include_partial_executions=True,
     )
 
-    assert isinstance(result, Orders)
+    assert isinstance(result, OrdersV2)
     assert result.total is not None
     assert result.total >= 0

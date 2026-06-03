@@ -22,6 +22,7 @@ EXPECTED_SYMBOLS = frozenset(
         "RealtimeOrderRequest",
         "Order",
         "Orders",
+        "OrdersV2",
         "Fee",
         "CalculatedOrder",
         "CalculatedOrderRequest",
