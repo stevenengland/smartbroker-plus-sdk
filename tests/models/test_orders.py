@@ -285,6 +285,39 @@ class TestOrderRequest:
                 limit=135.0,
             )
 
+    def test_stop_market_requires_stop_limit(self) -> None:
+        # The sandbox vendor rejects a STOP_MARKET calculate without a stop
+        # price ("stopLimit is required if model is STOP_MARKET or
+        # STOP_LIMIT"); the SDK enforces the same contract before the wire.
+        with pytest.raises(ValidationError, match="stop_limit is required"):
+            OrderRequest(
+                direction=OrderDirection.BUY,
+                isin="US67066G1040",
+                exchange="NAD",
+                model=OrderModel.STOP_MARKET,
+                units=1.0,
+            )
+
+    def test_stop_market_includes_stop_limit(self) -> None:
+        req = OrderRequest(
+            direction=OrderDirection.BUY,
+            isin="US67066G1040",
+            exchange="NAD",
+            model=OrderModel.STOP_MARKET,
+            units=1.0,
+            stop_limit=200.0,
+        )
+        payload = req.model_dump(by_alias=True, exclude_none=True)
+        assert payload == {
+            "direction": "BUY",
+            "isin": "US67066G1040",
+            "exchange": "NAD",
+            "model": "STOP_MARKET",
+            "units": 1.0,
+            "stopLimit": 200.0,
+        }
+        assert "limit" not in payload
+
 
 # ---------------------------------------------------------------------------
 # RealtimeOrderRequest
@@ -811,6 +844,7 @@ class TestCalculationResponseFromCorpus:
             "market/buy",
             "limit/buy",
             "limit/sell",
+            "stop_market/buy",
             "stop_loss/sell",
             "stop_limit/sell",
             "oco/sell",

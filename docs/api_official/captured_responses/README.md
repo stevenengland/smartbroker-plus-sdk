@@ -37,6 +37,17 @@ captured:
 - The four other resting models (`stop_loss`, `stop_limit`, `oco`,
   `trailing_stop_loss`) carry `sell/` only, captured via the same
   MARKET-BUY → resting-SELL → cancel → MARKET-SELL bracket.
+- `stop_market` carries `buy/` only, captured on the readonly, no-2FA,
+  no-placement `calculate` path (a SELL stop-market needs an existing
+  holding; the BUY calculate returns a clean `orderData` without one,
+  matching how `market/buy` and `limit/buy` are captured). Driven by the
+  readonly-capture seam in `tests/sandbox/capture_responses.py`
+  (`capture_readonly_stop_market_calculate`). The stop price is carried in
+  `stopLimit` and sits above the spot so the vendor accepts it as a valid
+  buy-stop trigger. The vendor rejects a STOP_MARKET calculate that omits
+  `stopLimit` (`"stopLimit is required if model is STOP_MARKET or
+  STOP_LIMIT"`, observed live 2026-06), so the SDK requires it before the
+  wire (`_ORDER_TYPE_REQUIRED_FIELDS` in `_models/_orders.py`).
 
 ### Surface-family directories
 

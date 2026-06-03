@@ -23,6 +23,7 @@ _POPULATE_BY_NAME = ConfigDict(populate_by_name=True)
 _ORDER_TYPE_REQUIRED_FIELDS = MappingProxyType(
     {
         OrderModel.LIMIT: ("limit",),
+        OrderModel.STOP_MARKET: ("stop_limit",),
         OrderModel.STOP_LIMIT: ("stop_limit",),
         OrderModel.TRAILING_STOP_LOSS: ("trailing_stop", "trailing_stop_type"),
         OrderModel.ONE_CANCELS_THE_OTHER: ("limit", "stop_limit"),
@@ -45,7 +46,7 @@ class OrderRequest(BaseModel):
         model: Order type (MARKET, LIMIT, STOP_MARKET, etc.).
         units: Number of units / nominal amount.
         limit: Limit price (required for LIMIT / OCO).
-        stop_limit: Stop-limit price (required for STOP_LIMIT / TSL / OCO).
+        stop_limit: Stop price (required for STOP_MARKET / STOP_LIMIT / OCO).
         trailing_stop: Trailing distance (required for TRAILING_STOP_LOSS).
         trailing_stop_type: ABSOLUTE or PERCENTAGE (required for TSL).
         validity_type: Order validity period.

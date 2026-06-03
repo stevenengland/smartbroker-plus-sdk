@@ -698,6 +698,89 @@ def capture_error_mininvamount(
     )
 
 
+# STOP_MARKET calculate is captured on the readonly, no-2FA, no-placement
+# path: a BUY STOP_MARKET on the standard sandbox equity, carrying the stop
+# price in ``stop_limit`` (the wire ``stopLimit``). BUY (not the resting-SELL
+# bracket the other stop models use) because a SELL needs an existing holding;
+# the BUY calculate returns a clean ``orderData`` without one, mirroring how
+# ``market/buy`` and ``limit/buy`` are captured. The stop price sits well above
+# the spot so the vendor accepts it as a valid buy-stop trigger at calculate
+# time.
+_STOP_MARKET_ISIN = "DE0007100000"
+_STOP_MARKET_EXCHANGE = "GETTEX"
+_STOP_MARKET_STOP_LIMIT = 200.0
+
+
+def capture_readonly_stop_market_calculate(
+    env: Mapping[str, str],
+    *,
+    isin: str = _STOP_MARKET_ISIN,
+    exchange: str = _STOP_MARKET_EXCHANGE,
+) -> Optional[Path]:
+    """Drive a readonly STOP_MARKET calculate and write its fixture.
+
+    Builds an authenticated client with the response recorder attached,
+    issues a single ``POST /b2b/api/v1/portfolios/{id}/orders/calculate/basic``
+    for a BUY STOP_MARKET order carrying a stop price, then redacts and writes
+    the response under the ``stop_market/buy/`` corpus family.
+
+    The readonly portfolio is taken from ``SB_SANDBOX_PORTFOLIO_ID`` when set,
+    else ``SB_SANDBOX_MUTATING_PORTFOLIO_ID`` (sharing the value is a valid
+    configuration). No 2FA is installed — the calculate path needs none.
+
+    Args:
+        env: Resolved environment mapping.
+        isin: Instrument ISIN to calculate; defaults to the standard
+            sandbox equity.
+        exchange: Exchange short code for the calculate request.
+
+    Returns:
+        The corpus file path written, or ``None`` when the calculate
+        produced no recordable response.
+    """
+    portfolio_id = env.get("SB_SANDBOX_PORTFOLIO_ID") or env.get(
+        "SB_SANDBOX_MUTATING_PORTFOLIO_ID", ""
+    )
+    config_path = Path(__file__).parent / "_redaction.toml"
+    repo_root = Path(__file__).parent.parent.parent
+    corpus_root, config, url_templates = _corpus_writing_context(config_path, repo_root)
+
+    client, httpx_client = build_mutating_client(
+        env=dict(env),
+        event_hooks={"response": [record_response]},
+    )
+    raw_dir = Path(tempfile.mkdtemp())
+    os.environ[_ENV_CAPTURE_DIR] = raw_dir.as_posix()
+    try:
+        client.orders.calculate(
+            portfolio_id,
+            trading.OrderRequest(
+                direction=trading.OrderDirection.BUY,
+                isin=isin,
+                exchange=exchange,
+                model=trading.OrderModel.STOP_MARKET,
+                units=1.0,
+                stop_limit=_STOP_MARKET_STOP_LIMIT,
+                validity_type=trading.ValidityType.GOOD_FOR_THE_DAY,
+            ),
+        )
+    except SmartbrokerApiError as exc:
+        _logger.debug("stop_market calculate rejected: %s", exc)
+    finally:
+        os.environ.pop(_ENV_CAPTURE_DIR, None)
+        _close_httpx_client(httpx_client)
+
+    written = write_redacted_corpus(
+        raw_dir,
+        "stop_market",
+        "buy",
+        corpus_root,
+        config,
+        url_templates,
+    )
+    return written[0] if written else None
+
+
 def _capture_readonly_surfaces(env: dict[str, str]) -> list[Path]:
     """Drive every readonly capture surface; collect the corpus paths written.
 
@@ -719,6 +802,9 @@ def _capture_readonly_surfaces(env: dict[str, str]) -> list[Path]:
     tradeability_turbo = capture_readonly_tradeability_turbo(env)
     if tradeability_turbo is not None:
         written.append(tradeability_turbo)
+    stop_market = capture_readonly_stop_market_calculate(env)
+    if stop_market is not None:
+        written.append(stop_market)
     mininvamount = capture_error_mininvamount(env)
     if mininvamount is not None:
         written.append(mininvamount)
