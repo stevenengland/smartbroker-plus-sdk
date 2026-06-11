@@ -10,8 +10,10 @@ import dataclasses
 
 import pytest
 
+from smartbroker_plus_sdk._models._marketstate import Marketstate as MarketstateModel
 from smartbroker_plus_sdk._resources._marketstate_requests import (
     build_get_crypto_prices_request,
+    prepare_get_crypto_prices,
 )
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 
@@ -45,3 +47,20 @@ class TestBuildGetCryptoPricesRequest:
     def test_rejects_invalid_isin(self, bad_isin: str) -> None:
         with pytest.raises(ValueError, match="isin"):
             build_get_crypto_prices_request(bad_isin)
+
+
+def test_prepare_get_crypto_prices_returns_request_and_model() -> None:
+    # when
+    req, model = prepare_get_crypto_prices("DE000A0KRJS4")
+    # then
+    assert req == ResourceRequest(
+        method="GET",
+        path="/b2b/api/v1/marketstate",
+        query_params={"isin": "DE000A0KRJS4"},
+    )
+    assert model is MarketstateModel
+
+
+def test_prepare_get_crypto_prices_rejects_invalid_isin() -> None:
+    with pytest.raises(ValueError, match="isin"):
+        prepare_get_crypto_prices("")

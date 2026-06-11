@@ -1,17 +1,13 @@
 """Marketstate resource — get live market state and crypto pricing."""
 
-import logging
-
 from smartbroker_plus_sdk._models._marketstate import Marketstate as MarketstateModel
 from smartbroker_plus_sdk._resources._marketstate_requests import (
-    build_get_crypto_prices_request,
+    prepare_get_crypto_prices,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-
-logger = logging.getLogger(__name__)
 
 
 class Marketstate:
@@ -32,12 +28,11 @@ class Marketstate:
         Raises:
             ValueError: If isin is empty.
         """
-        logger.debug("Getting crypto prices for ISIN %s", isin)
-        req = build_get_crypto_prices_request(isin)
+        req, model = prepare_get_crypto_prices(isin)
         return self._http.request(
             req.method,
             req.path,
-            response_model=MarketstateModel,
+            response_model=model,
             query_params=req.query_params,
         )
 
@@ -60,11 +55,10 @@ class AsyncMarketstate:
         Raises:
             ValueError: If isin is empty.
         """
-        logger.debug("Getting crypto prices for ISIN %s", isin)
-        req = build_get_crypto_prices_request(isin)
+        req, model = prepare_get_crypto_prices(isin)
         return await self._http.request(
             req.method,
             req.path,
-            response_model=MarketstateModel,
+            response_model=model,
             query_params=req.query_params,
         )

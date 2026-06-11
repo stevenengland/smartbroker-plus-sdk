@@ -18,10 +18,26 @@ resource slice follows this shape:
   (one sync + one async per method) and mock the transport directly.
 """
 
+import logging
+
+from smartbroker_plus_sdk._models._portfolios import Portfolio
 from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
+
+logger = logging.getLogger(__name__)
 
 
 def build_get_portfolios_request() -> ResourceRequest:
     """Describe ``GET /b2b/api/v1/portfolios`` — list all customer portfolios."""
     return ResourceRequest(method="GET", path=f"{_B2B_BASE_PATH}/portfolios")
+
+
+def prepare_get_portfolios() -> tuple[ResourceRequest, type[Portfolio]]:
+    """Prepare the ``portfolios.get_portfolios`` request.
+
+    Pure over inputs apart from a debug log. Returns the request and the
+    ``Portfolio`` response-model class the resource method passes to
+    ``request_list``.
+    """
+    logger.debug("Listing portfolios")
+    return build_get_portfolios_request(), Portfolio

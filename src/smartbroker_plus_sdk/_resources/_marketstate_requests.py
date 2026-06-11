@@ -8,9 +8,14 @@ See ``_portfolios_requests.py`` for the full pattern-setter conventions
 (issue #77 / PRD #65).
 """
 
+import logging
+
+from smartbroker_plus_sdk._models._marketstate import Marketstate as MarketstateModel
 from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._resources._validation import validate_path_segment
+
+logger = logging.getLogger(__name__)
 
 
 def build_get_crypto_prices_request(isin: str) -> ResourceRequest:
@@ -31,3 +36,19 @@ def build_get_crypto_prices_request(isin: str) -> ResourceRequest:
         path=f"{_B2B_BASE_PATH}/marketstate",
         query_params={"isin": isin},
     )
+
+
+def prepare_get_crypto_prices(
+    isin: str,
+) -> tuple[ResourceRequest, type[MarketstateModel]]:
+    """Prepare the ``marketstate.get_crypto_prices`` request.
+
+    Pure over inputs apart from a debug log. Returns the request and the
+    ``Marketstate`` response-model class the resource method passes to
+    ``request``.
+
+    Raises:
+        ValueError: If ``isin`` contains disallowed characters or is empty.
+    """
+    logger.debug("Getting crypto prices for ISIN %s", isin)
+    return build_get_crypto_prices_request(isin), MarketstateModel

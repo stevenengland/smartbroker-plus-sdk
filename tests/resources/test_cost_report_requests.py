@@ -10,9 +10,11 @@ import dataclasses
 
 import pytest
 
+from smartbroker_plus_sdk._models._cost_report import CostReport
 from smartbroker_plus_sdk._resources._cost_report_requests import (
     build_get_cost_estimation_request,
     cost_report_path,
+    prepare_get_cost_estimation,
 )
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 
@@ -64,3 +66,16 @@ class TestBuildGetCostEstimationRequest:
         req = build_get_cost_estimation_request(_PORTFOLIO, _EXANTE_ID)
         with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(req, "method", "POST")
+
+
+def test_prepare_get_cost_estimation_returns_request_and_model() -> None:
+    # when
+    req, model = prepare_get_cost_estimation(_PORTFOLIO, _EXANTE_ID)
+    # then
+    assert req == ResourceRequest(method="GET", path=_EXPECTED_PATH)
+    assert model is CostReport
+
+
+def test_prepare_get_cost_estimation_rejects_invalid_segments() -> None:
+    with pytest.raises(ValueError, match="portfolio_id.*invalid characters"):
+        prepare_get_cost_estimation("P/1", _EXANTE_ID)
