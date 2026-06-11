@@ -1,6 +1,5 @@
 """Account Transactions resource — list account transaction history."""
 
-import logging
 from typing import Optional
 
 from smartbroker_plus_sdk._models._account_transactions import (
@@ -8,14 +7,12 @@ from smartbroker_plus_sdk._models._account_transactions import (
 )
 from smartbroker_plus_sdk._resources._account_transactions_requests import (
     AccountTransactionListFilters,
-    build_get_account_transactions_request,
+    prepare_get_account_transactions,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-
-logger = logging.getLogger(__name__)
 
 
 class AccountTransactions:
@@ -41,16 +38,11 @@ class AccountTransactions:
         Returns:
             Account transactions response.
         """
-        logger.debug(
-            "Listing account transactions for portfolio %s, account %s",
-            portfolio_id,
-            account_id,
-        )
-        req = build_get_account_transactions_request(portfolio_id, account_id, filters)
+        req, model = prepare_get_account_transactions(portfolio_id, account_id, filters)
         return self._http.request(
             req.method,
             req.path,
-            response_model=AccountTransactionsModel,
+            response_model=model,
             query_params=req.query_params,
         )
 
@@ -78,15 +70,10 @@ class AsyncAccountTransactions:
         Returns:
             Account transactions response.
         """
-        logger.debug(
-            "Listing account transactions for portfolio %s, account %s",
-            portfolio_id,
-            account_id,
-        )
-        req = build_get_account_transactions_request(portfolio_id, account_id, filters)
+        req, model = prepare_get_account_transactions(portfolio_id, account_id, filters)
         return await self._http.request(
             req.method,
             req.path,
-            response_model=AccountTransactionsModel,
+            response_model=model,
             query_params=req.query_params,
         )

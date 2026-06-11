@@ -10,10 +10,13 @@ import dataclasses
 
 import pytest
 
+from smartbroker_plus_sdk._models._transactions import Transaction, TransactionStatus
 from smartbroker_plus_sdk._resources._transactions_requests import (
     build_get_status_request,
     build_list_pending_request,
     pending_transactions_path,
+    prepare_get_status,
+    prepare_list_pending,
     transaction_status_path,
 )
 from smartbroker_plus_sdk._resources._request import ResourceRequest
@@ -102,3 +105,24 @@ class TestBuildGetStatusRequest:
     ) -> None:
         with pytest.raises(ValueError, match=match_pattern):
             build_get_status_request(transaction_id)
+
+
+def test_prepare_list_pending_returns_request_and_model() -> None:
+    # when
+    req, model = prepare_list_pending()
+    # then
+    assert req == ResourceRequest(method="GET", path=_PENDING_PATH)
+    assert model is Transaction
+
+
+def test_prepare_get_status_returns_request_and_model() -> None:
+    # when
+    req, model = prepare_get_status(_TXN_ID)
+    # then
+    assert req == ResourceRequest(method="GET", path=_STATUS_PATH)
+    assert model is TransactionStatus
+
+
+def test_prepare_get_status_rejects_invalid_transaction_id() -> None:
+    with pytest.raises(ValueError, match="transaction_id.*invalid characters"):
+        prepare_get_status("abc/def")

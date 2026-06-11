@@ -6,14 +6,20 @@ See ``_portfolios_requests.py`` for the full pattern-setter conventions
 (issue #77 / PRD #65).
 """
 
+import logging
 from dataclasses import dataclass, field
 from typing import Optional
 
+from smartbroker_plus_sdk._models._account_transactions import (
+    AccountTransactions as AccountTransactionsModel,
+)
 from smartbroker_plus_sdk._models._common import SortDirection
 from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._resources._validation import validate_path_segment
+
+logger = logging.getLogger(__name__)
 
 _PORTFOLIO_ID_LABEL = "portfolio_id"
 _ACCOUNT_ID_LABEL = "account_id"
@@ -47,6 +53,32 @@ def build_get_account_transactions_request(
         method="GET",
         path=account_transactions_path(portfolio_id, account_id),
         query_params=_build_query_params(filters),
+    )
+
+
+def prepare_get_account_transactions(
+    portfolio_id: str,
+    account_id: str,
+    filters: Optional[AccountTransactionListFilters] = None,
+) -> tuple[ResourceRequest, type[AccountTransactionsModel]]:
+    """Prepare the ``account_transactions.get_account_transactions`` request.
+
+    Pure over inputs apart from a debug log. Returns the request and the
+    ``AccountTransactions`` response-model class the resource method passes to
+    ``request``.
+
+    Raises:
+        ValueError: When ``portfolio_id`` or ``account_id`` contains unsafe
+            characters.
+    """
+    logger.debug(
+        "Listing account transactions for portfolio %s, account %s",
+        portfolio_id,
+        account_id,
+    )
+    return (
+        build_get_account_transactions_request(portfolio_id, account_id, filters),
+        AccountTransactionsModel,
     )
 
 

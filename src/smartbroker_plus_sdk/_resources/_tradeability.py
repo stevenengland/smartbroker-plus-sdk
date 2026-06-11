@@ -1,19 +1,16 @@
 """Tradeability resource — check instrument tradeability for a portfolio."""
 
-import logging
 from typing import Optional
 
 from smartbroker_plus_sdk._models._common import ApiVersion
 from smartbroker_plus_sdk._models._tradeability import Tradeability as _Tradeability
 from smartbroker_plus_sdk._resources._tradeability_requests import (
-    build_check_tradeability_request,
+    prepare_check_tradeability,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-
-logger = logging.getLogger(__name__)
 
 
 class Tradeability:
@@ -51,10 +48,7 @@ class Tradeability:
         Raises:
             ValueError: When account_id is provided with V1.
         """
-        logger.debug(
-            "Checking tradeability for ISIN %s in portfolio %s", isin, portfolio_id
-        )
-        req = build_check_tradeability_request(
+        req, model = prepare_check_tradeability(
             portfolio_id,
             isin,
             api_version=api_version or self._api_version,
@@ -64,7 +58,7 @@ class Tradeability:
         return self._http.request(
             req.method,
             req.path,
-            response_model=_Tradeability,
+            response_model=model,
             query_params=req.query_params,
         )
 
@@ -104,10 +98,7 @@ class AsyncTradeability:
         Raises:
             ValueError: When account_id is provided with V1.
         """
-        logger.debug(
-            "Checking tradeability for ISIN %s in portfolio %s", isin, portfolio_id
-        )
-        req = build_check_tradeability_request(
+        req, model = prepare_check_tradeability(
             portfolio_id,
             isin,
             api_version=api_version or self._api_version,
@@ -117,6 +108,6 @@ class AsyncTradeability:
         return await self._http.request(
             req.method,
             req.path,
-            response_model=_Tradeability,
+            response_model=model,
             query_params=req.query_params,
         )

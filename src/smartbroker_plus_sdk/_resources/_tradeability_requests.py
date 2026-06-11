@@ -8,12 +8,16 @@ See ``_portfolios_requests.py`` for the full pattern-setter conventions
 (issue #77 / PRD #65).
 """
 
+import logging
 from typing import Optional
 
 from smartbroker_plus_sdk._models._common import ApiVersion
+from smartbroker_plus_sdk._models._tradeability import Tradeability
 from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH, _B2B_V2_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._resources._validation import validate_path_segment
+
+logger = logging.getLogger(__name__)
 
 
 def _tradeability_path(
@@ -88,4 +92,37 @@ def build_check_tradeability_request(
         method="GET",
         path=_tradeability_path(portfolio_id, isin, api_version, account_id),
         query_params=_tradeability_params(isin, api_version, check_portfolio),
+    )
+
+
+def prepare_check_tradeability(
+    portfolio_id: str,
+    isin: str,
+    *,
+    api_version: ApiVersion,
+    check_portfolio: Optional[bool] = None,
+    account_id: Optional[str] = None,
+) -> tuple[ResourceRequest, type[Tradeability]]:
+    """Prepare the ``tradeability.check_tradeability`` request.
+
+    Pure over inputs apart from a debug log. The V1/V2 routing lives in
+    ``build_check_tradeability_request``; the response model is
+    ``Tradeability`` for both versions.
+
+    Raises:
+        ValueError: If ``account_id`` is provided with V1, or if any
+            path segment contains disallowed characters.
+    """
+    logger.debug(
+        "Checking tradeability for ISIN %s in portfolio %s", isin, portfolio_id
+    )
+    return (
+        build_check_tradeability_request(
+            portfolio_id,
+            isin,
+            api_version=api_version,
+            check_portfolio=check_portfolio,
+            account_id=account_id,
+        ),
+        Tradeability,
     )

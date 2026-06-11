@@ -13,9 +13,13 @@ import pytest
 from smartbroker_plus_sdk import SortDirection
 from smartbroker_plus_sdk import Paging
 from smartbroker_plus_sdk import AccountTransactionListFilters
+from smartbroker_plus_sdk._models._account_transactions import (
+    AccountTransactions as AccountTransactionsModel,
+)
 from smartbroker_plus_sdk._resources._account_transactions_requests import (
     account_transactions_path,
     build_get_account_transactions_request,
+    prepare_get_account_transactions,
 )
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 
@@ -122,3 +126,34 @@ class TestAccountTransactionListFilters:
     def test_page_offset_zero_raises(self) -> None:
         with pytest.raises(ValueError, match="page_offset"):
             AccountTransactionListFilters(paging=Paging(page_offset=0))
+
+
+def test_prepare_get_account_transactions_returns_request_and_model() -> None:
+    # when
+    req, model = prepare_get_account_transactions(_PORTFOLIO, _ACCOUNT)
+    # then
+    assert req == ResourceRequest(method="GET", path=_EXPECTED_PATH)
+    assert model is AccountTransactionsModel
+
+
+def test_prepare_get_account_transactions_forwards_filters() -> None:
+    filters = AccountTransactionListFilters(
+        paging=Paging(page_offset=1, page_size=10),
+        sort_direction=SortDirection.DESC,
+        sort_columns=["bookingDate"],
+    )
+    # when
+    req, model = prepare_get_account_transactions(_PORTFOLIO, _ACCOUNT, filters=filters)
+    # then
+    assert req.query_params == {
+        "pageOffset": "1",
+        "pageSize": "10",
+        "sortDirection": "DESC",
+        "sortColumns": ["bookingDate"],
+    }
+    assert model is AccountTransactionsModel
+
+
+def test_prepare_get_account_transactions_rejects_invalid_segments() -> None:
+    with pytest.raises(ValueError, match="portfolio_id.*invalid characters"):
+        prepare_get_account_transactions("P/1", _ACCOUNT)
