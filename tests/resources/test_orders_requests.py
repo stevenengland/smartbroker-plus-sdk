@@ -407,3 +407,186 @@ class TestBuildCancelRequest:
         r = req.build_cancel_request("P-1", "ORD-1")
         with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(r, "method", "GET")
+
+
+from smartbroker_plus_sdk import (
+    CalculationRealtimeResponse,
+    CalculationResponse,
+    Order,
+    Orders,
+    OrdersV2,
+    Paging,
+)
+
+
+def _all_filters() -> "req.OrderListFilters":
+    return req.OrderListFilters(order_direction=OrderDirectionFilter.ALL)
+
+
+class TestPrepareList:
+    def test_selects_v1_model_and_path_when_partial_executions_false(self) -> None:
+        descriptor, model = req.prepare_list(
+            "P-1", scope=OrderStateScope.OPEN, filters=_all_filters()
+        )
+        assert model is Orders
+        assert descriptor.method == "GET"
+        assert descriptor.path == "/b2b/api/v1/portfolios/P-1/orders/open"
+
+    def test_selects_v2_model_and_path_when_partial_executions_true(self) -> None:
+        descriptor, model = req.prepare_list(
+            "P-1",
+            scope=OrderStateScope.ALL,
+            filters=_all_filters(),
+            include_partial_executions=True,
+        )
+        assert model is OrdersV2
+        assert descriptor.path == "/b2b/api/v2/portfolios/P-1/orders/all"
+
+    def test_v1_account_scoped_path(self) -> None:
+        descriptor, model = req.prepare_list(
+            "P-1",
+            scope=OrderStateScope.EXECUTED,
+            filters=_all_filters(),
+            account_number="ACC-9",
+        )
+        assert model is Orders
+        assert (
+            descriptor.path
+            == "/b2b/api/v1/portfolios/P-1/account/ACC-9/orders/executed"
+        )
+
+    def test_v2_account_scoped_path(self) -> None:
+        descriptor, model = req.prepare_list(
+            "P-1",
+            scope=OrderStateScope.OPEN,
+            filters=_all_filters(),
+            account_number="ACC-9",
+            include_partial_executions=True,
+        )
+        assert model is OrdersV2
+        assert descriptor.path == "/b2b/api/v2/portfolios/P-1/account/ACC-9/orders/open"
+
+
+class TestPrepareGet:
+    def test_returns_request_and_orders_model(self) -> None:
+        descriptor, model = req.prepare_get("P-1", "ORD-1")
+        assert model is Orders
+        assert descriptor == ResourceRequest(
+            method="GET", path="/b2b/api/v1/portfolios/P-1/orders/ORD-1"
+        )
+
+    def test_account_scoped_path(self) -> None:
+        descriptor, model = req.prepare_get("P-1", "ORD-1", account_number="ACC-9")
+        assert model is Orders
+        assert (
+            descriptor.path == "/b2b/api/v1/portfolios/P-1/account/ACC-9/orders/ORD-1"
+        )
+
+
+class TestPrepareCalculate:
+    def test_returns_request_and_calculation_response(self) -> None:
+        descriptor, model = req.prepare_calculate("P-1", _basic_order_request())
+        assert model is CalculationResponse
+        assert descriptor.method == "POST"
+        assert descriptor.path == "/b2b/api/v1/portfolios/P-1/orders/calculate/basic"
+        assert descriptor.json_body == {
+            "direction": "BUY",
+            "isin": "US67066G1040",
+            "exchange": "NAD",
+            "model": "MARKET",
+            "units": 10.0,
+        }
+
+
+class TestPrepareCalculateRealtime:
+    def test_returns_request_and_realtime_calculation_response(self) -> None:
+        descriptor, model = req.prepare_calculate_realtime(
+            "P-1",
+            RealtimeOrderRequest(
+                direction=OrderDirection.BUY,
+                isin="US67066G1040",
+                exchange="NAD",
+                units=5.0,
+            ),
+        )
+        assert model is CalculationRealtimeResponse
+        assert descriptor.method == "POST"
+        assert descriptor.path == "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime"
+
+
+class TestPreparePlace:
+    def test_returns_request_and_order_model(self) -> None:
+        calc = CalculatedOrder.model_validate(_calc_order_data())
+        descriptor, model = req.prepare_place("P-1", calc)
+        assert model is Order
+        assert descriptor.method == "POST"
+        assert descriptor.path == "/b2b/api/v1/portfolios/P-1/orders/create/basic"
+        assert descriptor.json_body == {"orderData": _calc_order_data()}
+
+
+class TestPreparePlaceRealtime:
+    def test_returns_request_and_order_model_without_customer_id(self) -> None:
+        calc = CalculatedRealtimeOrder.model_validate(_realtime_order_data())
+        descriptor, model = req.prepare_place_realtime("P-1", calc)
+        assert model is Order
+        assert descriptor.path == "/b2b/api/v1/portfolios/P-1/orders/create/realtime"
+        assert descriptor.json_body == {"orderData": _realtime_order_data()}
+
+    def test_includes_customer_id_when_set(self) -> None:
+        calc = CalculatedRealtimeOrder.model_validate(_realtime_order_data())
+        descriptor, _ = req.prepare_place_realtime("P-1", calc, customer_id="CUST-1")
+        assert descriptor.json_body == {
+            "orderData": _realtime_order_data(),
+            "customerId": "CUST-1",
+        }
+
+
+class TestPrepareCancel:
+    def test_returns_delete_request(self) -> None:
+        descriptor = req.prepare_cancel("P-1", "ORD-1")
+        assert descriptor == ResourceRequest(
+            method="DELETE", path="/b2b/api/v1/portfolios/P-1/orders/ORD-1"
+        )
+
+    def test_validates_order_number(self) -> None:
+        with pytest.raises(ValueError, match="invalid characters"):
+            req.prepare_cancel("P-1", "../evil")
+
+
+class TestIterAllPaging:
+    def test_rejects_caller_preset_paging(self) -> None:
+        filters = req.OrderListFilters(
+            order_direction=OrderDirectionFilter.ALL,
+            paging=Paging(page_offset=3, page_size=50),
+        )
+        with pytest.raises(ValueError, match="filters.paging must be the default"):
+            req.check_iter_all_paging(filters)
+
+    def test_accepts_default_paging(self) -> None:
+        req.check_iter_all_paging(_all_filters())
+
+    def test_page_filters_set_offset_and_size(self) -> None:
+        page = req.iter_all_page_filters(_all_filters(), page_number=2, page_size=100)
+        assert page.paging == Paging(page_offset=2, page_size=100)
+        assert page.order_direction == OrderDirectionFilter.ALL
+
+    def test_page_filters_preserve_other_fields(self) -> None:
+        base = req.OrderListFilters(
+            order_direction=OrderDirectionFilter.ALL, isin="US67066G1040"
+        )
+        page = req.iter_all_page_filters(base, page_number=1, page_size=20)
+        assert page.isin == "US67066G1040"
+
+    def test_per_page_request_sequence(self) -> None:
+        offsets = []
+        for n in (1, 2, 3):
+            page = req.build_list_orders_request(
+                "P-1",
+                scope=OrderStateScope.OPEN,
+                filters=req.iter_all_page_filters(
+                    _all_filters(), page_number=n, page_size=100
+                ),
+            )
+            assert page.query_params is not None
+            offsets.append(page.query_params["pageOffset"])
+        assert offsets == ["1", "2", "3"]

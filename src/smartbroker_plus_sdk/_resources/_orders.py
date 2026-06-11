@@ -1,8 +1,6 @@
 """Orders resource — order calculation, placement, listing, and cancellation."""
 
-import logging
 from collections.abc import AsyncIterator, Awaitable, Iterator
-from dataclasses import replace
 from typing import Callable, Literal, Optional, overload
 
 from smartbroker_plus_sdk._models._orders import (
@@ -19,20 +17,21 @@ from smartbroker_plus_sdk._models._orders import (
     OrdersV2 as OrdersV2Model,
 )
 from smartbroker_plus_sdk._models._common import OrderStateScope
-from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk._resources._guarded_resource import (
     AsyncGuardedResourceMixin,
     GuardedResourceMixin,
 )
 from smartbroker_plus_sdk._resources._orders_requests import (
     OrderListFilters,
-    build_calculate_realtime_request,
-    build_calculate_request,
-    build_cancel_request,
-    build_get_order_request,
-    build_list_orders_request,
-    build_place_realtime_request,
-    build_place_request,
+    check_iter_all_paging,
+    iter_all_page_filters,
+    prepare_calculate,
+    prepare_calculate_realtime,
+    prepare_cancel,
+    prepare_get,
+    prepare_list,
+    prepare_place,
+    prepare_place_realtime,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
@@ -42,8 +41,6 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
     AsyncTwoFactorGuardedHttpTransport,
     TwoFactorGuardedHttpTransport,
 )
-
-logger = logging.getLogger(__name__)
 
 _AsyncRefresher = Callable[[], Awaitable[object]]
 
@@ -104,25 +101,17 @@ class Orders(GuardedResourceMixin):
         Returns:
             ``OrdersV2`` when ``include_partial_executions`` is True, else ``Orders``.
         """
-        logger.debug("Listing orders for portfolio %s", portfolio_id)
-        req = build_list_orders_request(
+        req, model = prepare_list(
             portfolio_id,
             scope=scope,
             filters=filters,
             account_number=account_number,
             include_partial_executions=include_partial_executions,
         )
-        if include_partial_executions:
-            return self._http.request(
-                req.method,
-                req.path,
-                response_model=OrdersV2Model,
-                query_params=req.query_params,
-            )
         return self._http.request(
             req.method,
             req.path,
-            response_model=OrdersModel,
+            response_model=model,
             query_params=req.query_params,
         )
 
@@ -147,15 +136,12 @@ class Orders(GuardedResourceMixin):
         Raises:
             ValueError: When filters.paging differs from the default Paging().
         """
-        if filters.paging != Paging():
-            raise ValueError(
-                "iter_all manages pagination; filters.paging must be the default Paging()",
-            )
+        check_iter_all_paging(filters)
         page_number = 1
         items_seen = 0
         while True:
-            page_filters = replace(
-                filters, paging=Paging(page_offset=page_number, page_size=page_size)
+            page_filters = iter_all_page_filters(
+                filters, page_number=page_number, page_size=page_size
             )
             page = self.list(
                 portfolio_id,
@@ -186,11 +172,10 @@ class Orders(GuardedResourceMixin):
         Returns:
             Orders wrapper (may contain multiple entries for partial executions).
         """
-        logger.debug("Getting order %s in portfolio %s", order_number, portfolio_id)
-        req = build_get_order_request(
+        req, model = prepare_get(
             portfolio_id, order_number, account_number=account_number
         )
-        return self._http.request(req.method, req.path, response_model=OrdersModel)
+        return self._http.request(req.method, req.path, response_model=model)
 
     def calculate(
         self,
@@ -206,12 +191,11 @@ class Orders(GuardedResourceMixin):
         Returns:
             Calculation response with order data and fee breakdown.
         """
-        logger.debug("Calculating order for portfolio %s", portfolio_id)
-        req = build_calculate_request(portfolio_id, request)
+        req, model = prepare_calculate(portfolio_id, request)
         return self._http.request(
             req.method,
             req.path,
-            response_model=CalculationResponse,
+            response_model=model,
             json_body=req.json_body,
         )
 
@@ -229,12 +213,11 @@ class Orders(GuardedResourceMixin):
         Returns:
             Realtime calculation response with order data and fee breakdown.
         """
-        logger.debug("Calculating realtime order for portfolio %s", portfolio_id)
-        req = build_calculate_realtime_request(portfolio_id, request)
+        req, model = prepare_calculate_realtime(portfolio_id, request)
         return self._http.request(
             req.method,
             req.path,
-            response_model=CalculationRealtimeResponse,
+            response_model=model,
             json_body=req.json_body,
         )
 
@@ -255,11 +238,10 @@ class Orders(GuardedResourceMixin):
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
         """
-        logger.debug("Placing order for portfolio %s", portfolio_id)
-        req = build_place_request(portfolio_id, order_data)
+        req, model = prepare_place(portfolio_id, order_data)
         return self._guarded(
             lambda: self._http_guard.request(
-                req.method, req.path, response_model=Order, json_body=req.json_body
+                req.method, req.path, response_model=model, json_body=req.json_body
             )
         )
 
@@ -282,11 +264,10 @@ class Orders(GuardedResourceMixin):
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
         """
-        logger.debug("Placing realtime order for portfolio %s", portfolio_id)
-        req = build_place_realtime_request(portfolio_id, order_data, customer_id)
+        req, model = prepare_place_realtime(portfolio_id, order_data, customer_id)
         return self._guarded(
             lambda: self._http_guard.request(
-                req.method, req.path, response_model=Order, json_body=req.json_body
+                req.method, req.path, response_model=model, json_body=req.json_body
             )
         )
 
@@ -305,8 +286,7 @@ class Orders(GuardedResourceMixin):
             TwoFactorError: When 2FA approval fails or times out.
             NotFoundError: When the order does not exist.
         """
-        logger.debug("Cancelling order %s in portfolio %s", order_number, portfolio_id)
-        req = build_cancel_request(portfolio_id, order_number)
+        req = prepare_cancel(portfolio_id, order_number)
         self._guarded(lambda: self._http_guard.request_void(req.method, req.path))
 
 
@@ -366,25 +346,17 @@ class AsyncOrders(AsyncGuardedResourceMixin):
         Returns:
             ``OrdersV2`` when ``include_partial_executions`` is True, else ``Orders``.
         """
-        logger.debug("Listing orders for portfolio %s", portfolio_id)
-        req = build_list_orders_request(
+        req, model = prepare_list(
             portfolio_id,
             scope=scope,
             filters=filters,
             account_number=account_number,
             include_partial_executions=include_partial_executions,
         )
-        if include_partial_executions:
-            return await self._http.request(
-                req.method,
-                req.path,
-                response_model=OrdersV2Model,
-                query_params=req.query_params,
-            )
         return await self._http.request(
             req.method,
             req.path,
-            response_model=OrdersModel,
+            response_model=model,
             query_params=req.query_params,
         )
 
@@ -409,15 +381,12 @@ class AsyncOrders(AsyncGuardedResourceMixin):
         Raises:
             ValueError: When filters.paging differs from the default Paging().
         """
-        if filters.paging != Paging():
-            raise ValueError(
-                "iter_all manages pagination; filters.paging must be the default Paging()",
-            )
+        check_iter_all_paging(filters)
         page_number = 1
         items_seen = 0
         while True:
-            page_filters = replace(
-                filters, paging=Paging(page_offset=page_number, page_size=page_size)
+            page_filters = iter_all_page_filters(
+                filters, page_number=page_number, page_size=page_size
             )
             page = await self.list(
                 portfolio_id,
@@ -449,13 +418,10 @@ class AsyncOrders(AsyncGuardedResourceMixin):
         Returns:
             Orders wrapper (may contain multiple entries for partial executions).
         """
-        logger.debug("Getting order %s in portfolio %s", order_number, portfolio_id)
-        req = build_get_order_request(
+        req, model = prepare_get(
             portfolio_id, order_number, account_number=account_number
         )
-        return await self._http.request(
-            req.method, req.path, response_model=OrdersModel
-        )
+        return await self._http.request(req.method, req.path, response_model=model)
 
     async def calculate(
         self,
@@ -471,12 +437,11 @@ class AsyncOrders(AsyncGuardedResourceMixin):
         Returns:
             Calculation response with order data and fee breakdown.
         """
-        logger.debug("Calculating order for portfolio %s", portfolio_id)
-        req = build_calculate_request(portfolio_id, request)
+        req, model = prepare_calculate(portfolio_id, request)
         return await self._http.request(
             req.method,
             req.path,
-            response_model=CalculationResponse,
+            response_model=model,
             json_body=req.json_body,
         )
 
@@ -494,12 +459,11 @@ class AsyncOrders(AsyncGuardedResourceMixin):
         Returns:
             Realtime calculation response with order data and fee breakdown.
         """
-        logger.debug("Calculating realtime order for portfolio %s", portfolio_id)
-        req = build_calculate_realtime_request(portfolio_id, request)
+        req, model = prepare_calculate_realtime(portfolio_id, request)
         return await self._http.request(
             req.method,
             req.path,
-            response_model=CalculationRealtimeResponse,
+            response_model=model,
             json_body=req.json_body,
         )
 
@@ -520,11 +484,10 @@ class AsyncOrders(AsyncGuardedResourceMixin):
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
         """
-        logger.debug("Placing order for portfolio %s", portfolio_id)
-        req = build_place_request(portfolio_id, order_data)
+        req, model = prepare_place(portfolio_id, order_data)
         return await self._guarded(
             lambda: self._http_guard.request(
-                req.method, req.path, response_model=Order, json_body=req.json_body
+                req.method, req.path, response_model=model, json_body=req.json_body
             )
         )
 
@@ -547,11 +510,10 @@ class AsyncOrders(AsyncGuardedResourceMixin):
         Raises:
             TwoFactorError: When 2FA approval fails or times out.
         """
-        logger.debug("Placing realtime order for portfolio %s", portfolio_id)
-        req = build_place_realtime_request(portfolio_id, order_data, customer_id)
+        req, model = prepare_place_realtime(portfolio_id, order_data, customer_id)
         return await self._guarded(
             lambda: self._http_guard.request(
-                req.method, req.path, response_model=Order, json_body=req.json_body
+                req.method, req.path, response_model=model, json_body=req.json_body
             )
         )
 
@@ -570,6 +532,5 @@ class AsyncOrders(AsyncGuardedResourceMixin):
             TwoFactorError: When 2FA approval fails or times out.
             NotFoundError: When the order does not exist.
         """
-        logger.debug("Cancelling order %s in portfolio %s", order_number, portfolio_id)
-        req = build_cancel_request(portfolio_id, order_number)
+        req = prepare_cancel(portfolio_id, order_number)
         await self._guarded(lambda: self._http_guard.request_void(req.method, req.path))

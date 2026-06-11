@@ -6,7 +6,8 @@ See ``_portfolios_requests.py`` for the full pattern-setter conventions
 (issue #77 / PRD #65).
 """
 
-from dataclasses import dataclass, field
+import logging
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Optional
 
@@ -19,13 +20,22 @@ from smartbroker_plus_sdk._models._common import (
 from smartbroker_plus_sdk._models._orders import (
     CalculatedOrder,
     CalculatedRealtimeOrder,
+    CalculationRealtimeResponse,
+    CalculationResponse,
+    Order,
     OrderRequest,
     RealtimeOrderRequest,
+)
+from smartbroker_plus_sdk._models._orders import (
+    Orders as OrdersModel,
+    OrdersV2 as OrdersV2Model,
 )
 from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH, _B2B_V2_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._resources._validation import validate_path_segment
+
+logger = logging.getLogger(__name__)
 
 _PORTFOLIO_ID_LABEL = "portfolio_id"
 _POST = "POST"
@@ -262,3 +272,118 @@ def build_cancel_request(
         method="DELETE",
         path=get_order_path(portfolio_id, order_number),
     )
+
+
+def prepare_list(
+    portfolio_id: str,
+    *,
+    scope: OrderStateScope,
+    filters: OrderListFilters,
+    account_number: Optional[str] = None,
+    include_partial_executions: bool = False,
+) -> tuple[ResourceRequest, type[OrdersModel] | type[OrdersV2Model]]:
+    """Build the list request and select the v1/v2 response model.
+
+    ``OrdersV2`` is returned when partial-execution summaries are requested,
+    ``Orders`` otherwise.
+    """
+    logger.debug("Listing orders for portfolio %s", portfolio_id)
+    request = build_list_orders_request(
+        portfolio_id,
+        scope=scope,
+        filters=filters,
+        account_number=account_number,
+        include_partial_executions=include_partial_executions,
+    )
+    model: type[OrdersModel] | type[OrdersV2Model] = (
+        OrdersV2Model if include_partial_executions else OrdersModel
+    )
+    return request, model
+
+
+def prepare_get(
+    portfolio_id: str,
+    order_number: str,
+    *,
+    account_number: Optional[str] = None,
+) -> tuple[ResourceRequest, type[OrdersModel]]:
+    """Build the get-order request and its response model."""
+    logger.debug("Getting order %s in portfolio %s", order_number, portfolio_id)
+    request = build_get_order_request(
+        portfolio_id, order_number, account_number=account_number
+    )
+    return request, OrdersModel
+
+
+def prepare_calculate(
+    portfolio_id: str,
+    request: OrderRequest,
+) -> tuple[ResourceRequest, type[CalculationResponse]]:
+    """Build the calculate request and its response model."""
+    logger.debug("Calculating order for portfolio %s", portfolio_id)
+    return build_calculate_request(portfolio_id, request), CalculationResponse
+
+
+def prepare_calculate_realtime(
+    portfolio_id: str,
+    request: RealtimeOrderRequest,
+) -> tuple[ResourceRequest, type[CalculationRealtimeResponse]]:
+    """Build the calculate-realtime request and its response model."""
+    logger.debug("Calculating realtime order for portfolio %s", portfolio_id)
+    return (
+        build_calculate_realtime_request(portfolio_id, request),
+        CalculationRealtimeResponse,
+    )
+
+
+def prepare_place(
+    portfolio_id: str,
+    order_data: CalculatedOrder,
+) -> tuple[ResourceRequest, type[Order]]:
+    """Build the place request and its response model."""
+    logger.debug("Placing order for portfolio %s", portfolio_id)
+    return build_place_request(portfolio_id, order_data), Order
+
+
+def prepare_place_realtime(
+    portfolio_id: str,
+    order_data: CalculatedRealtimeOrder,
+    customer_id: Optional[str] = None,
+) -> tuple[ResourceRequest, type[Order]]:
+    """Build the place-realtime request and its response model."""
+    logger.debug("Placing realtime order for portfolio %s", portfolio_id)
+    return (
+        build_place_realtime_request(portfolio_id, order_data, customer_id),
+        Order,
+    )
+
+
+def prepare_cancel(
+    portfolio_id: str,
+    order_number: str,
+) -> ResourceRequest:
+    """Build the cancel request (void DELETE — no response model)."""
+    logger.debug("Cancelling order %s in portfolio %s", order_number, portfolio_id)
+    return build_cancel_request(portfolio_id, order_number)
+
+
+def check_iter_all_paging(filters: OrderListFilters) -> None:
+    """Reject caller-preset paging — ``iter_all`` manages pagination itself.
+
+    Raises:
+        ValueError: When ``filters.paging`` differs from the default ``Paging()``.
+    """
+    if filters.paging != Paging():
+        raise ValueError(
+            "iter_all manages pagination; filters.paging must be the default Paging()",
+        )
+
+
+def iter_all_page_filters(
+    filters: OrderListFilters,
+    *,
+    page_number: int,
+    page_size: int,
+) -> OrderListFilters:
+    """Compute the per-page filters for one ``iter_all`` page."""
+    return replace(filters, paging=Paging(page_offset=page_number, page_size=page_size))
