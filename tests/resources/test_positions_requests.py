@@ -10,13 +10,18 @@ import dataclasses
 
 import pytest
 
+from smartbroker_plus_sdk import Positions
 from smartbroker_plus_sdk import SortDirection
 from smartbroker_plus_sdk import Paging
 from smartbroker_plus_sdk import PositionListFilters
 from smartbroker_plus_sdk._resources._positions_requests import (
     build_list_positions_for_account_request,
     build_list_positions_request,
+    check_iter_all_paging,
+    iter_all_page_filters,
     positions_path,
+    prepare_get_positions,
+    prepare_get_positions_for_account,
 )
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 
@@ -181,3 +186,62 @@ class TestDefaultPagingWireValue:
         )
         assert req.query_params is not None
         assert req.query_params.get("pageOffset") == "1"
+
+
+# ---------------------------------------------------------------------------
+# prepare_* helpers
+# ---------------------------------------------------------------------------
+
+
+class TestPrepareGetPositions:
+    def test_returns_request_and_model(self) -> None:
+        descriptor, model = prepare_get_positions(_PORTFOLIO)
+        assert model is Positions
+        assert descriptor == ResourceRequest(method="GET", path=_DEFAULT_PATH)
+
+    def test_passes_filters_through_to_query_params(self) -> None:
+        descriptor, _ = prepare_get_positions(_PORTFOLIO, filters=PositionListFilters())
+        assert descriptor.query_params is not None
+        assert descriptor.query_params.get("pageOffset") == "1"
+
+
+class TestPrepareGetPositionsForAccount:
+    def test_returns_request_and_model(self) -> None:
+        descriptor, model = prepare_get_positions_for_account(_PORTFOLIO, _ACCOUNT)
+        assert model is Positions
+        assert descriptor == ResourceRequest(method="GET", path=_ACCOUNT_PATH)
+
+
+# ---------------------------------------------------------------------------
+# iter_all pagination helpers
+# ---------------------------------------------------------------------------
+
+
+class TestIterAllPaging:
+    def test_rejects_caller_preset_paging(self) -> None:
+        filters = PositionListFilters(paging=Paging(page_offset=3, page_size=50))
+        with pytest.raises(ValueError, match="iter_all manages pagination"):
+            check_iter_all_paging(filters)
+
+    def test_accepts_default_paging(self) -> None:
+        check_iter_all_paging(PositionListFilters())
+
+    def test_page_filters_set_offset_and_size(self) -> None:
+        page = iter_all_page_filters(
+            PositionListFilters(), page_number=2, page_size=100
+        )
+        assert page.paging == Paging(page_offset=2, page_size=100)
+
+    def test_page_filters_preserve_other_fields(self) -> None:
+        base = PositionListFilters(sort_direction=SortDirection.ASC)
+        page = iter_all_page_filters(base, page_number=1, page_size=20)
+        assert page.sort_direction is SortDirection.ASC
+        assert page.paging == Paging(page_offset=1, page_size=20)
+
+    def test_produces_increasing_page_offset_sequence(self) -> None:
+        base = PositionListFilters()
+        offsets = [
+            iter_all_page_filters(base, page_number=n, page_size=25).paging.page_offset
+            for n in range(1, 4)
+        ]
+        assert offsets == [1, 2, 3]

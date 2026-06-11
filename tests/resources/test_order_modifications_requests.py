@@ -27,8 +27,17 @@ from smartbroker_plus_sdk._resources._order_modifications_requests import (
     build_get_modification_history_request,
     build_get_modification_properties_request,
     build_modify_order_request,
+    prepare_calculate_modification,
+    prepare_get_modification_history,
+    prepare_get_modification_properties,
+    prepare_modify_order,
 )
 from smartbroker_plus_sdk._resources._request import ResourceRequest
+from smartbroker_plus_sdk import (
+    CalculatedModificationValuesResponse,
+    ModificationHistory,
+    ModificationProperties,
+)
 from smartbroker_plus_sdk import (
     CalculatedModificationValues,
     ModificationCalculationRequest,
@@ -357,3 +366,56 @@ class TestBuildGetModificationHistoryRequest:
     def test_propagates_path_validation_error(self) -> None:
         with pytest.raises(ValueError):
             build_get_modification_history_request(_PORTFOLIO, "ORD/001")
+
+
+# ---------------------------------------------------------------------------
+# prepare_* helpers
+# ---------------------------------------------------------------------------
+
+
+class TestPrepareGetModificationProperties:
+    def test_returns_request_and_model(self) -> None:
+        descriptor, model = prepare_get_modification_properties(_PORTFOLIO, _ORDER_ID)
+        assert model is ModificationProperties
+        assert descriptor == ResourceRequest(method="GET", path=_PROPS_PATH)
+
+
+class TestPrepareCalculateModification:
+    def test_returns_request_and_model(self) -> None:
+        order = Order.model_validate(_order_json())
+        calc_req = ModificationCalculationRequest(order_data=order, limit=45.0)
+        descriptor, model = prepare_calculate_modification(
+            _PORTFOLIO, _ORDER_ID, calc_req
+        )
+        assert model is CalculatedModificationValuesResponse
+        assert descriptor.method == "POST"
+        assert descriptor.path == _CALC_PATH
+        assert descriptor.json_body == serialize_calculation_request(calc_req)
+
+
+class TestPrepareModifyOrder:
+    def test_returns_request_and_model(self) -> None:
+        mod_req = _make_modification_request()
+        descriptor, model = prepare_modify_order(_PORTFOLIO, _ORDER_ID, mod_req)
+        assert model is Order
+        assert descriptor.method == "POST"
+        assert descriptor.path == _MODIFY_PATH
+        assert descriptor.json_body == serialize_modify_request(mod_req)
+
+    def test_propagates_missing_exante_request_id_error(self) -> None:
+        order = Order.model_validate(_order_json())
+        calculated = CalculatedModificationValues.model_validate({})
+        mod_req = ModificationRequest(
+            order_data=order,
+            calculated=calculated,
+            modification_values=ModificationValues(model=OrderModel.LIMIT),
+        )
+        with pytest.raises(ValueError):
+            prepare_modify_order(_PORTFOLIO, _ORDER_ID, mod_req)
+
+
+class TestPrepareGetModificationHistory:
+    def test_returns_request_and_model(self) -> None:
+        descriptor, model = prepare_get_modification_history(_PORTFOLIO, _ORDER_NUMBER)
+        assert model is ModificationHistory
+        assert descriptor == ResourceRequest(method="GET", path=_HISTORY_PATH)

@@ -6,14 +6,18 @@ See ``_portfolios_requests.py`` for the full pattern-setter conventions
 (issue #77 / PRD #65).
 """
 
-from dataclasses import dataclass, field
+import logging
+from dataclasses import dataclass, field, replace
 from typing import Optional
 
 from smartbroker_plus_sdk._models._common import SortDirection
 from smartbroker_plus_sdk._models._paging import Paging
+from smartbroker_plus_sdk._models._positions import Positions as PositionsModel
 from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._resources._validation import validate_path_segment
+
+logger = logging.getLogger(__name__)
 
 _PORTFOLIO_ID_LABEL = "portfolio_id"
 
@@ -75,3 +79,60 @@ def _build_query_params(
     if filters.sort_columns is not None:
         query["sortColumns"] = filters.sort_columns
     return query
+
+
+def prepare_get_positions(
+    portfolio_id: str,
+    *,
+    filters: Optional[PositionListFilters] = None,
+) -> tuple[ResourceRequest, type[PositionsModel]]:
+    """Build the list-positions request and its response model."""
+    logger.debug("Listing positions for portfolio %s", portfolio_id)
+    request = build_list_positions_request(portfolio_id, filters)
+    return request, PositionsModel
+
+
+def prepare_get_positions_for_account(
+    portfolio_id: str,
+    account_number: str,
+    *,
+    filters: Optional[PositionListFilters] = None,
+) -> tuple[ResourceRequest, type[PositionsModel]]:
+    """Build the account-scoped list-positions request and its response model."""
+    logger.debug(
+        "Listing positions for portfolio %s, account %s",
+        portfolio_id,
+        account_number,
+    )
+    request = build_list_positions_for_account_request(
+        portfolio_id, account_number, filters
+    )
+    return request, PositionsModel
+
+
+def check_iter_all_paging(filters: PositionListFilters) -> None:
+    """Reject caller-preset paging — ``iter_all`` manages pagination itself.
+
+    Raises:
+        ValueError: When ``filters.paging`` differs from the default ``Paging()``.
+    """
+    if filters.paging != Paging():
+        raise ValueError(
+            "iter_all manages pagination; filters must not preset paging "
+            "(page_offset/page_size are managed automatically)",
+        )
+
+
+def iter_all_page_filters(
+    filters: PositionListFilters,
+    *,
+    page_number: int,
+    page_size: int,
+) -> PositionListFilters:
+    """Compute the per-page filters for one ``iter_all`` page.
+
+    Drives the ``for``/``async for`` loop in the resource bodies: callers
+    invoke this once per page with an incrementing ``page_number``, yielding
+    the page-request sequence ``Paging(page_offset=1..N, page_size=...)``.
+    """
+    return replace(filters, paging=Paging(page_offset=page_number, page_size=page_size))

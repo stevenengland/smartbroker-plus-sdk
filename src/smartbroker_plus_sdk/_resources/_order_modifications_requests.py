@@ -6,13 +6,21 @@ See ``_portfolios_requests.py`` for the full pattern-setter conventions
 (issue #77 / PRD #65).
 """
 
+import logging
+
 from smartbroker_plus_sdk._models._modifications import (
+    CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
+    ModificationHistory,
+    ModificationProperties,
     ModificationRequest,
 )
+from smartbroker_plus_sdk._models._orders import Order
 from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._resources._validation import validate_path_segment
+
+logger = logging.getLogger(__name__)
 
 _PORTFOLIO_ID_LABEL = "portfolio_id"
 _ORDER_ID_LABEL = "order_id"
@@ -127,3 +135,62 @@ def build_get_modification_history_request(
         method="GET",
         path=modification_history_path(portfolio_id, order_number),
     )
+
+
+def prepare_get_modification_properties(
+    portfolio_id: str,
+    order_id: str,
+) -> tuple[ResourceRequest, type[ModificationProperties]]:
+    """Build the modification-properties request and its response model."""
+    logger.debug(
+        "Getting modification properties for order %s in portfolio %s",
+        order_id,
+        portfolio_id,
+    )
+    request = build_get_modification_properties_request(portfolio_id, order_id)
+    return request, ModificationProperties
+
+
+def prepare_calculate_modification(
+    portfolio_id: str,
+    order_id: str,
+    request: ModificationCalculationRequest,
+) -> tuple[ResourceRequest, type[CalculatedModificationValuesResponse]]:
+    """Build the calculate-modification request and its response model."""
+    logger.debug(
+        "Calculating modification for order %s in portfolio %s",
+        order_id,
+        portfolio_id,
+    )
+    descriptor = build_calculate_modification_request(portfolio_id, order_id, request)
+    return descriptor, CalculatedModificationValuesResponse
+
+
+def prepare_modify_order(
+    portfolio_id: str,
+    order_id: str,
+    request: ModificationRequest,
+) -> tuple[ResourceRequest, type[Order]]:
+    """Build the modify-order request and its response model.
+
+    Raises:
+        ValueError: When ``exanteRequestid`` is missing or empty (propagated
+            from ``build_modify_order_request``).
+    """
+    logger.debug("Modifying order %s in portfolio %s", order_id, portfolio_id)
+    descriptor = build_modify_order_request(portfolio_id, order_id, request)
+    return descriptor, Order
+
+
+def prepare_get_modification_history(
+    portfolio_id: str,
+    order_number: str,
+) -> tuple[ResourceRequest, type[ModificationHistory]]:
+    """Build the modification-history request and its response model."""
+    logger.debug(
+        "Getting modification history for order %s in portfolio %s",
+        order_number,
+        portfolio_id,
+    )
+    request = build_get_modification_history_request(portfolio_id, order_number)
+    return request, ModificationHistory

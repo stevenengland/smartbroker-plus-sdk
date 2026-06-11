@@ -1,26 +1,23 @@
 """Positions resource — list portfolio positions."""
 
-import logging
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import replace
 from typing import Optional
 
-from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk._models._positions import (
     Position,
     Positions as PositionsModel,
 )
 from smartbroker_plus_sdk._resources._positions_requests import (
     PositionListFilters,
-    build_list_positions_for_account_request,
-    build_list_positions_request,
+    check_iter_all_paging,
+    iter_all_page_filters,
+    prepare_get_positions,
+    prepare_get_positions_for_account,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-
-logger = logging.getLogger(__name__)
 
 
 class Positions:
@@ -44,12 +41,11 @@ class Positions:
         Returns:
             Paginated positions response.
         """
-        logger.debug("Listing positions for portfolio %s", portfolio_id)
-        req = build_list_positions_request(portfolio_id, filters)
+        req, model = prepare_get_positions(portfolio_id, filters=filters)
         return self._http.request(
             req.method,
             req.path,
-            response_model=PositionsModel,
+            response_model=model,
             query_params=req.query_params,
         )
 
@@ -70,18 +66,13 @@ class Positions:
         Returns:
             Paginated positions response.
         """
-        logger.debug(
-            "Listing positions for portfolio %s, account %s",
-            portfolio_id,
-            account_number,
-        )
-        req = build_list_positions_for_account_request(
-            portfolio_id, account_number, filters
+        req, model = prepare_get_positions_for_account(
+            portfolio_id, account_number, filters=filters
         )
         return self._http.request(
             req.method,
             req.path,
-            response_model=PositionsModel,
+            response_model=model,
             query_params=req.query_params,
         )
 
@@ -105,18 +96,14 @@ class Positions:
             ValueError: When filters.page_offset or filters.page_size is set.
         """
         base = filters or PositionListFilters()
-        if filters is not None and filters.paging != Paging():
-            raise ValueError(
-                "iter_all manages pagination; filters must not preset paging "
-                "(page_offset/page_size are managed automatically)",
-            )
+        check_iter_all_paging(base)
         page_num = 1
         total_seen = 0
         while True:
             page = self._fetch_page(
                 portfolio_id,
                 account_number,
-                replace(base, paging=Paging(page_offset=page_num, page_size=page_size)),
+                iter_all_page_filters(base, page_number=page_num, page_size=page_size),
             )
             yield from page.items
             total_seen += len(page.items)
@@ -158,12 +145,11 @@ class AsyncPositions:
         Returns:
             Paginated positions response.
         """
-        logger.debug("Listing positions for portfolio %s", portfolio_id)
-        req = build_list_positions_request(portfolio_id, filters)
+        req, model = prepare_get_positions(portfolio_id, filters=filters)
         return await self._http.request(
             req.method,
             req.path,
-            response_model=PositionsModel,
+            response_model=model,
             query_params=req.query_params,
         )
 
@@ -184,18 +170,13 @@ class AsyncPositions:
         Returns:
             Paginated positions response.
         """
-        logger.debug(
-            "Listing positions for portfolio %s, account %s",
-            portfolio_id,
-            account_number,
-        )
-        req = build_list_positions_for_account_request(
-            portfolio_id, account_number, filters
+        req, model = prepare_get_positions_for_account(
+            portfolio_id, account_number, filters=filters
         )
         return await self._http.request(
             req.method,
             req.path,
-            response_model=PositionsModel,
+            response_model=model,
             query_params=req.query_params,
         )
 
@@ -219,18 +200,14 @@ class AsyncPositions:
             ValueError: When filters.page_offset or filters.page_size is set.
         """
         base = filters or PositionListFilters()
-        if filters is not None and filters.paging != Paging():
-            raise ValueError(
-                "iter_all manages pagination; filters must not preset paging "
-                "(page_offset/page_size are managed automatically)",
-            )
+        check_iter_all_paging(base)
         page_num = 1
         total_seen = 0
         while True:
             page = await self._fetch_page(
                 portfolio_id,
                 account_number,
-                replace(base, paging=Paging(page_offset=page_num, page_size=page_size)),
+                iter_all_page_filters(base, page_number=page_num, page_size=page_size),
             )
             for position in page.items:
                 yield position

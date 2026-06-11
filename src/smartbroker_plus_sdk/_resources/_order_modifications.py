@@ -1,6 +1,5 @@
 """Order Modifications resource — discover, preview, apply, and audit order changes."""
 
-import logging
 from collections.abc import Awaitable
 from typing import Callable, Optional
 
@@ -17,10 +16,10 @@ from smartbroker_plus_sdk._resources._guarded_resource import (
     GuardedResourceMixin,
 )
 from smartbroker_plus_sdk._resources._order_modifications_requests import (
-    build_calculate_modification_request,
-    build_get_modification_history_request,
-    build_get_modification_properties_request,
-    build_modify_order_request,
+    prepare_calculate_modification,
+    prepare_get_modification_history,
+    prepare_get_modification_properties,
+    prepare_modify_order,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
@@ -30,8 +29,6 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
     AsyncTwoFactorGuardedHttpTransport,
     TwoFactorGuardedHttpTransport,
 )
-
-logger = logging.getLogger(__name__)
 
 _AsyncRefresher = Callable[[], Awaitable[object]]
 
@@ -63,15 +60,8 @@ class OrderModifications(GuardedResourceMixin):
         Returns:
             Modification properties including current values and capabilities.
         """
-        logger.debug(
-            "Getting modification properties for order %s in portfolio %s",
-            order_id,
-            portfolio_id,
-        )
-        req = build_get_modification_properties_request(portfolio_id, order_id)
-        return self._http.request(
-            req.method, req.path, response_model=ModificationProperties
-        )
+        req, model = prepare_get_modification_properties(portfolio_id, order_id)
+        return self._http.request(req.method, req.path, response_model=model)
 
     def calculate_modification(
         self,
@@ -89,16 +79,11 @@ class OrderModifications(GuardedResourceMixin):
         Returns:
             Calculated modification values including exante request ID.
         """
-        logger.debug(
-            "Calculating modification for order %s in portfolio %s",
-            order_id,
-            portfolio_id,
-        )
-        req = build_calculate_modification_request(portfolio_id, order_id, request)
+        req, model = prepare_calculate_modification(portfolio_id, order_id, request)
         return self._http.request(
             req.method,
             req.path,
-            response_model=CalculatedModificationValuesResponse,
+            response_model=model,
             json_body=req.json_body,
         )
 
@@ -123,11 +108,10 @@ class OrderModifications(GuardedResourceMixin):
             ValueError: When exanteRequestid is missing or empty.
             TwoFactorError: When 2FA approval fails or times out.
         """
-        logger.debug("Modifying order %s in portfolio %s", order_id, portfolio_id)
-        req = build_modify_order_request(portfolio_id, order_id, request)
+        req, model = prepare_modify_order(portfolio_id, order_id, request)
         return self._guarded(
             lambda: self._http_guard.request(
-                req.method, req.path, response_model=Order, json_body=req.json_body
+                req.method, req.path, response_model=model, json_body=req.json_body
             )
         )
 
@@ -145,15 +129,8 @@ class OrderModifications(GuardedResourceMixin):
         Returns:
             Modification history including current order data and past requests.
         """
-        logger.debug(
-            "Getting modification history for order %s in portfolio %s",
-            order_number,
-            portfolio_id,
-        )
-        req = build_get_modification_history_request(portfolio_id, order_number)
-        return self._http.request(
-            req.method, req.path, response_model=ModificationHistory
-        )
+        req, model = prepare_get_modification_history(portfolio_id, order_number)
+        return self._http.request(req.method, req.path, response_model=model)
 
 
 class AsyncOrderModifications(AsyncGuardedResourceMixin):
@@ -183,15 +160,8 @@ class AsyncOrderModifications(AsyncGuardedResourceMixin):
         Returns:
             Modification properties including current values and capabilities.
         """
-        logger.debug(
-            "Getting modification properties for order %s in portfolio %s",
-            order_id,
-            portfolio_id,
-        )
-        req = build_get_modification_properties_request(portfolio_id, order_id)
-        return await self._http.request(
-            req.method, req.path, response_model=ModificationProperties
-        )
+        req, model = prepare_get_modification_properties(portfolio_id, order_id)
+        return await self._http.request(req.method, req.path, response_model=model)
 
     async def calculate_modification(
         self,
@@ -209,16 +179,11 @@ class AsyncOrderModifications(AsyncGuardedResourceMixin):
         Returns:
             Calculated modification values including exante request ID.
         """
-        logger.debug(
-            "Calculating modification for order %s in portfolio %s",
-            order_id,
-            portfolio_id,
-        )
-        req = build_calculate_modification_request(portfolio_id, order_id, request)
+        req, model = prepare_calculate_modification(portfolio_id, order_id, request)
         return await self._http.request(
             req.method,
             req.path,
-            response_model=CalculatedModificationValuesResponse,
+            response_model=model,
             json_body=req.json_body,
         )
 
@@ -243,11 +208,10 @@ class AsyncOrderModifications(AsyncGuardedResourceMixin):
             ValueError: When exanteRequestid is missing or empty.
             TwoFactorError: When 2FA approval fails or times out.
         """
-        logger.debug("Modifying order %s in portfolio %s", order_id, portfolio_id)
-        req = build_modify_order_request(portfolio_id, order_id, request)
+        req, model = prepare_modify_order(portfolio_id, order_id, request)
         return await self._guarded(
             lambda: self._http_guard.request(
-                req.method, req.path, response_model=Order, json_body=req.json_body
+                req.method, req.path, response_model=model, json_body=req.json_body
             )
         )
 
@@ -265,12 +229,5 @@ class AsyncOrderModifications(AsyncGuardedResourceMixin):
         Returns:
             Modification history including current order data and past requests.
         """
-        logger.debug(
-            "Getting modification history for order %s in portfolio %s",
-            order_number,
-            portfolio_id,
-        )
-        req = build_get_modification_history_request(portfolio_id, order_number)
-        return await self._http.request(
-            req.method, req.path, response_model=ModificationHistory
-        )
+        req, model = prepare_get_modification_history(portfolio_id, order_number)
+        return await self._http.request(req.method, req.path, response_model=model)
