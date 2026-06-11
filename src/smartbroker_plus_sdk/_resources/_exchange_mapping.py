@@ -1,17 +1,11 @@
 """Exchange Mapping resource — list exchange mappings."""
 
-import logging
-
 from smartbroker_plus_sdk._models._exchange_mapping import ExchangeMappingList
-from smartbroker_plus_sdk._resources._exchange_mapping_requests import (
-    build_list_request,
-)
+from smartbroker_plus_sdk._resources._exchange_mapping_requests import prepare_list
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-
-logger = logging.getLogger(__name__)
 
 
 class ExchangeMappingResource:
@@ -29,11 +23,8 @@ class ExchangeMappingResource:
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
-        logger.debug("Listing exchange mappings")
-        req = build_list_request()
-        return self._http.request(
-            req.method, req.path, response_model=ExchangeMappingList
-        )
+        req, model = prepare_list()
+        return self._http.request(req.method, req.path, response_model=model)
 
 
 class AsyncExchangeMappingResource:
@@ -51,8 +42,5 @@ class AsyncExchangeMappingResource:
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
-        logger.debug("Listing exchange mappings")
-        req = build_list_request()
-        return await self._http.request(
-            req.method, req.path, response_model=ExchangeMappingList
-        )
+        req, model = prepare_list()
+        return await self._http.request(req.method, req.path, response_model=model)

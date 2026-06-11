@@ -10,8 +10,10 @@ import dataclasses
 
 import pytest
 
+from smartbroker_plus_sdk._models._profile import CustomerProfileAccountNumbers
 from smartbroker_plus_sdk._resources._profile_requests import (
     build_get_account_numbers_request,
+    prepare_get_account_numbers,
 )
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 
@@ -28,3 +30,13 @@ class TestBuildGetAccountNumbersRequest:
         req = build_get_account_numbers_request()
         with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(req, "method", "POST")
+
+
+def test_prepare_get_account_numbers_returns_request_and_model() -> None:
+    # when
+    req, model = prepare_get_account_numbers()
+    # then
+    assert req == ResourceRequest(
+        method="GET", path="/b2b/api/v1/profiles/me/account-numbers"
+    )
+    assert model is CustomerProfileAccountNumbers

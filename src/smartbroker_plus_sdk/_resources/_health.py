@@ -1,16 +1,10 @@
 """Health resource — check API availability."""
 
-import logging
-
-from smartbroker_plus_sdk._resources._health_requests import (
-    build_check_health_request,
-)
+from smartbroker_plus_sdk._resources._health_requests import prepare_check
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-
-logger = logging.getLogger(__name__)
 
 
 class Health:
@@ -25,8 +19,7 @@ class Health:
         Returns:
             None — the API defines no response body for this endpoint.
         """
-        logger.debug("Checking API health")
-        req = build_check_health_request()
+        req, _ = prepare_check()
         self._http.request_void(req.method, req.path)
 
 
@@ -42,6 +35,5 @@ class AsyncHealth:
         Returns:
             None — the API defines no response body for this endpoint.
         """
-        logger.debug("Checking API health")
-        req = build_check_health_request()
+        req, _ = prepare_check()
         await self._http.request_void(req.method, req.path)

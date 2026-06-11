@@ -12,6 +12,7 @@ import pytest
 
 from smartbroker_plus_sdk._resources._health_requests import (
     build_check_health_request,
+    prepare_check,
 )
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 
@@ -28,3 +29,11 @@ class TestBuildCheckHealthRequest:
         req = build_check_health_request()
         with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(req, "method", "POST")
+
+
+def test_prepare_check_returns_request_and_none_model() -> None:
+    # when
+    req, model = prepare_check()
+    # then
+    assert req == ResourceRequest(method="GET", path="/b2b/api/v1/health")
+    assert model is None
