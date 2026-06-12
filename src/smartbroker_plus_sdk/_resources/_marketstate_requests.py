@@ -1,6 +1,6 @@
 """Sync-pure request helpers for the Marketstate resource.
 
-All functions are pure: no I/O, no httpx, no side effects. Path-segment
+All functions are pure over inputs apart from a debug log: no I/O, no httpx, no await. Path-segment
 validation runs here so invalid input fails fast without touching the
 transport.
 

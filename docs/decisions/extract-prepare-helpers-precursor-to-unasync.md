@@ -34,3 +34,22 @@ Accepted. Proven first on the three thinnest read-only resources
 the auth orchestrators follow in later precursor slices before the main
 PRD #442 (Unasync) begins. The downstream Unasync migration that this
 pattern enables is documented in the main PRD #442 and its own ADR.
+
+**Deferred surface.** The `OAuthClient` pair and the optional
+`TwoFactorTokenSource` were extracted, but the firmly-scoped
+`TwoFactorClient`/`AsyncTwoFactorClient` pair was not. Its extraction
+(and the pure-function tests that satisfy slice #500's behavior AC) is
+deferred to a dedicated follow-up slice, #509, which must land before
+PRD #442 touches 2FA so the uniformly-thin-bodied baseline still holds.
+
+## Notes
+
+- **Helper name.** The shipped helpers are named `prepare_X` (no leading
+  underscore), matching the existing `build_*_request` sibling style in
+  the same `_X_requests.py` modules. This is the authoritative name; the
+  PRD draft's `_prepare_X` wording predates it.
+- **Purity.** "Pure" here means no I/O, no `httpx`, no `await` — the
+  helpers are referentially transparent over their inputs *apart from a
+  relocated debug log* (a `warning` log in the OAuth helpers). Folding the
+  per-method debug line into the helper is deliberate: it removes the
+  sync/async duplicated log lines, and logging is flavor-neutral.

@@ -1,6 +1,6 @@
 """Sync-pure request helpers for the Order Modifications resource.
 
-All functions are pure: no I/O, no httpx, no side effects.
+All functions are pure over inputs apart from a debug log: no I/O, no httpx, no await.
 
 See ``_portfolios_requests.py`` for the full pattern-setter conventions
 (issue #77 / PRD #65).

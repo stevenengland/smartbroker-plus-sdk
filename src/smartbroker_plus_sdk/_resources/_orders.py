@@ -286,7 +286,7 @@ class Orders(GuardedResourceMixin):
             TwoFactorError: When 2FA approval fails or times out.
             NotFoundError: When the order does not exist.
         """
-        req = prepare_cancel(portfolio_id, order_number)
+        req, _ = prepare_cancel(portfolio_id, order_number)
         self._guarded(lambda: self._http_guard.request_void(req.method, req.path))
 
 
@@ -532,5 +532,5 @@ class AsyncOrders(AsyncGuardedResourceMixin):
             TwoFactorError: When 2FA approval fails or times out.
             NotFoundError: When the order does not exist.
         """
-        req = prepare_cancel(portfolio_id, order_number)
+        req, _ = prepare_cancel(portfolio_id, order_number)
         await self._guarded(lambda: self._http_guard.request_void(req.method, req.path))

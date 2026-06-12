@@ -1,6 +1,6 @@
 """Sync-pure request helpers for the OAuth2 Authorization Code + PKCE flow.
 
-All functions are pure: no I/O, no httpx, no side effects.
+All functions are pure over inputs apart from a warning log: no I/O, no httpx, no await.
 
 OAuth posts ``application/x-www-form-urlencoded`` bodies to absolute
 token/logout URLs via the raw httpx client, bypassing the

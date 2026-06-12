@@ -543,10 +543,11 @@ class TestPreparePlaceRealtime:
 
 class TestPrepareCancel:
     def test_returns_delete_request(self) -> None:
-        descriptor = req.prepare_cancel("P-1", "ORD-1")
+        descriptor, model = req.prepare_cancel("P-1", "ORD-1")
         assert descriptor == ResourceRequest(
             method="DELETE", path="/b2b/api/v1/portfolios/P-1/orders/ORD-1"
         )
+        assert model is None
 
     def test_validates_order_number(self) -> None:
         with pytest.raises(ValueError, match="invalid characters"):

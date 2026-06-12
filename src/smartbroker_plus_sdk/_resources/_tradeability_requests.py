@@ -1,6 +1,6 @@
 """Sync-pure request helpers for the Tradeability resource.
 
-All functions are pure: no I/O, no httpx, no side effects. Path-segment
+All functions are pure over inputs apart from a debug log: no I/O, no httpx, no await. Path-segment
 validation and the V1/account-id combo check run here so invalid input
 fails fast without touching the transport.
 

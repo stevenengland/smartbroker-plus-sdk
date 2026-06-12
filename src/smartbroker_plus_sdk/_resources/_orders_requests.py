@@ -1,6 +1,6 @@
 """Sync-pure request helpers for the Orders resource.
 
-All functions are pure: no I/O, no httpx, no side effects.
+All functions are pure over inputs apart from a debug log: no I/O, no httpx, no await.
 
 See ``_portfolios_requests.py`` for the full pattern-setter conventions
 (issue #77 / PRD #65).
@@ -361,10 +361,14 @@ def prepare_place_realtime(
 def prepare_cancel(
     portfolio_id: str,
     order_number: str,
-) -> ResourceRequest:
-    """Build the cancel request (void DELETE — no response model)."""
+) -> tuple[ResourceRequest, None]:
+    """Build the cancel request (void DELETE — no response model).
+
+    The model slot is ``None``, matching the void-endpoint convention
+    used by ``health.check`` and codified in the ADR.
+    """
     logger.debug("Cancelling order %s in portfolio %s", order_number, portfolio_id)
-    return build_cancel_request(portfolio_id, order_number)
+    return build_cancel_request(portfolio_id, order_number), None
 
 
 def check_iter_all_paging(filters: OrderListFilters) -> None:

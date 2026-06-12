@@ -1,12 +1,12 @@
 """Sync-pure request helpers for the Portfolios resource.
 
-All functions are pure: no I/O, no httpx, no side effects.
+All functions are pure over inputs apart from a debug log: no I/O, no httpx, no await.
 
 Conventions — pattern-setter (issue #77 / PRD #65). Every subsequent
 resource slice follows this shape:
 
 - Helper module ``_<resource>_requests.py`` owns path, body, and query
-  construction. Sync-pure: no httpx, no I/O, no logging.
+  construction. Sync-pure: no httpx, no I/O, no await; debug log only.
 - One ``build_<operation>_request(...) -> ResourceRequest`` per public
   method on ``<Resource>`` / ``Async<Resource>``.
 - ``ResourceRequest`` lives in ``_resources/_request.py``: frozen, with

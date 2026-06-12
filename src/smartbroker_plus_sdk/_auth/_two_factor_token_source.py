@@ -46,7 +46,7 @@ class _TwoFactorSourceOpts(TypedDict, total=False):
     interactive: bool
 
 
-def _decide_two_factor_action(cached: Optional[CachedToken], now: float) -> str:
+def decide_two_factor_action(cached: Optional[CachedToken], now: float) -> str:
     """Pure decision: which branch ``get()`` should take.
 
     Returns one of ``_USE_CACHED``, ``_REFRESH``, ``_MINT``.
@@ -210,7 +210,7 @@ class TwoFactorTokenSource:
         if self._pre_approved_token_id is not None:
             return self._pre_approved_token_id
         cached = self._cache.load(self._cache_key)
-        decision = _decide_two_factor_action(cached, time.time())
+        decision = decide_two_factor_action(cached, time.time())
         if decision == _USE_CACHED:
             assert cached is not None and cached.two_factor is not None
             return cached.two_factor.id
@@ -321,7 +321,7 @@ class AsyncTwoFactorTokenSource:
         if self._pre_approved_token_id is not None:
             return self._pre_approved_token_id
         cached = self._cache.load(self._cache_key)
-        decision = _decide_two_factor_action(cached, time.time())
+        decision = decide_two_factor_action(cached, time.time())
         if decision == _USE_CACHED:
             assert cached is not None and cached.two_factor is not None
             return cached.two_factor.id

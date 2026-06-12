@@ -1,6 +1,6 @@
 """Sync-pure request helpers for the Exchange Mapping resource.
 
-All functions are pure: no I/O, no httpx, no side effects.
+All functions are pure over inputs apart from a debug log: no I/O, no httpx, no await.
 """
 
 import logging
