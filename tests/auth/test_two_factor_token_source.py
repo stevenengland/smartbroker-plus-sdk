@@ -347,6 +347,52 @@ class TestMintFresh:
         verify(client).create_token(_BEARER)
 
 
+class TestClassifyCreateResult:
+    """Pure classification of the create-token result (no mocking, no I/O)."""
+
+    def test_returns_token_when_result_is_token(self):
+        from smartbroker_plus_sdk._auth._two_factor_token_source import (
+            classify_create_result,
+        )
+
+        token = _fresh_token("minted")
+
+        assert classify_create_result(token) is token
+
+    def test_raises_two_factor_error_on_approval_required(self):
+        from smartbroker_plus_sdk import ApprovalRequiredError
+        from smartbroker_plus_sdk.exceptions import TwoFactorError
+        from smartbroker_plus_sdk._auth._two_factor_token_source import (
+            classify_create_result,
+        )
+
+        approval = ApprovalRequiredError(token=_pending_token("needs-approval"))
+
+        with pytest.raises(TwoFactorError):
+            classify_create_result(approval)
+
+
+class TestRefreshOutcome:
+    """Pure refresh-outcome decision (no mocking, no I/O)."""
+
+    def test_returns_cached_token_when_id_present(self):
+        from smartbroker_plus_sdk._auth._two_factor_token_source import refresh_outcome
+
+        result = refresh_outcome(_fresh_token("refreshed"))
+
+        assert result is not None
+        assert result.id == "refreshed"
+
+    def test_signals_mint_fallback_when_id_absent(self):
+        from smartbroker_plus_sdk._auth._two_factor_token_source import refresh_outcome
+
+        empty = Token(
+            id=None, status=TokenStatus.APPROVED, iat=_FRESH_IAT, exp=_FRESH_EXP
+        )
+
+        assert refresh_outcome(empty) is None
+
+
 class TestMintLogging:
     """Operator-visible INFO log emitted when the mint branch is entered."""
 

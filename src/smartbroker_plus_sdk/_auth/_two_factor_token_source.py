@@ -120,6 +120,42 @@ def persist_two_factor_into_cache(
     cache.save(cache_key, dataclasses.replace(cached, two_factor=two_factor))
 
 
+def classify_create_result(create_result: "ApprovalRequiredError | Token") -> Token:
+    """Pure decision: interpret the create-token result.
+
+    Args:
+        create_result: Value returned by ``create_token`` — either a ready
+            ``Token`` or an ``ApprovalRequiredError`` for a device-bound
+            token that still needs out-of-band approval.
+
+    Returns:
+        The ready ``Token`` when no approval is required.
+
+    Raises:
+        TwoFactorError: When the result signals that device-bound approval
+            is required.
+    """
+    if isinstance(create_result, ApprovalRequiredError):
+        raise TwoFactorError("Device-bound token requires approval")
+    return create_result
+
+
+def refresh_outcome(new_token: Token) -> Optional[CachedTwoFactorToken]:
+    """Pure decision: classify a refreshed token into a cache entry.
+
+    Args:
+        new_token: Token returned by the refresh call.
+
+    Returns:
+        The ``CachedTwoFactorToken`` to persist when the refreshed token
+        carries an id, or ``None`` to signal the mint fallback.
+    """
+    new_cached = token_to_cached(new_token)
+    if not new_cached.id:
+        return None
+    return new_cached
+
+
 class TwoFactorTokenSource:
     """Cache-first sync source for 2FA tokens.
 
@@ -195,8 +231,8 @@ class TwoFactorTokenSource:
             return self._mint(bearer_token, cached)
         except AuthenticationError as exc:
             raise TwoFactorAuthFailedError("2FA refresh rejected (401)") from exc
-        new_cached = token_to_cached(new_token)
-        if not new_cached.id:
+        new_cached = refresh_outcome(new_token)
+        if new_cached is None:
             return self._mint(bearer_token, cached)
         persist_two_factor_into_cache(self._cache, self._cache_key, cached, new_cached)
         return new_cached.id
@@ -212,10 +248,7 @@ class TwoFactorTokenSource:
             self._timeout,
         )
         validate_poll_args(self._poll_interval, self._timeout)
-        create_result = self._client.create_token(bearer_token)
-        if isinstance(create_result, ApprovalRequiredError):
-            raise TwoFactorError("Device-bound token requires approval")
-        token = create_result
+        token = classify_create_result(self._client.create_token(bearer_token))
         gen = poll_flow(token, self._poll_interval, self._timeout)
         action = next(gen)
         while not isinstance(action, Return):
@@ -309,8 +342,8 @@ class AsyncTwoFactorTokenSource:
             return await self._mint(bearer_token, cached)
         except AuthenticationError as exc:
             raise TwoFactorAuthFailedError("2FA refresh rejected (401)") from exc
-        new_cached = token_to_cached(new_token)
-        if not new_cached.id:
+        new_cached = refresh_outcome(new_token)
+        if new_cached is None:
             return await self._mint(bearer_token, cached)
         persist_two_factor_into_cache(self._cache, self._cache_key, cached, new_cached)
         return new_cached.id
@@ -326,10 +359,7 @@ class AsyncTwoFactorTokenSource:
             self._timeout,
         )
         validate_poll_args(self._poll_interval, self._timeout)
-        create_result = await self._client.create_token(bearer_token)
-        if isinstance(create_result, ApprovalRequiredError):
-            raise TwoFactorError("Device-bound token requires approval")
-        token = create_result
+        token = classify_create_result(await self._client.create_token(bearer_token))
         gen = poll_flow(token, self._poll_interval, self._timeout)
         action = next(gen)
         while not isinstance(action, Return):
