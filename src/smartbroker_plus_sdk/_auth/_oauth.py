@@ -14,6 +14,11 @@ from typing import Optional
 
 import httpx
 
+from smartbroker_plus_sdk._auth._oauth_requests import (
+    prepare_exchange,
+    prepare_logout,
+    prepare_refresh,
+)
 from smartbroker_plus_sdk._exceptions import (
     AuthenticationError,
     SessionInvalidCause,
@@ -43,12 +48,6 @@ def is_bearer_stale(token_expires_at: Optional[float]) -> bool:
     if token_expires_at is None:
         return True
     return time.monotonic() >= token_expires_at - _BEARER_SAFETY_MARGIN_SECS
-
-
-_KEY_GRANT_TYPE = "grant_type"
-_KEY_CLIENT_ID = "client_id"
-_KEY_CLIENT_SECRET = "client_secret"
-_KEY_REFRESH_TOKEN = "refresh_token"
 
 
 def generate_code_verifier() -> str:
@@ -134,46 +133,6 @@ def _parse_token_response(response: httpx.Response) -> TokenResponse:
     if response.is_error:
         _raise_for_oauth_error(response)
     return TokenResponse.model_validate(response.json())
-
-
-def _build_exchange_form(
-    client_id: str,
-    client_secret: str,
-    code: str,
-    redirect_uri: str,
-    code_verifier: str,
-) -> dict[str, str]:
-    return {
-        _KEY_GRANT_TYPE: "authorization_code",
-        "code": code,
-        "redirect_uri": redirect_uri,
-        _KEY_CLIENT_ID: client_id,
-        _KEY_CLIENT_SECRET: client_secret,
-        "code_verifier": code_verifier,
-    }
-
-
-def _build_refresh_form(
-    refresh_token: str,
-    client_id: str,
-    client_secret: str,
-) -> dict[str, str]:
-    return {
-        _KEY_GRANT_TYPE: "refresh_token",
-        _KEY_REFRESH_TOKEN: refresh_token,
-        _KEY_CLIENT_ID: client_id,
-        _KEY_CLIENT_SECRET: client_secret,
-    }
-
-
-def _build_logout_form(
-    client_id: str,
-    refresh_token: str,
-) -> dict[str, str]:
-    return {
-        _KEY_CLIENT_ID: client_id,
-        _KEY_REFRESH_TOKEN: refresh_token,
-    }
 
 
 class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + session state share state via get_valid_access_token
@@ -265,16 +224,14 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
         Raises:
             AuthenticationError: If the token exchange fails.
         """
-        response = self._client.post(
-            self._token_url,
-            data=_build_exchange_form(
-                self._client_id,
-                self._client_secret,
-                code,
-                redirect_uri,
-                code_verifier,
-            ),
+        req = prepare_exchange(
+            self._client_id,
+            self._client_secret,
+            code,
+            redirect_uri,
+            code_verifier,
         )
+        response = self._client.post(self._token_url, data=req.form)
         token = self._store_tokens(_parse_token_response(response))
         logger.info("OAuth code exchanged, session active")
         return token
@@ -288,17 +245,8 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
         Raises:
             AuthenticationError: If no refresh token is stored or refresh fails.
         """
-        if not self._refresh_token:
-            logger.warning("Refresh attempted without refresh token")
-            raise AuthenticationError("No refresh token available")
-        response = self._client.post(
-            self._token_url,
-            data=_build_refresh_form(
-                self._refresh_token,
-                self._client_id,
-                self._client_secret,
-            ),
-        )
+        req = prepare_refresh(self._refresh_token, self._client_id, self._client_secret)
+        response = self._client.post(self._token_url, data=req.form)
         token = self._store_tokens(_parse_token_response(response))
         logger.info("access token refreshed (expires in %ds)", int(token.expires_in))
         return token
@@ -309,16 +257,9 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
         Raises:
             AuthenticationError: If no tokens are stored or logout fails.
         """
-        if not self._access_token or not self._refresh_token:
-            logger.warning("Logout attempted without tokens")
-            raise AuthenticationError("No tokens available for logout")
+        req = prepare_logout(self._client_id, self._access_token, self._refresh_token)
         response = self._client.post(
-            self._logout_url,
-            headers={"Authorization": f"Bearer {self._access_token}"},
-            data=_build_logout_form(
-                self._client_id,
-                self._refresh_token,
-            ),
+            self._logout_url, data=req.form, headers=req.headers
         )
         if response.is_error:
             _raise_for_oauth_error(response)
@@ -449,16 +390,14 @@ class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow +
         Raises:
             AuthenticationError: If the token exchange fails.
         """
-        response = await self._client.post(
-            self._token_url,
-            data=_build_exchange_form(
-                self._client_id,
-                self._client_secret,
-                code,
-                redirect_uri,
-                code_verifier,
-            ),
+        req = prepare_exchange(
+            self._client_id,
+            self._client_secret,
+            code,
+            redirect_uri,
+            code_verifier,
         )
+        response = await self._client.post(self._token_url, data=req.form)
         token = self._store_tokens(_parse_token_response(response))
         logger.info("OAuth code exchanged, session active")
         return token
@@ -472,17 +411,8 @@ class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow +
         Raises:
             AuthenticationError: If no refresh token is stored or refresh fails.
         """
-        if not self._refresh_token:
-            logger.warning("Refresh attempted without refresh token")
-            raise AuthenticationError("No refresh token available")
-        response = await self._client.post(
-            self._token_url,
-            data=_build_refresh_form(
-                self._refresh_token,
-                self._client_id,
-                self._client_secret,
-            ),
-        )
+        req = prepare_refresh(self._refresh_token, self._client_id, self._client_secret)
+        response = await self._client.post(self._token_url, data=req.form)
         token = self._store_tokens(_parse_token_response(response))
         logger.info("access token refreshed (expires in %ds)", int(token.expires_in))
         return token
@@ -493,16 +423,9 @@ class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow +
         Raises:
             AuthenticationError: If no tokens are stored or logout fails.
         """
-        if not self._access_token or not self._refresh_token:
-            logger.warning("Logout attempted without tokens")
-            raise AuthenticationError("No tokens available for logout")
+        req = prepare_logout(self._client_id, self._access_token, self._refresh_token)
         response = await self._client.post(
-            self._logout_url,
-            headers={"Authorization": f"Bearer {self._access_token}"},
-            data=_build_logout_form(
-                self._client_id,
-                self._refresh_token,
-            ),
+            self._logout_url, data=req.form, headers=req.headers
         )
         if response.is_error:
             _raise_for_oauth_error(response)
