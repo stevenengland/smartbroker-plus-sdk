@@ -19,12 +19,12 @@ from smartbroker_plus_sdk._auth._two_factor_poll import (
     validate_poll_args,
 )
 from smartbroker_plus_sdk._auth._two_factor_requests import (
-    build_create_token_request,
-    build_get_token_request,
-    build_get_token_status_request,
-    build_invalidate_token_request,
-    build_is_token_valid_request,
-    build_refresh_token_request,
+    prepare_create_token,
+    prepare_get_token,
+    prepare_get_token_status,
+    prepare_invalidate_token,
+    prepare_is_token_valid,
+    prepare_refresh_token,
 )
 from smartbroker_plus_sdk._error_mapping import exception_for_response
 from smartbroker_plus_sdk._exceptions import (
@@ -88,10 +88,8 @@ class TwoFactorClient:
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
-        logger.debug("Creating 2FA token")
-        response = self._raw(
-            build_create_token_request(self._base, bearer_token, device_id)
-        )
+        req, _ = prepare_create_token(self._base, bearer_token, device_id)
+        response = self._raw(req)
         if response.status_code == _APPROVAL_REQUIRED_STATUS:
             return ApprovalRequiredError.model_validate(response.json())
         if response.is_error:
@@ -115,10 +113,8 @@ class TwoFactorClient:
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
-        logger.debug("Getting 2FA token status for %s", token_id)
-        response = self._raw(
-            build_get_token_status_request(self._base, token_id, bearer_token)
-        )
+        req, _ = prepare_get_token_status(self._base, token_id, bearer_token)
+        response = self._raw(req)
         if response.status_code == _HTTP_UNAUTHORIZED:
             raise TwoFactorTokenExpiredError("2FA token expired (401 on status poll)")
         if response.is_error:
@@ -144,10 +140,8 @@ class TwoFactorClient:
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
-        logger.debug("Refreshing 2FA token %s", token_id)
-        response = self._raw(
-            build_refresh_token_request(self._base, token_id, bearer_token, device_id)
-        )
+        req, _ = prepare_refresh_token(self._base, token_id, bearer_token, device_id)
+        response = self._raw(req)
         if response.is_error:
             raise exception_for_response(response)
         return Token.model_validate(response.json())
@@ -166,10 +160,8 @@ class TwoFactorClient:
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
-        logger.debug("Invalidating 2FA token %s", token_id)
-        response = self._raw(
-            build_invalidate_token_request(self._base, token_id, bearer_token)
-        )
+        req, _ = prepare_invalidate_token(self._base, token_id, bearer_token)
+        response = self._raw(req)
         if response.is_error:
             raise exception_for_response(response)
 
@@ -224,14 +216,14 @@ class TwoFactorClient:
         Raises:
             SmartbrokerApiError: On non-404 HTTP error responses.
         """
-        req = build_get_token_request(
+        req, model = prepare_get_token(
             self._base, self._base_url, token_id, bearer_token
         )
         try:
             return self._http.request(
                 req.method,
                 req.path,
-                response_model=Token,
+                response_model=model,
                 headers=_dict_headers(req),
             )
         except NotFoundError:
@@ -256,11 +248,10 @@ class TwoFactorClient:
         Raises:
             SmartbrokerApiError: On any status other than 200 or 401.
         """
-        response = self._raw(
-            build_is_token_valid_request(
-                self._base, self._base_url, two_factor_token, bearer_token
-            )
+        req, _ = prepare_is_token_valid(
+            self._base, self._base_url, two_factor_token, bearer_token
         )
+        response = self._raw(req)
         if response.status_code == _HTTP_OK:
             return True
         if response.status_code == _HTTP_UNAUTHORIZED:
@@ -307,10 +298,8 @@ class AsyncTwoFactorClient:
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
-        logger.debug("Creating 2FA token")
-        resp = await self._araw(
-            build_create_token_request(self._base, bearer_token, device_id)
-        )
+        req, _ = prepare_create_token(self._base, bearer_token, device_id)
+        resp = await self._araw(req)
         if resp.status_code == _APPROVAL_REQUIRED_STATUS:
             return ApprovalRequiredError.model_validate(resp.json())
         if resp.is_error:
@@ -334,10 +323,8 @@ class AsyncTwoFactorClient:
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
-        logger.debug("Getting 2FA token status for %s", token_id)
-        resp = await self._araw(
-            build_get_token_status_request(self._base, token_id, bearer_token)
-        )
+        req, _ = prepare_get_token_status(self._base, token_id, bearer_token)
+        resp = await self._araw(req)
         if resp.status_code == _HTTP_UNAUTHORIZED:
             raise TwoFactorTokenExpiredError("2FA token expired (401 on status poll)")
         if resp.is_error:
@@ -363,10 +350,8 @@ class AsyncTwoFactorClient:
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
-        logger.debug("Refreshing 2FA token %s", token_id)
-        resp = await self._araw(
-            build_refresh_token_request(self._base, token_id, bearer_token, device_id)
-        )
+        req, _ = prepare_refresh_token(self._base, token_id, bearer_token, device_id)
+        resp = await self._araw(req)
         if resp.is_error:
             raise exception_for_response(resp)
         return Token.model_validate(resp.json())
@@ -385,10 +370,8 @@ class AsyncTwoFactorClient:
         Raises:
             SmartbrokerApiError: On HTTP error responses.
         """
-        logger.debug("Invalidating 2FA token %s", token_id)
-        resp = await self._araw(
-            build_invalidate_token_request(self._base, token_id, bearer_token)
-        )
+        req, _ = prepare_invalidate_token(self._base, token_id, bearer_token)
+        resp = await self._araw(req)
         if resp.is_error:
             raise exception_for_response(resp)
 
@@ -445,14 +428,14 @@ class AsyncTwoFactorClient:
         Raises:
             SmartbrokerApiError: On non-404 HTTP error responses.
         """
-        req = build_get_token_request(
+        req, model = prepare_get_token(
             self._base, self._base_url, token_id, bearer_token
         )
         try:
             return await self._http.request(
                 req.method,
                 req.path,
-                response_model=Token,
+                response_model=model,
                 headers=_dict_headers(req),
             )
         except NotFoundError:
@@ -477,11 +460,10 @@ class AsyncTwoFactorClient:
         Raises:
             SmartbrokerApiError: On any status other than 200 or 401.
         """
-        resp = await self._araw(
-            build_is_token_valid_request(
-                self._base, self._base_url, two_factor_token, bearer_token
-            )
+        req, _ = prepare_is_token_valid(
+            self._base, self._base_url, two_factor_token, bearer_token
         )
+        resp = await self._araw(req)
         if resp.status_code == _HTTP_OK:
             return True
         if resp.status_code == _HTTP_UNAUTHORIZED:

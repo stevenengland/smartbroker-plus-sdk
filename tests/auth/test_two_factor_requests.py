@@ -16,6 +16,15 @@ from smartbroker_plus_sdk._auth._two_factor_requests import (
     build_is_token_valid_request,
     build_refresh_token_request,
 )
+from smartbroker_plus_sdk._auth._two_factor_requests import (
+    prepare_create_token,
+    prepare_get_token,
+    prepare_get_token_status,
+    prepare_invalidate_token,
+    prepare_is_token_valid,
+    prepare_refresh_token,
+)
+from smartbroker_plus_sdk import Token, TokenStatus
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 _BASE = "/token-service/api/v1"
@@ -126,3 +135,65 @@ class TestBuildIsTokenValidRequest:
                 "X-2FA-TOKEN": _TWO_FA,
             },
         )
+
+
+class TestPrepareCreateToken:
+    """prepare_create_token wraps build + Token model, folding the debug log."""
+
+    def test_returns_request_and_model(self) -> None:
+        req, model = prepare_create_token(_BASE, _BEARER, device_id=_DEVICE_ID)
+        assert req == build_create_token_request(_BASE, _BEARER, device_id=_DEVICE_ID)
+        assert model is Token
+
+
+class TestPrepareGetTokenStatus:
+    """prepare_get_token_status wraps build + TokenStatus model."""
+
+    def test_returns_request_and_model(self) -> None:
+        req, model = prepare_get_token_status(_BASE, _TOKEN_ID, _BEARER)
+        assert req == build_get_token_status_request(_BASE, _TOKEN_ID, _BEARER)
+        assert model is TokenStatus
+
+
+class TestPrepareRefreshToken:
+    """prepare_refresh_token wraps build + Token model."""
+
+    def test_returns_request_and_model(self) -> None:
+        req, model = prepare_refresh_token(
+            _BASE, _TOKEN_ID, _BEARER, device_id=_DEVICE_ID
+        )
+        assert req == build_refresh_token_request(
+            _BASE, _TOKEN_ID, _BEARER, device_id=_DEVICE_ID
+        )
+        assert model is Token
+
+
+class TestPrepareInvalidateToken:
+    """prepare_invalidate_token wraps build with the void (req, None) shape."""
+
+    def test_returns_request_and_none(self) -> None:
+        req, model = prepare_invalidate_token(_BASE, _TOKEN_ID, _BEARER)
+        assert req == build_invalidate_token_request(_BASE, _TOKEN_ID, _BEARER)
+        assert model is None
+
+
+class TestPrepareGetToken:
+    """prepare_get_token wraps build + Token model (absolute URL, no log)."""
+
+    def test_returns_request_and_model(self) -> None:
+        req, model = prepare_get_token(_BASE, _BASE_URL, _TOKEN_ID, _BEARER)
+        assert req == build_get_token_request(_BASE, _BASE_URL, _TOKEN_ID, _BEARER)
+        assert model is Token
+
+    def test_propagates_unsafe_token_id(self) -> None:
+        with pytest.raises(ValueError):
+            prepare_get_token(_BASE, _BASE_URL, "../../../etc/passwd", _BEARER)
+
+
+class TestPrepareIsTokenValid:
+    """prepare_is_token_valid wraps build with the void (req, None) shape."""
+
+    def test_returns_request_and_none(self) -> None:
+        req, model = prepare_is_token_valid(_BASE, _BASE_URL, _TWO_FA, _BEARER)
+        assert req == build_is_token_valid_request(_BASE, _BASE_URL, _TWO_FA, _BEARER)
+        assert model is None

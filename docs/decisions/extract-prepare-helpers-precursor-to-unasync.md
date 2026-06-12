@@ -35,12 +35,12 @@ the auth orchestrators follow in later precursor slices before the main
 PRD #442 (Unasync) begins. The downstream Unasync migration that this
 pattern enables is documented in the main PRD #442 and its own ADR.
 
-**Deferred surface.** The `OAuthClient` pair and the optional
-`TwoFactorTokenSource` were extracted, but the firmly-scoped
-`TwoFactorClient`/`AsyncTwoFactorClient` pair was not. Its extraction
-(and the pure-function tests that satisfy slice #500's behavior AC) is
-deferred to a dedicated follow-up slice, #509, which must land before
-PRD #442 touches 2FA so the uniformly-thin-bodied baseline still holds.
+**Auth orchestrators.** The `OAuthClient` pair and the optional
+`TwoFactorTokenSource` were extracted first. The firmly-scoped
+`TwoFactorClient`/`AsyncTwoFactorClient` pair was extracted in the
+dedicated follow-up slice #509, with the pure-function tests that satisfy
+its behavior AC, restoring the uniformly-thin-bodied baseline before
+PRD #442 touches 2FA. No 2FA surface remains deferred.
 
 ## Notes
 
