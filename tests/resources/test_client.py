@@ -11,9 +11,9 @@ from smartbroker_plus_sdk import AsyncSmartbrokerClient, SmartbrokerClient
 from smartbroker_plus_sdk import Portfolio
 from smartbroker_plus_sdk._resources._portfolios import Portfolios
 from smartbroker_plus_sdk._resources._portfolios_async import AsyncPortfolios
-from smartbroker_plus_sdk._resources._order_modifications import (
+from smartbroker_plus_sdk._resources._order_modifications import OrderModifications
+from smartbroker_plus_sdk._resources._order_modifications_async import (
     AsyncOrderModifications,
-    OrderModifications,
 )
 from smartbroker_plus_sdk._resources._orders import (
     AsyncOrders,

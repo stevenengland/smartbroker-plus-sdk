@@ -24,9 +24,9 @@ from smartbroker_plus_sdk import (
     ModificationValues,
 )
 from smartbroker_plus_sdk import Order, OrderModel
-from smartbroker_plus_sdk._resources._order_modifications import (
+from smartbroker_plus_sdk._resources._order_modifications import OrderModifications
+from smartbroker_plus_sdk._resources._order_modifications_async import (
     AsyncOrderModifications,
-    OrderModifications,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,

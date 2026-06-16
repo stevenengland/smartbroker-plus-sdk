@@ -21,7 +21,12 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
 )
 
 _GuardedResult = TypeVar("_GuardedResult")
-_AsyncRefresher = Callable[[], Awaitable[object]]
+
+# Bearer-refresh callbacks, one per flavor. Guarded resources import the
+# async alias and let ``tools/unasync.py`` rewrite it to the sync one in the
+# generated twin, keeping both annotations shallow enough for the linter.
+Refresher = Callable[[], object]
+AsyncRefresher = Callable[[], Awaitable[object]]
 
 
 class GuardedResourceMixin:
@@ -31,7 +36,7 @@ class GuardedResourceMixin:
         self,
         http_guard: TwoFactorGuardedHttpTransport,
         bearer_is_stale: Optional[Callable[[], bool]] = None,
-        bearer_refresher: Optional[Callable[[], object]] = None,
+        bearer_refresher: Optional[Refresher] = None,
     ) -> None:
         self._http_guard = http_guard
         self._bearer_is_stale = bearer_is_stale
@@ -52,7 +57,7 @@ class AsyncGuardedResourceMixin:
         self,
         http_guard: AsyncTwoFactorGuardedHttpTransport,
         bearer_is_stale: Optional[Callable[[], bool]] = None,
-        bearer_refresher: Optional[_AsyncRefresher] = None,
+        bearer_refresher: Optional[AsyncRefresher] = None,
     ) -> None:
         self._http_guard = http_guard
         self._bearer_is_stale = bearer_is_stale

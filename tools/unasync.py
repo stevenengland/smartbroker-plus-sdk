@@ -36,6 +36,9 @@ _GENERIC_TOKENS: dict[str, str] = {
     "aread": "read",
     "AsyncBaseTransport": "BaseTransport",
     "AsyncHttpTransport": "HttpTransport",
+    "AsyncGuardedResourceMixin": "GuardedResourceMixin",
+    "AsyncTwoFactorGuardedHttpTransport": "TwoFactorGuardedHttpTransport",
+    "AsyncRefresher": "Refresher",
 }
 
 # Per-resource class renames; one entry is appended when each conversion
@@ -53,6 +56,7 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
     "AsyncCostReports": "CostReports",
     "AsyncTradeability": "Tradeability",
     "AsyncPortfolios": "Portfolios",
+    "AsyncOrderModifications": "OrderModifications",
 }
 
 TOKEN_REPLACEMENTS: dict[str, str] = {**_GENERIC_TOKENS, **_PER_RESOURCE_TOKENS}
@@ -102,6 +106,10 @@ PAIRS: list[tuple[str, str]] = [
     (
         "src/smartbroker_plus_sdk/_resources/_portfolios_async.py",
         "src/smartbroker_plus_sdk/_resources/_portfolios.py",
+    ),
+    (
+        "src/smartbroker_plus_sdk/_resources/_order_modifications_async.py",
+        "src/smartbroker_plus_sdk/_resources/_order_modifications.py",
     ),
 ]
 
