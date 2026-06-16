@@ -9,6 +9,7 @@ _SRC_ROOT = pathlib.Path(__file__).parents[2] / "src"
 _PKG = _SRC_ROOT / "smartbroker_plus_sdk"
 
 _ORDERS_MODULE = "_resources/_orders.py"
+_ORDERS_ASYNC_MODULE = "_resources/_orders_async.py"
 _REQUESTS_MODULE = "_resources/_orders_requests.py"
 
 _DELETED_FILES = [
@@ -90,14 +91,14 @@ class TestDeletedFilesAbsent:
 
 
 class TestFacadeClassesExist:
-    """_orders.py must define exactly Orders and AsyncOrders."""
+    """Orders lives in _orders.py; AsyncOrders in its _orders_async.py source."""
 
     def test_orders_class_present(self) -> None:
         tree = _parse(_ORDERS_MODULE)
         assert "Orders" in _class_names(tree)
 
     def test_async_orders_class_present(self) -> None:
-        tree = _parse(_ORDERS_MODULE)
+        tree = _parse(_ORDERS_ASYNC_MODULE)
         assert "AsyncOrders" in _class_names(tree)
 
 
@@ -111,7 +112,7 @@ class TestFacadeMethodsPresent:
         assert not missing, f"Orders missing facade methods: {missing}"
 
     def test_async_orders_has_all_facade_methods(self) -> None:
-        tree = _parse(_ORDERS_MODULE)
+        tree = _parse(_ORDERS_ASYNC_MODULE)
         methods = _method_names_in_class(tree, "AsyncOrders")
         missing = _FACADE_METHODS - methods
         assert not missing, f"AsyncOrders missing facade methods: {missing}"
@@ -127,7 +128,7 @@ class TestDeletedMethodsAbsent:
         assert not present, f"Orders still has old methods: {present}"
 
     def test_async_orders_has_no_deleted_methods(self) -> None:
-        tree = _parse(_ORDERS_MODULE)
+        tree = _parse(_ORDERS_ASYNC_MODULE)
         methods = _method_names_in_class(tree, "AsyncOrders")
         present = _DELETED_METHODS & methods
         assert not present, f"AsyncOrders still has old methods: {present}"

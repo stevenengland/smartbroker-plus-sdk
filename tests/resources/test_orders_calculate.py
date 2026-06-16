@@ -20,8 +20,8 @@ from smartbroker_plus_sdk import (
     RealtimeOrderRequest,
     TrailingStopType,
 )
-from smartbroker_plus_sdk._resources._orders import AsyncOrders
 from smartbroker_plus_sdk._resources._orders import Orders as OrdersResource
+from smartbroker_plus_sdk._resources._orders_async import AsyncOrders
 from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,

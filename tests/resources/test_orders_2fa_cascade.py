@@ -6,10 +6,8 @@ import pytest
 from mockito import mock, verify, when
 
 from smartbroker_plus_sdk import AuthenticationError, TwoFactorAuthFailedError
-from smartbroker_plus_sdk._resources._orders import (
-    AsyncOrders,
-    Orders as OrdersResource,
-)
+from smartbroker_plus_sdk._resources._orders import Orders as OrdersResource
+from smartbroker_plus_sdk._resources._orders_async import AsyncOrders
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
