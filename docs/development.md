@@ -158,9 +158,17 @@ convention used for `-o wide` output.
 
 Pre-commit hooks run automatically on `git commit`. They execute:
 - **black** — code formatting
+- **unasync parity** — `python tools/unasync.py --check`; fails if any
+  generated sync twin is stale (slotted between black and flake8)
 - **flake8** — linting (wemake-python-styleguide)
 - **mypy** — type checking
 - **pyright** — type checking (Pylance engine)
+
+> **Sync/async twins:** edit the async `_X_async.py` source, then run
+> `python tools/unasync.py` to regenerate its committed sync `_X.py`
+> twin (never hand-edit a twin — it carries a `DO NOT EDIT` header). The
+> same `--check` runs in CI before the test suite. Rationale:
+> [`docs/decisions/unasync-for-sync-async-parity.md`](decisions/unasync-for-sync-async-parity.md).
 
 > **Note:** Use a timeout of at least **120 seconds** when committing via
 > tooling, as pyright in particular can be slow.

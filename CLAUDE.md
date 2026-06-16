@@ -24,6 +24,8 @@ python ./tools/checks.py                 # Same, verbose
 python ./tools/tests.py --short          # Unit (filtered)
 python ./tools/tests.py --short --e2e    # E2E only
 python ./tools/tests.py --short --all    # Unit + E2E
+python tools/unasync.py                  # Regenerate sync twins from `_X_async.py`
+python tools/unasync.py --check          # Fail if any sync twin is stale (pre-commit/CI gate)
 ```
 
 Narrowed invocations (prefer over raw pytest/flake8/mypy/pyright —
@@ -66,7 +68,10 @@ Full module map: @docs/architecture.md.
 
 - Public surface: `smartbroker_plus_sdk`, `.trading`, `.market`, `.account`, `.exceptions`.
   Underscore modules internal — never import them from tests, examples, or docs.
-- Sync/async parity: `SmartbrokerClient` ↔ `AsyncSmartbrokerClient`. Update both on behavior change.
+- Sync/async parity: the async `_X_async.py` is the source of truth; the sync `_X.py` twin is generated
+  by `python tools/unasync.py` and committed — never hand-edit a twin (it carries a `DO NOT EDIT` header).
+  Edit the source, regenerate, commit both. `SmartbrokerClient` / `AsyncSmartbrokerClient` in `_client.py`
+  stay hand-written. See @docs/decisions/unasync-for-sync-async-parity.md.
 - Stack: `httpx`, Pydantic v2, Typer + Rich (CLI).
 - Errors: raise only within `SmartbrokerApiError` hierarchy from public APIs; never leak `httpx.*`.
 - New resource: models → `_models/`, resource → `_resources/`, wire into `_client.py`, re-export

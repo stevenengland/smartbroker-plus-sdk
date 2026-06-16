@@ -41,6 +41,10 @@ jobs:
         shell: bash
         run: "python ./tools/checks.py"
 
+      - name: Check unasync parity
+        shell: bash
+        run: "python tools/unasync.py --check"
+
       - name: Perform unit and E2E tests with coverage
         shell: bash
         run: "python ./tools/tests.py --all"

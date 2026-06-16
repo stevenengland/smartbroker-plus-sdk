@@ -1,10 +1,10 @@
-"""Async ``httpx.AsyncBaseTransport`` that emits redacted wire-dump logs.
+"""``httpx`` transport that emits redacted wire-dump logs.
 
-Wraps an inner async transport and emits one DEBUG record for the request and
-one for the response on every attempt. Redaction and formatting are delegated
-to :mod:`smartbroker_plus_sdk._transport._log_formatting`. Any exception raised
-during formatting or emission is suppressed; the underlying response is always
-returned to the caller unchanged.
+Wraps an inner transport and emits one DEBUG record for the request and
+one for the response on every attempt. Redaction and formatting are
+delegated to :mod:`smartbroker_plus_sdk._transport._log_formatting`.
+Any exception raised during formatting or emission is suppressed; the
+underlying response is always returned to the caller unchanged.
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 
 
 class AsyncLoggingTransport(httpx.AsyncBaseTransport):
-    """Wrap an inner :class:`httpx.AsyncBaseTransport` with wire-dump logging."""
+    """Wrap an inner ``httpx`` transport with wire-dump logging."""
 
     def __init__(self, inner: httpx.AsyncBaseTransport) -> None:
         self._inner = inner
@@ -40,7 +40,7 @@ class AsyncLoggingTransport(httpx.AsyncBaseTransport):
         return await self._inner.handle_async_request(request)
 
     async def aclose(self) -> None:
-        """Close the underlying async transport."""
+        """Close the underlying transport."""
         await self._inner.aclose()
 
     def _emit_request(self, request: httpx.Request) -> None:

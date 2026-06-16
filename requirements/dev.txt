@@ -18,6 +18,7 @@ pyyaml
 strip-ansi
 testcontainers
 twine
+unasync
 types-PyYAML
 types-requests
 wemake-python-styleguide

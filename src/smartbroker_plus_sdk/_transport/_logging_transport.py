@@ -1,4 +1,6 @@
-"""Sync ``httpx.BaseTransport`` that emits redacted wire-dump logs.
+# GENERATED FROM _logging_transport_async.py — DO NOT EDIT.
+# Run `python tools/unasync.py` to regenerate after editing the source.
+"""``httpx`` transport that emits redacted wire-dump logs.
 
 Wraps an inner transport and emits one DEBUG record for the request and
 one for the response on every attempt. Redaction and formatting are
@@ -22,7 +24,7 @@ logger = logging.getLogger(__name__)
 
 
 class LoggingTransport(httpx.BaseTransport):
-    """Wrap an inner :class:`httpx.BaseTransport` with wire-dump logging."""
+    """Wrap an inner ``httpx`` transport with wire-dump logging."""
 
     def __init__(self, inner: httpx.BaseTransport) -> None:
         self._inner = inner
