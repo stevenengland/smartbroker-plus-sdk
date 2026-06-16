@@ -10,7 +10,8 @@ import pytest
 from mockito import mock, verify, when
 
 from smartbroker_plus_sdk import CostReport, CostReportPositionType, InstrumentType
-from smartbroker_plus_sdk._resources._cost_report import AsyncCostReports, CostReports
+from smartbroker_plus_sdk._resources._cost_report import CostReports
+from smartbroker_plus_sdk._resources._cost_report_async import AsyncCostReports
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,

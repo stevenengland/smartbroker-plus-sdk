@@ -24,11 +24,10 @@ from smartbroker_plus_sdk._resources._account_transactions import AccountTransac
 from smartbroker_plus_sdk._resources._account_transactions_async import (
     AsyncAccountTransactions,
 )
-from smartbroker_plus_sdk._resources._cost_report import AsyncCostReports, CostReports
-from smartbroker_plus_sdk._resources._tradeability import (
-    AsyncTradeability,
-    Tradeability,
-)
+from smartbroker_plus_sdk._resources._cost_report import CostReports
+from smartbroker_plus_sdk._resources._cost_report_async import AsyncCostReports
+from smartbroker_plus_sdk._resources._tradeability import Tradeability
+from smartbroker_plus_sdk._resources._tradeability_async import AsyncTradeability
 from smartbroker_plus_sdk._resources._health import Health
 from smartbroker_plus_sdk._resources._health_async import AsyncHealth
 from smartbroker_plus_sdk._resources._marketstate import Marketstate

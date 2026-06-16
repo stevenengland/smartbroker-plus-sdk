@@ -1,3 +1,5 @@
+# GENERATED FROM _tradeability_async.py — DO NOT EDIT.
+# Run `python tools/unasync.py` to regenerate after editing the source.
 """Tradeability resource — check instrument tradeability for a portfolio."""
 
 from typing import Optional
@@ -7,14 +9,11 @@ from smartbroker_plus_sdk._models._tradeability import Tradeability as _Tradeabi
 from smartbroker_plus_sdk._resources._tradeability_requests import (
     prepare_check_tradeability,
 )
-from smartbroker_plus_sdk._transport._http_transport import (
-    AsyncHttpTransport,
-    HttpTransport,
-)
+from smartbroker_plus_sdk._transport._http_transport import HttpTransport
 
 
 class Tradeability:
-    """Sync resource for the Tradeability API endpoints."""
+    """Resource for the Tradeability API endpoints."""
 
     def __init__(
         self,
@@ -56,56 +55,6 @@ class Tradeability:
             account_id=account_id,
         )
         return self._http.request(
-            req.method,
-            req.path,
-            response_model=model,
-            query_params=req.query_params,
-        )
-
-
-class AsyncTradeability:
-    """Async resource for the Tradeability API endpoints."""
-
-    def __init__(
-        self,
-        http: AsyncHttpTransport,
-        api_version: ApiVersion = ApiVersion.V2,
-    ) -> None:
-        self._http = http
-        self._api_version = api_version
-
-    async def check_tradeability(
-        self,
-        portfolio_id: str,
-        isin: str,
-        check_portfolio: Optional[bool] = None,
-        account_id: Optional[str] = None,
-        api_version: Optional[ApiVersion] = None,
-    ) -> _Tradeability:
-        """Check instrument tradeability.
-
-        Args:
-            portfolio_id: The portfolio identifier.
-            isin: The instrument ISIN to check.
-            check_portfolio: If True, existing portfolio assets are taken into
-                account when determining available sell order models.
-            account_id: Optional account ID to scope the check (V2 only).
-            api_version: Override the resource-level API version.
-
-        Returns:
-            Tradeability result with buy/sell exchange and model details.
-
-        Raises:
-            ValueError: When account_id is provided with V1.
-        """
-        req, model = prepare_check_tradeability(
-            portfolio_id,
-            isin,
-            api_version=api_version or self._api_version,
-            check_portfolio=check_portfolio,
-            account_id=account_id,
-        )
-        return await self._http.request(
             req.method,
             req.path,
             response_model=model,
