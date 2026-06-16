@@ -67,9 +67,8 @@ reportUnusedImport = "warning"
 reportUnusedFunction = "warning"
 reportUnusedClass = "warning"
 reportUnusedExpression = "warning"
-extraPaths = ["."]
-pythonPath = "."
+extraPaths = ["src", "."]
 executionEnvironments = [
-  { root = "tests", pythonPath = ".", reportUnknownMemberType = "none", reportArgumentType = "none" },
-  { root = ".", pythonPath = "." }
+  { root = "tests", reportUnknownMemberType = "none", reportArgumentType = "none" },
+  { root = "." }
 ]
