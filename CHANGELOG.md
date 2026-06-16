@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.1 - 2026-06-16
+
+### 0.5.1
+
+#### Bug Fixes
+
+- fix(PRD): #<!---->443 cleanup — capstone findings @stevenengland (old#510)
+
+#### Maintenance
+
+<details>
+<summary>8 changes</summary>
+- refactor(auth): extract prepare_* helpers for the 2FA token-service @stevenengland (old#511)
+- refactor(auth): extract 2FA decision helpers (#<!---->501) @stevenengland (old#508)
+- refactor(auth): extract prepare_* helpers for OAuth bodies (#<!---->500) @stevenengland (old#507)
+- refactor(resources): extract prepare_* helpers for order_modifications and positions @stevenengland (old#506)
+- refactor(orders): extract prepare_* request helpers @stevenengland (old#505)
+- refactor(resources): extract prepare_* helpers for three more resources (#<!---->497) @stevenengland (old#504)
+- refactor(resources): extract prepare_* helpers for portfolios, marketstate, cost_report (#<!---->496) @stevenengland (old#503)
+- refactor(resources): extract prepare_X request helpers (#<!---->495) @stevenengland (old#502)
+
+</details>
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.5.0...0.5.1
+
 ## 0.5.0 - 2026-06-03
 
 ### 0.5.0
@@ -126,10 +150,8 @@
 - test(sandbox): sandbox response-capture driver + shared mutating-client assembly @stevenengland (old#286)
 - test(sandbox): readonly tests for orders calculate endpoints @stevenengland (old#264)
 - test(orders): SDK unit coverage for Orders.calculate facade (#<!---->260) @stevenengland (old#263)
-
 </details>
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.4.0...0.5.0
-
 ## 0.4.0 - 2026-05-06
 
 ### 0.4.0
@@ -171,7 +193,6 @@
 </details>
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.3.0...0.4.0
 ## 0.3.0 - 2026-05-04
-
 ### 0.3.0
 
 #### Features
