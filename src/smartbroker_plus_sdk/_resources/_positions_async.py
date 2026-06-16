@@ -1,0 +1,124 @@
+"""Positions resource — list portfolio positions."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from typing import Optional
+
+from smartbroker_plus_sdk._models._positions import (
+    Position,
+    Positions as PositionsModel,
+)
+from smartbroker_plus_sdk._resources._positions_requests import (
+    PositionListFilters,
+    check_iter_all_paging,
+    iter_all_page_filters,
+    prepare_get_positions,
+    prepare_get_positions_for_account,
+)
+from smartbroker_plus_sdk._transport._http_transport import AsyncHttpTransport
+
+
+class AsyncPositions:
+    """Resource for the Positions API endpoints."""
+
+    def __init__(self, http: AsyncHttpTransport) -> None:
+        self._http = http
+
+    async def get_positions(
+        self,
+        portfolio_id: str,
+        *,
+        filters: Optional[PositionListFilters] = None,
+    ) -> PositionsModel:
+        """List positions for the default account of a portfolio.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            filters: Optional pagination and sorting parameters.
+
+        Returns:
+            Paginated positions response.
+        """
+        req, model = prepare_get_positions(portfolio_id, filters=filters)
+        return await self._http.request(
+            req.method,
+            req.path,
+            response_model=model,
+            query_params=req.query_params,
+        )
+
+    async def get_positions_for_account(
+        self,
+        portfolio_id: str,
+        account_number: str,
+        *,
+        filters: Optional[PositionListFilters] = None,
+    ) -> PositionsModel:
+        """List positions for a specific account of a portfolio.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            account_number: The account number (e.g. from ``SecurityAccount`` or ``CryptoAccount``).
+            filters: Optional pagination and sorting parameters.
+
+        Returns:
+            Paginated positions response.
+        """
+        req, model = prepare_get_positions_for_account(
+            portfolio_id, account_number, filters=filters
+        )
+        return await self._http.request(
+            req.method,
+            req.path,
+            response_model=model,
+            query_params=req.query_params,
+        )
+
+    async def iter_all(
+        self,
+        portfolio_id: str,
+        *,
+        filters: Optional[PositionListFilters] = None,
+        account_number: Optional[str] = None,
+        page_size: int = 100,
+    ) -> AsyncIterator[Position]:
+        """Yield every Position across all pages.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            filters: Base query filters; must not have page_offset/page_size set.
+            account_number: Optional account number for account-scoped listing.
+            page_size: Number of items to fetch per page.
+
+        Raises:
+            ValueError: When filters.page_offset or filters.page_size is set.
+        """
+        base = filters or PositionListFilters()
+        check_iter_all_paging(base)
+        page_num = 1
+        total_seen = 0
+        while True:
+            page = await self._fetch_page(
+                portfolio_id,
+                account_number,
+                iter_all_page_filters(base, page_number=page_num, page_size=page_size),
+            )
+            for position in page.items:
+                yield position
+            total_seen += len(page.items)
+            page_num += 1
+            if total_seen >= page.total or not page.items:
+                return
+
+    async def _fetch_page(
+        self,
+        portfolio_id: str,
+        account_number: Optional[str],
+        page_filters: PositionListFilters,
+    ) -> PositionsModel:
+        if account_number is None:
+            return await self.get_positions(portfolio_id, filters=page_filters)
+        return await self.get_positions_for_account(
+            portfolio_id, account_number, filters=page_filters
+        )

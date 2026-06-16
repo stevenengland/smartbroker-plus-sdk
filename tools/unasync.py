@@ -28,20 +28,35 @@ import unasync
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 # Token-replacement map layered on top of unasync's built-in defaults.
-# Resource-specific entries are added when each conversion lands.
-TOKEN_REPLACEMENTS: dict[str, str] = {
-    "AsyncLoggingTransport": "LoggingTransport",
-    "AsyncBaseTransport": "BaseTransport",
+#
+# Generic transport/httpx tokens shared by every twin; these rarely change.
+_GENERIC_TOKENS: dict[str, str] = {
     "handle_async_request": "handle_request",
     "aclose": "close",
     "aread": "read",
+    "AsyncBaseTransport": "BaseTransport",
+    "AsyncHttpTransport": "HttpTransport",
 }
+
+# Per-resource class renames; one entry is appended when each conversion
+# lands. Names must stay globally unique: this map applies to every pair, so
+# a collision here would silently rewrite an unrelated twin.
+_PER_RESOURCE_TOKENS: dict[str, str] = {
+    "AsyncLoggingTransport": "LoggingTransport",
+    "AsyncPositions": "Positions",
+}
+
+TOKEN_REPLACEMENTS: dict[str, str] = {**_GENERIC_TOKENS, **_PER_RESOURCE_TOKENS}
 
 # Async->sync relative path pairs; appended as conversions land.
 PAIRS: list[tuple[str, str]] = [
     (
         "src/smartbroker_plus_sdk/_transport/_logging_transport_async.py",
         "src/smartbroker_plus_sdk/_transport/_logging_transport.py",
+    ),
+    (
+        "src/smartbroker_plus_sdk/_resources/_positions_async.py",
+        "src/smartbroker_plus_sdk/_resources/_positions.py",
     ),
 ]
 

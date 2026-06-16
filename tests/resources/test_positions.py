@@ -2,7 +2,8 @@
 
 # Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
 
-from typing import Optional, cast
+from collections.abc import AsyncIterator, Iterator
+from typing import Optional, TypeVar, cast
 
 import httpx
 import pytest
@@ -15,10 +16,8 @@ from smartbroker_plus_sdk import (
     SortDirection,
 )
 from smartbroker_plus_sdk.trading import Positions as PositionsResponseModel
-from smartbroker_plus_sdk._resources._positions import (
-    AsyncPositions,
-    Positions,
-)
+from smartbroker_plus_sdk._resources._positions import Positions
+from smartbroker_plus_sdk._resources._positions_async import AsyncPositions
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
@@ -29,6 +28,8 @@ from smartbroker_plus_sdk._transport._auth_policy import (
 )
 
 _PORTFOLIO = "P-1"
+
+_T = TypeVar("_T")
 
 
 def _position_json() -> dict[str, object]:
@@ -259,86 +260,76 @@ def _pos_json(isin: str) -> dict[str, object]:
     }
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavor", ["sync", "async"])
 class TestPositionsIterAllFacade:
-    """Positions.iter_all walks all pages until exhaustion."""
+    """Positions.iter_all walks all pages until exhaustion (sync and async)."""
 
-    def test_iter_all_walks_all_pages(self) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
+    def _resource(
+        self,
+        flavor: str,
+        pages: list[PositionsResponseModel],
+    ) -> tuple[Positions | AsyncPositions, HttpTransport | AsyncHttpTransport]:
+        transport: HttpTransport | AsyncHttpTransport
+        resource: Positions | AsyncPositions
+        if flavor == "sync":
+            transport = cast(HttpTransport, mock(HttpTransport))
+            resource = Positions(transport)
+        else:
+            transport = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
+            resource = AsyncPositions(transport)
+        stub = when(transport).request(...)
+        for page in pages:
+            stub = stub.thenReturn(page)
+        return resource, transport
+
+    async def _drain(
+        self,
+        iterator: Iterator[_T] | AsyncIterator[_T],
+    ) -> list[_T]:
+        if isinstance(iterator, AsyncIterator):
+            return [item async for item in iterator]
+        return list(iterator)
+
+    async def test_iter_all_walks_all_pages(self, flavor: str) -> None:
         page1 = PositionsResponseModel.model_validate(
             {"items": [_pos_json("ISIN1"), _pos_json("ISIN2")], "total": 3, "size": 2},
         )
         page2 = PositionsResponseModel.model_validate(
             {"items": [_pos_json("ISIN3")], "total": 3, "size": 1},
         )
-        when(http).request(...).thenReturn(page1).thenReturn(page2)
-        resource = Positions(http)
+        resource, transport = self._resource(flavor, [page1, page2])
 
-        collected = list(resource.iter_all(_PORTFOLIO, page_size=2))
+        collected = await self._drain(resource.iter_all(_PORTFOLIO, page_size=2))
 
         assert [p.isin for p in collected] == ["ISIN1", "ISIN2", "ISIN3"]
-        verify(http, times=2).request(...)
+        verify(transport, times=2).request(...)
 
-    def test_iter_all_rejects_preset_pagination(self) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
-        resource = Positions(http)
+    async def test_iter_all_rejects_preset_pagination(self, flavor: str) -> None:
+        resource, _ = self._resource(flavor, [])
+
         with pytest.raises(ValueError, match="page_offset"):
-            list(
+            await self._drain(
                 resource.iter_all(
                     _PORTFOLIO,
                     filters=PositionListFilters(paging=Paging(page_offset=5)),
                 )
             )
 
-    def test_iter_all_account_scoped_passes_account_number(self) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
+    async def test_iter_all_account_scoped_passes_account_number(
+        self,
+        flavor: str,
+    ) -> None:
         page = PositionsResponseModel.model_validate(
             {"items": [_pos_json("ISIN1")], "total": 1, "size": 1},
         )
-        when(http).request(...).thenReturn(page)
-        resource = Positions(http)
+        resource, transport = self._resource(flavor, [page])
 
-        list(resource.iter_all(_PORTFOLIO, account_number="ACC-99", page_size=1))
-
-        verify(http).request(
-            "GET",
-            f"/b2b/api/v1/portfolios/{_PORTFOLIO}/account/ACC-99/positions",
-            ...,
+        await self._drain(
+            resource.iter_all(_PORTFOLIO, account_number="ACC-99", page_size=1)
         )
 
-    @pytest.mark.asyncio
-    async def test_async_iter_all_walks_all_pages(self) -> None:
-        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        page1 = PositionsResponseModel.model_validate(
-            {"items": [_pos_json("ISIN1"), _pos_json("ISIN2")], "total": 3, "size": 2},
-        )
-        page2 = PositionsResponseModel.model_validate(
-            {"items": [_pos_json("ISIN3")], "total": 3, "size": 1},
-        )
-        when(http).request(...).thenReturn(page1).thenReturn(page2)
-        resource = AsyncPositions(http)
-
-        collected = []
-        async for pos in resource.iter_all(_PORTFOLIO, page_size=2):
-            collected.append(pos)
-
-        assert [p.isin for p in collected] == ["ISIN1", "ISIN2", "ISIN3"]
-
-    @pytest.mark.asyncio
-    async def test_async_iter_all_account_scoped_passes_account_number(self) -> None:
-        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        page = PositionsResponseModel.model_validate(
-            {"items": [_pos_json("ISIN1")], "total": 1, "size": 1},
-        )
-        when(http).request(...).thenReturn(page)
-        resource = AsyncPositions(http)
-
-        collected = []
-        async for pos in resource.iter_all(
-            _PORTFOLIO, account_number="ACC-99", page_size=1
-        ):
-            collected.append(pos)
-
-        verify(http).request(
+        verify(transport).request(
             "GET",
             f"/b2b/api/v1/portfolios/{_PORTFOLIO}/account/ACC-99/positions",
             ...,
