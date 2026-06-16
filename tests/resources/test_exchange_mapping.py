@@ -13,9 +13,9 @@ from mockito import mock, when
 
 from smartbroker_plus_sdk import ExchangeMapping, ExchangeMappingList
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
-from smartbroker_plus_sdk._resources._exchange_mapping import (
+from smartbroker_plus_sdk._resources._exchange_mapping import ExchangeMappingResource
+from smartbroker_plus_sdk._resources._exchange_mapping_async import (
     AsyncExchangeMappingResource,
-    ExchangeMappingResource,
 )
 from smartbroker_plus_sdk._transport._auth_policy import (
     AsyncBearerOnlyPolicy,

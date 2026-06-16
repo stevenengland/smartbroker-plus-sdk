@@ -14,10 +14,8 @@ import pytest
 from mockito import mock, verify, when
 
 from smartbroker_plus_sdk import Marketstate as MarketstateModel
-from smartbroker_plus_sdk._resources._marketstate import (
-    AsyncMarketstate,
-    Marketstate,
-)
+from smartbroker_plus_sdk._resources._marketstate import Marketstate
+from smartbroker_plus_sdk._resources._marketstate_async import AsyncMarketstate
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,

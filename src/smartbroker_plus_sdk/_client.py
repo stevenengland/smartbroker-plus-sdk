@@ -48,17 +48,15 @@ from smartbroker_plus_sdk._resources._tradeability import (
     AsyncTradeability,
     Tradeability,
 )
-from smartbroker_plus_sdk._resources._marketstate import (
-    AsyncMarketstate,
-    Marketstate,
-)
+from smartbroker_plus_sdk._resources._marketstate import Marketstate
+from smartbroker_plus_sdk._resources._marketstate_async import AsyncMarketstate
 from smartbroker_plus_sdk._resources._health import Health
 from smartbroker_plus_sdk._resources._health_async import AsyncHealth
 from smartbroker_plus_sdk._resources._profile import Profile
 from smartbroker_plus_sdk._resources._profile_async import AsyncProfile
-from smartbroker_plus_sdk._resources._exchange_mapping import (
+from smartbroker_plus_sdk._resources._exchange_mapping import ExchangeMappingResource
+from smartbroker_plus_sdk._resources._exchange_mapping_async import (
     AsyncExchangeMappingResource,
-    ExchangeMappingResource,
 )
 from smartbroker_plus_sdk._resources._transactions import (
     AsyncTransactionsResource,
