@@ -48,6 +48,8 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
     "AsyncHealth": "Health",
     "AsyncMarketstate": "Marketstate",
     "AsyncExchangeMappingResource": "ExchangeMappingResource",
+    "AsyncAccountTransactions": "AccountTransactions",
+    "AsyncTransactionsResource": "TransactionsResource",
 }
 
 TOKEN_REPLACEMENTS: dict[str, str] = {**_GENERIC_TOKENS, **_PER_RESOURCE_TOKENS}
@@ -77,6 +79,14 @@ PAIRS: list[tuple[str, str]] = [
     (
         "src/smartbroker_plus_sdk/_resources/_exchange_mapping_async.py",
         "src/smartbroker_plus_sdk/_resources/_exchange_mapping.py",
+    ),
+    (
+        "src/smartbroker_plus_sdk/_resources/_account_transactions_async.py",
+        "src/smartbroker_plus_sdk/_resources/_account_transactions.py",
+    ),
+    (
+        "src/smartbroker_plus_sdk/_resources/_transactions_async.py",
+        "src/smartbroker_plus_sdk/_resources/_transactions.py",
     ),
 ]
 

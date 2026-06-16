@@ -31,8 +31,8 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
     SyncTwoFactorSource,
     TwoFactorGuardedHttpTransport,
 )
-from smartbroker_plus_sdk._resources._account_transactions import (
-    AccountTransactions,
+from smartbroker_plus_sdk._resources._account_transactions import AccountTransactions
+from smartbroker_plus_sdk._resources._account_transactions_async import (
     AsyncAccountTransactions,
 )
 from smartbroker_plus_sdk._resources._cost_report import AsyncCostReports, CostReports
@@ -58,9 +58,9 @@ from smartbroker_plus_sdk._resources._exchange_mapping import ExchangeMappingRes
 from smartbroker_plus_sdk._resources._exchange_mapping_async import (
     AsyncExchangeMappingResource,
 )
-from smartbroker_plus_sdk._resources._transactions import (
+from smartbroker_plus_sdk._resources._transactions import TransactionsResource
+from smartbroker_plus_sdk._resources._transactions_async import (
     AsyncTransactionsResource,
-    TransactionsResource,
 )
 
 _DEFAULT_TOKEN_SERVICE_BASE = "/token-service/api/v1"

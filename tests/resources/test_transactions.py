@@ -15,9 +15,9 @@ from smartbroker_plus_sdk.exceptions import (
     AuthorizationError,
     NotFoundError,
 )
-from smartbroker_plus_sdk._resources._transactions import (
+from smartbroker_plus_sdk._resources._transactions import TransactionsResource
+from smartbroker_plus_sdk._resources._transactions_async import (
     AsyncTransactionsResource,
-    TransactionsResource,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,

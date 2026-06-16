@@ -20,8 +20,8 @@ from smartbroker_plus_sdk._resources._orders import (
 )
 from smartbroker_plus_sdk._resources._positions import Positions
 from smartbroker_plus_sdk._resources._positions_async import AsyncPositions
-from smartbroker_plus_sdk._resources._account_transactions import (
-    AccountTransactions,
+from smartbroker_plus_sdk._resources._account_transactions import AccountTransactions
+from smartbroker_plus_sdk._resources._account_transactions_async import (
     AsyncAccountTransactions,
 )
 from smartbroker_plus_sdk._resources._cost_report import AsyncCostReports, CostReports
@@ -35,9 +35,9 @@ from smartbroker_plus_sdk._resources._marketstate import Marketstate
 from smartbroker_plus_sdk._resources._marketstate_async import AsyncMarketstate
 from smartbroker_plus_sdk._resources._profile import Profile
 from smartbroker_plus_sdk._resources._profile_async import AsyncProfile
-from smartbroker_plus_sdk._resources._transactions import (
+from smartbroker_plus_sdk._resources._transactions import TransactionsResource
+from smartbroker_plus_sdk._resources._transactions_async import (
     AsyncTransactionsResource,
-    TransactionsResource,
 )
 
 BASE_URL = "https://api.example.com"

@@ -18,6 +18,8 @@ from smartbroker_plus_sdk import (
 )
 from smartbroker_plus_sdk._resources._account_transactions import (
     AccountTransactions as AccountTransactionsResource,
+)
+from smartbroker_plus_sdk._resources._account_transactions_async import (
     AsyncAccountTransactions as AsyncAccountTransactionsResource,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
