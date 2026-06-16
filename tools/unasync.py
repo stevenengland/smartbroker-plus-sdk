@@ -44,6 +44,8 @@ _GENERIC_TOKENS: dict[str, str] = {
 _PER_RESOURCE_TOKENS: dict[str, str] = {
     "AsyncLoggingTransport": "LoggingTransport",
     "AsyncPositions": "Positions",
+    "AsyncProfile": "Profile",
+    "AsyncHealth": "Health",
 }
 
 TOKEN_REPLACEMENTS: dict[str, str] = {**_GENERIC_TOKENS, **_PER_RESOURCE_TOKENS}
@@ -57,6 +59,14 @@ PAIRS: list[tuple[str, str]] = [
     (
         "src/smartbroker_plus_sdk/_resources/_positions_async.py",
         "src/smartbroker_plus_sdk/_resources/_positions.py",
+    ),
+    (
+        "src/smartbroker_plus_sdk/_resources/_profile_async.py",
+        "src/smartbroker_plus_sdk/_resources/_profile.py",
+    ),
+    (
+        "src/smartbroker_plus_sdk/_resources/_health_async.py",
+        "src/smartbroker_plus_sdk/_resources/_health.py",
     ),
 ]
 

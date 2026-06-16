@@ -52,8 +52,10 @@ from smartbroker_plus_sdk._resources._marketstate import (
     AsyncMarketstate,
     Marketstate,
 )
-from smartbroker_plus_sdk._resources._health import AsyncHealth, Health
-from smartbroker_plus_sdk._resources._profile import AsyncProfile, Profile
+from smartbroker_plus_sdk._resources._health import Health
+from smartbroker_plus_sdk._resources._health_async import AsyncHealth
+from smartbroker_plus_sdk._resources._profile import Profile
+from smartbroker_plus_sdk._resources._profile_async import AsyncProfile
 from smartbroker_plus_sdk._resources._exchange_mapping import (
     AsyncExchangeMappingResource,
     ExchangeMappingResource,
