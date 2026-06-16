@@ -52,6 +52,7 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
     "AsyncTransactionsResource": "TransactionsResource",
     "AsyncCostReports": "CostReports",
     "AsyncTradeability": "Tradeability",
+    "AsyncPortfolios": "Portfolios",
 }
 
 TOKEN_REPLACEMENTS: dict[str, str] = {**_GENERIC_TOKENS, **_PER_RESOURCE_TOKENS}
@@ -97,6 +98,10 @@ PAIRS: list[tuple[str, str]] = [
     (
         "src/smartbroker_plus_sdk/_resources/_tradeability_async.py",
         "src/smartbroker_plus_sdk/_resources/_tradeability.py",
+    ),
+    (
+        "src/smartbroker_plus_sdk/_resources/_portfolios_async.py",
+        "src/smartbroker_plus_sdk/_resources/_portfolios.py",
     ),
 ]
 
