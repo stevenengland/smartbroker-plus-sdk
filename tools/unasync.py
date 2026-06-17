@@ -66,6 +66,7 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
     "AsyncTwoFactorClient": "TwoFactorClient",
     "AsyncTwoFactorTokenSource": "TwoFactorTokenSource",
     "AsyncOAuthClient": "OAuthClient",
+    "AsyncTwoFactorProvider": "TwoFactorProvider",
 }
 
 # Module-path renames. An unasync'd source that imports a converted sibling's
