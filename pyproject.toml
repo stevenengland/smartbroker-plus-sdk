@@ -61,6 +61,10 @@ version = {file = "version.txt"}
 # -> Otherwise the imports are not resolved at least from the tests dir
 [tool.pyright]
 include = ["src", "tests"]
+# Pytest redirects tmp scratch into tests/test_temp (--basetemp); its generated
+# twin fixtures are not real source. Specifying exclude overrides pyright's
+# built-in defaults, so the common ones are restated alongside it.
+exclude = ["**/node_modules", "**/__pycache__", "**/.*", "**/test_temp"]
 reportRedeclaration = "none"
 reportUnusedVariable = "warning"
 reportUnusedImport = "warning"
