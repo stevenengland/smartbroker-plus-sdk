@@ -1,6 +1,7 @@
+# GENERATED FROM _two_factor_token_source_async.py — DO NOT EDIT.
+# Run `python tools/unasync.py` to regenerate after editing the source.
 """Cache-first 2FA token source for sync and async SDK consumers."""
 
-import asyncio
 import dataclasses
 import logging
 import time
@@ -13,7 +14,7 @@ from smartbroker_plus_sdk._auth._token_cache._cached_token import (
     CachedTwoFactorToken,
 )
 from smartbroker_plus_sdk._auth._token_cache._token_cache import TokenCache
-from smartbroker_plus_sdk._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
 from smartbroker_plus_sdk._auth._two_factor_poll import (
     Return,
     Sleep,
@@ -157,15 +158,16 @@ def refresh_outcome(new_token: Token) -> Optional[CachedTwoFactorToken]:
 
 
 class TwoFactorTokenSource:
-    """Cache-first sync source for 2FA tokens.
+    """Cache-first source for 2FA tokens.
 
-    Wraps a ``TokenCache`` and ``TwoFactorClient`` behind a single ``.get()``
-    entry point.  Returns the cached token when it is ``APPROVED`` and has
-    more than five minutes of remaining lifetime.  Refreshes via ``PATCH``
-    when within the safety window; mints fresh when absent or ``PENDING``.
+    Wraps a ``TokenCache`` and 2FA token-service client behind a single
+    ``.get()`` entry point.  Returns the cached token when it is ``APPROVED``
+    and has more than five minutes of remaining lifetime.  Refreshes via
+    ``PATCH`` when within the safety window; mints fresh when absent or
+    ``PENDING``.
 
     Args:
-        client: Sync client for the 2FA token-service.
+        client: Client for the 2FA token-service.
         cache: Token cache holding the ``CachedToken`` for this profile.
         cache_key: Cache key identifying the profile entry.
         poll_interval: Seconds between approval polls on a fresh mint.
@@ -258,117 +260,6 @@ class TwoFactorTokenSource:
             else:
                 action = gen.send(
                     self._client.get_token_status(action.token_id, bearer_token)
-                )
-        if token.id is not None:
-            persist_two_factor_into_cache(
-                self._cache,
-                self._cache_key,
-                cached,
-                token_to_cached(token, status_override=TokenStatus.APPROVED.value),
-            )
-        return action.token_id
-
-
-class AsyncTwoFactorTokenSource:
-    """Cache-first async source for 2FA tokens.
-
-    Async counterpart of ``TwoFactorTokenSource``.  All behaviour is
-    identical; I/O is delegated to ``AsyncTwoFactorClient``.
-
-    Args:
-        client: Async client for the 2FA token-service.
-        cache: Token cache holding the ``CachedToken`` for this profile.
-        cache_key: Cache key identifying the profile entry.
-        poll_interval: Seconds between approval polls on a fresh mint.
-        timeout: Maximum seconds to wait for mint approval.
-        pre_approved_token_id: When set, ``get()`` returns this ID immediately
-            without touching the cache or token-service.  Use in test
-            environments where a token is pre-approved out-of-band.
-        interactive: When ``False``, raises ``InteractiveApprovalRequired``
-            instead of blocking for user approval during a fresh mint.
-            Defaults to ``True``; set to ``False`` in headless / CI contexts.
-    """
-
-    def __init__(
-        self,
-        client: AsyncTwoFactorClient,
-        cache: TokenCache,
-        cache_key: str,
-        **kwargs: Unpack[_TwoFactorSourceOpts],
-    ) -> None:
-        self._client = client
-        self._cache = cache
-        self._cache_key = cache_key
-        self._poll_interval: float = kwargs.get("poll_interval", _DEFAULT_POLL_INTERVAL)
-        self._timeout: float = kwargs.get("timeout", _DEFAULT_TIMEOUT)
-        self._pre_approved_token_id: Optional[str] = kwargs.get("pre_approved_token_id")
-        self._interactive: bool = kwargs.get("interactive", True)
-
-    async def get(self, bearer_token: str) -> str:
-        """Return an approved 2FA token ID, using the cache when possible.
-
-        Args:
-            bearer_token: OAuth2 access token used for token-service requests.
-
-        Returns:
-            Approved 2FA token ID.
-
-        Raises:
-            TwoFactorAuthFailedError: When the token-service returns 401 on refresh.
-            TwoFactorError: On approval timeout or rejection during a fresh mint.
-            InteractiveApprovalRequired: When interactive=False and the mint branch is reached.
-        """
-        if self._pre_approved_token_id is not None:
-            return self._pre_approved_token_id
-        cached = self._cache.load(self._cache_key)
-        decision = decide_two_factor_action(cached, time.time())
-        if decision == _USE_CACHED:
-            assert cached is not None and cached.two_factor is not None
-            return cached.two_factor.id
-        if decision == _REFRESH:
-            assert cached is not None and cached.two_factor is not None
-            return await self._refresh(bearer_token, cached, cached.two_factor)
-        return await self._mint(bearer_token, cached)
-
-    async def _refresh(
-        self,
-        bearer_token: str,
-        cached: Optional[CachedToken],
-        two_factor: CachedTwoFactorToken,
-    ) -> str:
-        try:
-            new_token = await self._client.refresh_token(two_factor.id, bearer_token)
-        except NotFoundError:
-            return await self._mint(bearer_token, cached)
-        except AuthenticationError as exc:
-            raise TwoFactorAuthFailedError("2FA refresh rejected (401)") from exc
-        new_cached = refresh_outcome(new_token)
-        if new_cached is None:
-            return await self._mint(bearer_token, cached)
-        persist_two_factor_into_cache(self._cache, self._cache_key, cached, new_cached)
-        return new_cached.id
-
-    async def _mint(self, bearer_token: str, cached: Optional[CachedToken]) -> str:
-        if not self._interactive:
-            _log.warning(
-                "2FA mint required but interactive=False; raising InteractiveApprovalRequired"
-            )
-            raise InteractiveApprovalRequired("2FA mint requires interactive approval")
-        _log.info(
-            "waiting for 2FA approval on enrolled device (timeout %.0fs)",
-            self._timeout,
-        )
-        validate_poll_args(self._poll_interval, self._timeout)
-        token = classify_create_result(await self._client.create_token(bearer_token))
-        gen = poll_flow(token, self._poll_interval, self._timeout)
-        action = next(gen)
-        while not isinstance(action, Return):
-            if isinstance(action, Sleep):
-                await asyncio.sleep(action.delay)
-                action = gen.send(None)
-            else:
-                action = gen.send(
-                    await self._client.get_token_status(action.token_id, bearer_token)
                 )
         if token.id is not None:
             persist_two_factor_into_cache(

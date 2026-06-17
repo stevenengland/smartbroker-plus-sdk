@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import pathlib
+import re
 import sys
 
 # Running this file as ``python tools/unasync.py`` puts its own directory on
@@ -30,6 +31,9 @@ REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 # Token-replacement map layered on top of unasync's built-in defaults.
 #
 # Generic transport/httpx tokens shared by every twin; these rarely change.
+# ``asyncio`` is deliberately absent: a bare NAME token would rewrite every
+# ``asyncio.*`` (e.g. ``asyncio.Lock`` -> ``time.Lock``). Only the sleep
+# primitive is mechanised, surgically, by ``_mechanise_asyncio_sleep``.
 _GENERIC_TOKENS: dict[str, str] = {
     "handle_async_request": "handle_request",
     "aclose": "close",
@@ -58,6 +62,8 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
     "AsyncPortfolios": "Portfolios",
     "AsyncOrderModifications": "OrderModifications",
     "AsyncOrders": "Orders",
+    "AsyncTwoFactorClient": "TwoFactorClient",
+    "AsyncTwoFactorTokenSource": "TwoFactorTokenSource",
 }
 
 TOKEN_REPLACEMENTS: dict[str, str] = {**_GENERIC_TOKENS, **_PER_RESOURCE_TOKENS}
@@ -116,12 +122,88 @@ PAIRS: list[tuple[str, str]] = [
         "src/smartbroker_plus_sdk/_resources/_orders_async.py",
         "src/smartbroker_plus_sdk/_resources/_orders.py",
     ),
+    (
+        "src/smartbroker_plus_sdk/_auth/_two_factor_token_source_async.py",
+        "src/smartbroker_plus_sdk/_auth/_two_factor_token_source.py",
+    ),
 ]
 
 HEADER_TEMPLATE = (
     "# GENERATED FROM {source_name} — DO NOT EDIT.\n"
     "# Run `python tools/unasync.py` to regenerate after editing the source.\n"
 )
+
+# Top-level ``import <module>`` lines (no indentation, alias, or trailing
+# comment); used to drop the redundant import the sleep rewrite can produce.
+_PLAIN_IMPORT = re.compile(r"import [\w.]+")
+
+
+def _coding_neighbor(
+    tokens: list[tokenize_rt.Token], start: int, step: int
+) -> int | None:
+    """Index of the nearest coding token from ``start`` along ``step``.
+
+    Skips whitespace and comment tokens; returns ``None`` past either end.
+    """
+    i = start + step
+    while 0 <= i < len(tokens):
+        if tokens[i].name not in tokenize_rt.NON_CODING_TOKENS:
+            return i
+        i += step
+    return None
+
+
+def _mechanise_asyncio_sleep(
+    tokens: list[tokenize_rt.Token],
+) -> list[tokenize_rt.Token]:
+    """Rewrite ``asyncio.sleep`` to ``time.sleep`` and ``import asyncio`` to
+    ``import time`` in place, leaving every other ``asyncio.*`` untouched.
+
+    ``unasync`` rewrites bare NAME tokens, so a generic ``asyncio`` -> ``time``
+    replacement would also turn e.g. ``asyncio.Lock`` into the nonexistent
+    ``time.Lock``. Mechanising only the sleep primitive lets any other
+    ``asyncio`` reference survive into the twin, where it fails the build
+    loudly instead of silently generating broken sync code.
+    """
+    for i, token in enumerate(tokens):
+        if token.name != "NAME" or token.src != "asyncio":
+            continue
+        prev_i = _coding_neighbor(tokens, i, -1)
+        dot_i = _coding_neighbor(tokens, i, 1)
+        attr_i = _coding_neighbor(tokens, dot_i, 1) if dot_i is not None else None
+        is_import = prev_i is not None and tokens[prev_i].src == "import"
+        is_sleep = (
+            dot_i is not None
+            and tokens[dot_i].src == "."
+            and attr_i is not None
+            and tokens[attr_i].src == "sleep"
+        )
+        if is_import or is_sleep:
+            tokens[i] = token._replace(src="time")
+    return tokens
+
+
+def _dedupe_module_imports(source: str) -> str:
+    """Drop repeated top-level ``import <module>`` lines, keeping the last.
+
+    Mechanising ``import asyncio`` to ``import time`` can collide with an
+    existing ``import time``; keeping the last occurrence removes the redundant
+    line without disturbing the order of the surviving imports.
+    """
+    lines = source.splitlines(keepends=True)
+    remaining: dict[str, int] = {}
+    for line in lines:
+        key = line.rstrip("\n")
+        if _PLAIN_IMPORT.fullmatch(key):
+            remaining[key] = remaining.get(key, 0) + 1
+    kept: list[str] = []
+    for line in lines:
+        key = line.rstrip("\n")
+        if _PLAIN_IMPORT.fullmatch(key) and remaining[key] > 1:
+            remaining[key] -= 1
+            continue
+        kept.append(line)
+    return "".join(kept)
 
 
 def render_sync(async_text: str, source_name: str) -> str:
@@ -140,7 +222,8 @@ def render_sync(async_text: str, source_name: str) -> str:
         additional_replacements=TOKEN_REPLACEMENTS,
     )
     tokens = tokenize_rt.src_to_tokens(async_text)
-    body = tokenize_rt.tokens_to_src(rule._unasync_tokens(tokens))
+    converted = _mechanise_asyncio_sleep(list(rule._unasync_tokens(tokens)))
+    body = _dedupe_module_imports(tokenize_rt.tokens_to_src(converted))
     return HEADER_TEMPLATE.format(source_name=source_name) + body
 
 

@@ -53,6 +53,43 @@ def test_render_sync_prepends_header_and_transforms() -> None:
     )
 
 
+def test_render_sync_mechanises_asyncio_sleep_and_dedupes_import() -> None:
+    # given a source importing both asyncio and time, sleeping via asyncio
+    async_text = (
+        "import asyncio\n"
+        "import time\n"
+        "\n"
+        "async def f():\n"
+        "    await asyncio.sleep(time.time())\n"
+    )
+    # when
+    rendered = unasync.render_sync(async_text, "_x_async.py")
+    # then asyncio.sleep becomes time.sleep, the asyncio import collapses
+    # into the existing time import, and no asyncio reference survives
+    assert "time.sleep(time.time())" in rendered
+    assert "asyncio" not in rendered
+    assert rendered.count("import time") == 1
+
+
+def test_render_sync_only_mechanises_sleep_not_other_asyncio() -> None:
+    # given a source mixing asyncio.sleep with another asyncio primitive
+    async_text = (
+        "import asyncio\n"
+        "\n"
+        "async def f():\n"
+        "    async with asyncio.Lock():\n"
+        "        await asyncio.sleep(1)\n"
+    )
+    # when
+    rendered = unasync.render_sync(async_text, "_x_async.py")
+    # then only the sleep primitive is rewritten; asyncio.Lock survives
+    # verbatim so the unmapped primitive fails the build loudly rather
+    # than silently becoming the nonexistent time.Lock
+    assert "time.sleep(1)" in rendered
+    assert "asyncio.Lock()" in rendered
+    assert "time.Lock" not in rendered
+
+
 def test_check_passes_when_twin_current(tmp_path: pathlib.Path) -> None:
     # given a source and its already-current generated twin
     async_rel, sync_rel = "_x_async.py", "_x.py"

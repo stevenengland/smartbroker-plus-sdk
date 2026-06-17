@@ -24,11 +24,12 @@ from tests.auth.test_two_factor_token_source import (
     _BEARER,
     _CACHE_KEY,
     _CACHED_ID,
-    _MINT_LOGGER,
     _base_cached_token,
     _fresh_token,
     _pending_token,
 )
+
+_MINT_LOGGER = "smartbroker_plus_sdk._auth._two_factor_token_source_async"
 
 
 def _make_async_source(

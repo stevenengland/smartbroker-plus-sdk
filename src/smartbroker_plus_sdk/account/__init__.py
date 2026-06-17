@@ -25,7 +25,7 @@ from .._models._profile import (
 )
 from .._auth._two_factor import AsyncTwoFactorClient as AsyncTwoFactorClient
 from .._auth._two_factor import TwoFactorClient as TwoFactorClient
-from .._auth._two_factor_token_source import (
+from .._auth._two_factor_token_source_async import (
     AsyncTwoFactorTokenSource as AsyncTwoFactorTokenSource,
 )
 from .._auth._two_factor_token_source import (
