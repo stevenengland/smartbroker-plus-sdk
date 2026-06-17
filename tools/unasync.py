@@ -68,7 +68,19 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
     "AsyncOAuthClient": "OAuthClient",
 }
 
-TOKEN_REPLACEMENTS: dict[str, str] = {**_GENERIC_TOKENS, **_PER_RESOURCE_TOKENS}
+# Module-path renames. An unasync'd source that imports a converted sibling's
+# async class names the ``_*_async`` module directly; its twin must point at
+# the generated ``_*`` twin instead. The class rename alone is not enough --
+# the module segment is itself a NAME token that has to be rewritten.
+_MODULE_PATH_TOKENS: dict[str, str] = {
+    "_two_factor_async": "_two_factor",
+}
+
+TOKEN_REPLACEMENTS: dict[str, str] = {
+    **_GENERIC_TOKENS,
+    **_PER_RESOURCE_TOKENS,
+    **_MODULE_PATH_TOKENS,
+}
 
 # Async->sync relative path pairs; appended as conversions land.
 PAIRS: list[tuple[str, str]] = [
@@ -131,6 +143,10 @@ PAIRS: list[tuple[str, str]] = [
     (
         "src/smartbroker_plus_sdk/_auth/_oauth_async.py",
         "src/smartbroker_plus_sdk/_auth/_oauth.py",
+    ),
+    (
+        "src/smartbroker_plus_sdk/_auth/_two_factor_async.py",
+        "src/smartbroker_plus_sdk/_auth/_two_factor.py",
     ),
 ]
 

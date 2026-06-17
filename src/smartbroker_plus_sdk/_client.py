@@ -6,7 +6,8 @@ import httpx
 
 from smartbroker_plus_sdk._auth._oauth import OAuthClient
 from smartbroker_plus_sdk._auth._oauth_async import AsyncOAuthClient
-from smartbroker_plus_sdk._auth._two_factor import AsyncTwoFactorClient, TwoFactorClient
+from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
+from smartbroker_plus_sdk._auth._two_factor_async import AsyncTwoFactorClient
 from smartbroker_plus_sdk._logging import auto_configure_from_env
 from smartbroker_plus_sdk._models._auth import TokenResponse
 from smartbroker_plus_sdk._transport._auth_policy import (

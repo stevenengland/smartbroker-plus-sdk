@@ -23,7 +23,7 @@ from .._models._portfolios import SecurityAccount as SecurityAccount
 from .._models._profile import (
     CustomerProfileAccountNumbers as CustomerProfileAccountNumbers,
 )
-from .._auth._two_factor import AsyncTwoFactorClient as AsyncTwoFactorClient
+from .._auth._two_factor_async import AsyncTwoFactorClient as AsyncTwoFactorClient
 from .._auth._two_factor import TwoFactorClient as TwoFactorClient
 from .._auth._two_factor_token_source_async import (
     AsyncTwoFactorTokenSource as AsyncTwoFactorTokenSource,

@@ -34,6 +34,7 @@ _PERMITTED_CALLERS = frozenset(
     {
         "_transport/_http_transport.py",
         "_auth/_two_factor.py",
+        "_auth/_two_factor_async.py",
     }
 )
 

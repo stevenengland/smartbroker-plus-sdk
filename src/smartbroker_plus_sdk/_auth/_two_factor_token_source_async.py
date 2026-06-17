@@ -13,7 +13,7 @@ from smartbroker_plus_sdk._auth._token_cache._cached_token import (
     CachedTwoFactorToken,
 )
 from smartbroker_plus_sdk._auth._token_cache._token_cache import TokenCache
-from smartbroker_plus_sdk._auth._two_factor import AsyncTwoFactorClient
+from smartbroker_plus_sdk._auth._two_factor_async import AsyncTwoFactorClient
 from smartbroker_plus_sdk._auth._two_factor_poll import (
     Return,
     Sleep,

@@ -11,7 +11,7 @@ from ._auth._oauth import generate_code_challenge as generate_code_challenge
 from ._auth._oauth import generate_code_verifier as generate_code_verifier
 from ._auth._oauth import OAuthClient as OAuthClient
 from ._auth._token_cache._cached_token import CachedToken as CachedToken
-from ._auth._two_factor import AsyncTwoFactorClient as AsyncTwoFactorClient
+from ._auth._two_factor_async import AsyncTwoFactorClient as AsyncTwoFactorClient
 from ._auth._two_factor import TwoFactorClient as TwoFactorClient
 from ._auth._two_factor_token_source_async import (
     AsyncTwoFactorTokenSource as AsyncTwoFactorTokenSource,
