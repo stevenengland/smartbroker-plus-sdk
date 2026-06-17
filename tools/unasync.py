@@ -67,6 +67,9 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
     "AsyncTwoFactorTokenSource": "TwoFactorTokenSource",
     "AsyncOAuthClient": "OAuthClient",
     "AsyncTwoFactorProvider": "TwoFactorProvider",
+    "AsyncApiKeyBearerPolicy": "ApiKeyBearerPolicy",
+    "AsyncBearerOnlyPolicy": "BearerOnlyPolicy",
+    "AsyncNoAuthPolicy": "NoAuthPolicy",
 }
 
 # Module-path renames. An unasync'd source that imports a converted sibling's
@@ -148,6 +151,10 @@ PAIRS: list[tuple[str, str]] = [
     (
         "src/smartbroker_plus_sdk/_auth/_two_factor_async.py",
         "src/smartbroker_plus_sdk/_auth/_two_factor.py",
+    ),
+    (
+        "src/smartbroker_plus_sdk/_transport/_auth_policy_impls_async.py",
+        "src/smartbroker_plus_sdk/_transport/_auth_policy_impls.py",
     ),
 ]
 
