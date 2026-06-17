@@ -1,3 +1,5 @@
+# GENERATED FROM _oauth_async.py — DO NOT EDIT.
+# Run `python tools/unasync.py` to regenerate after editing the source.
 """OAuth2 Authorization Code + PKCE authentication flow.
 
 Manages token exchange, refresh, and logout against an OpenID Connect
@@ -35,8 +37,8 @@ _BEARER_SAFETY_MARGIN_SECS = 60
 def is_bearer_stale(token_expires_at: Optional[float]) -> bool:
     """Whether the bearer is within (or past) the 60-second safety margin.
 
-    Pure time arithmetic — no I/O, no async — so the same helper backs
-    both ``OAuthClient.bearer_is_stale`` and its async counterpart.
+    Pure time arithmetic — no I/O, no concurrency — so the same helper
+    backs both ``OAuthClient.bearer_is_stale`` and its async counterpart.
 
     Args:
         token_expires_at: Monotonic deadline at which the token expires,
@@ -136,13 +138,13 @@ def _parse_token_response(response: httpx.Response) -> TokenResponse:
 
 
 class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + session state share state via get_valid_access_token
-    """Sync OAuth2 Authorization Code + PKCE client.
+    """OAuth2 Authorization Code + PKCE client.
 
     Manages token exchange, refresh, and logout against an OpenID
     Connect token endpoint.  Token state is held in memory.
 
     Args:
-        client: httpx.Client for making HTTP requests.
+        client: httpx client for making HTTP requests.
         token_url: Full URL of the token endpoint.
         client_id: OAuth2 client identifier.
         client_secret: OAuth2 client secret.
@@ -259,172 +261,6 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
         """
         req = prepare_logout(self._client_id, self._access_token, self._refresh_token)
         response = self._client.post(
-            self._logout_url, data=req.form, headers=req.headers
-        )
-        if response.is_error:
-            _raise_for_oauth_error(response)
-        self._access_token = None
-        self._refresh_token = None
-        logger.info("session terminated")
-
-    def seed_tokens(
-        self,
-        access_token: str,
-        refresh_token: str,
-        expires_in: float,
-    ) -> None:
-        """Seed in-memory token state from an external source (e.g. disk cache).
-
-        Args:
-            access_token: The access token string.
-            refresh_token: The refresh token string.
-            expires_in: Seconds until the access token expires.
-        """
-        self._access_token = access_token
-        self._refresh_token = refresh_token
-        self._token_expires_at = time.monotonic() + expires_in
-
-    def snapshot_tokens(
-        self,
-    ) -> tuple[Optional[str], Optional[str], Optional[float]]:
-        """Return the current in-memory token state.
-
-        Returns:
-            Tuple of (access_token, refresh_token, token_expires_at).
-        """
-        return (self._access_token, self._refresh_token, self._token_expires_at)
-
-    def _store_tokens(self, token: TokenResponse) -> TokenResponse:
-        """Update internal token state and return the token."""
-        self._access_token = token.access_token
-        self._refresh_token = token.refresh_token
-        self._token_expires_at = time.monotonic() + token.expires_in
-        return token
-
-
-class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + session state share state via get_valid_access_token
-    """Async OAuth2 Authorization Code + PKCE client.
-
-    Async counterpart to :class:`OAuthClient`.
-
-    Args:
-        client: httpx.AsyncClient for making HTTP requests.
-        token_url: Full URL of the token endpoint.
-        client_id: OAuth2 client identifier.
-        client_secret: OAuth2 client secret.
-        logout_url: Full URL of the logout endpoint.  Derived from
-            token_url when not provided.
-    """
-
-    def __init__(
-        self,
-        client: httpx.AsyncClient,
-        token_url: str,
-        client_id: str,
-        client_secret: str,
-        logout_url: Optional[str] = None,
-    ) -> None:
-        self._client = client
-        self._token_url = token_url
-        if logout_url is None:
-            base_url = token_url.rsplit("/", 1)[0]
-            self._logout_url = f"{base_url}/logout"
-        else:
-            self._logout_url = logout_url
-        self._client_id = client_id
-        self._client_secret = client_secret
-        self._access_token: Optional[str] = None
-        self._refresh_token: Optional[str] = None
-        self._token_expires_at: Optional[float] = None
-
-    @property
-    def access_token(self) -> Optional[str]:
-        """Current access token, or None if not authenticated."""
-        return self._access_token
-
-    @property
-    def refresh_token(self) -> Optional[str]:
-        """Current refresh token, or None if not authenticated."""
-        return self._refresh_token
-
-    @property
-    def is_token_expired(self) -> bool:
-        """Whether the access token is expired or absent."""
-        if self._token_expires_at is None:
-            return True
-        return time.monotonic() >= self._token_expires_at
-
-    def bearer_is_stale(self) -> bool:
-        """Whether the bearer is within (or past) the 60-second safety margin."""
-        return is_bearer_stale(self._token_expires_at)
-
-    async def get_valid_access_token(self) -> str:
-        """Return a valid access token, refreshing automatically if expired.
-
-        Returns:
-            A valid access token string.
-
-        Raises:
-            AuthenticationError: If no tokens are available or refresh fails.
-        """
-        if self.is_token_expired:
-            await self.refresh_access_token()
-        return self._access_token or ""
-
-    async def exchange_authorization_code(
-        self,
-        code: str,
-        redirect_uri: str,
-        code_verifier: str,
-    ) -> TokenResponse:
-        """Exchange an authorization code for access and refresh tokens.
-
-        Args:
-            code: The authorization code from the OAuth2 callback.
-            redirect_uri: Redirect URI used in the authorization request.
-            code_verifier: PKCE code verifier for S256 challenge validation.
-
-        Returns:
-            The token response from the authorization server.
-
-        Raises:
-            AuthenticationError: If the token exchange fails.
-        """
-        req = prepare_exchange(
-            self._client_id,
-            self._client_secret,
-            code,
-            redirect_uri,
-            code_verifier,
-        )
-        response = await self._client.post(self._token_url, data=req.form)
-        token = self._store_tokens(_parse_token_response(response))
-        logger.info("OAuth code exchanged, session active")
-        return token
-
-    async def refresh_access_token(self) -> TokenResponse:
-        """Refresh the access token using the stored refresh token.
-
-        Returns:
-            The new token response from the authorization server.
-
-        Raises:
-            AuthenticationError: If no refresh token is stored or refresh fails.
-        """
-        req = prepare_refresh(self._refresh_token, self._client_id, self._client_secret)
-        response = await self._client.post(self._token_url, data=req.form)
-        token = self._store_tokens(_parse_token_response(response))
-        logger.info("access token refreshed (expires in %ds)", int(token.expires_in))
-        return token
-
-    async def logout(self) -> None:
-        """Revoke tokens and clear stored token state.
-
-        Raises:
-            AuthenticationError: If no tokens are stored or logout fails.
-        """
-        req = prepare_logout(self._client_id, self._access_token, self._refresh_token)
-        response = await self._client.post(
             self._logout_url, data=req.form, headers=req.headers
         )
         if response.is_error:

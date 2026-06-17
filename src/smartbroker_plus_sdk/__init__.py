@@ -6,7 +6,7 @@ from ._auth._active_credential._active_credential import (
 from ._auth._active_credential._active_credential_store import (
     ActiveCredentialStore as ActiveCredentialStore,
 )
-from ._auth._oauth import AsyncOAuthClient as AsyncOAuthClient
+from ._auth._oauth_async import AsyncOAuthClient as AsyncOAuthClient
 from ._auth._oauth import generate_code_challenge as generate_code_challenge
 from ._auth._oauth import generate_code_verifier as generate_code_verifier
 from ._auth._oauth import OAuthClient as OAuthClient

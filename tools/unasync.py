@@ -38,6 +38,7 @@ _GENERIC_TOKENS: dict[str, str] = {
     "handle_async_request": "handle_request",
     "aclose": "close",
     "aread": "read",
+    "AsyncClient": "Client",
     "AsyncBaseTransport": "BaseTransport",
     "AsyncHttpTransport": "HttpTransport",
     "AsyncGuardedResourceMixin": "GuardedResourceMixin",
@@ -64,6 +65,7 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
     "AsyncOrders": "Orders",
     "AsyncTwoFactorClient": "TwoFactorClient",
     "AsyncTwoFactorTokenSource": "TwoFactorTokenSource",
+    "AsyncOAuthClient": "OAuthClient",
 }
 
 TOKEN_REPLACEMENTS: dict[str, str] = {**_GENERIC_TOKENS, **_PER_RESOURCE_TOKENS}
@@ -125,6 +127,10 @@ PAIRS: list[tuple[str, str]] = [
     (
         "src/smartbroker_plus_sdk/_auth/_two_factor_token_source_async.py",
         "src/smartbroker_plus_sdk/_auth/_two_factor_token_source.py",
+    ),
+    (
+        "src/smartbroker_plus_sdk/_auth/_oauth_async.py",
+        "src/smartbroker_plus_sdk/_auth/_oauth.py",
     ),
 ]
 
