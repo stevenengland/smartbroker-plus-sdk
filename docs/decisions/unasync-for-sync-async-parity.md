@@ -62,6 +62,20 @@ twin via `tools/unasync.py`.
   generated. The `AuthPolicy` / `AsyncAuthPolicy` Protocols stay
   hand-written (Protocols must live on both sides for static analysis);
   the concrete impl classes are generated.
+- **Hand-written foundation primitives** — a small set of transport-band
+  classes stay hand-written with both flavors co-located in one file:
+  `_transport/_http_transport.py`, `_resources/_guarded_resource.py`, and
+  `_transport/_two_factor_guard.py`. They wrap the HTTP transport and accept
+  flavor-divergent callback types — `Callable[[], str]` on the sync side
+  versus `Callable[[], Awaitable[str]]` on the async side (the bearer,
+  refresher, and 2FA token sources). The generator rewrites identifiers and
+  strips `async`/`await`, but it cannot unwrap `Awaitable[T] → T` inside a
+  type expression, so a generated sync twin would carry an incorrect
+  `Awaitable`-returning signature. These files are therefore excluded from
+  `PAIRS` by design, not by omission, and their both-flavors-in-one-file
+  shape is pinned by the architecture invariants. Revisit only if the
+  generator later gains an `Awaitable`-unwrapping capability, at which point
+  these primitives could convert uniformly with the rest of the band.
 
 `unasync` is a dev-time build tool, not a runtime import: the published
 wheel keeps the same runtime dep set (`httpx`, `pydantic`, `typer`,

@@ -5,7 +5,20 @@ import pathlib
 from tools import unasync
 
 _SRC_ROOT = pathlib.Path(__file__).parents[2] / "src"
+_PKG = _SRC_ROOT / "smartbroker_plus_sdk"
+_PKG_PREFIX = "src/smartbroker_plus_sdk"
 _HEADER_FIRST_LINE = "# GENERATED FROM"
+
+# Transport-band primitives that stay hand-written with both flavors in one
+# file: they take Callable[..., Awaitable[T]] callbacks the generator cannot
+# unwrap. See docs/decisions/unasync-for-sync-async-parity.md.
+_HAND_WRITTEN_FOUNDATION_PRIMITIVES = frozenset(
+    {
+        "_transport/_http_transport.py",
+        "_resources/_guarded_resource.py",
+        "_transport/_two_factor_guard.py",
+    }
+)
 
 
 def _async_sources() -> list[pathlib.Path]:
@@ -46,5 +59,28 @@ class TestUnasyncParity:
                 "the sync twin (parity stays green because the source carries "
                 "it too). Fix the source, then re-run `python tools/unasync.py`:",
                 *leaks,
+            ]
+        )
+
+
+class TestHandWrittenFoundationPrimitives:
+    """Transport-band primitives that intentionally stay outside codegen."""
+
+    def test_foundation_primitives_are_not_codegen_registered(self) -> None:
+        registered_twins = {sync_rel for _, sync_rel in unasync.PAIRS}
+        violations: list[str] = []
+        for rel in sorted(_HAND_WRITTEN_FOUNDATION_PRIMITIVES):
+            if f"{_PKG_PREFIX}/{rel}" in registered_twins:
+                violations.append(f"{rel}: registered as an unasync twin in PAIRS")
+            text = (_PKG / rel).read_text(encoding="utf-8")
+            if text.startswith(_HEADER_FIRST_LINE):
+                violations.append(f"{rel}: carries the GENERATED header")
+        assert not violations, "\n".join(
+            [
+                "Transport-band foundation primitives must stay hand-written "
+                "with both flavors in one file: they take "
+                "Callable[..., Awaitable[T]] callbacks the generator cannot "
+                "unwrap. See docs/decisions/unasync-for-sync-async-parity.md:",
+                *violations,
             ]
         )
