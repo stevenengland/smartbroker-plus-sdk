@@ -1,7 +1,7 @@
 # Unasync for Sync/Async Parity
 
 **PRD:** #442
-**Status:** Accepted
+**Status:** Implemented
 
 ---
 
@@ -120,12 +120,15 @@ A full evaluation was performed against seven distinct approaches before unasync
 
 ## Status
 
-Accepted. This ADR lands with the tracer band's first PR (tooling +
+Implemented. This ADR landed with the tracer band's first PR (tooling +
 the `LoggingTransport` / `AsyncLoggingTransport` conversion), which
-proves the pipeline. Status moves to `Implemented` when the main
-PRD #442 completes the full migration, and may move to
-`Superseded by ADR-NNN` if a future re-architecture replaces unasync
-(e.g., adopting Stainless codegen).
+proved the pipeline. The full migration is now complete and merged to
+`main` — every resource, auth orchestrator, client mixin, and auth-policy
+impl class is generated from its `_*_async.py` source, with the
+foundation primitives (`_http_transport.py`, `_guarded_resource.py`,
+`_two_factor_guard.py`) kept twin by the documented `Awaitable[T] → T`
+fallback. Status may later move to `Superseded by ADR-NNN` if a future
+re-architecture replaces unasync (e.g., adopting Stainless codegen).
 
 The precursor #443 (the `prepare_X` extraction that reduces each
 resource body to a single I/O line) is a hard prerequisite and ships
