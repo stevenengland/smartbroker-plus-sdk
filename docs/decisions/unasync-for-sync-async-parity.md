@@ -77,6 +77,20 @@ twin via `tools/unasync.py`.
   generator later gains an `Awaitable`-unwrapping capability, at which point
   these primitives could convert uniformly with the rest of the band.
 
+  For `_http_transport.py` specifically, the final-boss tranche (#529) ran
+  the required behavioral spike before deciding: a controlled `MockTransport`
+  fixture exercised both `httpx.Client` and `httpx.AsyncClient` across the
+  knobs the divergence concern names — `close`/`aclose`, `httpx.Limits`, and
+  the timeout types. The two clients behave identically wherever the transport
+  observes them; the only divergence is the method *name* `close`/`aclose`, a
+  token-renamable identifier, not a behavioral gap. The genuine blocker is the
+  retry helper's `Callable[[], Awaitable[_Ret]]` callback signature, which
+  token-level unasync cannot unwrap. The determination is therefore **stay
+  twin**: no `_http_transport_async.py` is introduced, and the pair stays
+  hand-written with both flavors co-located. This is the documented fallback,
+  not a failure. The spike lives at
+  `tests/transport/test_http_transport_client_parity_spike.py`.
+
 `unasync` is a dev-time build tool, not a runtime import: the published
 wheel keeps the same runtime dep set (`httpx`, `pydantic`, `typer`,
 `rich`).
