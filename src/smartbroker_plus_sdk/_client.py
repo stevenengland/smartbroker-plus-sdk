@@ -4,6 +4,12 @@ import warnings
 
 import httpx
 
+from smartbroker_plus_sdk._client_mixins import (
+    ClientResourcesMixin as _SyncClientResourcesMixin,
+)
+from smartbroker_plus_sdk._client_mixins_async import (
+    ClientResourcesMixin as _AsyncClientResourcesMixin,
+)
 from smartbroker_plus_sdk._auth._oauth import OAuthClient
 from smartbroker_plus_sdk._auth._oauth_async import AsyncOAuthClient
 from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
@@ -81,89 +87,6 @@ def _warn_if_api_key_supplied(api_key: str | None) -> None:
     """
     if api_key:
         warnings.warn(_API_KEY_DEPRECATION, DeprecationWarning, stacklevel=3)
-
-
-class _SyncClientResourcesMixin:  # noqa: WPS214
-    """Groups all sync resource accessor properties for the sync client."""
-
-    _orders: Orders
-    _portfolios: Portfolios
-    _positions: Positions
-    _tradeability: Tradeability
-    _cost_report: CostReports
-    _account_transactions: AccountTransactions
-    _order_modifications: OrderModifications
-    _marketstate: Marketstate
-    _profile: Profile
-    _health: Health
-    _exchange_mapping: ExchangeMappingResource
-    _transactions: TransactionsResource
-    _two_factor: TwoFactorClient
-
-    @property
-    def orders(self) -> Orders:
-        """Access the Orders resource."""
-        return self._orders
-
-    @property
-    def portfolios(self) -> Portfolios:
-        """Access the Portfolios resource."""
-        return self._portfolios
-
-    @property
-    def positions(self) -> Positions:
-        """Access the Positions resource."""
-        return self._positions
-
-    @property
-    def tradeability(self) -> Tradeability:
-        """Access the Tradeability resource."""
-        return self._tradeability
-
-    @property
-    def cost_report(self) -> CostReports:
-        """Access the Cost Reports resource."""
-        return self._cost_report
-
-    @property
-    def account_transactions(self) -> AccountTransactions:
-        """Access the Account Transactions resource."""
-        return self._account_transactions
-
-    @property
-    def order_modifications(self) -> OrderModifications:
-        """Access the Order Modifications resource."""
-        return self._order_modifications
-
-    @property
-    def marketstate(self) -> Marketstate:
-        """Access the Marketstate resource."""
-        return self._marketstate
-
-    @property
-    def profile(self) -> Profile:
-        """Access the Profile resource."""
-        return self._profile
-
-    @property
-    def health(self) -> Health:
-        """Access the Health resource."""
-        return self._health
-
-    @property
-    def exchange_mapping(self) -> ExchangeMappingResource:
-        """Access the Exchange Mapping resource."""
-        return self._exchange_mapping
-
-    @property
-    def transactions(self) -> TransactionsResource:
-        """Access the Transactions resource."""
-        return self._transactions
-
-    @property
-    def two_factor(self) -> TwoFactorClient:
-        """Access the TwoFactor resource."""
-        return self._two_factor
 
 
 class SmartbrokerClient(_SyncClientResourcesMixin):
@@ -339,89 +262,6 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
                 an approved 2FA token id.
         """
         self._http_guard._two_factor_source = source
-
-
-class _AsyncClientResourcesMixin:  # noqa: WPS214
-    """Groups all async resource accessor properties for the async client."""
-
-    _orders: AsyncOrders
-    _portfolios: AsyncPortfolios
-    _positions: AsyncPositions
-    _tradeability: AsyncTradeability
-    _cost_report: AsyncCostReports
-    _account_transactions: AsyncAccountTransactions
-    _order_modifications: AsyncOrderModifications
-    _marketstate: AsyncMarketstate
-    _profile: AsyncProfile
-    _health: AsyncHealth
-    _exchange_mapping: AsyncExchangeMappingResource
-    _transactions: AsyncTransactionsResource
-    _two_factor: AsyncTwoFactorClient
-
-    @property
-    def orders(self) -> AsyncOrders:
-        """Access the Orders resource."""
-        return self._orders
-
-    @property
-    def portfolios(self) -> AsyncPortfolios:
-        """Access the Portfolios resource."""
-        return self._portfolios
-
-    @property
-    def positions(self) -> AsyncPositions:
-        """Access the Positions resource."""
-        return self._positions
-
-    @property
-    def tradeability(self) -> AsyncTradeability:
-        """Access the Tradeability resource."""
-        return self._tradeability
-
-    @property
-    def cost_report(self) -> AsyncCostReports:
-        """Access the Cost Reports resource."""
-        return self._cost_report
-
-    @property
-    def account_transactions(self) -> AsyncAccountTransactions:
-        """Access the Account Transactions resource."""
-        return self._account_transactions
-
-    @property
-    def order_modifications(self) -> AsyncOrderModifications:
-        """Access the Order Modifications resource."""
-        return self._order_modifications
-
-    @property
-    def marketstate(self) -> AsyncMarketstate:
-        """Access the Marketstate resource."""
-        return self._marketstate
-
-    @property
-    def profile(self) -> AsyncProfile:
-        """Access the Profile resource."""
-        return self._profile
-
-    @property
-    def health(self) -> AsyncHealth:
-        """Access the Health resource."""
-        return self._health
-
-    @property
-    def exchange_mapping(self) -> AsyncExchangeMappingResource:
-        """Access the Exchange Mapping resource."""
-        return self._exchange_mapping
-
-    @property
-    def transactions(self) -> AsyncTransactionsResource:
-        """Access the Transactions resource."""
-        return self._transactions
-
-    @property
-    def two_factor(self) -> AsyncTwoFactorClient:
-        """Access the TwoFactor resource."""
-        return self._two_factor
 
 
 class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):

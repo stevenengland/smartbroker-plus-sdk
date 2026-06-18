@@ -70,6 +70,7 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
     "AsyncApiKeyBearerPolicy": "ApiKeyBearerPolicy",
     "AsyncBearerOnlyPolicy": "BearerOnlyPolicy",
     "AsyncNoAuthPolicy": "NoAuthPolicy",
+    "_AsyncClientResourcesMixin": "_SyncClientResourcesMixin",
 }
 
 # Module-path renames. An unasync'd source that imports a converted sibling's
@@ -78,6 +79,18 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
 # the module segment is itself a NAME token that has to be rewritten.
 _MODULE_PATH_TOKENS: dict[str, str] = {
     "_two_factor_async": "_two_factor",
+    "_orders_async": "_orders",
+    "_portfolios_async": "_portfolios",
+    "_positions_async": "_positions",
+    "_tradeability_async": "_tradeability",
+    "_cost_report_async": "_cost_report",
+    "_account_transactions_async": "_account_transactions",
+    "_order_modifications_async": "_order_modifications",
+    "_marketstate_async": "_marketstate",
+    "_profile_async": "_profile",
+    "_health_async": "_health",
+    "_exchange_mapping_async": "_exchange_mapping",
+    "_transactions_async": "_transactions",
 }
 
 TOKEN_REPLACEMENTS: dict[str, str] = {
@@ -155,6 +168,10 @@ PAIRS: list[tuple[str, str]] = [
     (
         "src/smartbroker_plus_sdk/_transport/_auth_policy_impls_async.py",
         "src/smartbroker_plus_sdk/_transport/_auth_policy_impls.py",
+    ),
+    (
+        "src/smartbroker_plus_sdk/_client_mixins_async.py",
+        "src/smartbroker_plus_sdk/_client_mixins.py",
     ),
 ]
 
