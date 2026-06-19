@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.5.2 - 2026-06-18
+
+### 0.5.2
+
+#### Documentation
+
+- docs(decisions): mark unasync parity ADR as implemented @stevenengland (old#549)
+
+#### Maintenance
+
+<details>
+<summary>16 changes</summary>
+- test(transport): spike httpx client parity, confirm HttpTransport stays twin @stevenengland (old#548)
+- refactor(client): generate resource-wiring mixins sync twin from async source @stevenengland (old#547)
+- refactor(transport): convert concrete auth policies to unasync pair @stevenengland (old#545)
+- refactor(two-factor): register provider Protocol rename in unasync token map @stevenengland (old#544)
+- refactor(two-factor): generate TwoFactorClient sync twin from async source @stevenengland (old#542)
+- refactor(oauth): generate sync twin from async source via unasync (#<!---->523) @stevenengland (old#541)
+- refactor(two-factor): generate sync twin from async source via unasync (#<!---->522) @stevenengland (old#540)
+- refactor(orders): generate sync twin from async source via unasync (#<!---->521) @stevenengland (old#539)
+- refactor(order-modifications): generate sync twin from async source via unasync (#<!---->520) @stevenengland (old#538)
+- refactor(portfolios): generate sync twin from async source via unasync @stevenengland (old#537)
+- refactor(cost-report,tradeability): generate sync twins from async sources via unasync (#<!---->518) @stevenengland (old#536)
+- refactor(account-transactions,transactions): generate sync twins from async sources via unasync @stevenengland (old#535)
+- refactor(marketstate,exchange-mapping): generate sync twins from async sources via unasync (#<!---->516) @stevenengland (old#534)
+- refactor(profile,health): generate sync twins from async sources via unasync @stevenengland (old#533)
+- refactor(positions): generate sync twin from async source via unasync (#<!---->514) @stevenengland (old#532)
+- build(unasync): async→sync twin generator + LoggingTransport tracer (#<!---->513) @stevenengland (old#531)
+
+</details>
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.5.1...0.5.2
+
 ## 0.5.1 - 2026-06-16
 
 ### 0.5.1
@@ -20,10 +52,8 @@
 - refactor(resources): extract prepare_* helpers for three more resources (#<!---->497) @stevenengland (old#504)
 - refactor(resources): extract prepare_* helpers for portfolios, marketstate, cost_report (#<!---->496) @stevenengland (old#503)
 - refactor(resources): extract prepare_X request helpers (#<!---->495) @stevenengland (old#502)
-
 </details>
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.5.0...0.5.1
-
 ## 0.5.0 - 2026-06-03
 
 ### 0.5.0
@@ -153,7 +183,6 @@
 </details>
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.4.0...0.5.0
 ## 0.4.0 - 2026-05-06
-
 ### 0.4.0
 
 #### Features
@@ -194,7 +223,6 @@
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.3.0...0.4.0
 ## 0.3.0 - 2026-05-04
 ### 0.3.0
-
 #### Features
 
 - feat(cli): add positions for-account subcommand @stevenengland (old#161)
