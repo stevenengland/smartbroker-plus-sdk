@@ -19,7 +19,11 @@ from smartbroker_plus_sdk._auth._two_factor_poll import (
     validate_poll_args,
 )
 from smartbroker_plus_sdk import Token, TokenStatus
-from smartbroker_plus_sdk.exceptions import TwoFactorError
+from smartbroker_plus_sdk.exceptions import (
+    TwoFactorApprovalTimeoutError,
+    TwoFactorError,
+    TwoFactorTokenExpiredError,
+)
 
 _TOKEN_ID = "tok-1"
 
@@ -108,7 +112,7 @@ class TestPollFlowHappyPath:
 
 
 class TestPollFlowRejection:
-    """Terminal non-APPROVED statuses raise TwoFactorError."""
+    """Terminal non-APPROVED statuses raise bare TwoFactorError."""
 
     @pytest.mark.parametrize(
         "status",
@@ -118,8 +122,9 @@ class TestPollFlowRejection:
     def test_raises_on_terminal_status(self, status: TokenStatus) -> None:
         gen = poll_flow(_future_token(), poll_interval=1, timeout=10)
         assert next(gen) == Poll(_TOKEN_ID)
-        with pytest.raises(TwoFactorError, match="rejected"):
+        with pytest.raises(TwoFactorError, match="rejected") as excinfo:
             gen.send(status)
+        assert not isinstance(excinfo.value, TwoFactorApprovalTimeoutError)
 
 
 class TestPollFlowExpiry:
@@ -127,7 +132,7 @@ class TestPollFlowExpiry:
 
     def test_raises_on_expired_before_first_poll(self) -> None:
         gen = poll_flow(_expired_token(), poll_interval=1, timeout=10)
-        with pytest.raises(TwoFactorError, match="expired"):
+        with pytest.raises(TwoFactorTokenExpiredError, match="expired"):
             next(gen)
 
 
@@ -137,7 +142,7 @@ class TestPollFlowTimeout:
     def test_raises_on_timeout_before_first_poll(self) -> None:
         when(time).monotonic().thenReturn(0, 11.0)
         gen = poll_flow(_future_token(), poll_interval=1, timeout=10)
-        with pytest.raises(TwoFactorError, match="timed out"):
+        with pytest.raises(TwoFactorApprovalTimeoutError, match="timed out"):
             next(gen)
 
     def test_raises_on_timeout_after_pending(self) -> None:
@@ -145,8 +150,14 @@ class TestPollFlowTimeout:
         gen = poll_flow(_future_token(), poll_interval=1, timeout=10)
         assert next(gen) == Poll(_TOKEN_ID)
         assert gen.send(TokenStatus.PENDING) == Sleep(1.0)
-        with pytest.raises(TwoFactorError, match="timed out"):
+        with pytest.raises(TwoFactorApprovalTimeoutError, match="timed out"):
             gen.send(None)
+
+    def test_timeout_still_catchable_as_two_factor_error(self) -> None:
+        when(time).monotonic().thenReturn(0, 11.0)
+        gen = poll_flow(_future_token(), poll_interval=1, timeout=10)
+        with pytest.raises(TwoFactorError, match="timed out"):
+            next(gen)
 
 
 class TestPollFlowArgs:

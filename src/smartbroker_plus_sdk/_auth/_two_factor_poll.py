@@ -7,7 +7,11 @@ import time as time
 from dataclasses import dataclass
 from typing import Generator, Optional, Union
 
-from smartbroker_plus_sdk._exceptions import TwoFactorError, TwoFactorTokenExpiredError
+from smartbroker_plus_sdk._exceptions import (
+    TwoFactorApprovalTimeoutError,
+    TwoFactorError,
+    TwoFactorTokenExpiredError,
+)
 from smartbroker_plus_sdk._models._auth import Token, TokenStatus
 
 _TERMINAL_STATUSES = frozenset((TokenStatus.INVALIDATED, TokenStatus.GRACE_PERIOD))
@@ -89,7 +93,7 @@ def _run(
         if time.time() >= token_exp:
             raise TwoFactorTokenExpiredError("2FA token expired before approval")
         if time.monotonic() >= deadline:
-            raise TwoFactorError("2FA approval timed out")
+            raise TwoFactorApprovalTimeoutError("2FA approval timed out")
         polled_status = yield Poll(token_id)
         assert polled_status is not None
         terminal = _approved_or_raise(polled_status, token_id)

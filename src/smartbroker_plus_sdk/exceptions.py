@@ -27,7 +27,10 @@ from ._exceptions import (
 from ._exceptions import TwoFactorAuthFailedError as TwoFactorAuthFailedError
 from ._exceptions import TwoFactorError as TwoFactorError
 from ._exceptions import InteractiveApprovalRequired as InteractiveApprovalRequired
-from ._exceptions import TwoFactorTokenExpiredError as TwoFactorTokenExpiredError
+from ._exceptions import (
+    TwoFactorApprovalTimeoutError as TwoFactorApprovalTimeoutError,
+    TwoFactorTokenExpiredError as TwoFactorTokenExpiredError,
+)
 from ._exceptions import ValidationError as ValidationError
 
 __all__ = [
@@ -51,6 +54,7 @@ __all__ = [
     "SessionInvalidError",
     "SessionInvalidCause",
     "TwoFactorTokenExpiredError",
+    "TwoFactorApprovalTimeoutError",
     "TwoFactorAuthFailedError",
     "InteractiveApprovalRequired",
     "RetryExhaustedError",
