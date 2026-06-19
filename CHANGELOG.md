@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6.0 - 2026-06-19
+
+### 0.6.0
+
+#### Features
+
+- feat(2fa): raise TwoFactorApprovalTimeoutError on approval timeout @stevenengland (old#555)
+
+#### Bug Fixes
+
+- fix(deps): bump actions/checkout from 6 to 7 @[dependabot[bot]](https://github.com/apps/dependabot) (old#554)
+
+#### Dependencies
+
+- fix(deps): bump actions/checkout from 6 to 7 @[dependabot[bot]](https://github.com/apps/dependabot) (old#554)
+
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.5.2...0.6.0
+
 ## 0.5.2 - 2026-06-18
 
 ### 0.5.2
@@ -28,10 +46,8 @@
 - refactor(profile,health): generate sync twins from async sources via unasync @stevenengland (old#533)
 - refactor(positions): generate sync twin from async source via unasync (#<!---->514) @stevenengland (old#532)
 - build(unasync): async→sync twin generator + LoggingTransport tracer (#<!---->513) @stevenengland (old#531)
-
 </details>
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.5.1...0.5.2
-
 ## 0.5.1 - 2026-06-16
 
 ### 0.5.1
@@ -55,7 +71,6 @@
 </details>
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.5.0...0.5.1
 ## 0.5.0 - 2026-06-03
-
 ### 0.5.0
 
 #### Features
@@ -184,7 +199,6 @@
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.4.0...0.5.0
 ## 0.4.0 - 2026-05-06
 ### 0.4.0
-
 #### Features
 
 - feat(auth): sbplus auth 2fa create + persist (#<!---->208) @stevenengland (old#217)
@@ -224,7 +238,6 @@
 ## 0.3.0 - 2026-05-04
 ### 0.3.0
 #### Features
-
 - feat(cli): add positions for-account subcommand @stevenengland (old#161)
 - feat(cli): add account-transactions list command (#<!---->152) @stevenengland (old#159)
 - feat(cli): add marketstate crypto-prices subcommand @stevenengland (old#157)
