@@ -136,6 +136,25 @@ class TestPollFlowExpiry:
             next(gen)
 
 
+class TestPollFlowInjectedNow:
+    """Injected now drives the token-expiry check; default stays wall clock."""
+
+    def test_injected_now_past_exp_raises_expired(self) -> None:
+        token = _future_token(exp_offset=600)
+        gen = poll_flow(
+            token, poll_interval=1, timeout=10, now=lambda: float(token.exp) + 1.0
+        )
+        with pytest.raises(TwoFactorTokenExpiredError, match="expired"):
+            next(gen)
+
+    def test_injected_now_before_exp_allows_poll(self) -> None:
+        token = _future_token(exp_offset=600)
+        gen = poll_flow(
+            token, poll_interval=1, timeout=10, now=lambda: float(token.exp) - 100.0
+        )
+        assert next(gen) == Poll(_TOKEN_ID)
+
+
 class TestPollFlowTimeout:
     """Deadline check runs before each Poll and raises when exceeded."""
 

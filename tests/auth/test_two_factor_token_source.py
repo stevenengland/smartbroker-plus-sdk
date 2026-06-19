@@ -347,6 +347,206 @@ class TestMintFresh:
         verify(client).create_token(_BEARER)
 
 
+class TestOnPending:
+    """Push-time on_pending callback fires only when a device push is sent."""
+
+    def test_fires_once_on_fresh_mint_and_drives_to_approved(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+        calls: list[str] = []
+
+        result = _make_source(client, cache).get(
+            _BEARER, on_pending=lambda: calls.append("pending")
+        )
+
+        assert result == "new-id"
+        assert calls == ["pending"]
+        verify(client).create_token(_BEARER)
+        verify(cache).save(...)
+
+    def test_fires_once_on_refresh_to_mint_fallback(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        near_exp = int(_now()) + 60
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=int(_now()) - 60, exp=near_exp
+        )
+        pending = _pending_token("minted-id")
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenRaise(NotFoundError("gone"))
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+        calls: list[str] = []
+
+        result = _make_source(client, cache).get(
+            _BEARER, on_pending=lambda: calls.append("pending")
+        )
+
+        assert result == "minted-id"
+        assert calls == ["pending"]
+
+    def test_not_called_on_cache_hit(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID,
+            status="APPROVED",
+            iat=int(_now()) - 60,
+            exp=int(_now()) + 3600,
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        calls: list[str] = []
+
+        result = _make_source(client, cache).get(
+            _BEARER, on_pending=lambda: calls.append("pending")
+        )
+
+        assert result == _CACHED_ID
+        assert calls == []
+
+    def test_not_called_on_pure_refresh(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        near_exp = int(_now()) + 60
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=int(_now()) - 60, exp=near_exp
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenReturn(
+            _fresh_token("refreshed-id")
+        )
+        when(cache).save(...)
+        calls: list[str] = []
+
+        result = _make_source(client, cache).get(
+            _BEARER, on_pending=lambda: calls.append("pending")
+        )
+
+        assert result == "refreshed-id"
+        assert calls == []
+
+    def test_raising_callback_does_not_abort_approval(self, unstub, caplog):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        def boom() -> None:
+            raise RuntimeError("notifier down")
+
+        with caplog.at_level(logging.WARNING, logger=_MINT_LOGGER):
+            result = _make_source(client, cache).get(_BEARER, on_pending=boom)
+
+        assert result == "new-id"
+        assert "on_pending" in caplog.text
+
+
+class TestInjectedSeams:
+    """Injected sleep/now seams drive timing without touching real clocks."""
+
+    def test_injected_sleep_used_between_polls(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.PENDING, TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+        slept: list[float] = []
+
+        source = TwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            poll_interval=1.0,
+            timeout=60.0,
+            sleep=slept.append,
+        )
+        result = source.get(_BEARER)
+
+        assert result == "new-id"
+        assert slept == [1.0]
+
+    def test_injected_now_drives_branch_decision(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=1_000, exp=2_000
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+
+        source = TwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            poll_interval=1.0,
+            timeout=60.0,
+            now=lambda: 1.0,
+        )
+        result = source.get(_BEARER)
+
+        assert result == _CACHED_ID
+        verify(client, times=0).refresh_token(...)
+        verify(client, times=0).create_token(...)
+
+    def test_injected_now_drives_poll_expiry(self, unstub):
+        from smartbroker_plus_sdk.exceptions import TwoFactorTokenExpiredError
+
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+
+        source = TwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            poll_interval=1.0,
+            timeout=60.0,
+            now=lambda: float(pending.exp) + 1.0,
+        )
+        with pytest.raises(TwoFactorTokenExpiredError):
+            source.get(_BEARER)
+
+    def test_existing_usage_unaffected_without_seams(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        result = _make_source(client, cache).get(_BEARER)
+
+        assert result == "new-id"
+
+
 class TestClassifyCreateResult:
     """Pure classification of the create-token result (no mocking, no I/O)."""
 

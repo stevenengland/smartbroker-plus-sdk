@@ -312,6 +312,220 @@ class TestAsyncMintFresh:
         verify(client).create_token(_BEARER)
 
 
+class TestAsyncOnPending:
+    """Push-time on_pending callback fires only when a device push is sent."""
+
+    @pytest.mark.asyncio
+    async def test_fires_once_on_fresh_mint_and_drives_to_approved(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+        calls: list[str] = []
+
+        result = await _make_async_source(client, cache).get(
+            _BEARER, on_pending=lambda: calls.append("pending")
+        )
+
+        assert result == "new-id"
+        assert calls == ["pending"]
+        verify(client).create_token(_BEARER)
+        verify(cache).save(...)
+
+    @pytest.mark.asyncio
+    async def test_fires_once_on_refresh_to_mint_fallback(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        near_exp = int(time.time()) + 60
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=int(time.time()) - 60, exp=near_exp
+        )
+        pending = _pending_token("minted-id")
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenRaise(NotFoundError("gone"))
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+        calls: list[str] = []
+
+        result = await _make_async_source(client, cache).get(
+            _BEARER, on_pending=lambda: calls.append("pending")
+        )
+
+        assert result == "minted-id"
+        assert calls == ["pending"]
+
+    @pytest.mark.asyncio
+    async def test_not_called_on_cache_hit(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID,
+            status="APPROVED",
+            iat=int(time.time()) - 60,
+            exp=int(time.time()) + 3600,
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        calls: list[str] = []
+
+        result = await _make_async_source(client, cache).get(
+            _BEARER, on_pending=lambda: calls.append("pending")
+        )
+
+        assert result == _CACHED_ID
+        assert calls == []
+
+    @pytest.mark.asyncio
+    async def test_not_called_on_pure_refresh(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        near_exp = int(time.time()) + 60
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=int(time.time()) - 60, exp=near_exp
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenReturn(
+            _fresh_token("refreshed-id")
+        )
+        when(cache).save(...)
+        calls: list[str] = []
+
+        result = await _make_async_source(client, cache).get(
+            _BEARER, on_pending=lambda: calls.append("pending")
+        )
+
+        assert result == "refreshed-id"
+        assert calls == []
+
+    @pytest.mark.asyncio
+    async def test_raising_callback_does_not_abort_approval(self, unstub, caplog):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        def boom() -> None:
+            raise RuntimeError("notifier down")
+
+        with caplog.at_level(logging.WARNING, logger=_MINT_LOGGER):
+            result = await _make_async_source(client, cache).get(
+                _BEARER, on_pending=boom
+            )
+
+        assert result == "new-id"
+        assert "on_pending" in caplog.text
+
+
+class TestAsyncInjectedSeams:
+    """Injected sleep/now seams drive timing without touching real clocks."""
+
+    @pytest.mark.asyncio
+    async def test_injected_sleep_used_between_polls(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.PENDING, TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+        slept: list[float] = []
+
+        async def fake_sleep(delay: float) -> None:
+            slept.append(delay)
+
+        source = AsyncTwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            poll_interval=1.0,
+            timeout=60.0,
+            sleep=fake_sleep,
+        )
+        result = await source.get(_BEARER)
+
+        assert result == "new-id"
+        assert slept == [1.0]
+
+    @pytest.mark.asyncio
+    async def test_injected_now_drives_branch_decision(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=1_000, exp=2_000
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+
+        source = AsyncTwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            poll_interval=1.0,
+            timeout=60.0,
+            now=lambda: 1.0,
+        )
+        result = await source.get(_BEARER)
+
+        assert result == _CACHED_ID
+        verify(client, times=0).refresh_token(...)
+        verify(client, times=0).create_token(...)
+
+    @pytest.mark.asyncio
+    async def test_injected_now_drives_poll_expiry(self, unstub):
+        from smartbroker_plus_sdk.exceptions import TwoFactorTokenExpiredError
+
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+
+        source = AsyncTwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            poll_interval=1.0,
+            timeout=60.0,
+            now=lambda: float(pending.exp) + 1.0,
+        )
+        with pytest.raises(TwoFactorTokenExpiredError):
+            await source.get(_BEARER)
+
+    @pytest.mark.asyncio
+    async def test_existing_usage_unaffected_without_seams(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        cached_token = _base_cached_token(two_factor=None)
+        pending = _pending_token("new-id")
+        when(cache).load(_CACHE_KEY).thenReturn(cached_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        result = await _make_async_source(client, cache).get(_BEARER)
+
+        assert result == "new-id"
+
+
 class TestAsyncMintLogging:
     """Operator-visible INFO log emitted when the async mint branch is entered."""
 

@@ -4,7 +4,7 @@ import asyncio
 import dataclasses
 import logging
 import time
-from typing import Optional
+from typing import Any, Callable, Optional
 
 from typing_extensions import TypedDict, Unpack
 
@@ -44,6 +44,8 @@ class _TwoFactorSourceOpts(TypedDict, total=False):
     timeout: float
     pre_approved_token_id: Optional[str]
     interactive: bool
+    sleep: Callable[[float], Any]  # type: ignore[explicit-any]  # async sleep returns a coroutine, sync sleep returns None; single annotation across twins
+    now: Callable[[], float]
 
 
 def decide_two_factor_action(cached: Optional[CachedToken], now: float) -> str:
@@ -177,6 +179,12 @@ class AsyncTwoFactorTokenSource:
         interactive: When ``False``, raises ``InteractiveApprovalRequired``
             instead of blocking for user approval during a fresh mint.
             Defaults to ``True``; set to ``False`` in headless / CI contexts.
+        sleep: Inter-poll wait, called between approval polls. Defaults to the
+            standard sleep primitive; inject a fake in tests or a custom waiter
+            in a daemon to avoid real blocking.
+        now: Wall-clock source feeding the cache branch decision and the poll
+            state machine's token-expiry check. Defaults to ``time.time``. The
+            approval deadline stays on a real monotonic clock regardless.
     """
 
     def __init__(
@@ -193,12 +201,26 @@ class AsyncTwoFactorTokenSource:
         self._timeout: float = kwargs.get("timeout", _DEFAULT_TIMEOUT)
         self._pre_approved_token_id: Optional[str] = kwargs.get("pre_approved_token_id")
         self._interactive: bool = kwargs.get("interactive", True)
+        self._sleep: Callable[[float], Any] = kwargs.get("sleep", asyncio.sleep)  # type: ignore[explicit-any]
+        self._now: Callable[[], float] = kwargs.get("now", time.time)
 
-    async def get(self, bearer_token: str) -> str:
+    async def get(
+        self,
+        bearer_token: str,
+        *,
+        on_pending: Optional[Callable[[], None]] = None,
+    ) -> str:
         """Return an approved 2FA token ID, using the cache when possible.
 
         Args:
             bearer_token: OAuth2 access token used for token-service requests.
+            on_pending: Optional callback invoked exactly once at the moment a
+                device push has been requested — in the mint path, after the
+                create-token call succeeds and before the first approval poll.
+                Reached for a direct mint and for the refresh-to-mint fallback;
+                never when the cached token is served or on a pure refresh.
+                Best-effort: an exception it raises is logged and swallowed so
+                the approval is not aborted.
 
         Returns:
             Approved 2FA token ID.
@@ -211,34 +233,54 @@ class AsyncTwoFactorTokenSource:
         if self._pre_approved_token_id is not None:
             return self._pre_approved_token_id
         cached = self._cache.load(self._cache_key)
-        decision = decide_two_factor_action(cached, time.time())
+        decision = decide_two_factor_action(cached, self._now())
         if decision == _USE_CACHED:
             assert cached is not None and cached.two_factor is not None
             return cached.two_factor.id
         if decision == _REFRESH:
             assert cached is not None and cached.two_factor is not None
-            return await self._refresh(bearer_token, cached, cached.two_factor)
-        return await self._mint(bearer_token, cached)
+            two_factor = cached.two_factor
+            return await self._refresh(bearer_token, cached, two_factor, on_pending)
+        return await self._mint(bearer_token, cached, on_pending)
 
     async def _refresh(
         self,
         bearer_token: str,
         cached: Optional[CachedToken],
         two_factor: CachedTwoFactorToken,
+        on_pending: Optional[Callable[[], None]],
     ) -> str:
         try:
             new_token = await self._client.refresh_token(two_factor.id, bearer_token)
         except NotFoundError:
-            return await self._mint(bearer_token, cached)
+            return await self._mint(bearer_token, cached, on_pending)
         except AuthenticationError as exc:
             raise TwoFactorAuthFailedError("2FA refresh rejected (401)") from exc
         new_cached = refresh_outcome(new_token)
         if new_cached is None:
-            return await self._mint(bearer_token, cached)
+            return await self._mint(bearer_token, cached, on_pending)
         persist_two_factor_into_cache(self._cache, self._cache_key, cached, new_cached)
         return new_cached.id
 
-    async def _mint(self, bearer_token: str, cached: Optional[CachedToken]) -> str:
+    def _notify_pending(self, on_pending: Optional[Callable[[], None]]) -> None:
+        """Fire the push-time callback best-effort.
+
+        A flaky notifier must never cost an already-requested approval, so
+        ``Exception`` is caught and logged; ``BaseException`` still propagates.
+        """
+        if on_pending is None:
+            return
+        try:
+            on_pending()
+        except Exception:
+            _log.warning("on_pending callback raised; continuing 2FA approval")
+
+    async def _mint(
+        self,
+        bearer_token: str,
+        cached: Optional[CachedToken],
+        on_pending: Optional[Callable[[], None]],
+    ) -> str:
         if not self._interactive:
             _log.warning(
                 "2FA mint required but interactive=False; raising InteractiveApprovalRequired"
@@ -250,11 +292,12 @@ class AsyncTwoFactorTokenSource:
         )
         validate_poll_args(self._poll_interval, self._timeout)
         token = classify_create_result(await self._client.create_token(bearer_token))
-        gen = poll_flow(token, self._poll_interval, self._timeout)
+        self._notify_pending(on_pending)
+        gen = poll_flow(token, self._poll_interval, self._timeout, now=self._now)
         action = next(gen)
         while not isinstance(action, Return):
             if isinstance(action, Sleep):
-                await asyncio.sleep(action.delay)
+                await self._sleep(action.delay)
                 action = gen.send(None)
             else:
                 action = gen.send(

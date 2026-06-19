@@ -5,7 +5,7 @@ All functions are pure: no I/O, no httpx, no side effects.
 
 import time as time
 from dataclasses import dataclass
-from typing import Generator, Optional, Union
+from typing import Callable, Generator, Optional, Union
 
 from smartbroker_plus_sdk._exceptions import (
     TwoFactorApprovalTimeoutError,
@@ -53,6 +53,8 @@ def poll_flow(
     token: Token,
     poll_interval: float,
     timeout: float,
+    *,
+    now: Callable[[], float] = time.time,
 ) -> Generator[PollAction, Optional[TokenStatus], None]:
     """Validate eagerly and return the poll generator.
 
@@ -60,6 +62,9 @@ def poll_flow(
         token: The newly created 2FA token to poll.
         poll_interval: Seconds between polls.
         timeout: Maximum seconds before giving up.
+        now: Wall-clock source for the token-expiry check; defaults to
+            ``time.time``. Injectable for daemons and deterministic tests.
+            The approval deadline stays on a real monotonic clock.
 
     Returns:
         A generator that yields Poll/Sleep/Return actions.
@@ -70,7 +75,7 @@ def poll_flow(
     validate_poll_args(poll_interval, timeout)
     if not token.id:
         raise TwoFactorError("Token service returned no token ID")
-    return _run(token.id, token.exp, poll_interval, timeout)
+    return _run(token.id, token.exp, poll_interval, timeout, now)
 
 
 def _approved_or_raise(status: TokenStatus, token_id: str) -> Optional[Return]:
@@ -87,10 +92,11 @@ def _run(
     token_exp: int,
     poll_interval: float,
     timeout: float,
+    now: Callable[[], float],
 ) -> Generator[PollAction, Optional[TokenStatus], None]:
     deadline = time.monotonic() + timeout
     while True:
-        if time.time() >= token_exp:
+        if now() >= token_exp:
             raise TwoFactorTokenExpiredError("2FA token expired before approval")
         if time.monotonic() >= deadline:
             raise TwoFactorApprovalTimeoutError("2FA approval timed out")
