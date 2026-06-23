@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.7.0 - 2026-06-19
+
+### 0.7.0
+
+#### Features
+
+- feat(2fa): add on_pending callback and injectable clock seams @stevenengland (old#563)
+
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.6.0...0.7.0
+
 ## 0.6.0 - 2026-06-19
 
 ### 0.6.0
@@ -49,7 +59,6 @@
 </details>
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.5.1...0.5.2
 ## 0.5.1 - 2026-06-16
-
 ### 0.5.1
 
 #### Bug Fixes
@@ -72,7 +81,6 @@
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.5.0...0.5.1
 ## 0.5.0 - 2026-06-03
 ### 0.5.0
-
 #### Features
 
 - feat(orders): account-scoped V2 order listing + CLI flag (#<!---->461) @stevenengland (old#490)
@@ -200,7 +208,6 @@
 ## 0.4.0 - 2026-05-06
 ### 0.4.0
 #### Features
-
 - feat(auth): sbplus auth 2fa create + persist (#<!---->208) @stevenengland (old#217)
 - feat(account-transactions): migrate AccountTransactionListFilters to compose Paging @stevenengland (old#205)
 - feat(orders): migrate OrderListFilters to Paging, default pageOffset=1 @stevenengland (old#204)
@@ -258,7 +265,6 @@
 - feat(cli): Full CLI implementation — Typer + Rich (#<!---->50, #<!---->52, #<!---->53) @stevenengland (old#58)
 - feat: setup.cfg polish, curated sub-namespaces, and public-surface test rewrite @stevenengland (old#56)
 - refactor: Underscore-prefix rename + curated re-export surface + py.typed + public exceptions module @stevenengland (old#55)
-
 #### Bug Fixes
 
 - fix(auth): persist client_secret + surface session expiry @stevenengland (old#163)
