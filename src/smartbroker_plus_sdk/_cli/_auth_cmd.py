@@ -420,10 +420,8 @@ def _run_pkce(
         code_verifier=verifier,
     )
 
-    cached_token = CachedToken(
-        access_token=token_response.access_token,
-        refresh_token=token_response.refresh_token or "",
-        expires_at=time.time() + token_response.expires_in,
+    cached_token = CachedToken.from_token_response(
+        token_response,
         client_secret=cli_ctx.client_secret or None,
     )
     cache.save(key_for(credential), cached_token)
@@ -475,10 +473,8 @@ def _try_refresh(
         _logger.info("token refresh failed; falling back to PKCE: %s", exc)
         return False
 
-    new_cached = CachedToken(
-        access_token=new_token_resp.access_token,
-        refresh_token=new_token_resp.refresh_token or "",
-        expires_at=time.time() + new_token_resp.expires_in,
+    new_cached = CachedToken.from_token_response(
+        new_token_resp,
         client_secret=secret or None,
     )
     cache.save(entry.cache_key, new_cached)

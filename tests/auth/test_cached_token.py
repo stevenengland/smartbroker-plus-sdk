@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from smartbroker_plus_sdk import CachedToken
+from smartbroker_plus_sdk import CachedToken, TokenResponse
 
 
 def _make_token(
@@ -105,3 +105,56 @@ def test_from_dict_raises_for_invalid_input(
         raw[field.replace("wrong_", "")] = override
     with pytest.raises(ValueError, match=match):
         CachedToken.from_dict(raw)
+
+
+def _token_response(
+    access_token: str = "access",
+    refresh_token: str = "refresh",
+    expires_in: int = 3600,
+) -> TokenResponse:
+    return TokenResponse(
+        access_token=access_token,
+        refresh_token=refresh_token,
+        expires_in=expires_in,
+        token_type="Bearer",
+    )
+
+
+class TestFromTokenResponse:
+    def test_expires_at_is_now_plus_expires_in(self) -> None:
+        resp = _token_response(expires_in=3600)
+        token = CachedToken.from_token_response(resp, now=lambda: 1_000_000_000.0)
+        assert token.expires_at == 1_000_000_000.0 + 3600
+        assert token.access_token == "access"
+        assert token.refresh_token == "refresh"
+
+    def test_client_secret_and_refresh_expires_at_pass_through(self) -> None:
+        refresh_expires_at = 1_700_003_600.0
+        token = CachedToken.from_token_response(
+            _token_response(),
+            now=lambda: 1_000_000_000.0,
+            client_secret="secret_value",
+            refresh_expires_at=refresh_expires_at,
+        )
+        assert token.client_secret == "secret_value"
+        assert token.refresh_expires_at == refresh_expires_at
+
+    def test_omitted_optionals_fall_through_to_defaults(self) -> None:
+        token = CachedToken.from_token_response(
+            _token_response(), now=lambda: 1_000_000_000.0
+        )
+        assert token.two_factor is None
+        assert token.refresh_expires_at is None
+        assert token.client_secret is None
+        assert token.schema_version == _make_token().schema_version
+
+    def test_field_equal_to_cli_inline_construction(self) -> None:
+        resp = _token_response(expires_in=3600)
+        inline = CachedToken(
+            access_token=resp.access_token,
+            refresh_token=resp.refresh_token or "",
+            expires_at=1_000_000_000.0 + resp.expires_in,
+            client_secret=None,
+        )
+        produced = CachedToken.from_token_response(resp, now=lambda: 1_000_000_000.0)
+        assert produced == inline

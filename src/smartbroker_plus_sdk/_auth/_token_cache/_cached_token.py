@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import time
 from dataclasses import asdict, dataclass
-from typing import Optional
+from typing import Callable, Optional
+
+from smartbroker_plus_sdk._models._auth import TokenResponse
 
 _CURRENT_SCHEMA_VERSION = 3
 _MIGRATABLE_VERSIONS = (2, 3)
@@ -68,6 +70,43 @@ class CachedToken:
             A dictionary with all fields.
         """
         return asdict(self)
+
+    @classmethod
+    def from_token_response(
+        cls,
+        resp: TokenResponse,
+        *,
+        now: Callable[[], float] = time.time,
+        client_secret: Optional[str] = None,
+        refresh_expires_at: Optional[float] = None,
+    ) -> CachedToken:
+        """Materialise a ``CachedToken`` from a ``TokenResponse``.
+
+        Owns the ``expires_at = now() + expires_in`` arithmetic so
+        callers never reimplement it. Only ``access_token``,
+        ``refresh_token``, ``expires_at`` and the supplied
+        ``client_secret`` / ``refresh_expires_at`` are set; ``two_factor``
+        and ``schema_version`` fall through to the dataclass defaults.
+
+        Args:
+            resp: Token endpoint response to convert.
+            now: Wall-clock source for the expiry baseline. Defaults to
+                ``time.time``; inject a fixed callable for deterministic
+                expiry assertions.
+            client_secret: OAuth client secret to persist, or ``None``.
+            refresh_expires_at: Wall-clock expiry of the refresh token,
+                or ``None`` when not tracked.
+
+        Returns:
+            A new ``CachedToken``.
+        """
+        return cls(
+            access_token=resp.access_token,
+            refresh_token=resp.refresh_token,
+            expires_at=now() + resp.expires_in,
+            refresh_expires_at=refresh_expires_at,
+            client_secret=client_secret,
+        )
 
     @classmethod
     def from_dict(cls, payload: dict[str, object]) -> CachedToken:
