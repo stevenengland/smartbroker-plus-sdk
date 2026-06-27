@@ -3,7 +3,6 @@
 import logging
 from typing import Optional
 
-import click
 import typer
 from rich.console import Console
 
@@ -161,8 +160,9 @@ def place_realtime_order(
     payload = load_payload(order_data_file)
     order_data = extract_order_data(payload)
 
+    portfolio_source = ctx.get_parameter_source("portfolio")
     portfolio_from_env = (
-        ctx.get_parameter_source("portfolio") == click.core.ParameterSource.ENVIRONMENT
+        portfolio_source is not None and portfolio_source.name == "ENVIRONMENT"
     )
 
     if not confirm_place(

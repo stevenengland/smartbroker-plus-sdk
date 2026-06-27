@@ -169,10 +169,8 @@ def main(
     configure_cli_logging(verbose)
     if api_key:
         typer.echo(_API_KEY_DEPRECATION, err=True)
-    if (
-        ctx.get_parameter_source("output") == click.core.ParameterSource.DEFAULT
-        and not _is_tty()
-    ):
+    output_source = ctx.get_parameter_source("output")
+    if output_source is not None and output_source.name == "DEFAULT" and not _is_tty():
         output = OutputFormat.JSON
     ctx.obj = CliContext(
         base_url=base_url,

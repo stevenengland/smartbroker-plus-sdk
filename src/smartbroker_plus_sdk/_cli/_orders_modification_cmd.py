@@ -3,7 +3,6 @@
 import logging
 from typing import Optional
 
-import click
 import typer
 from rich.console import Console
 
@@ -296,8 +295,9 @@ def modify_order(
         by_alias=False, exclude_none=True
     )
 
+    portfolio_source = ctx.get_parameter_source("portfolio")
     portfolio_from_env = (
-        ctx.get_parameter_source("portfolio") == click.core.ParameterSource.ENVIRONMENT
+        portfolio_source is not None and portfolio_source.name == "ENVIRONMENT"
     )
 
     confirm_result = confirm_modification(
