@@ -14,7 +14,7 @@ if ! command -v rg >/dev/null 2>&1; then
   sudo apt-get install -y --no-install-recommends ripgrep
 fi
 
-python -m pip install -r requirements/dev.txt
+python -m pip install -r requirements/dev.txt -c requirements/constraints.txt
 python -m pip install -e . --no-deps
 python -m pre_commit install
 

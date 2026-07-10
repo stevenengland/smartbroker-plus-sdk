@@ -85,3 +85,25 @@ jobs:
       - name: Perform unit tests
         shell: bash
         run: "python ./tools/tests.py --no-cov"
+
+  lock_sync:
+    if: contains(github.event.pull_request.title, '[skip ci]') == false
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        shell: bash
+        run: |
+          pip install -r requirements/dev.txt -c requirements/constraints.txt && pip install -e . --no-deps
+
+      - name: Verify the dependency lock is up to date
+        shell: bash
+        run: "python tools/lock.py --check"

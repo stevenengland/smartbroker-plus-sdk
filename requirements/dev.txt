@@ -6,6 +6,7 @@ faker
 isort
 mockito
 mypy
+pip-tools
 pre-commit
 pyright
 pytest
