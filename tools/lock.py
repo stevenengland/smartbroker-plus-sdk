@@ -9,6 +9,12 @@ Inputs: ``pyproject.toml`` (direct runtime dependencies), ``requirements/dev.txt
 transitive pins). The full transitive closure is pinned with ``==``,
 extras stripped, no hashes.
 
+``requirements/.dev-compile.in`` is a committed, derived copy of
+``dev.txt`` (its editable self-install line stripped) — Renovate's
+pip-compile manager reruns the exact command recorded in the lock
+header, so that input must exist in the checked-out tree rather than
+being generated and deleted at compile time.
+
 This is a dev/CI reproducibility tool only: the published package's
 dependency ranges, extras and entry points live in ``pyproject.toml`` and
 are never derived from this lock.
@@ -76,25 +82,23 @@ def _write_dev_compile_input() -> None:
 
 def _compile(output_file: Path) -> None:
     _write_dev_compile_input()
-    with contextlib.ExitStack() as cleanup:
-        cleanup.callback(DEV_COMPILE_INPUT.unlink, missing_ok=True)
-        subprocess.run(
-            [
-                sys.executable,
-                "-m",
-                "piptools",
-                "compile",
-                "--quiet",
-                "--strip-extras",
-                "--extra=cli",
-                f"--output-file={output_file}",
-                str(Path("pyproject.toml")),
-                str(DEV_COMPILE_INPUT.relative_to(ROOT)),
-                str(OVERRIDES.relative_to(ROOT)),
-            ],
-            cwd=ROOT,
-            check=True,
-        )
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "piptools",
+            "compile",
+            "--quiet",
+            "--strip-extras",
+            "--extra=cli",
+            f"--output-file={output_file}",
+            str(Path("pyproject.toml")),
+            str(DEV_COMPILE_INPUT.relative_to(ROOT)),
+            str(OVERRIDES.relative_to(ROOT)),
+        ],
+        cwd=ROOT,
+        check=True,
+    )
 
 
 def regenerate() -> None:
@@ -108,22 +112,41 @@ def check() -> int:
     Seeding lets pip-compile reuse already-pinned versions the same way
     an in-place regeneration would, instead of re-resolving unpinned dev
     tool names to whatever is newest at the moment ``--check`` happens to
-    run — which would report drift even when no input changed.
+    run — which would report drift even when no input changed. The
+    dev-compile input always goes through the real committed path (never
+    a scratch one) so the header pip-compile records — which orders input
+    files by their literal argument string — stays byte-identical to a
+    real regeneration; its prior content is restored afterward so
+    ``--check`` still writes nothing durable.
     """
     _guard_python_minor()
-    with tempfile.TemporaryDirectory() as scratch:
-        scratch_file = Path(scratch) / "constraints.txt"
-        if CONSTRAINTS.exists():
-            scratch_file.write_text(CONSTRAINTS.read_text())
-        _compile(scratch_file)
-        fresh = scratch_file.read_text().replace(
-            str(scratch_file), str(CONSTRAINTS.relative_to(ROOT))
-        )
-    committed = CONSTRAINTS.read_text() if CONSTRAINTS.exists() else ""
-    if fresh == committed:
+    original_dev_input = (
+        DEV_COMPILE_INPUT.read_text() if DEV_COMPILE_INPUT.exists() else None
+    )
+    with contextlib.ExitStack() as cleanup:
+        if original_dev_input is None:
+            cleanup.callback(DEV_COMPILE_INPUT.unlink, missing_ok=True)
+        else:
+            cleanup.callback(DEV_COMPILE_INPUT.write_text, original_dev_input)
+        with tempfile.TemporaryDirectory() as scratch:
+            scratch_file = Path(scratch) / "constraints.txt"
+            if CONSTRAINTS.exists():
+                scratch_file.write_text(CONSTRAINTS.read_text())
+            _compile(scratch_file)
+            fresh_constraints = scratch_file.read_text().replace(
+                str(scratch_file), str(CONSTRAINTS.relative_to(ROOT))
+            )
+            fresh_dev_input = DEV_COMPILE_INPUT.read_text()
+    committed_constraints = CONSTRAINTS.read_text() if CONSTRAINTS.exists() else ""
+    committed_dev_input = original_dev_input or ""
+    if (
+        fresh_constraints == committed_constraints
+        and fresh_dev_input == committed_dev_input
+    ):
         return 0
     print(
-        "requirements/constraints.txt is stale; run `python tools/lock.py` to refresh.",
+        "requirements/constraints.txt or requirements/.dev-compile.in is "
+        "stale; run `python tools/lock.py` to refresh.",
         file=sys.stderr,
     )
     return 1
