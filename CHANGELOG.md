@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.0 - 2026-06-23
+
+### 0.8.0
+
+#### Features
+
+- feat(auth): add CachedToken.from_token_response converter (#<!---->569) @stevenengland (old#570)
+
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.7.0...0.8.0
+
 ## 0.7.0 - 2026-06-19
 
 ### 0.7.0
@@ -60,7 +70,6 @@
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.5.1...0.5.2
 ## 0.5.1 - 2026-06-16
 ### 0.5.1
-
 #### Bug Fixes
 
 - fix(PRD): #<!---->443 cleanup — capstone findings @stevenengland (old#510)
@@ -82,7 +91,6 @@
 ## 0.5.0 - 2026-06-03
 ### 0.5.0
 #### Features
-
 - feat(orders): account-scoped V2 order listing + CLI flag (#<!---->461) @stevenengland (old#490)
 - test(tooling): enforce no private-module imports in tests @stevenengland (old#479)
 - feat(client): soft-deprecate api_key, stop sending X-API-KEY @stevenengland (old#477)
@@ -219,7 +227,6 @@
 - feat(cli): auto-print help on bare sub-group invocation @stevenengland (old#176)
 - feat(auth): login picker, sand/prod redirect, and alias support @stevenengland (old#170)
 - feat(auth): account prefs alias field + sand/prod singleton guard (#<!---->166) @stevenengland (old#169)
-
 #### Bug Fixes
 
 - fix(cli): preserve nested two_factor when persisting bearer tokens @stevenengland (old#218)
@@ -266,7 +273,6 @@
 - feat: setup.cfg polish, curated sub-namespaces, and public-surface test rewrite @stevenengland (old#56)
 - refactor: Underscore-prefix rename + curated re-export surface + py.typed + public exceptions module @stevenengland (old#55)
 #### Bug Fixes
-
 - fix(auth): persist client_secret + surface session expiry @stevenengland (old#163)
 - fix(auth): include client credentials in OAuth refresh form @stevenengland (old#160)
 - fix(resources): prefix all B2B endpoints with /b2b/api/v1 base path @stevenengland (old#154)
