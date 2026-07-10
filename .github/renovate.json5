@@ -49,13 +49,13 @@
       automerge: true,
     },
     {
-      // requirements/.dev-compile.in is the pip-compile manager's input
+      // requirements/dev-compile.in is the pip-compile manager's input
       // for the dev side of the lock; automerge at every severity. No
-      // overlap with pep621-owned runtime packages — this input is
-      // strictly the dev-compile.in derivation of dev.txt, not the
-      // compiled constraints.txt output.
+      // overlap with pep621-owned runtime packages — this input holds the
+      // dev tool names dev.txt references, not the compiled
+      // constraints.txt output.
       matchManagers: ["pip-compile"],
-      matchFileNames: ["requirements/.dev-compile.in"],
+      matchFileNames: ["requirements/dev-compile.in"],
       automerge: true,
       semanticCommitType: "chore",
       semanticCommitScope: "deps-dev",

@@ -1,26 +1,4 @@
 # Runtime deps come from pyproject.toml via editable install.
 -e .[cli]
-black
-build
-faker
-isort
-mockito
-mypy
-pip-tools
-pre-commit
-pyright
-pytest
-pytest-asyncio
-pytest-cov
-pytest-env
-pytest-mock
-pytest-timeout
-pyyaml
-strip-ansi
-testcontainers
-twine
-unasync
-types-PyYAML
-types-requests
-wemake-python-styleguide
-pytest-rerunfailures
+# Dev tool names are single-sourced in dev-compile.in.
+-r dev-compile.in

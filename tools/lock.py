@@ -4,16 +4,16 @@ Default mode overwrites the committed lock in place. ``--check`` compiles
 to a scratch location and exits non-zero if the result differs from the
 committed lock, without writing anything.
 
-Inputs: ``pyproject.toml`` (direct runtime dependencies), ``requirements/dev.txt``
-(unpinned dev tool names) and ``requirements/overrides.in`` (deliberate
-transitive pins). The full transitive closure is pinned with ``==``,
-extras stripped, no hashes.
+Inputs: ``pyproject.toml`` (direct runtime dependencies), the committed
+``requirements/dev-compile.in`` (unpinned dev tool names) and
+``requirements/overrides.in`` (deliberate transitive pins). The full
+transitive closure is pinned with ``==``, all extras resolved and then
+stripped, no hashes.
 
-``requirements/.dev-compile.in`` is a committed, derived copy of
-``dev.txt`` (its editable self-install line stripped) — Renovate's
-pip-compile manager reruns the exact command recorded in the lock
-header, so that input must exist in the checked-out tree rather than
-being generated and deleted at compile time.
+``requirements/dev-compile.in`` is a committed source file that
+``dev.txt`` references — Renovate's pip-compile manager reruns the exact
+command recorded in the lock header, so that input must exist in the
+checked-out tree.
 
 This is a dev/CI reproducibility tool only: the published package's
 dependency ranges, extras and entry points live in ``pyproject.toml`` and
@@ -27,7 +27,6 @@ specific.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import re
 import subprocess
 import sys
@@ -38,11 +37,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = ROOT / ".devcontainer" / "Dockerfile"
 REQUIREMENTS_DIR = ROOT / "requirements"
 CONSTRAINTS = REQUIREMENTS_DIR / "constraints.txt"
-DEV_REQUIREMENTS = REQUIREMENTS_DIR / "dev.txt"
+DEV_COMPILE_INPUT = REQUIREMENTS_DIR / "dev-compile.in"
 OVERRIDES = REQUIREMENTS_DIR / "overrides.in"
-DEV_COMPILE_INPUT = REQUIREMENTS_DIR / ".dev-compile.in"
-
-EDITABLE_SELF_INSTALL = "-e .[cli]"
 
 
 def _devcontainer_python_minor() -> str:
@@ -63,25 +59,7 @@ def _guard_python_minor() -> None:
         )
 
 
-def _write_dev_compile_input() -> None:
-    """Mirror dev.txt without its editable self-install line.
-
-    A constraints file cannot contain an editable/unnamed requirement, so
-    the ``-e .[cli]`` line dev.txt carries for local installs must not reach
-    the compiled output. The project's own dependencies are already
-    supplied via the ``pyproject.toml`` input.
-    """
-    lines = DEV_REQUIREMENTS.read_text().splitlines(keepends=True)
-    filtered = [
-        line
-        for line in lines
-        if line.partition("#")[0].strip() != EDITABLE_SELF_INSTALL
-    ]
-    DEV_COMPILE_INPUT.write_text("".join(filtered))
-
-
 def _compile(output_file: Path) -> None:
-    _write_dev_compile_input()
     subprocess.run(
         [
             sys.executable,
@@ -89,8 +67,8 @@ def _compile(output_file: Path) -> None:
             "piptools",
             "compile",
             "--quiet",
+            "--all-extras",
             "--strip-extras",
-            "--extra=cli",
             f"--output-file={output_file}",
             str(Path("pyproject.toml")),
             str(DEV_COMPILE_INPUT.relative_to(ROOT)),
@@ -112,41 +90,22 @@ def check() -> int:
     Seeding lets pip-compile reuse already-pinned versions the same way
     an in-place regeneration would, instead of re-resolving unpinned dev
     tool names to whatever is newest at the moment ``--check`` happens to
-    run — which would report drift even when no input changed. The
-    dev-compile input always goes through the real committed path (never
-    a scratch one) so the header pip-compile records — which orders input
-    files by their literal argument string — stays byte-identical to a
-    real regeneration; its prior content is restored afterward so
-    ``--check`` still writes nothing durable.
+    run — which would report drift even when no input changed.
     """
     _guard_python_minor()
-    original_dev_input = (
-        DEV_COMPILE_INPUT.read_text() if DEV_COMPILE_INPUT.exists() else None
-    )
-    with contextlib.ExitStack() as cleanup:
-        if original_dev_input is None:
-            cleanup.callback(DEV_COMPILE_INPUT.unlink, missing_ok=True)
-        else:
-            cleanup.callback(DEV_COMPILE_INPUT.write_text, original_dev_input)
-        with tempfile.TemporaryDirectory() as scratch:
-            scratch_file = Path(scratch) / "constraints.txt"
-            if CONSTRAINTS.exists():
-                scratch_file.write_text(CONSTRAINTS.read_text())
-            _compile(scratch_file)
-            fresh_constraints = scratch_file.read_text().replace(
-                str(scratch_file), str(CONSTRAINTS.relative_to(ROOT))
-            )
-            fresh_dev_input = DEV_COMPILE_INPUT.read_text()
-    committed_constraints = CONSTRAINTS.read_text() if CONSTRAINTS.exists() else ""
-    committed_dev_input = original_dev_input or ""
-    if (
-        fresh_constraints == committed_constraints
-        and fresh_dev_input == committed_dev_input
-    ):
+    with tempfile.TemporaryDirectory() as scratch:
+        scratch_file = Path(scratch) / "constraints.txt"
+        if CONSTRAINTS.exists():
+            scratch_file.write_text(CONSTRAINTS.read_text())
+        _compile(scratch_file)
+        fresh = scratch_file.read_text().replace(
+            str(scratch_file), str(CONSTRAINTS.relative_to(ROOT))
+        )
+    committed = CONSTRAINTS.read_text() if CONSTRAINTS.exists() else ""
+    if fresh == committed:
         return 0
     print(
-        "requirements/constraints.txt or requirements/.dev-compile.in is "
-        "stale; run `python tools/lock.py` to refresh.",
+        "requirements/constraints.txt is stale; run `python tools/lock.py` to refresh.",
         file=sys.stderr,
     )
     return 1
