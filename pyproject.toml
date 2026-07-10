@@ -40,7 +40,7 @@ Documentation = "https://github.com/stevenengland/smartbroker-plus-sdk#readme"
 Changelog = "https://github.com/stevenengland/smartbroker-plus-sdk/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
-cli = ["typer>=0.12", "rich>=13"]
+cli = ["typer>=0.12", "rich>=13.9.4"]
 
 [project.scripts]
 sbplus = "smartbroker_plus_sdk._cli._entrypoint:main"
