@@ -21,6 +21,7 @@ specific.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import re
 import subprocess
 import sys
@@ -75,24 +76,25 @@ def _write_dev_compile_input() -> None:
 
 def _compile(output_file: Path) -> None:
     _write_dev_compile_input()
-    subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "piptools",
-            "compile",
-            "--quiet",
-            "--strip-extras",
-            "--extra=cli",
-            f"--output-file={output_file}",
-            str(Path("pyproject.toml")),
-            str(DEV_COMPILE_INPUT.relative_to(ROOT)),
-            str(OVERRIDES.relative_to(ROOT)),
-        ],
-        cwd=ROOT,
-        check=True,
-    )
-    DEV_COMPILE_INPUT.unlink(missing_ok=True)
+    with contextlib.ExitStack() as cleanup:
+        cleanup.callback(DEV_COMPILE_INPUT.unlink, missing_ok=True)
+        subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "piptools",
+                "compile",
+                "--quiet",
+                "--strip-extras",
+                "--extra=cli",
+                f"--output-file={output_file}",
+                str(Path("pyproject.toml")),
+                str(DEV_COMPILE_INPUT.relative_to(ROOT)),
+                str(OVERRIDES.relative_to(ROOT)),
+            ],
+            cwd=ROOT,
+            check=True,
+        )
 
 
 def regenerate() -> None:
