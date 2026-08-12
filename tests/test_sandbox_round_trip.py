@@ -90,4 +90,43 @@ class TestPlaceMarket:
 
         assert order.number == "9"
         registry.cancel_all(client, logging.getLogger("test"))
-        verify(client.orders, times=1).cancel("P-MUT", "9")
+        verify(client.orders, times=0).cancel("P-MUT", "9")
+
+    def test_registers_the_market_order_for_drain_accounting(self) -> None:
+        """A MARKET order is tracked as a leak candidate but never cancelled.
+
+        It settles on placement, so a DELETE against it answers "order
+        not found"; the position it opened is recovered by the flatten
+        instead. The registration still has to reach ``assert_drained``,
+        which is the only thing that notices a MARKET order that failed
+        to fill.
+        """
+        client = _client()
+        when(client.orders).calculate("P-MUT", ANY).thenReturn(
+            SimpleNamespace(order_data=mock()),
+        )
+        when(client.orders).place("P-MUT", ANY).thenReturn(
+            SimpleNamespace(id=5, number="9"),
+        )
+        when(client.orders).list("P-MUT", scope=ANY, filters=ANY).thenReturn(
+            SimpleNamespace(
+                items=[SimpleNamespace(id=5, number="9")],
+                size=1,
+                total=1,
+            ),
+        )
+        when(time).sleep(...).thenReturn(None)
+        registry = CleanupRegistry(portfolio_id="P-MUT")
+
+        place_market(
+            cast(SmartbrokerClient, client),
+            "P-MUT",
+            registry,
+            asset=MERCEDES_BENZ_GETTEX,
+            direction="BUY",
+            units=1.0,
+            account_lookup=lambda _cls: None,
+        )
+
+        with pytest.raises(AssertionError, match="5"):
+            registry.assert_drained(client, logging.getLogger("test"))

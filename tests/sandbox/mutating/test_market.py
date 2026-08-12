@@ -141,7 +141,11 @@ def _place_market_order(
     )
     calculated = client.orders.calculate(portfolio_id, payload)
     order = client.orders.place(portfolio_id, calculated.order_data)
-    registry.register(order_id=str(order.id), order_number=str(order.number))
+    registry.register(
+        order_id=str(order.id),
+        order_number=str(order.number),
+        cancellable=False,
+    )
     registry.register_open_position(asset=cast(MarketDescriptor, descriptor).asset)
     return order, account_lookup
 

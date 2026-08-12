@@ -37,6 +37,9 @@ _BOOTSTRAP_HINT = (
     "'python tests/sandbox/bootstrap_token.py' to bootstrap."
 )
 
+_DEFAULT_TIMEOUT_S = 60
+_MUTATING_TIMEOUT_S = 180
+
 _reachability_failure: dict[str, str | None] = {"cause": None}
 
 _env_absent = not _ENV_FILE.exists()
@@ -80,13 +83,33 @@ def _sandbox_tier(parts: tuple[str, ...]) -> str | None:
     return None
 
 
+def _tier_timeout(tier: str | None) -> int:
+    """Return the per-test timeout budget for ``tier``.
+
+    A mutating test drives a whole round trip — MARKET BUY, settle poll,
+    resting place, cancel, flatten — and each leg can sit on a slow
+    sandbox answer for as long as the client timeout allows. The
+    read-only and reachability tiers issue single calls and keep the
+    tighter budget.
+
+    Args:
+        tier: The sandbox tier the item belongs to, or ``None``.
+
+    Returns:
+        Seconds allowed for the test function body.
+    """
+    if tier == "mutating":
+        return _MUTATING_TIMEOUT_S
+    return _DEFAULT_TIMEOUT_S
+
+
 def _apply_sandbox_markers(item: pytest.Item, tier: str | None) -> None:
     if tier is not None:
         item.add_marker(getattr(pytest.mark, f"sandbox_{tier}"))
     if _env_absent:
         item.add_marker(pytest.mark.skip(reason="no .env.sandbox file"))
         return
-    item.add_marker(pytest.mark.timeout(60, func_only=True))
+    item.add_marker(pytest.mark.timeout(_tier_timeout(tier), func_only=True))
     item.add_marker(
         pytest.mark.flaky(
             reruns=1,

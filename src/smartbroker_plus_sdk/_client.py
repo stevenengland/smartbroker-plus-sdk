@@ -71,6 +71,13 @@ from smartbroker_plus_sdk._resources._transactions_async import (
 
 _DEFAULT_TOKEN_SERVICE_BASE = "/token-service/api/v1"
 
+# httpx defaults to a five second timeout on every phase, which several
+# Smartbroker+ endpoints exceed under load — order modification-properties
+# on a freshly placed order has been observed to stall for tens of seconds.
+# A stall that outlives the transport's retry budget surfaces as a
+# ReadTimeout, so the clients we build ourselves wait considerably longer.
+DEFAULT_TIMEOUT_SECONDS = 30.0
+
 _API_KEY_DEPRECATION = (
     "The 'api_key' parameter is deprecated: the Smartbroker+ API no longer "
     "accepts the X-API-KEY header, so the value is never sent. The parameter "
@@ -106,8 +113,11 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         client_id: OAuth2 client identifier.
         client_secret: OAuth2 client secret (optional for public clients).
         httpx_client: Pre-configured httpx.Client (created internally
-            when not provided).
+            when not provided). Supplied verbatim — its own timeout
+            configuration is left untouched.
         token_service_base: Base path for the 2FA token service.
+        timeout: Seconds allowed per request phase for the internally
+            created client. Ignored when ``httpx_client`` is supplied.
     """
 
     def __init__(  # noqa: WPS211
@@ -119,6 +129,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         client_secret: str = "",
         httpx_client: httpx.Client | None = None,
         token_service_base: str = _DEFAULT_TOKEN_SERVICE_BASE,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ) -> None:
         if not base_url:
             raise TypeError("base_url must not be empty")
@@ -128,6 +139,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         self._httpx = httpx_client or httpx.Client(
             base_url=base_url,
             transport=LoggingTransport(httpx.HTTPTransport()),
+            timeout=httpx.Timeout(timeout),
         )
         self._oauth = OAuthClient(
             client=self._httpx,
@@ -280,8 +292,11 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         client_id: OAuth2 client identifier.
         client_secret: OAuth2 client secret (optional for public clients).
         httpx_client: Pre-configured httpx.AsyncClient (created internally
-            when not provided).
+            when not provided). Supplied verbatim — its own timeout
+            configuration is left untouched.
         token_service_base: Base path for the 2FA token service.
+        timeout: Seconds allowed per request phase for the internally
+            created client. Ignored when ``httpx_client`` is supplied.
     """
 
     def __init__(  # noqa: WPS211
@@ -293,6 +308,7 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         client_secret: str = "",
         httpx_client: httpx.AsyncClient | None = None,
         token_service_base: str = _DEFAULT_TOKEN_SERVICE_BASE,
+        timeout: float = DEFAULT_TIMEOUT_SECONDS,
     ) -> None:
         if not base_url:
             raise TypeError("base_url must not be empty")
@@ -302,6 +318,7 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         self._httpx = httpx_client or httpx.AsyncClient(
             base_url=base_url,
             transport=AsyncLoggingTransport(httpx.AsyncHTTPTransport()),
+            timeout=httpx.Timeout(timeout),
         )
         self._oauth = AsyncOAuthClient(
             client=self._httpx,

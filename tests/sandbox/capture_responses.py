@@ -1180,7 +1180,11 @@ def _drive_model(
     order_obj = cast(Order, order)
     order_id = str(order_obj.id)
     order_number = str(order_obj.number)
-    registry.register(order_id=order_id, order_number=order_number)
+    registry.register(
+        order_id=order_id,
+        order_number=order_number,
+        cancellable=not _is_filling(descriptor),
+    )
     if _is_filling(descriptor):
         _poll_order_to_terminal(
             client, portfolio_id, order_number, descriptor.name, session

@@ -218,6 +218,12 @@ file cache.
 
 - *"Sandbox tokens unavailable"* — run `sbplus auth login --env=sand`
   or the bootstrap script.
+- *`RetryExhaustedError: All 3 retries exhausted` after `ReadTimeout`* —
+  the sandbox answered slower than the client waits. Modification
+  properties on a freshly placed order have been measured at ~10 s.
+  Sandbox clients allow 60 s (`SANDBOX_TIMEOUT_SECONDS`); the SDK's own
+  clients default to `DEFAULT_TIMEOUT_SECONDS` (30 s) and accept a
+  `timeout=` constructor argument.
 - *"Sandbox token refresh failed"* — the refresh token has expired;
   re-run the login command.
 - A `reachability` failure auto-skips downstream `readonly` and

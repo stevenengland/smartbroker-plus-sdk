@@ -32,6 +32,12 @@ from ._two_factor_source import load_sandbox_two_factor_token
 
 _EventHooks = Mapping[str, list[Callable[..., Any]]]
 
+# The sandbox stalls harder than production: modification-properties on a
+# freshly placed order has been seen to hold the connection for tens of
+# seconds. Sit above the SDK's own default so a slow sandbox answer is
+# waited out rather than retried into a ReadTimeout.
+SANDBOX_TIMEOUT_SECONDS = 60.0
+
 _BOOTSTRAP_HINT = (
     "Run 'sbplus auth login --env=sand' or "
     "'python tests/sandbox/bootstrap_token.py' to bootstrap."
@@ -112,6 +118,7 @@ def _build_seeded_client(
     httpx_client = httpx.Client(
         base_url=base_url,
         event_hooks=dict(event_hooks) if event_hooks else None,
+        timeout=httpx.Timeout(SANDBOX_TIMEOUT_SECONDS),
     )
     client = SmartbrokerClient(
         base_url=base_url,

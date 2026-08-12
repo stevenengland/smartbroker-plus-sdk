@@ -114,6 +114,10 @@ def place_market(
     A ``BUY`` leg acquires the inventory a resting-SELL tracer reserves;
     a ``SELL`` leg flattens an open position left by a filled order.
 
+    The order is registered as non-cancellable: a MARKET order settles on
+    placement, so teardown recovers it by flattening the position rather
+    than by cancelling the order.
+
     Args:
         client: Sandbox client bound to the mutating tier.
         portfolio_id: Mutating-tier portfolio id.
@@ -140,5 +144,9 @@ def place_market(
     )
     payload = descriptor.build_order_data(account_lookup=account_lookup)
     order = _calculate_and_place(client, portfolio_id, payload)
-    registry.register(order_id=str(order.id), order_number=str(order.number))
+    registry.register(
+        order_id=str(order.id),
+        order_number=str(order.number),
+        cancellable=False,
+    )
     return order

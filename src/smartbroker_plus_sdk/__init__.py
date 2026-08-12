@@ -1,4 +1,5 @@
 from ._client import AsyncSmartbrokerClient as AsyncSmartbrokerClient
+from ._client import DEFAULT_TIMEOUT_SECONDS as DEFAULT_TIMEOUT_SECONDS
 from ._client import SmartbrokerClient as SmartbrokerClient
 from ._auth._active_credential._active_credential import (
     ActiveCredential as ActiveCredential,
@@ -144,6 +145,7 @@ __all__ = [
     # Clients
     "SmartbrokerClient",
     "AsyncSmartbrokerClient",
+    "DEFAULT_TIMEOUT_SECONDS",
     # Auth helpers
     "CachedToken",
     "TwoFactorClient",

@@ -192,3 +192,37 @@ class TestSandboxMarkers:
         ]
         assert len(timeout_markers) == 1
         assert timeout_markers[0].kwargs.get("func_only") is True
+
+    def test_mutating_tier_gets_the_longer_per_test_timeout(self, monkeypatch):
+        """A mutating round trip outlives the read-only budget.
+
+        BUY, settle poll, resting place, cancel and flatten add up on
+        their own; a sandbox call that stalls near the client timeout
+        would push a legitimate test past the 60s cap.
+        """
+        attr = "_env_absent"
+        monkeypatch.setattr(sandbox_conftest, attr, False)  # mockito-allow: module attr
+        item = _FakeMarkerItem()
+
+        sandbox_conftest._apply_sandbox_markers(cast("pytest.Item", item), "mutating")
+
+        timeout_marker = next(
+            m
+            for m in item.markers
+            if isinstance(m, pytest.MarkDecorator) and m.name == "timeout"
+        )
+        assert timeout_marker.args[0] == sandbox_conftest._MUTATING_TIMEOUT_S
+
+    def test_readonly_tier_keeps_the_shorter_per_test_timeout(self, monkeypatch):
+        attr = "_env_absent"
+        monkeypatch.setattr(sandbox_conftest, attr, False)  # mockito-allow: module attr
+        item = _FakeMarkerItem()
+
+        sandbox_conftest._apply_sandbox_markers(cast("pytest.Item", item), "readonly")
+
+        timeout_marker = next(
+            m
+            for m in item.markers
+            if isinstance(m, pytest.MarkDecorator) and m.name == "timeout"
+        )
+        assert timeout_marker.args[0] == sandbox_conftest._DEFAULT_TIMEOUT_S

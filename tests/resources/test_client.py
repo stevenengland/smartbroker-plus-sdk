@@ -8,6 +8,7 @@ import pytest
 from mockito import mock, verify, when
 
 from smartbroker_plus_sdk import AsyncSmartbrokerClient, SmartbrokerClient
+from smartbroker_plus_sdk import DEFAULT_TIMEOUT_SECONDS
 from smartbroker_plus_sdk import Portfolio
 from smartbroker_plus_sdk._resources._portfolios import Portfolios
 from smartbroker_plus_sdk._resources._portfolios_async import AsyncPortfolios
@@ -151,6 +152,54 @@ class TestClientConstruction:
             client_id=CLIENT_ID,
         )
         assert client is not None
+
+    def test_internally_created_client_gets_the_sdk_default_timeout(
+        self, client_cls: type[Any]
+    ) -> None:
+        """The internal httpx client must not inherit httpx's 5 s default.
+
+        Several Smartbroker+ endpoints answer well past five seconds, so
+        an unconfigured client would surface vendor latency as a
+        ``ReadTimeout`` after exhausting every retry.
+        """
+        client = client_cls(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=None,
+            client_id=CLIENT_ID,
+        )
+        assert client._httpx.timeout == httpx.Timeout(DEFAULT_TIMEOUT_SECONDS)
+
+    def test_timeout_argument_overrides_the_default(
+        self, client_cls: type[Any]
+    ) -> None:
+        client = client_cls(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=None,
+            client_id=CLIENT_ID,
+            timeout=90.0,
+        )
+        assert client._httpx.timeout == httpx.Timeout(90.0)
+
+    def test_supplied_httpx_client_keeps_its_own_timeout(
+        self, client_cls: type[Any]
+    ) -> None:
+        """A caller-owned client is used verbatim; its timeout is untouched."""
+        supplied_cls = (
+            httpx.Client if client_cls is SmartbrokerClient else httpx.AsyncClient
+        )
+        supplied = supplied_cls(base_url=BASE_URL, timeout=httpx.Timeout(1.5))
+
+        client = client_cls(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=None,
+            client_id=CLIENT_ID,
+            httpx_client=supplied,
+        )
+
+        assert client._httpx.timeout == httpx.Timeout(1.5)
 
 
 class TestSmartbrokerClientAuth:

@@ -154,6 +154,23 @@ order and flattens every registered open position on teardown — cancel is
 idempotent (404 tolerated), errors are logged and never mask the original
 test failure.
 
+Three details of that teardown are load-bearing:
+
+- **Filling models register as non-cancellable.** A MARKET or QUOTE order
+  has settled by teardown, so a DELETE against it answers *order not
+  found*; it is recovered by the flatten instead. `place_market` passes
+  `cancellable=False`, and `assert_drained` still watches the order id so
+  a filling order that never filled is reported as a leak.
+- **The open-orders listing is paged.** Leak detection walks every page:
+  a single request sees twenty orders, which a portfolio carrying a
+  backlog from an earlier failed run exceeds — hiding the leak the check
+  exists to find.
+- **The flatten nets out reservations.** A resting SELL holds its units
+  against the depot, and the vendor rejects a closing SELL that asks for
+  more than the unreserved remainder ("exceeds available units") in full
+  rather than partially. The flatten sells `held − reserved` and logs
+  when nothing is left to sell.
+
 ## CLI parity
 
 Each tracer maps onto `sbplus` commands. `orders calculate` prints the

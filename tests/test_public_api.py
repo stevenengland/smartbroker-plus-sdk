@@ -9,6 +9,7 @@ EXPECTED_SYMBOLS = frozenset(
         # Clients
         "SmartbrokerClient",
         "AsyncSmartbrokerClient",
+        "DEFAULT_TIMEOUT_SECONDS",
         # Auth helpers
         "CachedToken",
         "TwoFactorClient",

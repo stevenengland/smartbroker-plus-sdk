@@ -16,6 +16,19 @@ from smartbroker_plus_sdk import TwoFactorTokenSource
 _ENV_TWO_FACTOR_TOKEN_ID = "SB_SANDBOX_TWO_FACTOR_TOKEN_ID"
 
 
+def terminal_is_attached() -> bool:
+    """Report whether a human could answer a push prompt right now.
+
+    ``sys.stderr`` is the wrong stream to ask: pytest's capture replaces
+    it with a buffer whose ``isatty`` is always ``False``, so an
+    operator running the sandbox tiers from a terminal would be told
+    the run is headless. ``sys.__stderr__`` survives capture, and is
+    ``None`` when the process genuinely has no console.
+    """
+    stream = sys.__stderr__
+    return stream is not None and stream.isatty()
+
+
 def load_sandbox_two_factor_token(
     cache: FileTokenCache,
     mint_kwargs: Mapping[str, Any],
@@ -27,8 +40,8 @@ def load_sandbox_two_factor_token(
 
     Reads ``SB_SANDBOX_TWO_FACTOR_TOKEN_ID`` as a pre-approved token ID,
     falling back to the canonical ``TwoFactorTokenSource`` cascade (cache
-    → refresh → mint). ``interactive`` defaults to
-    ``sys.stderr.isatty()``; non-interactive runs that reach the mint
+    → refresh → mint). ``interactive`` defaults to whether the process's
+    real stderr is a terminal; non-interactive runs that reach the mint
     branch raise ``InteractiveApprovalRequired``.
 
     Args:
@@ -37,8 +50,8 @@ def load_sandbox_two_factor_token(
             ``bearer_token`` (str).
         env: Environment mapping; defaults to ``os.environ``.
         cache_key: Bearer cache key (``base_url|client_id``).
-        interactive: Override TTY detection; defaults to
-            ``sys.stderr.isatty()``.
+        interactive: Override TTY detection; defaults to whether the
+            process's real stderr is a terminal.
 
     Returns:
         Approved 2FA token ID.
@@ -49,7 +62,7 @@ def load_sandbox_two_factor_token(
     """
     env_map = os.environ if env is None else env
     pre_approved = env_map.get(_ENV_TWO_FACTOR_TOKEN_ID) or None
-    is_interactive = sys.stderr.isatty() if interactive is None else interactive
+    is_interactive = terminal_is_attached() if interactive is None else interactive
 
     source = TwoFactorTokenSource(
         client=mint_kwargs["client"],

@@ -10,6 +10,10 @@ expired mid-suite), the recovery path is:
 These tests verify that step 2 correctly reaches the mint branch after
 step 1 has cleared the cache, so callers can trust the cascade to
 re-mint rather than silently replaying the expired token ID.
+
+The token service is stubbed, so the mint branch never waits on a real
+device; ``interactive=True`` is passed explicitly to say so rather than
+letting the terminal probe decide.
 """
 
 from __future__ import annotations
@@ -79,6 +83,7 @@ def test_eviction_causes_remint_on_next_load(tmp_path: Path) -> None:
         mint_kwargs={"client": tfa_client, "bearer_token": "bearer"},
         env={},
         cache_key=_CACHE_KEY,
+        interactive=True,
     )
 
     assert token_id == "fresh-id"

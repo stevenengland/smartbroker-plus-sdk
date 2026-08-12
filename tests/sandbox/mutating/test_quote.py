@@ -108,7 +108,11 @@ def _place_quote_order(
     )
     calculated = client.orders.calculate_realtime(portfolio_id, payload)
     order = client.orders.place_realtime(portfolio_id, calculated.order_data)
-    registry.register(order_id=str(order.id), order_number=str(order.number))
+    registry.register(
+        order_id=str(order.id),
+        order_number=str(order.number),
+        cancellable=False,
+    )
     registry.register_open_position(asset=cast(QuoteDescriptor, descriptor).asset)
     return order, account_lookup
 
