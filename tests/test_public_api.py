@@ -42,6 +42,7 @@ EXPECTED_SYMBOLS = frozenset(
         "TwoFactorError",
         "SessionInvalidError",
         "SessionInvalidCause",
+        "AuthorizationCodeRejectedError",
         "TwoFactorTokenExpiredError",
         "TwoFactorApprovalTimeoutError",
         "TwoFactorAuthFailedError",
@@ -193,6 +194,7 @@ def test_named_logger() -> None:
         "RetryExhaustedError",
         "TurboCertificateNotAllowedError",
         "MinimumInvestmentExceedsBuyingPowerError",
+        "AuthorizationCodeRejectedError",
     ],
 )
 def test_exception_importable_from_public_module(exc_name: str) -> None:
@@ -220,6 +222,7 @@ def test_exceptions_module_all_matches_expected() -> None:
             "TwoFactorError",
             "SessionInvalidError",
             "SessionInvalidCause",
+            "AuthorizationCodeRejectedError",
             "TwoFactorTokenExpiredError",
             "TwoFactorApprovalTimeoutError",
             "TwoFactorAuthFailedError",

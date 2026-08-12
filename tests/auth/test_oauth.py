@@ -1,4 +1,4 @@
-"""Tests for OAuth2 module: PKCE, OAuthClient, AsyncOAuthClient."""
+"""Tests for the OAuth token endpoint: exchange, refresh, and error translation."""
 
 # Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
 
@@ -11,10 +11,9 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_sdk import AsyncOAuthClient, OAuthClient
-from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier
 from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
+    AuthorizationCodeRejectedError,
     SessionInvalidCause,
     SessionInvalidError,
 )
@@ -30,51 +29,6 @@ from .conftest import (
 TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
 CLIENT_ID = "test_client"
 CLIENT_SECRET = "test_secret"
-LOGOUT_URL = "https://auth.example.com/realms/test/protocol/openid-connect/logout"
-
-_VERIFIER_PATTERN = re.compile(r"[A-Za-z0-9_-]+")
-
-
-# ── PKCE ──
-
-
-class TestPkceCodeVerifier:
-    """PKCE code_verifier generation per RFC 7636."""
-
-    def test_verifier_is_url_safe_string(self) -> None:
-        verifier = generate_code_verifier()
-        assert isinstance(verifier, str)
-        assert _VERIFIER_PATTERN.fullmatch(verifier)
-
-    def test_verifier_meets_minimum_length(self) -> None:
-        verifier = generate_code_verifier()
-        assert len(verifier) >= 43
-
-    def test_verifiers_are_unique(self) -> None:
-        verifiers = {generate_code_verifier() for _ in range(10)}
-        assert len(verifiers) == 10
-
-
-class TestPkceCodeChallenge:
-    """PKCE S256 code_challenge generation per RFC 7636."""
-
-    def test_known_rfc7636_vector(self) -> None:
-        verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"
-        challenge = generate_code_challenge(verifier)
-        assert challenge == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
-
-    def test_challenge_contains_no_padding(self) -> None:
-        challenge = generate_code_challenge("test_verifier_value")
-        assert "=" not in challenge
-
-    def test_challenge_is_deterministic(self) -> None:
-        verifier = generate_code_verifier()
-        first = generate_code_challenge(verifier)
-        second = generate_code_challenge(verifier)
-        assert first == second
-
-
-# ── Sync: Exchange ──
 
 
 class TestOAuthExchangeAuthorizationCode:
@@ -151,6 +105,47 @@ class TestOAuthExchangeAuthorizationCode:
                 redirect_uri="https://redirect.example.com",
                 code_verifier="verifier123",
             )
+
+    def test_a_refused_code_raises_the_rejection_error_with_the_servers_words(
+        self,
+    ) -> None:
+        # Given an authorization server that refuses the code
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        error_json = {
+            "error": "invalid_grant",
+            "error_description": "Incorrect redirect_uri",
+        }
+        when(raw_client).post(...).thenReturn(httpx.Response(400, json=error_json))
+        oauth = make_oauth_client(raw_client)
+
+        # When the code is exchanged
+        with pytest.raises(AuthorizationCodeRejectedError) as exc_info:
+            oauth.exchange_authorization_code(
+                code="the_code",
+                redirect_uri="https://redirect.example.com",
+                code_verifier="verifier123",
+            )
+
+        # Then the server's error pair is carried verbatim
+        assert str(exc_info.value) == "invalid_grant: Incorrect redirect_uri"
+
+    def test_a_refused_code_is_not_reported_as_an_invalid_session(self) -> None:
+        # Given an authorization server that refuses the code
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        error_json = {"error": "invalid_grant", "error_description": "Code not valid"}
+        when(raw_client).post(...).thenReturn(httpx.Response(400, json=error_json))
+        oauth = make_oauth_client(raw_client)
+
+        # When the code is exchanged
+        with pytest.raises(AuthorizationCodeRejectedError) as exc_info:
+            oauth.exchange_authorization_code(
+                code="bad_code",
+                redirect_uri="https://redirect.example.com",
+                code_verifier="verifier123",
+            )
+
+        # Then the session-invalid error is not what surfaced
+        assert not isinstance(exc_info.value, SessionInvalidError)
 
     def test_tokens_are_none_before_exchange(self) -> None:
         raw_client = cast(httpx.Client, mock(httpx.Client))
@@ -362,10 +357,27 @@ class TestOAuthRefreshToken:
             oauth.refresh_access_token()
         assert exc_info.value.cause == SessionInvalidCause.UNKNOWN
 
-    def test_refresh_never_classifies_refresh_jwt_expired_today(self) -> None:
-        """REFRESH_JWT_EXPIRED is reserved on the enum but no wire shape
-        currently classifies to it. Guards the reserved-but-unwired invariant.
-        """
+    def test_refresh_classifies_the_observed_inactive_token_as_jwt_expired(
+        self,
+    ) -> None:
+        # Given the rejection observed in sandbox against an aged-out token
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw_client)
+        error_json = {
+            "error": "invalid_grant",
+            "error_description": "Token is not active",
+        }
+        when(raw_client).post(...).thenReturn(httpx.Response(400, json=error_json))
+
+        # When the refresh grant is attempted
+        with pytest.raises(SessionInvalidError) as exc_info:
+            oauth.refresh_access_token()
+
+        # Then the cause is no longer reported as unknown
+        assert exc_info.value.cause == SessionInvalidCause.REFRESH_JWT_EXPIRED
+
+    def test_refresh_leaves_unrecognised_descriptions_unknown(self) -> None:
+        """Only the two observed wire phrasings classify; nothing else does."""
         raw_client = cast(httpx.Client, mock(httpx.Client))
         oauth = authenticated_sync_client(raw_client)
 
@@ -376,7 +388,7 @@ class TestOAuthRefreshToken:
             when(raw_client).post(...).thenReturn(httpx.Response(400, json=body))
             with pytest.raises(SessionInvalidError) as exc_info:
                 oauth.refresh_access_token()
-            assert exc_info.value.cause != SessionInvalidCause.REFRESH_JWT_EXPIRED
+            assert exc_info.value.cause == SessionInvalidCause.UNKNOWN
 
 
 # ── Sync: Auto-refresh ──
@@ -444,103 +456,6 @@ class TestOAuthAutoRefresh:
 
 
 # ── Sync: Logout ──
-
-
-class TestOAuthLogout:
-    """Logout revokes tokens and clears internal state."""
-
-    def test_logout_clears_tokens(self) -> None:
-        raw_client = cast(httpx.Client, mock(httpx.Client))
-        oauth = authenticated_sync_client(raw_client)
-
-        when(raw_client).post(...).thenReturn(httpx.Response(204))
-        oauth.logout()
-
-        assert oauth.access_token is None
-        assert oauth.refresh_token is None
-
-    def test_logout_sends_correct_request(self) -> None:
-        raw_client = cast(httpx.Client, mock(httpx.Client))
-        oauth = authenticated_sync_client(raw_client)
-
-        when(raw_client).post(...).thenReturn(httpx.Response(204))
-        oauth.logout()
-
-        verify(raw_client).post(
-            LOGOUT_URL,
-            headers={"Authorization": "Bearer new_access"},
-            data={
-                "client_id": CLIENT_ID,
-                "refresh_token": "new_refresh",
-            },
-        )
-
-    def test_logout_raises_without_tokens(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw_client = cast(httpx.Client, mock(httpx.Client))
-        oauth = make_oauth_client(raw_client)
-
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(AuthenticationError, match="No tokens available"):
-                oauth.logout()
-
-        assert "Logout attempted without tokens" in caplog.text
-
-    def test_logout_raises_on_server_error(self) -> None:
-        raw_client = cast(httpx.Client, mock(httpx.Client))
-        oauth = authenticated_sync_client(raw_client)
-
-        when(raw_client).post(...).thenReturn(
-            httpx.Response(400, json={"error": "invalid_token"}),
-        )
-
-        with pytest.raises(AuthenticationError, match="invalid_token"):
-            oauth.logout()
-
-    def test_logout_uses_explicit_logout_url(self) -> None:
-        raw_client = cast(httpx.Client, mock(httpx.Client))
-        custom_logout = "https://auth.example.com/custom/logout"
-        oauth = OAuthClient(
-            client=raw_client,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            client_secret=CLIENT_SECRET,
-            logout_url=custom_logout,
-        )
-        when(raw_client).post(...).thenReturn(
-            httpx.Response(200, json=token_json()),
-        )
-        oauth.exchange_authorization_code("code", "https://r.co", "v")
-
-        when(raw_client).post(...).thenReturn(httpx.Response(204))
-        oauth.logout()
-
-        verify(raw_client).post(
-            custom_logout,
-            headers={"Authorization": "Bearer new_access"},
-            data={
-                "client_id": CLIENT_ID,
-                "refresh_token": "new_refresh",
-            },
-        )
-
-    def test_logout_emits_info_on_success(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw_client = cast(httpx.Client, mock(httpx.Client))
-        oauth = authenticated_sync_client(raw_client)
-        when(raw_client).post(...).thenReturn(httpx.Response(204))
-
-        with caplog.at_level(logging.INFO):
-            oauth.logout()
-
-        info_records = [r for r in caplog.records if r.levelno == logging.INFO]
-        assert len(info_records) == 1
-        assert info_records[0].getMessage() == "session terminated"
-
-
-# ── Async: Exchange ──
 
 
 class TestAsyncOAuthExchange:
@@ -695,99 +610,6 @@ class TestAsyncOAuthRefresh:
 # ── Async: Logout ──
 
 
-class TestAsyncOAuthLogout:
-    """Async: logout revokes tokens and clears state."""
-
-    @pytest.mark.asyncio()
-    async def test_logout_clears_tokens(self) -> None:
-        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        oauth = await authenticated_async_client(raw_client)
-
-        when(raw_client).post(...).thenReturn(
-            httpx.Response(204),
-        )
-        await oauth.logout()
-
-        assert oauth.access_token is None
-        assert oauth.refresh_token is None
-
-    @pytest.mark.asyncio()
-    async def test_logout_raises_without_tokens(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        oauth = make_async_oauth_client(raw_client)
-
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(AuthenticationError, match="No tokens available"):
-                await oauth.logout()
-
-        assert "Logout attempted without tokens" in caplog.text
-
-    @pytest.mark.asyncio()
-    async def test_logout_raises_on_server_error(self) -> None:
-        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        oauth = await authenticated_async_client(raw_client)
-
-        when(raw_client).post(...).thenReturn(
-            httpx.Response(
-                400,
-                json={"error": "invalid_token"},
-            ),
-        )
-
-        with pytest.raises(AuthenticationError, match="invalid_token"):
-            await oauth.logout()
-
-    @pytest.mark.asyncio()
-    async def test_logout_uses_explicit_logout_url(self) -> None:
-        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        custom_logout = "https://auth.example.com/custom/logout"
-        oauth = AsyncOAuthClient(
-            client=raw_client,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            client_secret=CLIENT_SECRET,
-            logout_url=custom_logout,
-        )
-        when(raw_client).post(...).thenReturn(
-            httpx.Response(200, json=token_json()),
-        )
-        await oauth.exchange_authorization_code("code", "https://r.co", "v")
-
-        when(raw_client).post(...).thenReturn(
-            httpx.Response(204),
-        )
-        await oauth.logout()
-
-        verify(raw_client).post(
-            custom_logout,
-            headers={"Authorization": "Bearer new_access"},
-            data={
-                "client_id": CLIENT_ID,
-                "refresh_token": "new_refresh",
-            },
-        )
-
-    @pytest.mark.asyncio()
-    async def test_logout_emits_info_on_success(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        oauth = await authenticated_async_client(raw_client)
-        when(raw_client).post(...).thenReturn(httpx.Response(204))
-
-        with caplog.at_level(logging.INFO):
-            await oauth.logout()
-
-        info_records = [r for r in caplog.records if r.levelno == logging.INFO]
-        assert len(info_records) == 1
-        assert info_records[0].getMessage() == "session terminated"
-
-
-# ── Async: Auto-refresh ──
-
-
 class TestAsyncOAuthAutoRefresh:
     """Async: auto-refresh when token is expired."""
 
@@ -844,100 +666,3 @@ class TestAsyncOAuthAutoRefresh:
 
 
 # ── Sync: Seed / Snapshot ──
-
-
-class TestOAuthSeedTokens:
-    """Sync: seed and snapshot token state."""
-
-    def test_seed_tokens_sets_state(self) -> None:
-        raw_client = cast(httpx.Client, mock(httpx.Client))
-        oauth = make_oauth_client(raw_client)
-
-        when(time).monotonic().thenReturn(1000.0)
-        oauth.seed_tokens("my_access", "my_refresh", 300.0)
-
-        assert oauth.access_token == "my_access"
-        assert oauth.refresh_token == "my_refresh"
-        assert oauth.is_token_expired is False
-
-    def test_seed_tokens_expired(self) -> None:
-        raw_client = cast(httpx.Client, mock(httpx.Client))
-        oauth = make_oauth_client(raw_client)
-
-        when(time).monotonic().thenReturn(1000.0)
-        oauth.seed_tokens("my_access", "my_refresh", expires_in=0)
-
-        assert oauth.is_token_expired is True
-
-    def test_snapshot_tokens_returns_seeded_values(self) -> None:
-        raw_client = cast(httpx.Client, mock(httpx.Client))
-        oauth = make_oauth_client(raw_client)
-
-        when(time).monotonic().thenReturn(1000.0)
-        oauth.seed_tokens("my_access", "my_refresh", 300.0)
-
-        access, refresh, expires_at = oauth.snapshot_tokens()
-        assert access == "my_access"
-        assert refresh == "my_refresh"
-        assert expires_at == 1000 + 300
-
-    def test_snapshot_tokens_returns_none_when_empty(self) -> None:
-        raw_client = cast(httpx.Client, mock(httpx.Client))
-        oauth = make_oauth_client(raw_client)
-
-        access, refresh, expires_at = oauth.snapshot_tokens()
-        assert access is None
-        assert refresh is None
-        assert expires_at is None
-
-
-# ── Async: Seed / Snapshot ──
-
-
-class TestAsyncOAuthSeedTokens:
-    """Async: seed and snapshot token state."""
-
-    @pytest.mark.asyncio()
-    async def test_seed_tokens_sets_state(self) -> None:
-        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        oauth = make_async_oauth_client(raw_client)
-
-        when(time).monotonic().thenReturn(1000.0)
-        oauth.seed_tokens("my_access", "my_refresh", 300.0)
-
-        assert oauth.access_token == "my_access"
-        assert oauth.refresh_token == "my_refresh"
-        assert oauth.is_token_expired is False
-
-    @pytest.mark.asyncio()
-    async def test_seed_tokens_expired(self) -> None:
-        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        oauth = make_async_oauth_client(raw_client)
-
-        when(time).monotonic().thenReturn(1000.0)
-        oauth.seed_tokens("my_access", "my_refresh", expires_in=0)
-
-        assert oauth.is_token_expired is True
-
-    @pytest.mark.asyncio()
-    async def test_snapshot_tokens_returns_seeded_values(self) -> None:
-        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        oauth = make_async_oauth_client(raw_client)
-
-        when(time).monotonic().thenReturn(1000.0)
-        oauth.seed_tokens("my_access", "my_refresh", 300.0)
-
-        access, refresh, expires_at = oauth.snapshot_tokens()
-        assert access == "my_access"
-        assert refresh == "my_refresh"
-        assert expires_at == 1000 + 300
-
-    @pytest.mark.asyncio()
-    async def test_snapshot_tokens_returns_none_when_empty(self) -> None:
-        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        oauth = make_async_oauth_client(raw_client)
-
-        access, refresh, expires_at = oauth.snapshot_tokens()
-        assert access is None
-        assert refresh is None
-        assert expires_at is None

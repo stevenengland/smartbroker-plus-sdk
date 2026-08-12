@@ -33,6 +33,9 @@ from ._exceptions import OrderRejectedError as OrderRejectedError
 from ._exceptions import PennyStockLimitRequiredError as PennyStockLimitRequiredError
 from ._exceptions import RetryExhaustedError as RetryExhaustedError
 from ._exceptions import ServerError as ServerError
+from ._exceptions import (
+    AuthorizationCodeRejectedError as AuthorizationCodeRejectedError,
+)
 from ._exceptions import SessionInvalidCause as SessionInvalidCause
 from ._exceptions import SessionInvalidError as SessionInvalidError
 from ._exceptions import SmartbrokerApiError as SmartbrokerApiError
@@ -174,6 +177,7 @@ __all__ = [
     "TwoFactorError",
     "SessionInvalidError",
     "SessionInvalidCause",
+    "AuthorizationCodeRejectedError",
     "TwoFactorTokenExpiredError",
     "TwoFactorApprovalTimeoutError",
     "TwoFactorAuthFailedError",

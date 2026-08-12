@@ -1,7 +1,10 @@
 """Public exception re-export surface for smartbroker_plus_sdk."""
 
 from ._exceptions import AuthenticationError as AuthenticationError
-from ._exceptions import AuthorizationError as AuthorizationError
+from ._exceptions import (
+    AuthorizationCodeRejectedError as AuthorizationCodeRejectedError,
+    AuthorizationError as AuthorizationError,
+)
 from ._exceptions import BuyingPowerExceededError as BuyingPowerExceededError
 from ._exceptions import InsufficientBalanceError as InsufficientBalanceError
 from ._exceptions import InvalidLimitStepError as InvalidLimitStepError
@@ -53,6 +56,7 @@ __all__ = [
     "TwoFactorError",
     "SessionInvalidError",
     "SessionInvalidCause",
+    "AuthorizationCodeRejectedError",
     "TwoFactorTokenExpiredError",
     "TwoFactorApprovalTimeoutError",
     "TwoFactorAuthFailedError",

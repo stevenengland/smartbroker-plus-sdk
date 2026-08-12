@@ -1,5 +1,6 @@
 """Unit tests for the _error_handler helper module."""
 
+import dataclasses
 import time
 from contextlib import contextmanager
 from pathlib import Path
@@ -34,22 +35,20 @@ from smartbroker_plus_sdk._transport._http_transport import HttpTransport
 from smartbroker_plus_sdk._transport._two_factor_guard import (
     TwoFactorGuardedHttpTransport,
 )
-from smartbroker_plus_sdk import AuthenticationError, AuthorizationError
-from smartbroker_plus_sdk import NotFoundError, SessionInvalidCause, SessionInvalidError
-from smartbroker_plus_sdk import RetryExhaustedError, ServerError
-from smartbroker_plus_sdk import SmartbrokerApiError, TwoFactorError
+from smartbroker_plus_sdk import exceptions as sdk_exc
+from smartbroker_plus_sdk import SessionInvalidCause, SessionInvalidError
 from smartbroker_plus_sdk import TwoFactorTokenExpiredError, ValidationError
 from smartbroker_plus_sdk import ProblemDetail
 
 _EXIT_CODE_CASES = [
-    (AuthenticationError("bad creds"), 2),
-    (AuthorizationError("forbidden"), 2),
-    (NotFoundError("not found"), 3),
+    (sdk_exc.AuthenticationError("bad creds"), 2),
+    (sdk_exc.AuthorizationError("forbidden"), 2),
+    (sdk_exc.NotFoundError("not found"), 3),
     (ValidationError("invalid"), 4),
-    (ServerError("server error"), 5),
-    (TwoFactorError("2fa failed"), 6),
-    (RetryExhaustedError("retries"), 7),
-    (SmartbrokerApiError("generic"), 1),
+    (sdk_exc.ServerError("server error"), 5),
+    (sdk_exc.TwoFactorError("2fa failed"), 6),
+    (sdk_exc.RetryExhaustedError("retries"), 7),
+    (sdk_exc.SmartbrokerApiError("generic"), 1),
     (KeyboardInterrupt(), 130),
 ]
 
@@ -73,7 +72,7 @@ def test_exit_code_for_exception(
 
 
 class TestViolationsRendering:
-    def _make_violation_error(self) -> SmartbrokerApiError:
+    def _make_violation_error(self) -> sdk_exc.SmartbrokerApiError:
         problem = ProblemDetail(
             status=400,
             title="Request validation failed",
@@ -149,7 +148,7 @@ def setup_persist_app(ctx: typer.Context) -> None:
 def cmd_fail_after_client(ctx: typer.Context) -> None:
     cli_ctx: CliContext = ctx.obj
     client_factory_mod.make_client(cli_ctx)
-    raise NotFoundError("not found")
+    raise sdk_exc.NotFoundError("not found")
 
 
 @_persist_app.command(name="cmd-that-succeeds")
@@ -203,6 +202,7 @@ class TestAutoReloginRetry:
             redirect_uri=_reauth_redirect,
             state=_reauth_state,
             auth_url=...,
+            interactive=...,
         ).thenReturn(_reauth_code)
         mwhen(client).exchange_authorization_code(
             code=_reauth_code,
@@ -222,6 +222,7 @@ class TestAutoReloginRetry:
             redirect_uri=_reauth_redirect,
             state=_reauth_state,
             auth_url=...,
+            interactive=...,
         )
 
     def test_refresh_expiry_non_tty_exits(self, runner: Any) -> None:
@@ -327,6 +328,7 @@ class TestAutoReloginRetry:
             redirect_uri=_reauth_redirect,
             state=_reauth_state,
             auth_url=...,
+            interactive=...,
         ).thenReturn(_reauth_code)
         mwhen(client).exchange_authorization_code(
             code=_reauth_code,
@@ -397,6 +399,78 @@ def _run_handler_with_verbose(exc: BaseException, verbose: int) -> tuple[int, st
     return code, console.export_text()
 
 
+class TestOAuthServerReasonRendering:
+    """The authorization server's own words reach the user, verbatim."""
+
+    def test_a_refused_code_reports_the_refusal_not_an_expired_session(self) -> None:
+        # Given the authorization server refused the code
+        exc = sdk_exc.AuthorizationCodeRejectedError(
+            "invalid_grant: Incorrect redirect_uri"
+        )
+
+        # When the CLI renders it
+        code, output = _run_handler_with_verbose(exc, verbose=0)
+
+        # Then the refusal is named with the server's pair, and the
+        # session-expiry line is nowhere in sight
+        unwrapped = " ".join(output.split())
+        assert "(invalid_grant: Incorrect redirect_uri)" in unwrapped
+        assert "refused the authorization code" in unwrapped
+        assert "session has expired" not in unwrapped
+        assert code == 2
+
+    def test_an_expired_session_keeps_its_guidance_and_gains_the_servers_pair(
+        self,
+    ) -> None:
+        # Given a refresh token the server refused
+        exc = SessionInvalidError(
+            "invalid_grant: Token is not active",
+            cause=SessionInvalidCause.REFRESH_JWT_EXPIRED,
+        )
+
+        # When the CLI renders it
+        _, output = _run_handler_with_verbose(exc, verbose=0)
+
+        # Then the log-in-again guidance stands, with the server's reason
+        assert "sbplus auth login" in output
+        assert "(invalid_grant: Token is not active)" in output
+
+    def test_bracketed_server_words_reach_the_user_as_written(self) -> None:
+        # Given a description the server wrote square brackets into
+        exc = sdk_exc.AuthorizationCodeRejectedError(
+            "invalid_grant: Incorrect redirect_uri [expected /callback]"
+        )
+
+        # When the CLI renders it
+        _, output = _run_handler_with_verbose(exc, verbose=0)
+
+        # Then the bracketed text is shown, not swallowed as styling
+        assert "[expected /callback]" in " ".join(output.split())
+
+    def test_unbalanced_server_words_still_render(self) -> None:
+        # Given a description whose brackets do not close
+        exc = sdk_exc.AuthorizationCodeRejectedError(
+            "invalid_grant: redirect_uri [/callback"
+        )
+
+        # When the CLI renders it
+        _, output = _run_handler_with_verbose(exc, verbose=0)
+
+        # Then the error block still arrives instead of failing to print
+        assert "refused the authorization code" in " ".join(output.split())
+
+    def test_a_reasonless_rejection_renders_the_guidance_alone(self) -> None:
+        # Given a rejection the server gave no words for
+        exc = SessionInvalidError("", cause=SessionInvalidCause.UNKNOWN)
+
+        # When the CLI renders it
+        _, output = _run_handler_with_verbose(exc, verbose=0)
+
+        # Then no empty parentheses trail the guidance
+        assert "()" not in output
+        assert "sbplus auth login" in output
+
+
 class TestSessionInvalidCauseRendering:
     """AC3/AC4 — panel label is invariant; verbose mode appends cause hint."""
 
@@ -433,8 +507,21 @@ class TestSessionInvalidCauseRendering:
 
         assert "cause: unknown" in output
 
+    def test_verbose_appends_cause_hint_refresh_jwt_expired(self) -> None:
+        # Given a session rejected because the refresh JWT aged out
+        exc = SessionInvalidError(
+            "invalid_grant: Token is not active",
+            cause=SessionInvalidCause.REFRESH_JWT_EXPIRED,
+        )
+
+        # When the error is rendered verbosely
+        _, output = _run_handler_with_verbose(exc, verbose=1)
+
+        # Then the classified cause is shown
+        assert "cause: refresh_jwt_expired" in output
+
     def test_end_to_end_session_not_active_exits_2_with_cause(self) -> None:
-        """AC4 — drive the real OAuth raise-site path.
+        """Drive the real OAuth raise-site path for the refresh grant.
 
         ``_raise_for_oauth_error`` runs for real against a fake
         ``{"error":"invalid_grant","error_description":"Session not active"}``
@@ -460,7 +547,7 @@ class TestSessionInvalidCauseRendering:
                 },
             )
             try:
-                oauth_mod._raise_for_oauth_error(response)
+                oauth_mod._raise_for_oauth_error(response, "refresh_token")
             except BaseException as raised:
                 _record(raised)
                 raise
@@ -552,6 +639,7 @@ class TestReauthOauth:
             redirect_uri=_reauth_redirect,
             state=_reauth_state,
             auth_url=expected_url,
+            interactive=...,
         ).thenReturn(_reauth_code)
         mwhen(client).exchange_authorization_code(
             code=_reauth_code,
@@ -601,6 +689,7 @@ class TestReauthOauth:
             redirect_uri=_reauth_redirect,
             state=_reauth_state,
             auth_url=sentinel_expected_url,
+            interactive=...,
         ).thenReturn(_reauth_code)
         mwhen(client).exchange_authorization_code(
             code=_reauth_code,
@@ -618,6 +707,38 @@ class TestReauthOauth:
             redirect_uri=_reauth_redirect,
             state=_reauth_state,
             auth_url=sentinel_expected_url,
+            interactive=...,
+        )
+
+    def test_a_non_interactive_session_is_never_offered_manual_entry(self) -> None:
+        client, cli_ctx, account = _make_reauth_session()
+        cli_ctx = dataclasses.replace(cli_ctx, non_interactive=True)
+        mwhen(client_factory_mod).get_active_session().thenReturn(
+            (client, cli_ctx, account),
+        )
+        _patch_pkce()
+        mwhen(error_handler_mod).wait_for_authorization_code(
+            redirect_uri=_reauth_redirect,
+            state=_reauth_state,
+            auth_url=...,
+            interactive=False,
+        ).thenReturn(_reauth_code)
+        mwhen(client).exchange_authorization_code(...).thenReturn(
+            _make_token_response(),
+        )
+        mwhen(client).set_credentials(...).thenReturn(None)
+        mwhen(client_factory_mod).persist_tokens(client, cli_ctx, account).thenReturn(
+            None,
+        )
+
+        with _fake_tty(True):
+            error_handler_mod._reauth_oauth()
+
+        mv(error_handler_mod, times=1).wait_for_authorization_code(
+            redirect_uri=_reauth_redirect,
+            state=_reauth_state,
+            auth_url=...,
+            interactive=False,
         )
 
 

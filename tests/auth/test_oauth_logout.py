@@ -1,0 +1,215 @@
+"""Tests for OAuth logout: token revocation and state clearing."""
+
+# Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
+
+import logging
+from typing import cast
+
+import httpx
+import pytest
+from mockito import mock, verify, when
+
+from smartbroker_plus_sdk import AsyncOAuthClient, OAuthClient
+from smartbroker_plus_sdk.exceptions import AuthenticationError
+from .conftest import (
+    authenticated_async_client,
+    authenticated_sync_client,
+    make_async_oauth_client,
+    make_oauth_client,
+    token_json,
+)
+
+TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
+CLIENT_ID = "test_client"
+CLIENT_SECRET = "test_secret"
+LOGOUT_URL = "https://auth.example.com/realms/test/protocol/openid-connect/logout"
+
+
+class TestOAuthLogout:
+    """Logout revokes tokens and clears internal state."""
+
+    def test_logout_clears_tokens(self) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw_client)
+
+        when(raw_client).post(...).thenReturn(httpx.Response(204))
+        oauth.logout()
+
+        assert oauth.access_token is None
+        assert oauth.refresh_token is None
+
+    def test_logout_sends_correct_request(self) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw_client)
+
+        when(raw_client).post(...).thenReturn(httpx.Response(204))
+        oauth.logout()
+
+        verify(raw_client).post(
+            LOGOUT_URL,
+            headers={"Authorization": "Bearer new_access"},
+            data={
+                "client_id": CLIENT_ID,
+                "refresh_token": "new_refresh",
+            },
+        )
+
+    def test_logout_raises_without_tokens(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = make_oauth_client(raw_client)
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(AuthenticationError, match="No tokens available"):
+                oauth.logout()
+
+        assert "Logout attempted without tokens" in caplog.text
+
+    def test_logout_raises_on_server_error(self) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw_client)
+
+        when(raw_client).post(...).thenReturn(
+            httpx.Response(400, json={"error": "invalid_token"}),
+        )
+
+        with pytest.raises(AuthenticationError, match="invalid_token"):
+            oauth.logout()
+
+    def test_logout_uses_explicit_logout_url(self) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        custom_logout = "https://auth.example.com/custom/logout"
+        oauth = OAuthClient(
+            client=raw_client,
+            token_url=TOKEN_URL,
+            client_id=CLIENT_ID,
+            client_secret=CLIENT_SECRET,
+            logout_url=custom_logout,
+        )
+        when(raw_client).post(...).thenReturn(
+            httpx.Response(200, json=token_json()),
+        )
+        oauth.exchange_authorization_code("code", "https://r.co", "v")
+
+        when(raw_client).post(...).thenReturn(httpx.Response(204))
+        oauth.logout()
+
+        verify(raw_client).post(
+            custom_logout,
+            headers={"Authorization": "Bearer new_access"},
+            data={
+                "client_id": CLIENT_ID,
+                "refresh_token": "new_refresh",
+            },
+        )
+
+    def test_logout_emits_info_on_success(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw_client)
+        when(raw_client).post(...).thenReturn(httpx.Response(204))
+
+        with caplog.at_level(logging.INFO):
+            oauth.logout()
+
+        info_records = [r for r in caplog.records if r.levelno == logging.INFO]
+        assert len(info_records) == 1
+        assert info_records[0].getMessage() == "session terminated"
+
+
+# ── Async: Exchange ──
+
+
+class TestAsyncOAuthLogout:
+    """Async: logout revokes tokens and clears state."""
+
+    @pytest.mark.asyncio()
+    async def test_logout_clears_tokens(self) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw_client)
+
+        when(raw_client).post(...).thenReturn(
+            httpx.Response(204),
+        )
+        await oauth.logout()
+
+        assert oauth.access_token is None
+        assert oauth.refresh_token is None
+
+    @pytest.mark.asyncio()
+    async def test_logout_raises_without_tokens(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = make_async_oauth_client(raw_client)
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(AuthenticationError, match="No tokens available"):
+                await oauth.logout()
+
+        assert "Logout attempted without tokens" in caplog.text
+
+    @pytest.mark.asyncio()
+    async def test_logout_raises_on_server_error(self) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw_client)
+
+        when(raw_client).post(...).thenReturn(
+            httpx.Response(
+                400,
+                json={"error": "invalid_token"},
+            ),
+        )
+
+        with pytest.raises(AuthenticationError, match="invalid_token"):
+            await oauth.logout()
+
+    @pytest.mark.asyncio()
+    async def test_logout_uses_explicit_logout_url(self) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        custom_logout = "https://auth.example.com/custom/logout"
+        oauth = AsyncOAuthClient(
+            client=raw_client,
+            token_url=TOKEN_URL,
+            client_id=CLIENT_ID,
+            client_secret=CLIENT_SECRET,
+            logout_url=custom_logout,
+        )
+        when(raw_client).post(...).thenReturn(
+            httpx.Response(200, json=token_json()),
+        )
+        await oauth.exchange_authorization_code("code", "https://r.co", "v")
+
+        when(raw_client).post(...).thenReturn(
+            httpx.Response(204),
+        )
+        await oauth.logout()
+
+        verify(raw_client).post(
+            custom_logout,
+            headers={"Authorization": "Bearer new_access"},
+            data={
+                "client_id": CLIENT_ID,
+                "refresh_token": "new_refresh",
+            },
+        )
+
+    @pytest.mark.asyncio()
+    async def test_logout_emits_info_on_success(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw_client)
+        when(raw_client).post(...).thenReturn(httpx.Response(204))
+
+        with caplog.at_level(logging.INFO):
+            await oauth.logout()
+
+        info_records = [r for r in caplog.records if r.levelno == logging.INFO]
+        assert len(info_records) == 1
+        assert info_records[0].getMessage() == "session terminated"
+
+
+# ── Async: Auto-refresh ──

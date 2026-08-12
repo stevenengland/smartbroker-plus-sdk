@@ -3,6 +3,7 @@
 import contextlib
 import dataclasses
 import logging
+import sys
 import time
 from typing import NoReturn
 
@@ -321,6 +322,14 @@ def login(  # noqa: WPS231
         "--env",
         help="Deployment environment (sand or prod). Overrides the global --env option.",
     ),
+    manual: bool = typer.Option(  # noqa: WPS404
+        False,
+        "--manual",
+        help=(
+            "Paste the callback URL from the browser's address bar instead of"
+            " waiting for it to reach the local listener."
+        ),
+    ),
 ) -> None:
     """Log in via OAuth2 PKCE browser flow."""
     cli_ctx: CliContext = ctx.obj
@@ -370,7 +379,7 @@ def login(  # noqa: WPS231
     alias = _prompt_alias(cli_ctx, stores, is_custom)
 
     resolved_ctx = dataclasses.replace(cli_ctx, client_secret=client_secret)
-    _run_pkce(resolved_ctx, credential, endpoints, stores.cache)
+    _run_pkce(resolved_ctx, credential, endpoints, stores.cache, manual=manual)
 
     _save_prefs(stores, cli_ctx, credential, is_custom, alias)
     stores.active.save(ActiveCredential(base_url=base_url, client_id=client_id))
@@ -386,11 +395,18 @@ def login(  # noqa: WPS231
     print_success(f"Logged in as {display_long(entry)}")
 
 
+def _can_prompt(cli_ctx: CliContext) -> bool:
+    """Whether this run may offer the user a prompt at all."""
+    return not cli_ctx.non_interactive and sys.stdin.isatty()
+
+
 def _run_pkce(
     cli_ctx: CliContext,
     credential: Credential,
     endpoints: AuthEndpoints,
     cache: FileTokenCache,
+    *,
+    manual: bool = False,
 ) -> None:
     """Execute the PKCE authorization code flow and persist the resulting token."""
     client = make_client_no_auth(cli_ctx, credential)
@@ -412,6 +428,8 @@ def _run_pkce(
         redirect_uri=cli_ctx.redirect_uri,
         state=state,
         auth_url=auth_url,
+        manual=manual,
+        interactive=_can_prompt(cli_ctx),
     )
 
     token_response = client.exchange_authorization_code(

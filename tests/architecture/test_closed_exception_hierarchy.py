@@ -2,7 +2,8 @@
 
 import inspect
 
-from smartbroker_plus_sdk import SmartbrokerApiError
+from smartbroker_plus_sdk import AuthenticationError, SmartbrokerApiError
+from smartbroker_plus_sdk import AuthorizationCodeRejectedError
 import smartbroker_plus_sdk._exceptions as _exc_module
 
 
@@ -36,3 +37,6 @@ class TestClosedExceptionHierarchy:
             "Concrete exceptions not inheriting from SmartbrokerApiError:\n"
             + "\n".join(violations)
         )
+
+    def test_a_rejected_authorization_code_is_an_authentication_error(self) -> None:
+        assert issubclass(AuthorizationCodeRejectedError, AuthenticationError)

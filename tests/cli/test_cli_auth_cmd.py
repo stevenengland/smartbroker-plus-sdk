@@ -249,6 +249,65 @@ class TestAuthLogin:
         cache = FileTokenCache(tmp_path)
         assert cache.load(_ACCOUNT_KEY) is not None
 
+    def test_manual_flag_asks_the_browser_flow_to_prompt_straight_away(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        # Given a login asked to take the callback by hand
+        fake_client = mock(SmartbrokerClient)
+        captured: dict[str, object] = {}
+
+        def capture_manual(**kwargs: object) -> str:
+            captured.update(kwargs)
+            return "test-code"
+
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenAnswer(capture_manual)
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        # When --manual is given
+        result = runner.invoke(
+            app, [*self._base_args(tmp_path), "--manual"], input="y\n\n"
+        )
+
+        # Then the browser flow prompts without waiting for the offer
+        assert result.exit_code == 0
+        assert captured["manual"] is True
+
+    def test_the_exchange_sends_the_advertised_redirect_uri(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        # Given a login completed by hand from a differently-addressed browser
+        fake_client = mock(SmartbrokerClient)
+        exchanged: dict[str, object] = {}
+
+        def capture_exchange(**kwargs: object) -> Any:
+            exchanged.update(kwargs)
+            return _fake_token()
+
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("pasted-code")
+        when(fake_client).exchange_authorization_code(...).thenAnswer(capture_exchange)
+
+        # When the login runs against an explicit redirect URI
+        result = runner.invoke(
+            app,
+            [
+                "--redirect-uri",
+                "http://127.0.0.1:8765/callback",
+                *self._base_args(tmp_path),
+                "--manual",
+            ],
+            input="y\n\n",
+        )
+
+        # Then the advertised redirect URI is what the exchange carries
+        assert result.exit_code == 0
+        assert exchanged["redirect_uri"] == "http://127.0.0.1:8765/callback"
+
     def test_login_error_exits_with_nonzero_code(
         self,
         runner: Any,
@@ -271,7 +330,7 @@ class TestAuthLogin:
         fake_client = mock(SmartbrokerClient)
         captured: list[str] = []
 
-        def capture_url(redirect_uri: str, state: str, auth_url: str) -> str:
+        def capture_url(auth_url: str, **kwargs: object) -> str:
             captured.append(auth_url)
             return "test-code"
 
@@ -326,7 +385,7 @@ class TestAuthLogin:
         fake_client = mock(SmartbrokerClient)
         captured: list[str] = []
 
-        def capture_url(redirect_uri: str, state: str, auth_url: str) -> str:
+        def capture_url(auth_url: str, **kwargs: object) -> str:
             captured.append(auth_url)
             return "test-code"
 

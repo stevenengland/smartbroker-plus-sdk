@@ -5,16 +5,20 @@ import threading
 import time
 import webbrowser
 from contextlib import suppress
+from http.client import HTTPConnection
 from typing import Optional
 from urllib.error import HTTPError
 from urllib.request import urlopen
 
 import pytest
-from mockito import mock, when
+import typer
+from mockito import mock, verify, when
 
 import smartbroker_plus_sdk._cli._oauth_browser as browser_mod
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk import AuthenticationError
+
+_SHORT_DELAY = 0.4
 
 
 def _stall(*args: object) -> str:
@@ -22,10 +26,28 @@ def _stall(*args: object) -> str:
     return "slow.example"
 
 
+def _stall_prompt(*args: object, **kwargs: object) -> str:
+    """Stand in for a user who never answers the manual-entry prompt."""
+    time.sleep(30)
+    return ""
+
+
 def _reserve_port() -> int:
     with socket.socket() as probe_socket:
         probe_socket.bind(("127.0.0.1", 0))
         return int(probe_socket.getsockname()[1])
+
+
+def _get_with_host(port: int, path: str, host_header: str) -> None:
+    """GET *path* on the loopback callback port under a forged Host header."""
+    connection = HTTPConnection("127.0.0.1", port, timeout=5.0)
+    try:
+        connection.putrequest("GET", path, skip_host=True)
+        connection.putheader("Host", host_header)
+        connection.endheaders()
+        connection.getresponse().read()
+    finally:
+        connection.close()
 
 
 def _probe_until_listening(port: int, deadline: float = 5.0) -> None:
@@ -103,6 +125,198 @@ class TestStartup:
         _probe_until_listening(port, deadline=2.0)
 
 
+class TestManualCallbackEntry:
+    """A browser that cannot reach the listener can still finish the login."""
+
+    def test_pasting_the_callback_url_completes_the_login(self) -> None:
+        # Given a listener the browser cannot reach
+        when(webbrowser).open(...).thenReturn(True)
+        port = _reserve_port()
+        when(typer).prompt(...).thenReturn(
+            "http://127.0.0.1:9999/callback?code=pasted-code&state=the-state"
+        )
+
+        # When the user pastes the callback URL
+        code = wait_for_authorization_code(
+            redirect_uri=f"http://127.0.0.1:{port}/callback",
+            state="the-state",
+            auth_url="http://example.com/auth",
+            timeout=5.0,
+            manual=True,
+            interactive=True,
+        )
+
+        # Then the login completes on the pasted code
+        assert code == "pasted-code"
+
+    def test_a_pasted_url_bearing_a_foreign_state_is_rejected(self) -> None:
+        # Given a pasted URL from a different run
+        when(webbrowser).open(...).thenReturn(True)
+        port = _reserve_port()
+        when(typer).prompt(...).thenReturn(
+            "http://127.0.0.1:8765/callback?code=pasted-code&state=forged"
+        )
+
+        # When it is pasted at the prompt
+        with pytest.raises(AuthenticationError, match="State mismatch"):
+            wait_for_authorization_code(
+                redirect_uri=f"http://127.0.0.1:{port}/callback",
+                state="the-state",
+                auth_url="http://example.com/auth",
+                timeout=5.0,
+                manual=True,
+                interactive=True,
+            )
+
+    def test_a_pasted_url_carrying_an_error_surfaces_that_error(self) -> None:
+        # Given the authorization server sent the browser an error
+        when(webbrowser).open(...).thenReturn(True)
+        port = _reserve_port()
+        when(typer).prompt(...).thenReturn(
+            "http://127.0.0.1:8765/callback?error=access_denied&state=the-state"
+        )
+
+        # When the URL is pasted at the prompt
+        with pytest.raises(AuthenticationError, match="access_denied"):
+            wait_for_authorization_code(
+                redirect_uri=f"http://127.0.0.1:{port}/callback",
+                state="the-state",
+                auth_url="http://example.com/auth",
+                timeout=5.0,
+                manual=True,
+                interactive=True,
+            )
+
+    def test_a_callback_arriving_during_the_prompt_still_wins(self) -> None:
+        # Given a prompt that the user is still staring at
+        when(webbrowser).open(...).thenReturn(True)
+        port = _reserve_port()
+        when(typer).prompt(...).thenAnswer(_stall_prompt)
+        received: dict[str, Optional[str]] = {"code": None}
+
+        def _await_callback() -> None:
+            received["code"] = wait_for_authorization_code(
+                redirect_uri=f"http://127.0.0.1:{port}/callback",
+                state="the-state",
+                auth_url="http://example.com/auth",
+                timeout=5.0,
+                manual=True,
+                interactive=True,
+            )
+
+        worker = threading.Thread(target=_await_callback, daemon=True)
+        worker.start()
+        _probe_until_listening(port)
+
+        # When the real callback arrives after all
+        with urlopen(
+            f"http://127.0.0.1:{port}/callback?code=delivered-code&state=the-state",
+            timeout=5.0,
+        ) as response:
+            response.read()
+
+        # Then the delivered code wins over the unanswered prompt
+        worker.join(timeout=5.0)
+        assert received["code"] == "delivered-code"
+
+    def test_a_non_interactive_run_is_never_prompted(self) -> None:
+        # Given a run with no terminal to prompt at
+        when(webbrowser).open(...).thenReturn(True)
+        when(typer).prompt(...).thenReturn("")
+        port = _reserve_port()
+
+        # When the callback never arrives
+        with pytest.raises(AuthenticationError, match="timed out"):
+            wait_for_authorization_code(
+                redirect_uri=f"http://127.0.0.1:{port}/callback",
+                state="the-state",
+                auth_url="http://example.com/auth",
+                timeout=0.5,
+            )
+
+        # Then today's timeout behaviour stands, unprompted
+        verify(typer, times=0).prompt(...)
+
+    def test_manual_entry_is_withheld_from_a_non_interactive_run(self) -> None:
+        # Given a run that asked for manual entry but may not prompt at all
+        when(webbrowser).open(...).thenReturn(True)
+        when(typer).prompt(...).thenReturn("")
+        port = _reserve_port()
+
+        # When the callback never arrives
+        with pytest.raises(AuthenticationError, match="timed out"):
+            wait_for_authorization_code(
+                redirect_uri=f"http://127.0.0.1:{port}/callback",
+                state="the-state",
+                auth_url="http://example.com/auth",
+                timeout=0.5,
+                manual=True,
+                interactive=False,
+            )
+
+        # Then today's timeout behaviour stands, unprompted
+        verify(typer, times=0).prompt(...)
+
+    def test_the_offer_follows_the_browser_by_the_delay(self) -> None:
+        """The offer is scheduled, lands after the browser, and waits out the delay.
+
+        The shipped delay is longer than the suite's per-test timeout, so
+        the run is given a shorter one to observe the ordering; that the
+        default is long in the first place is held from below by
+        ``test_an_interactive_run_does_not_offer_before_the_delay``.
+        """
+        # Given an interactive run given a short offer delay
+        timeline: list[tuple[str, float]] = []
+        opened_at = time.monotonic()
+
+        def _record_open(_: str) -> bool:
+            timeline.append(("browser", time.monotonic() - opened_at))
+            return True
+
+        def _record_prompt(*args: object, **kwargs: object) -> str:
+            timeline.append(("offer", time.monotonic() - opened_at))
+            time.sleep(30)
+            return ""
+
+        when(webbrowser).open(...).thenAnswer(_record_open)
+        when(typer).prompt(...).thenAnswer(_record_prompt)
+        port = _reserve_port()
+
+        # When the callback never arrives
+        with pytest.raises(AuthenticationError, match="timed out"):
+            wait_for_authorization_code(
+                redirect_uri=f"http://127.0.0.1:{port}/callback",
+                state="the-state",
+                auth_url="http://example.com/auth",
+                timeout=_SHORT_DELAY * 4,
+                interactive=True,
+                offer_delay=_SHORT_DELAY,
+            )
+
+        # Then the browser opened first and the offer followed a delay later
+        assert [moment for moment, _ in timeline] == ["browser", "offer"]
+        assert timeline[1][1] - timeline[0][1] >= _SHORT_DELAY
+
+    def test_an_interactive_run_does_not_offer_before_the_delay(self) -> None:
+        # Given an interactive run whose deadline falls inside the offer delay
+        when(webbrowser).open(...).thenReturn(True)
+        when(typer).prompt(...).thenReturn("")
+        port = _reserve_port()
+
+        # When the callback never arrives
+        with pytest.raises(AuthenticationError, match="timed out"):
+            wait_for_authorization_code(
+                redirect_uri=f"http://127.0.0.1:{port}/callback",
+                state="the-state",
+                auth_url="http://example.com/auth",
+                timeout=0.5,
+                interactive=True,
+            )
+
+        # Then the offer has not appeared yet
+        verify(typer, times=0).prompt(...)
+
+
 class TestStrayRequests:
     def test_a_port_probe_before_the_callback_still_yields_the_code(self) -> None:
         # Given a callback server that a port forwarder has already probed
@@ -164,6 +378,42 @@ class TestStrayRequests:
         # Then the flow is rejected rather than accepting the code
         worker.join(timeout=5.0)
         assert "State mismatch" in str(failure["error"])
+
+    def test_a_callback_from_a_foreign_authority_aborts_before_any_exchange(
+        self,
+    ) -> None:
+        # Given a flow that advertised one callback authority
+        when(webbrowser).open(...).thenReturn(True)
+        port = _reserve_port()
+        advertised = f"127.0.0.1:{port}"
+        failure: dict[str, Optional[BaseException]] = {"error": None}
+
+        def _await_callback() -> None:
+            try:
+                wait_for_authorization_code(
+                    redirect_uri=f"http://{advertised}/callback",
+                    state="the-state",
+                    auth_url="http://example.com/auth",
+                    timeout=5.0,
+                )
+            except AuthenticationError as auth_error:
+                failure["error"] = auth_error
+
+        worker = threading.Thread(target=_await_callback, daemon=True)
+        worker.start()
+        _probe_until_listening(port)
+
+        # When the browser is redirected through a different authority
+        _get_with_host(
+            port, "/callback?code=the-code&state=the-state", "127.0.0.1:8766"
+        )
+
+        # Then both authorities are named and the code is never returned
+        worker.join(timeout=5.0)
+        message = str(failure["error"])
+        assert advertised in message
+        assert "127.0.0.1:8766" in message
+        assert "--redirect-uri" in message
 
     def test_an_unrelated_get_before_the_callback_still_yields_the_code(self) -> None:
         # Given a callback server that has answered an unrelated GET

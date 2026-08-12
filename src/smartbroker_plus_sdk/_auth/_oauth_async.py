@@ -10,6 +10,7 @@ import hashlib
 import logging
 import secrets
 import time
+from types import MappingProxyType
 from typing import Optional
 
 import httpx
@@ -21,6 +22,7 @@ from smartbroker_plus_sdk._auth._oauth_requests import (
 )
 from smartbroker_plus_sdk._exceptions import (
     AuthenticationError,
+    AuthorizationCodeRejectedError,
     SessionInvalidCause,
     SessionInvalidError,
 )
@@ -30,6 +32,18 @@ logger = logging.getLogger(__name__)
 
 _VERIFIER_BYTE_LENGTH = 32
 _BEARER_SAFETY_MARGIN_SECS = 60
+
+_INVALID_GRANT = "invalid_grant"
+_AUTHORIZATION_CODE_GRANT = "authorization_code"
+_REFRESH_TOKEN_GRANT = "refresh_token"
+
+# Keyed on the authorization server's verbatim ``error_description``.
+_REFRESH_REJECTION_CAUSES = MappingProxyType(
+    {
+        "Token is not active": SessionInvalidCause.REFRESH_JWT_EXPIRED,
+        "Session not active": SessionInvalidCause.SERVER_SESSION_REVOKED,
+    }
+)
 
 
 def is_bearer_stale(token_expires_at: Optional[float]) -> bool:
@@ -104,34 +118,58 @@ def build_authorize_url(
     )
 
 
-def _raise_for_oauth_error(response: httpx.Response) -> None:
-    """Translate an OAuth error response into an AuthenticationError."""
+def _read_oauth_error_body(response: httpx.Response) -> tuple[str, str]:
+    """Return the server's ``(error, error_description)`` pair, verbatim."""
     try:
         error_body = response.json()
     except ValueError:
-        error_body = {}
+        return "", ""
     if not isinstance(error_body, dict):
-        error_body = {}
-    error = error_body.get("error", "")
-    description = error_body.get("error_description", "")
+        return "", ""
+    return error_body.get("error", ""), error_body.get("error_description", "")
+
+
+def _classify_refresh_rejection(description: str) -> SessionInvalidCause:
+    """Classify why the authorization server refused a refresh token."""
+    return _REFRESH_REJECTION_CAUSES.get(description, SessionInvalidCause.UNKNOWN)
+
+
+def _raise_for_oauth_error(response: httpx.Response, grant: str = "") -> None:
+    """Translate an OAuth error response into an AuthenticationError.
+
+    ``invalid_grant`` is defined by RFC 6749 §5.2 for every grant type,
+    so the grant that produced the response decides what it means: a
+    dead session on the refresh grant, a refused code on the
+    authorization-code grant.
+
+    Args:
+        response: The error response from the token or logout endpoint.
+        grant: The OAuth grant type that produced the response, or an
+            empty string when no grant applies (e.g. logout).
+
+    Raises:
+        AuthorizationCodeRejectedError: On ``invalid_grant`` from the
+            authorization-code grant.
+        SessionInvalidError: On ``invalid_grant`` from the refresh grant.
+        AuthenticationError: On any other error response.
+    """
+    error, description = _read_oauth_error_body(response)
     parts = [part for part in (error, description) if part]
     message = ": ".join(parts) if parts else f"HTTP {response.status_code}"
-    if error == "invalid_grant":
-        # SessionInvalidCause.REFRESH_JWT_EXPIRED is reserved on the enum
-        # but not matched here: Keycloak's wire phrasing for an aged-out
-        # refresh JWT has not been observed in our sandbox. See PRD #434.
-        if description == "Session not active":
-            cause = SessionInvalidCause.SERVER_SESSION_REVOKED
-        else:
-            cause = SessionInvalidCause.UNKNOWN
-        raise SessionInvalidError(message, cause=cause)
+    if error == _INVALID_GRANT:
+        if grant == _AUTHORIZATION_CODE_GRANT:
+            raise AuthorizationCodeRejectedError(message)
+        if grant == _REFRESH_TOKEN_GRANT:
+            raise SessionInvalidError(
+                message, cause=_classify_refresh_rejection(description)
+            )
     raise AuthenticationError(message)
 
 
-def _parse_token_response(response: httpx.Response) -> TokenResponse:
+def _parse_token_response(response: httpx.Response, grant: str) -> TokenResponse:
     """Parse a token endpoint response or raise on error."""
     if response.is_error:
-        _raise_for_oauth_error(response)
+        _raise_for_oauth_error(response, grant)
     return TokenResponse.model_validate(response.json())
 
 
@@ -232,7 +270,9 @@ class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow +
             code_verifier,
         )
         response = await self._client.post(self._token_url, data=req.form)
-        token = self._store_tokens(_parse_token_response(response))
+        token = self._store_tokens(
+            _parse_token_response(response, _AUTHORIZATION_CODE_GRANT)
+        )
         logger.info("OAuth code exchanged, session active")
         return token
 
@@ -247,7 +287,9 @@ class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow +
         """
         req = prepare_refresh(self._refresh_token, self._client_id, self._client_secret)
         response = await self._client.post(self._token_url, data=req.form)
-        token = self._store_tokens(_parse_token_response(response))
+        token = self._store_tokens(
+            _parse_token_response(response, _REFRESH_TOKEN_GRANT)
+        )
         logger.info("access token refreshed (expires in %ds)", int(token.expires_in))
         return token
 

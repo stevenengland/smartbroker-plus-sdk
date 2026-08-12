@@ -15,10 +15,10 @@ class SessionInvalidCause(Enum):
     refresh JWT may still be within its ``exp`` window but the
     server-side SSO session has been revoked.
 
-    ``REFRESH_JWT_EXPIRED`` is reserved on the enum for the day the
-    refresh JWT itself ages out; the wire phrasing for that case has
-    not been observed in sandbox yet, so no classification branch
-    matches it today (see PRD #434).
+    ``REFRESH_JWT_EXPIRED`` covers the ``invalid_grant`` /
+    ``"Token is not active"`` surface, observed against a real server
+    with an aged-out refresh token. What the phrasing means server-side
+    is not established; only the wire response is (see PRD #622).
 
     ``UNKNOWN`` is the explicit fallback for any other
     ``invalid_grant`` response shape.
@@ -160,6 +160,18 @@ class SessionInvalidError(AuthenticationError):
     ) -> None:
         super().__init__(message, problem_detail=problem_detail)
         self.cause = cause
+
+
+class AuthorizationCodeRejectedError(AuthenticationError):
+    """Raised when the authorization server refuses an authorization code.
+
+    Surfaces as a Keycloak ``400 invalid_grant`` from the
+    authorization-code exchange — an unusable code, or a redirect URI
+    that does not match the one the code was issued against. Distinct
+    from :class:`SessionInvalidError`: the session is not the problem,
+    so logging in again is not automatically the remedy. The message
+    carries the server's ``error`` and ``error_description`` verbatim.
+    """
 
 
 class TwoFactorTokenExpiredError(TwoFactorError):

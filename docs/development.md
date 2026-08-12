@@ -34,18 +34,46 @@ plain `GET` to the callback port answers `404` while the flow is waiting:
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/favicon.ico
 ```
 
-**Recover the run in progress.** Edit the port in the browser's address bar
-to the forwarded local address, keeping the whole query string, and reload.
-The `state` parameter is generated per run, so this only works within the
-same invocation — a restarted CLI rejects the old callback as a state
-mismatch.
+**Recover the run in progress.** Copy the whole URL out of the browser's
+address bar and paste it into the waiting CLI. Interactive runs offer the
+prompt ten seconds after the browser opens, and `sbplus auth login --manual`
+asks for it straight away. The listener keeps serving throughout — if the
+callback does arrive after all, it wins and the prompt is abandoned. This
+path leaves the redirect URI recorded by the authorization server untouched,
+so the exchange still matches. The `state` parameter is generated per run,
+so a pasted URL only completes the invocation it belongs to; a restarted CLI
+rejects it as a state mismatch.
 
-**Fix it properly.** Find out why the host cannot bind 8765. `netstat -ano |
-findstr :8765` (PowerShell) names an owning process if there is one; if it
-comes back empty, the port is probably inside a Windows reserved range —
-`netsh int ipv4 show excludedportrange protocol=tcp` lists them, and
-`net stop winnat && net start winnat` re-rolls the reservations. Failing
-that, move the flow to a port outside every reserved range:
+> **Do not edit the port on the *authorize* URL.** Rewriting the address bar
+> before you have logged in changes the `redirect_uri` the authorization
+> server records against the issued code. The exchange then sends the port
+> the CLI advertised, the two disagree, and the login fails with
+> `invalid_grant: Incorrect redirect_uri`. Editing the *callback* URL after
+> the fact is safe by comparison — nothing server-side changes — but pasting
+> it into the CLI is safer still and needs no forwarding at all.
+
+If the browser is redirected through an authority the flow never advertised,
+the CLI now says so as the callback arrives, names both authorities, and
+stops before spending a code it knows cannot be redeemed.
+
+**Fix it properly.** Find out why the host cannot bind 8765. Two
+interferences were observed in the incident that prompted this entry, in
+this order:
+
+| Symptom | Remedy |
+|---|---|
+| An unrelated container on the host was already holding 8765, so VS Code silently forwarded the container's listener to a different local port. | Find and stop the container holding the port (`docker ps` and inspect the published ports). |
+| After that container was stopped, the port still did not work — stale forwarded-port entries remained in the VS Code **Ports** panel. | Remove the forwarded-port entries for 8765 in the **Ports** panel and let VS Code re-create them. |
+
+Neither mechanism was verified beyond the observed behaviour; they are
+recorded because they are what actually interfered.
+
+On Windows, `netstat -ano | findstr :8765` (PowerShell) names an owning
+process if there is one; if it comes back empty, the port is probably inside
+a Windows reserved range — `netsh int ipv4 show excludedportrange
+protocol=tcp` lists them, and `net stop winnat && net start winnat` re-rolls
+the reservations. Failing that, move the flow to a port outside every
+reserved range:
 
 ```bash
 SMARTBROKER_REDIRECT_URI=http://127.0.0.1:8799/callback sbplus auth login --env=sand
@@ -219,7 +247,8 @@ sbplus auth 2fa refresh          # PATCH the cached token, persist new expiry
 | Exit code 6, no prompt | `--non-interactive` set; 2FA token stale/invalid | `sbplus auth 2fa create` |
 | Exit code 6 after `create` | Bearer also expired | `sbplus auth login` then `sbplus auth 2fa create` |
 | `No cached 2FA token. Run 'sbplus auth 2fa create' first.` | `refresh` called before `create` | `sbplus auth 2fa create` |
-| Browser hangs on `127.0.0.1:8765/callback`, then `Authorization timed out` | Bearer expired, auto-relogin opened a browser, and the callback port is forwarded to a different local port | [OAuth Callback in the Dev Container](#oauth-callback-in-the-dev-container) |
+| Browser hangs on `127.0.0.1:8765/callback`, then `Authorization timed out` | Bearer expired, auto-relogin opened a browser, and the callback port is forwarded to a different local port | Paste the callback URL at the prompt; see [OAuth Callback in the Dev Container](#oauth-callback-in-the-dev-container) |
+| `Authorization Code Rejected: … (invalid_grant: Incorrect redirect_uri)` | The port was edited on the *authorize* URL, so the server recorded a redirect URI the exchange does not send | Re-run the login and use `--manual` instead of editing the address bar |
 
 ## Logging
 

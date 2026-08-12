@@ -8,6 +8,7 @@ from typing import Any, Callable, TypeVar
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 
 from smartbroker_plus_sdk._auth._oauth import (
     build_authorize_url,
@@ -22,6 +23,7 @@ from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSo
 from smartbroker_plus_sdk._cli._credential import key_for
 from smartbroker_plus_sdk._cli._credential_resolver import build_file_cache
 from smartbroker_plus_sdk._exceptions import AuthenticationError, AuthorizationError
+from smartbroker_plus_sdk._exceptions import AuthorizationCodeRejectedError
 from smartbroker_plus_sdk._exceptions import NotFoundError, SessionInvalidError
 from smartbroker_plus_sdk._exceptions import RetryExhaustedError, ServerError
 from smartbroker_plus_sdk._exceptions import (
@@ -35,6 +37,7 @@ _err = Console(stderr=True)
 logger = logging.getLogger(__name__)
 
 _CommandFunc = TypeVar("_CommandFunc", bound=Callable[..., Any])
+_Entry = TypeVar("_Entry")
 
 _EXIT_CODES: dict[type, int] = {
     CliConfigurationError: 2,
@@ -50,6 +53,7 @@ _EXIT_CODES: dict[type, int] = {
 
 _LABELS: dict[type, str] = {
     CliConfigurationError: "Configuration Error",
+    AuthorizationCodeRejectedError: "Authorization Code Rejected",
     SessionInvalidError: "Session Expired",
     AuthenticationError: "Authentication Error",
     AuthorizationError: "Authorization Error",
@@ -63,6 +67,10 @@ _LABELS: dict[type, str] = {
 _SESSION_EXPIRED_MESSAGE = (
     "Your session has expired. Run 'sbplus auth login' to sign in again."
 )
+_CODE_REJECTED_MESSAGE = (
+    "The authorization server refused the authorization code,"
+    " so the login did not complete."
+)
 _TWO_FACTOR_FAILED_MESSAGE = (
     "Your 2FA approval is no longer valid."
     " Run 'sbplus auth 2fa create' to start a fresh approval."
@@ -72,20 +80,69 @@ _NON_INTERACTIVE_TWO_FACTOR_MESSAGE = (
 )
 
 
-def _exit_code_for(exc: BaseException) -> int:
+_OAUTH_GUIDANCE: dict[type, str] = {
+    AuthorizationCodeRejectedError: _CODE_REJECTED_MESSAGE,
+    SessionInvalidError: _SESSION_EXPIRED_MESSAGE,
+}
+
+
+def _presentation_for(
+    policy: dict[type, _Entry],
+    exc: BaseException,
+    fallback: _Entry,
+) -> _Entry:
+    """Resolve *exc*'s entry in a presentation *policy* along its MRO.
+
+    Each policy above is keyed by the most specific exception class it
+    has an opinion about, and the walk lets every subclass inherit that
+    opinion. This is why the policies may hold different sets of keys
+    without any of them restating an inherited value — a new exception
+    needs an entry only where it actually differs from its parent.
+
+    Args:
+        policy: One of the per-exception presentation policies.
+        exc: The exception being rendered.
+        fallback: The value for an exception no policy entry covers.
+
+    Returns:
+        The nearest entry along ``type(exc).__mro__``, else *fallback*.
+    """
     for exc_cls in type(exc).__mro__:
-        code = _EXIT_CODES.get(exc_cls)
-        if code is not None:
-            return code
-    return 1
+        entry = policy.get(exc_cls)
+        if entry is not None:
+            return entry
+    return fallback
+
+
+def _oauth_message_for(exc: BaseException) -> str:
+    """Our guidance for a token-endpoint failure, trailed by the server's words.
+
+    The authorization server's ``error: description`` pair is carried on
+    the exception message verbatim; it trails our own sentence in
+    parentheses so the user sees both. Only our own sentence is styled —
+    the server's words are escaped so that bracketed vendor text reaches
+    the user as written instead of being read as console markup.
+
+    Args:
+        exc: The exception being rendered.
+
+    Returns:
+        The composed message, or an empty string when *exc* is not an
+        OAuth token-endpoint failure.
+    """
+    guidance = _presentation_for(_OAUTH_GUIDANCE, exc, "")
+    if not guidance:
+        return ""
+    server_words = escape(str(exc))
+    return f"{guidance} ({server_words})" if server_words else guidance
+
+
+def _exit_code_for(exc: BaseException) -> int:
+    return _presentation_for(_EXIT_CODES, exc, 1)
 
 
 def _label_for(exc: BaseException) -> str:
-    for exc_cls in type(exc).__mro__:
-        label = _LABELS.get(exc_cls)
-        if label is not None:
-            return label
-    return "Error"
+    return _presentation_for(_LABELS, exc, "Error")
 
 
 def _render_error(exc: BaseException, verbose: int = 0) -> None:
@@ -95,8 +152,9 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
         _err.print(str(exc))
         return
     label = _label_for(exc)
-    if isinstance(exc, SessionInvalidError):
-        message = _SESSION_EXPIRED_MESSAGE
+    oauth_message = _oauth_message_for(exc)
+    if oauth_message:
+        message = oauth_message
     elif isinstance(exc, TwoFactorAuthFailedError):
         message = _TWO_FACTOR_FAILED_MESSAGE
     else:
@@ -157,6 +215,7 @@ def _reauth_oauth() -> None:
         redirect_uri=cli_ctx.redirect_uri,
         state=state,
         auth_url=auth_url,
+        interactive=not cli_ctx.non_interactive and _stdin_is_tty(),
     )
     token_response = client.exchange_authorization_code(
         code=code,
