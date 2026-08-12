@@ -12,6 +12,7 @@ from smartbroker_plus_sdk import (
     OrderModel,
     OrderRequest,
     SmartbrokerClient,
+    ValidityType,
 )
 
 
@@ -31,6 +32,7 @@ def test_cost_report_calculate(
             exchange=exchange,
             model=OrderModel.MARKET,
             units=1.0,
+            validity_type=ValidityType.GOOD_FOR_THE_DAY,
         ),
     )
     exante_request_id = calculation.order_data.exante_request_id
