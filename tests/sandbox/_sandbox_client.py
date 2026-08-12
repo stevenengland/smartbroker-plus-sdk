@@ -14,7 +14,7 @@ from typing import Any, Callable, Mapping, NoReturn, Optional
 
 import httpx
 
-from smartbroker_plus_sdk import FileTokenCache, SmartbrokerClient
+from smartbroker_plus_sdk import FileTokenCache, SmartbrokerClient, TokenResponse
 from smartbroker_plus_sdk._auth._environments import (
     Environment,
     resolve as _resolve_endpoints,
@@ -129,6 +129,48 @@ def _build_seeded_client(
     return client, httpx_client
 
 
+def refresh_and_persist(
+    client: SmartbrokerClient,
+    source: SandboxTokenSource,
+    *,
+    on_failure: Callable[[str], NoReturn],
+    httpx_client: Optional[httpx.Client] = None,
+) -> TokenResponse:
+    """Refresh the access token and write the rotated pair back to the cache.
+
+    The authorization server rotates the refresh token on every refresh
+    and invalidates the previous one. Refreshing without persisting
+    therefore leaves the shared cache holding a superseded token, and the
+    next consumer to present it replays a dead credential — which ends
+    the session for everyone using that cache. Every sandbox refresh must
+    go through here rather than calling ``refresh_access_token`` directly.
+
+    Args:
+        client: The seeded ``SmartbrokerClient``.
+        source: The loaded sandbox token source.
+        on_failure: Invoked with a hint string when the refresh raises;
+            e.g. :func:`pytest.fail` from the pytest fixture.
+        httpx_client: The underlying transport; closed before
+            ``on_failure`` when supplied.
+
+    Returns:
+        The token response from the authorization server.
+    """
+    try:
+        refreshed = client.refresh_access_token()
+    except (SmartbrokerApiError, httpx.HTTPError) as exc:
+        if httpx_client is not None:
+            httpx_client.close()
+        on_failure(f"Sandbox token refresh failed: {exc}. {_BOOTSTRAP_HINT}")
+    persist_refreshed(
+        source,
+        access_token=refreshed.access_token,
+        refresh_token=refreshed.refresh_token or source.cached.refresh_token,
+        expires_in=refreshed.expires_in,
+    )
+    return refreshed
+
+
 def _refresh_if_expired(
     client: SmartbrokerClient,
     httpx_client: httpx.Client,
@@ -149,16 +191,11 @@ def _refresh_if_expired(
         safety_margin=REFRESH_SKEW_SECONDS,
     ):
         return
-    try:
-        refreshed = client.refresh_access_token()
-    except (SmartbrokerApiError, httpx.HTTPError) as exc:
-        httpx_client.close()
-        on_failure(f"Sandbox token refresh failed: {exc}. {_BOOTSTRAP_HINT}")
-    persist_refreshed(
+    refresh_and_persist(
+        client,
         source,
-        access_token=refreshed.access_token,
-        refresh_token=refreshed.refresh_token or source.cached.refresh_token,
-        expires_in=refreshed.expires_in,
+        on_failure=on_failure,
+        httpx_client=httpx_client,
     )
 
 

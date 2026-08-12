@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from smartbroker_plus_sdk import SmartbrokerClient
+from typing import Callable
+
+from smartbroker_plus_sdk import TokenResponse
 
 
-def test_token_mint(sandbox_client: SmartbrokerClient) -> None:
-    token = sandbox_client.refresh_access_token()
+def test_token_mint(sandbox_refresh: Callable[[], TokenResponse]) -> None:
+    token = sandbox_refresh()
 
     assert token.access_token
     assert len(token.access_token.split(".")) == 3

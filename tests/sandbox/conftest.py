@@ -4,11 +4,11 @@ import logging
 import uuid
 from pathlib import Path
 import os
-from typing import Generator, Mapping
+from typing import Callable, Generator, Mapping
 
 import pytest
 
-from smartbroker_plus_sdk import SmartbrokerClient
+from smartbroker_plus_sdk import SmartbrokerClient, TokenResponse
 from smartbroker_plus_sdk._auth._environments import (
     Environment,
     resolve as _resolve_endpoints,
@@ -18,8 +18,10 @@ from tests.sandbox._sandbox_client import (  # private-import-allow: test-suite-
     _refresh_if_expired,
     build_mutating_client,
     install_two_factor_source,
+    refresh_and_persist,
 )
 from tests.sandbox._token_source import (  # private-import-allow: test-suite-internal helper
+    SandboxTokenSource,
     load_sandbox_tokens,
 )
 from tests.sandbox.mutating._cleanup_registry import (  # private-import-allow: test-suite-internal helper
@@ -198,14 +200,20 @@ def _log_run_id(value: str, log: logging.Logger) -> None:
 
 
 @pytest.fixture(scope="session")
-def sandbox_client() -> Generator[SmartbrokerClient, None, None]:
-    """Session-scoped ``SmartbrokerClient`` seeded from the token cascade.
+def sandbox_session() -> (
+    Generator[tuple[SmartbrokerClient, SandboxTokenSource], None, None]
+):
+    """Session-scoped client plus the token source it was seeded from.
 
     Resolution order: ``SB_SANDBOX_ACCESS_TOKEN`` /
     ``SB_SANDBOX_REFRESH_TOKEN`` env vars → unified CLI cache (the same
     location ``sbplus auth login`` writes to) → skip. Tokens approaching
     expiry are refreshed before the client is yielded; refreshed values
     are written back to the source cache when one is present.
+
+    The source is yielded alongside the client so that any test needing
+    to refresh does so through :func:`refresh_and_persist`, keeping the
+    shared cache in step with the server's token rotation.
     """
     base_url = os.environ.get("SB_SANDBOX_BASE_URL", "")
     client_id, client_secret = _check_sandbox_credentials()
@@ -229,8 +237,35 @@ def sandbox_client() -> Generator[SmartbrokerClient, None, None]:
     )
     _refresh_if_expired(client, httpx_client, source, on_failure=pytest.skip)
 
-    yield client
+    yield client, source
     httpx_client.close()
+
+
+@pytest.fixture(scope="session")
+def sandbox_client(
+    sandbox_session: tuple[SmartbrokerClient, SandboxTokenSource],
+) -> SmartbrokerClient:
+    """Session-scoped ``SmartbrokerClient`` seeded from the token cascade."""
+    return sandbox_session[0]
+
+
+@pytest.fixture(scope="session")
+def sandbox_refresh(
+    sandbox_session: tuple[SmartbrokerClient, SandboxTokenSource],
+) -> Callable[[], TokenResponse]:
+    """Refresh the sandbox access token, persisting the rotated pair.
+
+    Tests must refresh through this rather than calling
+    ``refresh_access_token`` on the client: the server rotates the
+    refresh token, and a rotation that is not written back to the shared
+    cache leaves the next consumer replaying a dead credential.
+    """
+    client, source = sandbox_session
+
+    def _refresh() -> TokenResponse:
+        return refresh_and_persist(client, source, on_failure=pytest.fail)
+
+    return _refresh
 
 
 @pytest.fixture(scope="session")

@@ -1,15 +1,26 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
+from typing import NoReturn
 
 import httpx
-from mockito import unstub, when
+from mockito import mock, unstub, when
 
-from smartbroker_plus_sdk import CachedToken
+from smartbroker_plus_sdk import (
+    CachedToken,
+    FileTokenCache,
+    SmartbrokerClient,
+    TokenResponse,
+)
 from tests.sandbox import _sandbox_client
 from tests.sandbox._token_source import (  # private-import-allow: test-suite-internal helper
     SandboxTokenSource,
 )
+
+
+def _unexpected_failure(hint: str) -> NoReturn:
+    raise AssertionError(f"unexpected failure: {hint}")
 
 
 def test_event_hooks_threaded_into_httpx_client() -> None:
@@ -45,3 +56,44 @@ def test_event_hooks_threaded_into_httpx_client() -> None:
     finally:
         httpx_client.close()
         unstub()
+
+
+def test_refresh_writes_the_rotated_pair_back_to_the_cache(tmp_path: Path) -> None:
+    # given
+    cache = FileTokenCache(tmp_path)
+    cache_key = "https://api.sand.example.com|cid"
+    cache.save(
+        cache_key,
+        CachedToken(
+            access_token="old-access",
+            refresh_token="old-refresh",
+            expires_at=time.time() + 3600.0,
+        ),
+    )
+    loaded = cache.load(cache_key)
+    assert loaded is not None
+    source = SandboxTokenSource(cached=loaded, cache=cache, cache_key=cache_key)
+
+    client = mock(SmartbrokerClient)
+    when(client).refresh_access_token().thenReturn(
+        TokenResponse(
+            access_token="new-access",
+            refresh_token="new-refresh",
+            expires_in=300,
+            token_type="Bearer",
+        )
+    )
+
+    # when
+    try:
+        _sandbox_client.refresh_and_persist(
+            client, source, on_failure=_unexpected_failure
+        )
+    finally:
+        unstub()
+
+    # then
+    stored = cache.load(cache_key)
+    assert stored is not None
+    assert stored.refresh_token == "new-refresh"
+    assert stored.access_token == "new-access"

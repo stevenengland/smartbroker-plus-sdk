@@ -1,5 +1,6 @@
 import os
 from collections.abc import Generator
+from pathlib import Path
 
 import pytest
 from mockito import unstub as mockito_unstub
@@ -13,6 +14,8 @@ from tests._strict_log_guard import (  # private-import-allow: test-suite-intern
 from tests._strict_log_guard import (  # private-import-allow: test-suite-internal helper
     uninstall as _uninstall_strict_log_guard,
 )
+
+_CACHE_DIR_ENV = "SMARTBROKER_CACHE_DIR"
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -40,6 +43,40 @@ def unstub() -> Generator[None, None, None]:
     """Auto-clear mockito stubs after every test."""
     yield
     mockito_unstub()
+
+
+@pytest.fixture(scope="session")
+def throwaway_cache_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """One session-wide directory standing in for the user's token cache."""
+    return tmp_path_factory.mktemp("token-cache")
+
+
+@pytest.fixture(autouse=True)
+def isolate_token_cache(
+    request: pytest.FixtureRequest,
+    throwaway_cache_dir: Path,
+) -> Generator[None, None, None]:
+    """Point the SDK token cache at a throwaway directory.
+
+    Tests that drive a real CLI code path can persist a session on the way
+    out, and the SDK resolves that store from the environment — which
+    without this guard is the developer's own cache, the same one
+    ``sbplus auth login`` writes to.
+
+    The sandbox and e2e tiers are exempt: they authenticate against live
+    services and deliberately share the CLI's cache.
+    """
+    parts = request.node.path.parts
+    if "sandbox" in parts or "e2e" in parts:
+        yield
+        return
+    old = os.environ.get(_CACHE_DIR_ENV)
+    os.environ[_CACHE_DIR_ENV] = str(throwaway_cache_dir)
+    yield
+    if old is None:
+        os.environ.pop(_CACHE_DIR_ENV, None)
+    else:
+        os.environ[_CACHE_DIR_ENV] = old
 
 
 @pytest.fixture(autouse=True)
