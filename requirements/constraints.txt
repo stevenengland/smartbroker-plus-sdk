@@ -35,8 +35,10 @@ click==8.4.2
     #   pip-tools
 coverage==7.15.0
     # via pytest-cov
-cryptography==49.0.0
-    # via secretstorage
+cryptography==50.0.0
+    # via
+    #   -r requirements/overrides.in
+    #   secretstorage
 distlib==0.4.3
     # via virtualenv
 docker==7.2.0
