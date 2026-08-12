@@ -101,10 +101,12 @@ Mocking: **mockito** (not `unittest.mock`). E2E: **testcontainers** via
 
 ## References
 
-The vendor API is documented in `docs/api_official`.
-Use @docs/api_official/b2b_api_doc.md for API questions (!LARGE).
-More details in `docs/api_official/swagger` and bruno collection in `docs/api_official/sb_brunocollection`.
-Bruno wins over swagger.
+The vendor's own API documentation is not distributed with this repository.
+When `docs/api_official/_vendor/` is present (see @docs/development.md for
+how to hydrate it), read `_vendor/b2b_api_doc.md` for API questions (!LARGE),
+with more detail in `_vendor/swagger` and the bruno collection in
+`_vendor/sb_brunocollection`. Bruno wins over swagger. When the directory is
+absent, say so rather than guessing at vendor behaviour.
 Third API-truth pillar — observed reality: `docs/api_official/captured_responses/`
 holds the committed-redacted sandbox response corpus. When it contradicts
 swagger/bruno, the corpus wins. See its `README.md`.

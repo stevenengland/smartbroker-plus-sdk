@@ -18,7 +18,8 @@ import subprocess
 
 from smartbroker_plus_sdk import SmartbrokerClient, Tradeability
 
-# Vendor turbo-certificate example ISIN (b2b_api_doc Change Notes); the only
+# Vendor turbo-certificate example ISIN (B2B API documentation, section
+# *Change Notes*); the only
 # turbo-cert that resolves on the sandbox.
 _TURBO_CERT_ISIN = "DE000GQ749P5"
 

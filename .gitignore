@@ -1,5 +1,6 @@
 .devcontainer/docker-compose.override.yml
 data/config/config.toml
+docs/api_official/_vendor/
 data/database/*
 data/logs/*.log*
 data/logs/*.jsonl*

@@ -6,9 +6,10 @@ the SDK and the vendor docs disagree on a name or shape, the vendor's
 spelling stays. This file records the cases where that rule produces
 something surprising and the SDK's stance on each.
 
-Sources referenced throughout: `b2b_api_doc.md`,
-`swagger/b2b-api-docs.yaml`, `swagger/token-service-api.yaml`,
-`swagger/transaction-service-api.yaml`.
+Sources referenced throughout: the vendor's B2B API documentation and the
+b2b, token-service and transaction-service swagger specs. That material is
+not distributed with this repository; when hydrated it sits under
+`_vendor/` beside this file (see [`docs/development.md`](../development.md)).
 
 ## Inconsistent field name for the "Order model" enum
 
@@ -85,11 +86,11 @@ authoritative reference here; see
 
 ## `QUOTE` missing from the basic-flow swagger enum; `RealtimeOrderRequest.model` absent from schema
 
-**Divergence.** The b2b swagger (`b2b-api-docs.yaml`) defines the basic-flow `OrderModel` enum
+**Divergence.** The b2b swagger defines the basic-flow `OrderModel` enum
 without a `QUOTE` value. The same swagger schema for `RealtimeOrderRequest` omits the `model`
 field entirely, implying that realtime calculate requests carry no order-model discriminator.
 
-The Bruno collection (`sb_brunocollection`) tells a different story: the SELL realtime calculate
+The bruno collection tells a different story: the SELL realtime calculate
 sample sends `"model": "QUOTE"` in the request body, making `QUOTE` an observable live value for
 realtime orders.
 
@@ -130,7 +131,7 @@ values still validate strictly and any unknown value still raises
 **Divergence 1 — the declared scope is generic; the real scope is crypto.** The b2b swagger
 declares the endpoint with a plain `isin: string` query parameter and the summary
 "Get marketstate", implying any instrument. The only hint of the real restriction is the
-`operationId`, `getCryptoPrices`, and the vendor prose documentation (`b2b_api_doc.md`) does
+`operationId`, `getCryptoPrices`, and the vendor's prose API documentation does
 not mention the endpoint at all. In practice it answers the Baader crypto feed and nothing
 else; the working response identifies its own source.
 
@@ -207,8 +208,8 @@ builder's on-the-wire shape (Pydantic `serialization_alias` under
 the Swagger request schema; then classify any divergence as `sdk-wrong`
 (sub-cause `swagger-misled` when SDK matches Swagger but not Bruno),
 `bruno-wrong`, `swagger-gap`, or `unknown`. Triage rule: **Bruno wins** over
-Swagger. Sources: `sb_brunocollection/`, `src/.../_resources/*_requests.py` +
-`_models/`, `swagger/b2b-api-docs.yaml`. Audited 2026-06-03.
+Swagger. Sources: the vendor's bruno collection and b2b swagger spec, plus
+`src/.../_resources/*_requests.py` + `_models/`. Audited 2026-06-03.
 
 **Headline: no `sdk-wrong` divergence found.** Every request the SDK puts on
 the wire matches the authoritative Bruno sample. The #194 failure mode
@@ -240,6 +241,7 @@ as-is on the Swagger witness.
 - Domain glossary: `../ubiquitous_language.md`
   (§ *Flagged ambiguities* covers the same items from a domain-language
   angle).
-- Vendor reference: `b2b_api_doc.md`, `swagger/*.yaml`.
+- Vendor reference: the vendor's B2B API documentation and swagger specs
+  (`_vendor/`, not distributed with this repository).
 - Original naming-triage report: GitHub issue #94 (closed,
   swagger-strict verdict applied).

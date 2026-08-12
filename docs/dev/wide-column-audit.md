@@ -35,7 +35,8 @@ output, regardless of model state.
 
 When the swagger evolves, re-audit each command in scope:
 
-1. Open the relevant swagger leaf (e.g. `docs/api_official/swagger/`).
+1. Open the relevant leaf of the vendor's b2b swagger spec (hydrate the
+   vendor documentation first — see [`docs/development.md`](../development.md)).
 2. For each response field, classify scalar vs. nested.
 3. Compare against the `wide=` tuple in the corresponding `_*_cmd.py` file.
 4. Triage new scalar leaves as additive candidates; remove any column that

@@ -25,6 +25,37 @@ python ./tools/tests.py --short --e2e # E2E tests (requires Docker)
 python ./tools/tests.py               # Full pytest output
 ```
 
+## Vendor Documentation
+
+The vendor's own API documentation — the combined portal markdown, the
+swagger specs and the bruno collection — is **not distributed with this
+repository**. It is vendor-owned material and lives in a separate private
+mirror, the *vendor documentation mirror*.
+
+Nothing in the default workflow needs it: the unit and E2E tiers, the
+linters and the type checkers all pass without it. It is required only to
+run the sandbox response capture, which reads the swagger specs to redact
+URL path parameters, and it is useful when reasoning about vendor
+behaviour.
+
+Maintainers with mirror access hydrate it into a gitignored working
+directory:
+
+```bash
+SB_VENDOR_DOCS_REMOTE=<mirror-remote> ./tools/hydrate_vendor_docs.sh
+```
+
+The script clones the mirror on first run and updates it afterwards,
+always into `docs/api_official/_vendor/`. That directory is gitignored, so
+vendor material is never committed here. Re-run the script to pick up
+vendor updates.
+
+Our own analysis of the vendor documentation stays public and tracked:
+[`docs/api_official/documentation_issues.md`](api_official/documentation_issues.md)
+records where the vendor's sources contradict each other, and
+[`docs/api_official/captured_responses/`](api_official/captured_responses/README.md)
+holds the observed-reality response corpus.
+
 ## Sandbox Tests
 
 A separate tier of tests runs against the live Smartbroker+ sandbox.
@@ -87,7 +118,7 @@ the `.sand.` URL safety check before doing anything.
 | Script | Purpose | Prerequisites |
 |---|---|---|
 | `python tests/sandbox/bootstrap_token.py` | Mint + persist OAuth tokens into the shared cache. | `.env.sandbox` (base URL, client id, …). |
-| `python -m tests.sandbox.capture_responses` (run from the repo root) | Drive the SDK against the sandbox and write the redacted response corpus under `docs/api_official/captured_responses/`. | `SB_SANDBOX_BASE_URL` (must contain `.sand.`), `SB_SANDBOX_CLIENT_ID`, `SB_SANDBOX_CLIENT_SECRET`, `SB_SANDBOX_MUTATING_PORTFOLIO_ID`. |
+| `python -m tests.sandbox.capture_responses` (run from the repo root) | Drive the SDK against the sandbox and write the redacted response corpus under `docs/api_official/captured_responses/`. | `SB_SANDBOX_BASE_URL` (must contain `.sand.`), `SB_SANDBOX_CLIENT_ID`, `SB_SANDBOX_CLIENT_SECRET`, `SB_SANDBOX_MUTATING_PORTFOLIO_ID`, plus a hydrated `docs/api_official/_vendor/` (see [Vendor Documentation](#vendor-documentation)). |
 
 See [`docs/api_official/captured_responses/README.md`](api_official/captured_responses/README.md)
 for the corpus layout and redaction contract.

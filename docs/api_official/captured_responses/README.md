@@ -245,7 +245,9 @@ additional field, add a row to `_redaction.toml` — no code change.
 ### Pass 2 — URL redaction
 
 The `[url_redaction]` table lists the vendor OpenAPI spec files
-(repo-relative paths under `docs/api_official/swagger/`). Every
+(repo-relative paths under the hydrated `docs/api_official/_vendor/`,
+which is not distributed with this repository — see
+[`docs/development.md`](../../development.md)). Every
 `paths:` entry is compiled to a suffix-anchored regex with named
 capture groups per `{paramName}` segment; every string scalar in the
 response is rewritten so each captured segment becomes an uppercase
@@ -255,8 +257,11 @@ This catches the substring leak that field-name redaction cannot reach:
 the RFC 9457 `instance` URL, where the request path is embedded inside
 a string scalar rather than carried as a structured field. A new
 endpoint redacts correctly the moment it appears in the swagger YAML —
-no toml edit required. A missing or unparseable spec file fails loudly
-at load time, naming the offending file.
+no toml edit required. An unparseable spec file fails loudly at load
+time, naming the offending file; an absent one fails with a message
+naming the missing path, `SB_VENDOR_DOCS_REMOTE` and the hydration
+script, since that means the vendor documentation has not been
+hydrated.
 
 ## Regenerating
 

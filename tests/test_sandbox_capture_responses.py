@@ -481,6 +481,9 @@ class TestLoadUrlSpecFiles:
             '[url_redaction]\nspec_files = ["docs/api/foo.yaml", "docs/api/bar.yaml"]\n',
         )
         repo_root = tmp_path / "repo"
+        (repo_root / "docs/api").mkdir(parents=True)
+        (repo_root / "docs/api/foo.yaml").write_text("paths: {}\n")
+        (repo_root / "docs/api/bar.yaml").write_text("paths: {}\n")
 
         resolved = capture_responses._load_url_spec_files(config_path, repo_root)
 
@@ -517,6 +520,47 @@ class TestLoadUrlSpecFiles:
             capture_responses._load_url_spec_files(config_path, tmp_path)
 
         assert "spec_files" in str(excinfo.value)
+
+    def test_raises_actionable_error_when_a_spec_file_is_absent(
+        self, tmp_path: Path
+    ) -> None:
+        spec_entry = "docs/api_official/_vendor/swagger/b2b-api-docs.yaml"
+        config_path = self._write_config(
+            tmp_path,
+            f'[url_redaction]\nspec_files = ["{spec_entry}"]\n',
+        )
+
+        with pytest.raises(FileNotFoundError) as excinfo:
+            capture_responses._load_url_spec_files(config_path, tmp_path)
+
+        message = str(excinfo.value)
+        assert str(tmp_path / spec_entry) in message
+        assert "SB_VENDOR_DOCS_REMOTE" in message
+        assert "tools/hydrate_vendor_docs.sh" in message
+
+
+class TestCorpusWritingContext:
+    """The seam every capture descriptor resolves its redaction inputs through."""
+
+    def test_absent_hydration_target_surfaces_the_actionable_error(
+        self, tmp_path: Path
+    ) -> None:
+        spec_entry = "docs/api_official/_vendor/swagger/b2b-api-docs.yaml"
+        config_path = tmp_path / "_redaction.toml"
+        config_path.write_text(
+            '[placeholders]\naccountNumber = "[ACCOUNT_NUMBER]"\n'
+            f'\n[url_redaction]\nspec_files = ["{spec_entry}"]\n'
+        )
+        repo_root = tmp_path / "repo"
+        repo_root.mkdir()
+
+        with pytest.raises(FileNotFoundError) as excinfo:
+            capture_responses._corpus_writing_context(config_path, repo_root)
+
+        message = str(excinfo.value)
+        assert str(repo_root / spec_entry) in message
+        assert "SB_VENDOR_DOCS_REMOTE" in message
+        assert "tools/hydrate_vendor_docs.sh" in message
 
 
 class TestCaptureSession:

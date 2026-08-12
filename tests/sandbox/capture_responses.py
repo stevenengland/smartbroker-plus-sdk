@@ -917,11 +917,18 @@ def _write_redacted_corpora(
 def _load_url_spec_files(config_path: Path, repo_root: Path) -> list[Path]:
     """Read repo-relative ``[url_redaction].spec_files`` and resolve to absolute paths.
 
+    The spec files are vendor material that is not distributed with this
+    repository, so an absent one is an un-hydrated checkout rather than a
+    broken config and is reported as such.
+
     Raises:
         ValueError: When the ``[url_redaction]`` table or its
             ``spec_files`` list is missing or malformed. URL redaction is
             load-bearing for the corpus contract, so silent degradation
             via a missing table is rejected at config load.
+        FileNotFoundError: When a resolved spec file does not exist. The
+            message names the missing path, the environment variable and
+            the hydration script.
     """
     with open(config_path, "rb") as fh:
         data = tomllib.load(fh)
@@ -933,7 +940,21 @@ def _load_url_spec_files(config_path: Path, repo_root: Path) -> list[Path]:
         raise ValueError(
             f"{config_path}: [url_redaction].spec_files must be a list of paths"
         )
-    return [repo_root / entry for entry in spec_files]
+    resolved = [repo_root / entry for entry in spec_files]
+    for spec_file in resolved:
+        if not spec_file.exists():
+            raise FileNotFoundError(_absent_spec_message(spec_file))
+    return resolved
+
+
+def _absent_spec_message(spec_file: Path) -> str:
+    """Build the actionable message for a missing vendor swagger spec."""
+    return (
+        f"vendor swagger spec not found: {spec_file}\n"
+        "The vendor API documentation is not distributed with this "
+        "repository. Hydrate it first:\n"
+        "  SB_VENDOR_DOCS_REMOTE=<remote> ./tools/hydrate_vendor_docs.sh"
+    )
 
 
 def _make_spot_resolver(

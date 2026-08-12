@@ -50,7 +50,7 @@ def stub_portfolios(base_url: str) -> None:
 
 def stub_positions(base_url: str, portfolio_id: str) -> None:
     """Register GET /b2b/api/v1/portfolios/{id}/positions with a single fake position."""
-    # docs/api_official/sb_brunocollection/Get Positions.bru
+    # Bruno collection entry: Get Positions.bru
     mapping = {
         "request": {
             "method": "GET",
@@ -141,7 +141,7 @@ def stub_calculate_basic_order(base_url: str) -> None:
 
 def stub_orders_list_all(base_url: str, portfolio_id: str) -> None:
     """Register GET /b2b/api/v1/portfolios/{id}/orders/all with a single fake order."""
-    # docs/api_official/sb_brunocollection/Get All Open Orders.bru
+    # Bruno collection entry: Get All Open Orders.bru
     mapping = {
         "request": {
             "method": "GET",
@@ -227,7 +227,7 @@ def stub_order_get(base_url: str, portfolio_id: str, order_number: str) -> None:
 
 def stub_cost_report(base_url: str, portfolio_id: str) -> None:
     """Register GET /b2b/api/v1/portfolios/{id}/orders/costreport/{exante_id} with a fake cost report."""
-    # docs/api_official/sb_brunocollection/Get Costreport.bru
+    # Bruno collection entry: Get Costreport.bru
     mapping = {
         "request": {
             "method": "GET",
@@ -262,7 +262,7 @@ def stub_cost_report(base_url: str, portfolio_id: str) -> None:
 
 def stub_check_tradeability(base_url: str, portfolio_id: str) -> None:
     """Register GET /b2b/api/v2/portfolios/{id}/tradeability/{isin} with a fake tradeability result."""
-    # docs/api_official/sb_brunocollection/v2 Check Tradeability.bru
+    # Bruno collection entry: v2 Check Tradeability.bru
     mapping = {
         "request": {
             "method": "GET",
@@ -315,7 +315,7 @@ def stub_check_tradeability(base_url: str, portfolio_id: str) -> None:
 
 def stub_list_pending_transactions(base_url: str) -> None:
     """Register GET /transaction-service/api/v1/transactions/me with fake transactions."""
-    # docs/api_official/sb_brunocollection/2FA_Auth/Get Pending Transactions.bru
+    # Bruno collection entry: 2FA_Auth/Get Pending Transactions.bru
     mapping = {
         "request": {
             "method": "GET",

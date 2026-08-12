@@ -92,7 +92,7 @@ sudo sntp -sS time.apple.com
 
 **Fix:**
 
-1. Look up valid `coperitusNaming` values in `docs/api_official/b2b_api_doc.md` (section on exchange enumeration).
+1. Look up valid `coperitusNaming` values in the vendor's B2B API documentation, section *Exchange mapping*.
 2. Use the resolved identifier in your order payload.
 
 ```python

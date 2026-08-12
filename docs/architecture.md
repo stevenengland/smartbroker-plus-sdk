@@ -78,8 +78,9 @@ notice — do not import from tests outside their own module, examples, or docs.
 | `tests/sandbox/capture_responses.py` | Sandbox-guarded operator script: drives the SDK against the sandbox and writes the redacted response corpus. |
 | `tests/sandbox/_response_recorder.py` | Writes a single captured response to its `<model>/<method>_<endpoint>.json` corpus file. |
 | `tests/sandbox/_response_redactor.py` | Pure, config-driven redactor: scrubs identifier fields to stable placeholders. |
-| `tests/sandbox/_redaction.toml` | Declarative redaction config (`[placeholders]` table) consumed by the redactor. |
+| `tests/sandbox/_redaction.toml` | Declarative redaction config (`[placeholders]` table) consumed by the redactor, plus the `[url_redaction]` spec-file list pointing at the hydrated vendor swagger. |
 | `docs/api_official/captured_responses/` | Committed-redacted response corpus — the observed-reality API-truth pillar beside swagger and bruno. |
+| `docs/api_official/_vendor/` | Hydration target for the vendor documentation mirror. Gitignored and not distributed with this repository; see [`docs/development.md`](development.md). |
 
 ## Scripts (`tools/`)
 
@@ -89,5 +90,5 @@ notice — do not import from tests outside their own module, examples, or docs.
 | `tests.py` | Pytest wrapper. `--short` filters output; `--e2e` / `--all` pick markers. Accepts path/nodeid targets (e.g. `tests/foo.py::test_bar`); explicit targets drop the default `-m "not e2e"` marker and auto-disable coverage so single-file runs don't trip the 90% gate. |
 | `unasync.py` | Generate sync `_X.py` twins from their `_X_async.py` sources (runner + inline config). `--check` fails if any twin is stale; wired as a pre-commit hook and CI gate. See [`docs/decisions/unasync-for-sync-async-parity.md`](decisions/unasync-for-sync-async-parity.md). |
 | `build.py` | Build sdist + wheel and run twine check. |
-| `fetch_api_docs.sh` | Refresh committed API documentation (local only). |
+| `hydrate_vendor_docs.sh` | Check out the vendor documentation mirror into the gitignored `docs/api_official/_vendor/` (local only, reads `SB_VENDOR_DOCS_REMOTE`). |
 | `init_project.sh`, `setup_bare_metal.sh` | Setup helpers. |

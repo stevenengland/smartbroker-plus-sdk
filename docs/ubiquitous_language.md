@@ -3,8 +3,10 @@
 Domain glossary for the Smartbroker+ B2B SDK.
 
 > **Triage rule:** when SDK and vendor docs disagree on a name, the vendor
-> wins. Sources: `docs/api_official/b2b_api_doc.md` and
-> `docs/api_official/swagger/{b2b-api-docs,token-service-api,transaction-service-api}.yaml`.
+> wins. Sources: the vendor's B2B API documentation and the b2b, token-service
+> and transaction-service swagger specs. Vendor material is not distributed
+> with this repository; see [`docs/development.md`](development.md) for how to
+> hydrate it.
 > Sub-namespaces map to [`docs/architecture.md`](docs/architecture.md).
 
 ## Identity & access
