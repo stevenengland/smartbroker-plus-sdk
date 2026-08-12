@@ -28,6 +28,9 @@ from smartbroker_plus_sdk import (
     ModificationProperties,
 )
 from smartbroker_plus_sdk import CalculatedOrder, CalculationResponse, Order
+from tests.cli._help_assertions import (  # private-import-allow: test-suite-internal helper
+    assert_help_documents,
+)
 
 
 def _make_order_stub() -> Order:
@@ -165,7 +168,7 @@ def test_orders_modification_properties_help_text(runner: Any) -> None:
     result = runner.invoke(app, ["orders", "modification", "properties", "--help"])
     assert result.exit_code == 0
     assert "--portfolio" in result.output
-    assert "ORDER_ID" in result.output
+    assert_help_documents(result.output, "ORDER_ID")
     assert "Order ID." in result.output
 
 
@@ -173,7 +176,7 @@ def test_orders_modification_history_help_text(runner: Any) -> None:
     result = runner.invoke(app, ["orders", "modification", "history", "--help"])
     assert result.exit_code == 0
     assert "--portfolio" in result.output
-    assert "ORDER_NUMBER" in result.output
+    assert_help_documents(result.output, "ORDER_NUMBER")
     assert "Order number." in result.output
 
 

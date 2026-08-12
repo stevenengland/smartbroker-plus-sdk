@@ -4,11 +4,9 @@ import dataclasses
 import time as time
 from typing import Optional
 
-import click
 import typer
 from rich.console import Console
 from rich.table import Table
-from typer.core import TyperCommand
 
 from smartbroker_plus_sdk._auth._token_cache._cached_token import (
     CachedToken,
@@ -35,6 +33,7 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._output import print_error
+from smartbroker_plus_sdk._cli._wait_argv import DEFAULT_WAIT_TIMEOUT, WAIT_FLAG
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import (
     AuthenticationError,
@@ -50,53 +49,19 @@ _console = Console()
 
 _LOGIN_POINTER = "No active bearer token. Run 'sbplus auth login' to sign in first."
 
-_DEFAULT_WAIT_TIMEOUT = 300
 _POLL_INTERVAL = 2.0
-_WAIT_FLAG = "--wait"
 
 
-def _is_bare_wait(args: list[str], idx: int) -> bool:
-    if args[idx] != _WAIT_FLAG:
-        return False
-    nxt_idx = idx + 1
-    if nxt_idx >= len(args):
-        return True
-    return args[nxt_idx].startswith("-")
-
-
-def _normalize_optional_wait(args: list[str]) -> list[str]:
-    """Rewrite bare ``--wait`` to ``--wait=<default>`` for click parsing.
-
-    Click cannot natively express an option with an optional value, so
-    bare ``--wait`` is rewritten to ``--wait=<_DEFAULT_WAIT_TIMEOUT>``
-    before parsing. ``--wait=N`` and ``--wait N`` continue to honour N.
-    """
-    out: list[str] = []
-    for idx, arg in enumerate(args):
-        if _is_bare_wait(args, idx):
-            out.append(f"{_WAIT_FLAG}={_DEFAULT_WAIT_TIMEOUT}")
-        else:
-            out.append(arg)
-    return out
-
-
-class _WaitNormalisingCommand(TyperCommand):
-    """TyperCommand that pre-rewrites bare ``--wait`` to its default value."""
-
-    def parse_args(self, ctx: click.Context, args: list[str]) -> list[str]:
-        return super().parse_args(ctx, _normalize_optional_wait(list(args)))
-
-
-@two_fa_app.command(name="create", cls=_WaitNormalisingCommand)
+@two_fa_app.command(name="create")
 @cli_error_handler
 def create(
     ctx: typer.Context,
     wait: Optional[int] = typer.Option(  # noqa: WPS404
         None,
-        _WAIT_FLAG,
+        WAIT_FLAG,
         help=(
             "Block polling until the token is APPROVED or N seconds elapse."
-            f" Bare --wait defaults to {_DEFAULT_WAIT_TIMEOUT};"
+            f" Bare --wait defaults to {DEFAULT_WAIT_TIMEOUT};"
             " use --wait=N to override."
         ),
     ),

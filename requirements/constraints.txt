@@ -33,7 +33,6 @@ click==8.4.2
     # via
     #   black
     #   pip-tools
-    #   typer
 coverage==7.15.0
     # via pytest-cov
 cryptography==49.0.0
@@ -217,7 +216,7 @@ tokenize-rt==6.2.0
     # via unasync
 twine==6.2.0
     # via -r requirements/dev-compile.in
-typer==0.25.0
+typer==0.27.1
     # via smartbroker-plus-sdk (pyproject.toml)
 types-pyyaml==6.0.12.20260518
     # via -r requirements/dev-compile.in

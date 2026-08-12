@@ -12,6 +12,9 @@ from smartbroker_plus_sdk._cli._output import render_list
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk._cli._transactions_cmd import TRANSACTION_VIEW
 from smartbroker_plus_sdk import Transaction
+from tests.cli._help_assertions import (  # private-import-allow: test-suite-internal helper
+    assert_help_documents,
+)
 
 
 def test_transactions_help(runner: Any) -> None:
@@ -30,7 +33,7 @@ def test_transactions_list_pending_subcommand_exists(runner: Any) -> None:
 def test_transactions_status_subcommand_exists(runner: Any) -> None:
     result = runner.invoke(app, ["transactions", "status", "--help"])
     assert result.exit_code == 0
-    assert "TRANSACTION_ID" in result.output
+    assert_help_documents(result.output, "TRANSACTION_ID")
 
 
 def _make_transaction_with_tan(tan: str = "999888") -> Transaction:

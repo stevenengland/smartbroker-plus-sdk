@@ -39,4 +39,4 @@ def main() -> None:
         sys.exit(1)
 
     app_module = importlib.import_module("smartbroker_plus_sdk._cli._app")
-    app_module.app()
+    app_module.run_cli()

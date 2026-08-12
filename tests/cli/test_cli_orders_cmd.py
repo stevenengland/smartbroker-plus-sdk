@@ -24,6 +24,10 @@ from smartbroker_plus_sdk import (
 from smartbroker_plus_sdk._models._common import StatusDetail
 from smartbroker_plus_sdk import CalculationResponse, Order, OrderRequest, Orders
 from smartbroker_plus_sdk import OrderListFilters
+from tests.cli._help_assertions import (  # private-import-allow: test-suite-internal helper
+    assert_help_documents,
+    assert_help_omits,
+)
 
 
 def _make_order(order_id: int) -> Order:
@@ -236,8 +240,8 @@ def test_orders_list_help(runner: Any) -> None:
 def test_orders_get_help(runner: Any) -> None:
     result = runner.invoke(app, ["orders", "get", "--help"])
     assert result.exit_code == 0
-    assert "ORDER_NUMBER" in result.output
-    assert "ORDER_ID" not in result.output
+    assert_help_documents(result.output, "ORDER_NUMBER")
+    assert_help_omits(result.output, "ORDER_ID")
     assert "--portfolio" in result.output
 
 
@@ -1229,8 +1233,8 @@ class TestCancelOrder:
     def test_cancel_order_help_names_the_order_number(self, runner: Any) -> None:
         result = runner.invoke(app, ["orders", "cancel", "--help"])
         assert result.exit_code == 0
-        assert "ORDER_NUMBER" in result.output
-        assert "Order number" in result.output
+        assert_help_documents(result.output, "ORDER_NUMBER")
+        assert_help_documents(result.output, "Order number")
 
     def test_cancel_detail_and_table_label_the_order_number(self, runner: Any) -> None:
         for fmt, expected in (("detail", "Cancelled order"), ("table", "Order number")):

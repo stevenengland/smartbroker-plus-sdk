@@ -1,6 +1,8 @@
 """Root CLI application — wires together all command groups."""
 
-import click
+import sys
+from typing import Optional, Sequence
+
 import typer
 
 from smartbroker_plus_sdk._cli._account_transactions_cmd import account_transactions_app
@@ -21,6 +23,7 @@ from smartbroker_plus_sdk._cli._positions_cmd import positions_app
 from smartbroker_plus_sdk._cli._profile_cmd import profile_app
 from smartbroker_plus_sdk._cli._tradeability_cmd import tradeability_app
 from smartbroker_plus_sdk._cli._transactions_cmd import transactions_app
+from smartbroker_plus_sdk._cli._wait_argv import normalise_bare_wait
 
 auth_app.add_typer(two_fa_app, name="2fa")
 auth_app.command()(auth_refresh)
@@ -34,12 +37,12 @@ _API_KEY_DEPRECATION = (
 
 
 def _is_tty() -> bool:
-    return click.get_text_stream("stdout").isatty()
+    return typer.get_text_stream("stdout").isatty()
 
 
 def _validate_environment_option(
-    ctx: click.Context,
-    cli_param: click.Parameter,
+    ctx: typer.Context,
+    cli_param: typer.CallbackParam,
     raw_value: str,
 ) -> str:
     """Validate --env at parse time; empty string is accepted (means 'not set')."""
@@ -186,3 +189,18 @@ def main(
         verbose=verbose,
         non_interactive=non_interactive,
     )
+
+
+def run_cli(argv: Optional[Sequence[str]] = None) -> None:
+    """Invoke the CLI, applying argv preprocessing before Typer parses.
+
+    This is the single seam through which the CLI is entered, so that
+    rewrites such as the optional-value ``--wait`` apply identically to
+    the console script and to tests.
+
+    Args:
+        argv: Command-line tokens excluding the program name; defaults to
+            ``sys.argv[1:]``.
+    """
+    raw = sys.argv[1:] if argv is None else argv
+    app(args=normalise_bare_wait(raw))

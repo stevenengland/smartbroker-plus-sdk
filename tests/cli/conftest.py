@@ -10,6 +10,8 @@ import pytest
 import typer
 from typer.testing import CliRunner
 
+from smartbroker_plus_sdk._cli._wait_argv import normalise_bare_wait
+
 
 @dataclass(frozen=True)
 class CliResult:
@@ -31,7 +33,8 @@ class _UnstylingRunner:
         args: Sequence[str] | None = None,
         input: str | None = None,
     ) -> CliResult:
-        raw = self._runner.invoke(app, args, input=input)
+        normalised = normalise_bare_wait(args or [])
+        raw = self._runner.invoke(app, normalised, input=input)
         return CliResult(
             raw.exit_code,
             click.unstyle(raw.output),

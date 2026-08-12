@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import click
 import pytest
+import typer
 
 import smartbroker_plus_sdk._cli._app as app_mod
 import smartbroker_plus_sdk._cli._orders_cmd as orders_cmd_mod
@@ -115,17 +115,17 @@ class TestIsTty:
     """Direct tests for _is_tty() — the stdout-stream TTY probe."""
 
     def test_returns_true_when_stdout_stream_is_a_tty(self) -> None:
-        """_is_tty() reports True when the click stdout stream is a TTY."""
+        """_is_tty() reports True when the stdout stream is a TTY."""
         stream = mock()
         when(stream).isatty().thenReturn(True)
-        when(click).get_text_stream("stdout").thenReturn(stream)
+        when(typer).get_text_stream("stdout").thenReturn(stream)
 
         assert app_mod._is_tty() is True
 
     def test_returns_false_when_stdout_stream_is_not_a_tty(self) -> None:
-        """_is_tty() reports False when the click stdout stream is not a TTY."""
+        """_is_tty() reports False when the stdout stream is not a TTY."""
         stream = mock()
         when(stream).isatty().thenReturn(False)
-        when(click).get_text_stream("stdout").thenReturn(stream)
+        when(typer).get_text_stream("stdout").thenReturn(stream)
 
         assert app_mod._is_tty() is False
