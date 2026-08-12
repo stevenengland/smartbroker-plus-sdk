@@ -48,8 +48,10 @@ python ./tools/tests.py --short tests/test_foo.py::TestX::test_y
 python ./tools/tests.py --short tests/e2e/test_foo.py
 ```
 
-Pre-commit hooks (black, flake8, mypy, pyright) on `git commit`. Timeout
-**120 s+** — pyright slow.
+Pre-commit hooks (detect-secrets, black, flake8, mypy, pyright) on
+`git commit`. Secrets: `.secrets.baseline` allowlists audited false
+positives — see the Secret Scanning section of @docs/development.md.
+Timeout **120 s+** — pyright slow.
 
 ## Exploration scope
 

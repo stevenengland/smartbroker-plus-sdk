@@ -29,9 +29,28 @@ jobs:
         shell: bash
         run: |
           python -m pip install --upgrade pip
-          # guarddog is the scanner itself, not part of the app closure, so it
-          # is installed unconstrained (no -c requirements/constraints.txt).
-          python -m pip install guarddog
+          # guarddog and detect-secrets are the scanners themselves, not part
+          # of the app closure, so they are installed unconstrained (no
+          # -c requirements/constraints.txt). The detect-secrets version is
+          # read out of .pre-commit-config.yaml rather than repeated here: a
+          # different version means a different plugin set, and the committed
+          # baseline is keyed to it.
+          rev=$(awk '/Yelp\/detect-secrets/ {found = 1}
+                     found && /rev:/ {print $2; exit}' .pre-commit-config.yaml)
+          if [ -z "$rev" ]; then
+            echo "no detect-secrets rev found in .pre-commit-config.yaml" >&2
+            exit 1
+          fi
+          python -m pip install guarddog "detect-secrets==${rev#v}"
+
+      - name: Run detect-secrets
+        shell: bash
+        # The second copy of the pre-commit hook, over every tracked file and
+        # the same baseline, so a developer who commits with --no-verify still
+        # meets the scan on the pull request.
+        run: |
+          git ls-files -z \
+            | xargs -0 detect-secrets-hook --baseline .secrets.baseline
 
       - name: Run guarddog
         shell: bash

@@ -353,6 +353,8 @@ promise.
 ## Pre-commit Hooks
 
 Pre-commit hooks run automatically on `git commit`. They execute:
+- **detect-secrets** — credential scanning against `.secrets.baseline`;
+  runs first so a rejected commit fails before the type checkers
 - **black** — code formatting
 - **unasync parity** — `python tools/unasync.py --check`; fails if any
   generated sync twin is stale (slotted between black and flake8)
@@ -374,6 +376,87 @@ To run hooks manually:
 ```bash
 pre-commit run --all-files
 ```
+
+## Secret Scanning
+
+`detect-secrets` runs twice: as the first pre-commit hook, and in
+`code_security.yml` over `git ls-files`. Both read the same committed
+`.secrets.baseline`. The hook is local and skippable with `--no-verify`;
+the workflow runs on every pull request to `main` regardless, which is
+what catches a commit that skipped the hook. It is not a required status
+check, so it reports rather than blocks, and a pull request whose title
+contains `[skip ci]` does not run it at all. Rationale and the gitleaks
+comparison:
+[`docs/decisions/detect-secrets-for-credential-scanning.md`](decisions/detect-secrets-for-credential-scanning.md).
+
+The baseline is an allowlist of **verified false positives** — every
+entry is audited `is_secret: false`. It holds the RFC 7636 Appendix B
+PKCE test vectors, the dummy `DE0001234567`-shaped ISINs and account
+numbers, and the placeholder client-secret fixtures. Entries are
+keyed to a hashed string at a line, so a real credential next to an
+allowlisted fixture still trips the hook.
+
+When a new fixture trips a plugin, either annotate the line:
+
+```python
+_CLIENT_SECRET = "test-secret"  # pragma: allowlist secret
+```
+
+or, for anything more than a one-off, re-scan and audit:
+
+```bash
+detect-secrets scan --baseline .secrets.baseline   # re-anchor / add entries
+detect-secrets audit .secrets.baseline             # mark each one
+```
+
+Never add an entry you have not looked at — an unaudited baseline is
+just a record of what the tool happened to find.
+
+The version lives in exactly one place: the hook `rev:` in
+`.pre-commit-config.yaml`. The workflow reads it from there at install
+time, because a different version means a different plugin set and the
+baseline is keyed to it. No manager in `.github/renovate.json5` owns
+that pin, so upgrading is manual — bump `rev`, re-scan, re-audit
+anything the new plugin set adds.
+
+To reproduce the CI scan locally:
+
+```bash
+git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
+```
+
+### Scanning the whole history
+
+Both copies scan the working tree, never the pack. A credential that was
+committed and later deleted is invisible to them — which is exactly the
+shape of #632 — so the history is scanned separately, by hand, when it
+matters: before the repository goes public, and after any pack rewrite.
+
+Every blob in the pack is written out under its original file name and
+scanned as a directory:
+
+```bash
+dump=$(mktemp -d)
+git rev-list --all --objects | awk 'NF == 2 {print $1, $2}' \
+  | while read -r sha path; do
+      out="$dump/$sha-${path##*/}"
+      [ -e "$out" ] || git cat-file blob "$sha" > "$out"
+    done
+(cd "$dump" && detect-secrets scan --all-files .) > history.json
+```
+
+Two details are load-bearing, and both fail silently if ignored: the
+original file name must be kept, because the plugins are filetype-aware
+and an extensionless dump finds nothing; and the scan must be run from
+inside the dump directory against a relative path, because
+`detect-secrets scan` given an absolute path reports no results at all.
+A run that finds zero secrets across the whole pack is a signal to check
+the recipe, not a clean bill of health.
+
+Triage what comes out by comparing each `hashed_secret` against
+`.secrets.baseline`. Anything already in the baseline is a fixture that
+has been audited; ignore the baseline's own blobs, whose stored hashes
+the scanner re-detects. What remains is the list to look at by hand.
 
 ## Cutting a Release
 

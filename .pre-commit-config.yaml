@@ -1,5 +1,14 @@
 ---
 repos:
+  # First, so a credential is rejected before the slow type checkers run.
+  - repo: https://github.com/Yelp/detect-secrets
+    rev: v1.5.0
+    hooks:
+      - id: detect-secrets
+        args:
+          - "--baseline"
+          - ".secrets.baseline"
+
   - repo: local
     hooks:
       - id: black
