@@ -125,6 +125,78 @@ Python's null for "doesn't apply" — while real trailing-stop
 values still validate strictly and any unknown value still raises
 `ValidationError`, so future vendor drift is not silently masked.
 
+## `GET /v1/marketstate` serves the crypto feed only, and fails with an undocumented 500
+
+**Divergence 1 — the declared scope is generic; the real scope is crypto.** The b2b swagger
+declares the endpoint with a plain `isin: string` query parameter and the summary
+"Get marketstate", implying any instrument. The only hint of the real restriction is the
+`operationId`, `getCryptoPrices`, and the vendor prose documentation (`b2b_api_doc.md`) does
+not mention the endpoint at all. In practice it answers the Baader crypto feed and nothing
+else; the working response identifies its own source.
+
+Probed read-only against production on 2026-08-05, three calls inside one second on one token:
+
+| ISIN | Instrument | Status |
+|---|---|---|
+| `IE00BFY0GT14` | SPDR MSCI World UCITS ETF | 500 |
+| `DE0007100000` | Mercedes-Benz (equity) | 500 |
+| `XC000A2YY6Q6` | Bitcoin (the vendor's own sample ISIN) | 200 |
+
+```json
+{ "isin": "XC000A2YY6Q6", "sourceId": "BAADER_CRYPTO", "currency": "EUR",
+  "quotationType": "QT_RATE", "quality": "REALTIME",
+  "bid": {"value": 55944.942946, "quantity": 0.006, "datetime": "2026-08-05T17:00:51.912Z"},
+  "ask": {"value": 55976.281736, "quantity": 0.006, "datetime": "2026-08-05T17:00:51.912Z"} }
+```
+
+A transient fault does not correlate with instrument class three times in one second.
+
+**Divergence 2 — the failure status is undocumented, and the body is not a `ProblemDetail`.**
+Swagger declares `200`, `401`, `403`, `404` and `412` for this path. The observed answer for an
+out-of-scope instrument is none of them:
+
+```json
+{ "timestamp": "2026-08-05T17:00:52.127+00:00", "status": 500,
+  "error": "Internal Server Error", "path": "/b2b/api/v1/marketstate" }
+```
+
+That is a raw Spring error body rather than the RFC 9457 `ProblemDetail` every other error
+surface in this API returns. Two consequences for a caller: an out-of-scope instrument cannot
+be distinguished from a broken service, and generic 5xx retry logic will retry a request that
+can never succeed. The condition swagger models as `404` is the one actually being hit.
+
+**SDK stance.** Vendor wins, as everywhere else: `get_crypto_prices` keeps the vendor's
+`isin: str` parameter and performs no client-side instrument-class filtering, because the
+restriction is the server's and a future widening should not need an SDK change to become
+visible. The scope is recorded here so that a consumer reading the generic swagger does not
+have to establish it with a production probe, which is what it cost the first time. Test and
+docstring changes that pin the behaviour are tracked in issue #595. The scope and the error
+contract have both been reported to the vendor by a consumer
+(`downstream-app` issue #290); assume neither changes.
+
+## No historical price data exists anywhere in the API
+
+Recorded as an absence rather than an inconsistency, because the cost it imposes is the same:
+a consumer looking for price history will otherwise establish this by enumerating all 29
+documented b2b paths, as one did.
+
+There is no candle, chart, tick or OHLCV endpoint. The two places a price appears at all are
+narrow:
+
+- `marketstate` carries one close and one previous close per side, which is a pair of points
+  and not a series — and, per the section above, only for crypto.
+- `positions` carries a `currentPrice` per row, for instruments the portfolio already holds.
+
+Realtime prices for anything else come from `POST .../orders/calculate/realtime`, which prices
+a hypothetical order rather than publishing a quote, and is therefore constrained by the
+account: a BUY calculation requires buying power covering the order it prices, and a SELL
+calculation requires an unreserved holding.
+
+**SDK stance.** Nothing to wrap — the SDK covers the documented endpoint set, and this gap is
+the vendor's rather than the SDK's, so no feature request against the SDK would help. Raised
+with the vendor as a feature request via `downstream-app` issue #290. Consumers
+needing a series must accumulate it themselves from repeated readings.
+
 ## Bruno-vs-SDK request audit
 
 Systematic diff (issue #202) of every Bruno sample's request **body and
@@ -152,7 +224,7 @@ One reachability gap and several Swagger-only gaps are recorded below.
 | GET `/api/v1/portfolios/{id}/accounttransactions/{aid}` | `pageOffset, pageSize, sortDirection, sortColumns` | same | same | none | — | — |
 | GET `/api/v1/portfolios/{id}/orders/{all,open,executed}` (+ account-scoped, + V2 partial-exec) | `orderDirection, orderStates?, pageOffset, pageSize, sortDirection?, sortColumns?, from?, to?` | `build_list_params` — identical keys | same, plus `entryFrom`/`entryTo` (and `number`/`isin`/`exchange`) | SDK omits `entryFrom`/`entryTo`; neither in Bruno | swagger-gap | optional — add `entry_from`/`entry_to` only if a use case appears |
 | GET `/api/v1/portfolios/{id}/orders?orderStates=OPEN,CANCELLED` (bare collection) | `orderDirection, orderStates, pageOffset, pageSize` on the **segment-less** `/orders` path | **not constructible** — `OrderStateScope` forces an `/all\|/open\|/executed` segment; no scope-less builder | **no bare `/orders` path documented** | Bruno exercises an endpoint neither Swagger nor the SDK models | unknown | confirm whether `/orders/all?orderStates=…` is server-equivalent to bare `/orders?orderStates=…`; if not, add a scope-less list option |
-| GET `/api/v1/marketstate?isin=` | `isin` | `{"isin": isin}` | `isin` (required) | none | — | — |
+| GET `/api/v1/marketstate?isin=` | `isin` | `{"isin": isin}` | `isin` (required) | none — request shape only | — | see *`GET /v1/marketstate` serves the crypto feed only…* above: the endpoint's scope and error contract diverge from swagger even though its request does not |
 | GET `/api/v2/portfolios/{id}/tradeability/{isin}` (+ account-scoped) | `checkPortfolio?` | `checkPortfolio` (`str(bool).lower()`) | `checkPortfolio` (boolean) | none | — | — |
 | GET `/api/v1/portfolios/{id}/orders/costreport/{exanteId}` | path only | path only | path only | none | — | — |
 | No request shape to diff — GET health, GET order-by-number, DELETE cancel-order, GET `exchangeMappingList`, 2FA token create/status/refresh, logout, pending-transactions | no body/query | no body/query | — | none | — | — |
