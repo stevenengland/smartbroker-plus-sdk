@@ -14,8 +14,8 @@
 set -euo pipefail
 
 TOKEN_URL="${KEYCLOAK_TOKEN_URL:-https://auth.sand.paas.winning.wocio.de/realms/smartbroker/protocol/openid-connect/token}"
-CLIENT_ID="api-trading"
-CLIENT_SECRET="[REDACTED_ROTATED_CREDENTIAL]"
+CLIENT_ID="${KEYCLOAK_CLIENT_ID:-}"
+CLIENT_SECRET="${KEYCLOAK_CLIENT_SECRET:-}"
 
 # ─── Args ─────────────────────────────────────────────────────────────────────
 REFRESH_TOKEN="${1:-}"
