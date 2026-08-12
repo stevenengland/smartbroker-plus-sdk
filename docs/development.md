@@ -7,6 +7,53 @@
 3. Wait for the container to build and `post-create.sh` to complete
 4. You're ready — pre-commit hooks, linters, and tests are pre-configured
 
+## OAuth Callback in the Dev Container
+
+Any command that needs a browser login — `sbplus auth login`, or a command
+like `sbplus auth 2fa create` whose bearer has expired and triggers the
+auto-relogin path — spans two machines. The browser opens on your **host**;
+the callback server listens on `127.0.0.1:8765` **inside the container**.
+Those are different loopback interfaces, and only VS Code's port forwarding
+bridges them.
+
+Nothing in `devcontainer.json` declares that port. VS Code forwards it
+automatically once it notices the listener, and it picks the next free
+*local* port when 8765 is unavailable on the host — silently. Keycloak still
+redirects the browser to `127.0.0.1:8765`, which now points somewhere else.
+
+**Symptom.** The browser sits on `127.0.0.1:8765/callback?...` and never
+resolves — `(pending)` in the Network tab, not "connection refused" — and the
+CLI eventually reports `Authorization timed out`.
+
+**Confirm it.** Open the VS Code **Ports** panel and read the *Local Address*
+column for 8765. If it is anything other than `127.0.0.1:8765`, the browser
+is talking to the wrong port. To check the container side independently, a
+plain `GET` to the callback port answers `404` while the flow is waiting:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8765/favicon.ico
+```
+
+**Recover the run in progress.** Edit the port in the browser's address bar
+to the forwarded local address, keeping the whole query string, and reload.
+The `state` parameter is generated per run, so this only works within the
+same invocation — a restarted CLI rejects the old callback as a state
+mismatch.
+
+**Fix it properly.** Find out why the host cannot bind 8765. `netstat -ano |
+findstr :8765` (PowerShell) names an owning process if there is one; if it
+comes back empty, the port is probably inside a Windows reserved range —
+`netsh int ipv4 show excludedportrange protocol=tcp` lists them, and
+`net stop winnat && net start winnat` re-rolls the reservations. Failing
+that, move the flow to a port outside every reserved range:
+
+```bash
+SMARTBROKER_REDIRECT_URI=http://127.0.0.1:8799/callback sbplus auth login --env=sand
+```
+
+This requires the OAuth client to accept the new redirect URI; if it is
+pinned server-side you get an `invalid_redirect_uri` page instead of a hang.
+
 ## Quality Checks
 
 ```bash
@@ -172,6 +219,7 @@ sbplus auth 2fa refresh          # PATCH the cached token, persist new expiry
 | Exit code 6, no prompt | `--non-interactive` set; 2FA token stale/invalid | `sbplus auth 2fa create` |
 | Exit code 6 after `create` | Bearer also expired | `sbplus auth login` then `sbplus auth 2fa create` |
 | `No cached 2FA token. Run 'sbplus auth 2fa create' first.` | `refresh` called before `create` | `sbplus auth 2fa create` |
+| Browser hangs on `127.0.0.1:8765/callback`, then `Authorization timed out` | Bearer expired, auto-relogin opened a browser, and the callback port is forwarded to a different local port | [OAuth Callback in the Dev Container](#oauth-callback-in-the-dev-container) |
 
 ## Logging
 

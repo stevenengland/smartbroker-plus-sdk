@@ -1,14 +1,18 @@
 """OAuth browser flow — spins a local HTTP server to receive the callback."""
 
 import webbrowser
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler
+from time import monotonic
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
+from smartbroker_plus_sdk._cli._oauth_callback_server import OAuthCallbackServer
 from smartbroker_plus_sdk._exceptions import AuthenticationError
 
 _CALLBACK_TIMEOUT = 120.0
 _LOOPBACK_HOSTS = frozenset(("127.0.0.1", "localhost", "::1"))
+_OAUTH_CALLBACK_PARAMS = frozenset(("code", "error", "state"))
+_NOT_FOUND = 404
 
 
 def wait_for_authorization_code(  # noqa: WPS213, WPS231
@@ -49,6 +53,9 @@ def wait_for_authorization_code(  # noqa: WPS213, WPS231
 
         def do_GET(self) -> None:  # noqa: N802
             query = parse_qs(urlparse(self.path).query)
+            if not query.keys() & _OAUTH_CALLBACK_PARAMS:
+                self.send_error(_NOT_FOUND)
+                return
             if query.get("error"):
                 callback_result["auth_error"] = query["error"][0]
                 self._send_html("Authentication failed. You can close this window.")
@@ -82,11 +89,16 @@ def wait_for_authorization_code(  # noqa: WPS213, WPS231
         ) -> None:
             """Silence default HTTP server logging."""
 
-    server = HTTPServer((host, port), _CallbackHandler)
-    server.timeout = timeout
+    server = OAuthCallbackServer((host, port), _CallbackHandler)
 
     webbrowser.open(auth_url)
-    server.handle_request()
+    deadline = monotonic() + timeout
+    while not (callback_result["auth_code"] or callback_result["auth_error"]):
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            break
+        server.timeout = remaining
+        server.handle_request()
     server.server_close()
 
     if callback_result["auth_error"]:
