@@ -1,0 +1,124 @@
+{
+  "problems": [],
+  "repositories": {
+    "local": {
+      "problems": [
+        {
+          "name": "renovate",
+          "level": 40,
+          "lockFile": "requirements/constraints.txt",
+          "msg": "pip-compile: dependency not found in lock file"
+        },
+        {
+          "name": "renovate",
+          "level": 40,
+          "depName": "setuptools",
+          "lockFile": "requirements/constraints.txt",
+          "msg": "pip-compile: dependency not found in lock file"
+        },
+        {
+          "name": "renovate",
+          "level": 40,
+          "msg": "GitHub token is required for some dependencies",
+          "githubDeps": [
+            "actions/checkout",
+            "stefanzweifel/changelog-updater-action",
+            "peter-evans/create-pull-request"
+          ]
+        },
+        {
+          "name": "renovate",
+          "level": 40,
+          "documentationUrl": "https://docs.renovatebot.com/getting-started/running/#githubcom-token-for-changelogs-and-tools",
+          "msg": "Rate limit exceeded for api.github.com, as no hostRules set for this host. Please set a GITHUB_COM_TOKEN"
+        }
+      ],
+      "branches": [],
+      "packageFiles": {
+        "pip-compile": [
+          {
+            "deps": [
+              {
+                "depName": "cryptography",
+                "packageName": "cryptography",
+                "currentValue": "==50.0.0",
+                "datasource": "pypi",
+                "currentVersion": "50.0.0",
+                "lockedVersion": "50.0.0",
+                "versioning": "pep440",
+                "warnings": []
+              },
+              {
+                "depName": "annotated-doc",
+                "packageName": "annotated-doc",
+                "datasource": "pypi",
+                "lockedVersion": "0.0.4",
+                "depType": "indirect"
+              }
+            ],
+            "lockFiles": [
+              "requirements/constraints.txt"
+            ],
+            "packageFile": "requirements/overrides.in"
+          },
+          {
+            "deps": [
+              {
+                "depName": "black",
+                "packageName": "black",
+                "datasource": "pypi",
+                "lockedVersion": "26.3.1",
+                "versioning": "pep440",
+                "warnings": []
+              },
+              {
+                "depName": "build",
+                "packageName": "build",
+                "datasource": "pypi",
+                "lockedVersion": "1.4.3",
+                "versioning": "pep440",
+                "warnings": []
+              }
+            ],
+            "lockFiles": [
+              "requirements/constraints.txt"
+            ],
+            "packageFile": "requirements/dev-compile.in"
+          },
+          {
+            "extractedConstraints": {
+              "python": ">=3.11"
+            },
+            "deps": [
+              {
+                "packageName": "python",
+                "depType": "requires-python",
+                "currentValue": ">=3.11",
+                "datasource": "python-version",
+                "versioning": "pep440",
+                "depName": "python",
+                "warnings": [
+                  {
+                    "topic": "python",
+                    "message": "Failed to look up python-version package python: no-result"
+                  }
+                ]
+              },
+              {
+                "packageName": "httpx",
+                "depName": "httpx",
+                "datasource": "pypi",
+                "depType": "project.dependencies",
+                "lockedVersion": "0.28.1"
+              }
+            ],
+            "lockFiles": [
+              "requirements/constraints.txt"
+            ],
+            "packageFile": "pyproject.toml"
+          }
+        ]
+      }
+    }
+  }
+}

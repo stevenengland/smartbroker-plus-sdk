@@ -32,6 +32,19 @@ jobs:
         with:
           python-version: "3.12"
 
+      # The lock check runs before the constrained install so a source/lock
+      # contradiction is reported as itself, instead of surfacing later as a
+      # pip resolver error about whichever package happens to conflict. The
+      # compiler version comes from the compiled lock rather than a literal
+      # pin, so upgrading the compiler stays a two-file change.
+      - name: Install the pinned compiler
+        shell: bash
+        run: "pip install pip-tools -c requirements/constraints.txt"
+
+      - name: Verify the compiled lock is up to date
+        shell: bash
+        run: "python tools/lock.py --check"
+
       - name: Install dependencies
         shell: bash
         run: |
@@ -85,25 +98,3 @@ jobs:
       - name: Perform unit tests
         shell: bash
         run: "python ./tools/tests.py --no-cov"
-
-  lock_sync:
-    if: contains(github.event.pull_request.title, '[skip ci]') == false
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Check out the repository
-        uses: actions/checkout@v7
-
-      - name: Set up Python
-        uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-
-      - name: Install dependencies
-        shell: bash
-        run: |
-          pip install -r requirements/dev.txt -c requirements/constraints.txt && pip install -e . --no-deps
-
-      - name: Verify the dependency lock is up to date
-        shell: bash
-        run: "python tools/lock.py --check"

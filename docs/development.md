@@ -268,6 +268,88 @@ See [docs/dev/wide-column-audit.md](dev/wide-column-audit.md) for the
 swagger→model→CLI inclusion rule, the scalar-leaf definition, and the header
 convention used for `-o wide` output.
 
+## Dependency Automation
+
+`requirements/constraints.txt` is the **compiled lock**: the full pinned
+closure produced by `pip-compile` from three **source inputs** —
+`pyproject.toml` (runtime ranges), `requirements/dev-compile.in`
+(development tool names) and `requirements/overrides.in` (deliberate
+transitive pins). Never hand-edit it; regenerate it with `python
+tools/lock.py`.
+
+### Who owns what
+
+Renovate's native `pip-compile` manager is the **sole owner** of that graph.
+It reads the compile command out of the lock's generated header, delegates
+`pyproject.toml` to its own PEP 621 extractor and the `.in` files to its
+requirements extractor, and attaches the regenerated compiled lock to every
+source-input update. Standalone `pep621` / `pip_requirements` ownership is
+deliberately disabled — two owners is how a runtime floor once moved without
+its lock.
+
+| Update | Where it lands | Metadata | Automerge |
+|---|---|---|---|
+| Runtime dependency (incl. the `cli` extra) | `pyproject.toml` range floor, `rangeStrategy: bump`, plus the regenerated lock | `fix(deps)` | patch / minor / digest only |
+| Development tool with a bare name | Bundled lock-file maintenance | `chore(deps-dev)` | yes |
+| Indirect (transitive) dependency | Bundled lock-file maintenance | `chore(deps-dev)` | yes |
+| Exact pin in `requirements/overrides.in` | The override input plus the lock | `fix(deps)` | no |
+| `pip-tools` (the **compiler pin**) | See below | `chore(deps-dev)` | no |
+
+Runtime dependencies stay expressed as ranges: Renovate widens the floor
+rather than pinning the published contract.
+
+### Upgrading the compiler
+
+The compiler pin lives in two places that must agree, and changing it
+changes generated output — so it is manual by design. To complete a
+`pip-tools` update:
+
+1. Set the new version in `requirements/dev-compile.in`.
+2. Set the same version in `constraints.pipTools` in
+   `.github/renovate.json5`.
+3. Run `python tools/lock.py` and commit the regenerated compiled lock.
+
+`constraints.pipTools` is deprecated upstream but load-bearing: it is what
+pins the compiler Renovate runs when it regenerates the lock. It stays until
+a Renovate migration offers a replacement.
+
+### Dashboard and validation
+
+The **dependency dashboard** issue lists pending, rate-limited and blocked
+updates — the place to look when an expected update has not appeared.
+
+Two checks guard the integration itself, both scoped to
+dependency-integration changes rather than every pull request:
+
+- `renovate-config-validator` validates the configuration schema.
+- A local Renovate extraction writes an **extraction report** that
+  `tools/renovate_guard.py` checks for the required source-to-lock
+  ownership associations. Reproduce it locally with:
+
+  ```bash
+  RENOVATE_PLATFORM=local RENOVATE_REPORT_TYPE=file \
+    RENOVATE_REPORT_PATH=renovate-report.json npx --yes renovate@44.26.0
+  python tools/renovate_guard.py --report renovate-report.json
+  ```
+
+  Local-mode warnings about a missing GitHub token, a comments-only override
+  input, `requires-python` and build-system requirements are expected and
+  ignored by the guard.
+
+### The merge guarantee, and its limit
+
+`check_and_coverage` installs the pinned compiler and runs `python
+tools/lock.py --check` **before** the constrained development environment,
+so a source/lock contradiction is reported as itself instead of resurfacing
+later as a pip resolver error. It remains the single required
+branch-protection status; there is no second lock status.
+
+The guarantee is therefore precise: neither Renovate automerge nor an
+ordinary protected merge can land a stale compiled lock. A repository
+administrator can still deliberately bypass failing checks — that escape
+hatch is a governance decision and is outside what this automation can
+promise.
+
 ## Pre-commit Hooks
 
 Pre-commit hooks run automatically on `git commit`. They execute:

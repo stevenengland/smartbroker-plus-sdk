@@ -6,9 +6,20 @@ name: Renovate
     paths:
       - .github/renovate.json5
       - .github/workflows/renovate.yml
+      - pyproject.toml
+      - requirements/**
+      - tools/renovate_guard.py
+      - tests/test_tools_renovate_guard.py
   schedule:
     - cron: "0 4 * * 1"
   workflow_dispatch:
+
+env:
+  # The pinned Renovate core — unrelated to the pip-tools compiler pin. The
+  # reproduction command in docs/development.md and the name of
+  # tests/assets/renovate_report_44_26_0.json carry the same version; a core
+  # bump has to work through all three.
+  RENOVATE_VERSION: "44.26.0"
 
 jobs:
   validate:
@@ -26,7 +37,42 @@ jobs:
           node-version: "24"
 
       - name: Validate Renovate config
-        run: npx --yes --package renovate -c renovate-config-validator
+        run: npx --yes --package "renovate@${RENOVATE_VERSION}" -c renovate-config-validator
+
+  extraction:
+    # Smoke test for the one seam the config cannot express: that Renovate
+    # really associates every source input with the compiled lock. Runs only
+    # for dependency-integration changes and is deliberately not a
+    # repository-wide required status.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Extract dependencies with Renovate
+        env:
+          RENOVATE_PLATFORM: local
+          RENOVATE_REPORT_TYPE: file
+          RENOVATE_REPORT_PATH: ${{ github.workspace }}/renovate-report.json
+          GITHUB_COM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LOG_LEVEL: info
+        run: npx --yes "renovate@${RENOVATE_VERSION}"
+
+      - name: Verify Renovate owns the compiled lock
+        run: python tools/renovate_guard.py --report renovate-report.json
 
   renovate:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
@@ -43,6 +89,8 @@ jobs:
 
       - name: Run Renovate
         uses: renovatebot/github-action@v46.1.18
+        with:
+          renovate-version: ${{ env.RENOVATE_VERSION }}
         env:
           RENOVATE_TOKEN: ${{ secrets.RENOVATE_TOKEN }}
           RENOVATE_REPOSITORIES: ${{ github.repository }}

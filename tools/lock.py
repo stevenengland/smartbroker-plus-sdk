@@ -31,14 +31,26 @@ import re
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCKERFILE = ROOT / ".devcontainer" / "Dockerfile"
+PYPROJECT = ROOT / "pyproject.toml"
 REQUIREMENTS_DIR = ROOT / "requirements"
 CONSTRAINTS = REQUIREMENTS_DIR / "constraints.txt"
 DEV_COMPILE_INPUT = REQUIREMENTS_DIR / "dev-compile.in"
 OVERRIDES = REQUIREMENTS_DIR / "overrides.in"
+
+
+def _named(path: Path) -> str:
+    """Name a repository file the way the docs and the lock header do.
+
+    Always forward slashes: these names are compared against the committed
+    lock's generated header and quoted in diagnostics, so they must not
+    change shape with the operating system running the compiler.
+    """
+    return path.relative_to(ROOT).as_posix()
 
 
 def _devcontainer_python_minor() -> str:
@@ -69,19 +81,20 @@ def _compile(output_file: Path) -> None:
             "--quiet",
             "--all-extras",
             "--strip-extras",
-            f"--output-file={output_file}",
-            str(Path("pyproject.toml")),
-            str(DEV_COMPILE_INPUT.relative_to(ROOT)),
-            str(OVERRIDES.relative_to(ROOT)),
+            f"--output-file={output_file.as_posix()}",
+            _named(PYPROJECT),
+            _named(DEV_COMPILE_INPUT),
+            _named(OVERRIDES),
         ],
         cwd=ROOT,
         check=True,
     )
 
 
-def regenerate() -> None:
+def regenerate() -> int:
     _guard_python_minor()
     _compile(CONSTRAINTS.relative_to(ROOT))
+    return 0
 
 
 def check() -> int:
@@ -99,30 +112,49 @@ def check() -> int:
             scratch_file.write_text(CONSTRAINTS.read_text())
         _compile(scratch_file)
         fresh = scratch_file.read_text().replace(
-            str(scratch_file), str(CONSTRAINTS.relative_to(ROOT))
+            scratch_file.as_posix(), _named(CONSTRAINTS)
         )
     committed = CONSTRAINTS.read_text() if CONSTRAINTS.exists() else ""
     if fresh == committed:
         return 0
     print(
-        "requirements/constraints.txt is stale; run `python tools/lock.py` to refresh.",
+        f"{_named(CONSTRAINTS)} is stale; run `python tools/lock.py` to refresh.",
         file=sys.stderr,
     )
     return 1
 
 
-def main() -> int:
+def _report_compiler_failure(failure: subprocess.CalledProcessError) -> int:
+    """Turn an expected compiler failure into a repair-oriented diagnostic.
+
+    pip-compile has already written its own resolution error to stderr; a
+    Python traceback on top of it only buries the part a contributor acts on.
+    """
+    print(
+        f"pip-compile exited {failure.returncode}: "
+        f"{_named(CONSTRAINTS)} cannot be compiled from "
+        f"{_named(PYPROJECT)}, {_named(DEV_COMPILE_INPUT)} and "
+        f"{_named(OVERRIDES)} (see the compiler output above).\n"
+        "Resolve the contradiction between those source inputs, then "
+        "regenerate the lock with `python tools/lock.py`.",
+        file=sys.stderr,
+    )
+    return failure.returncode or 1
+
+
+def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--check",
         action="store_true",
         help="verify the lock is up to date without writing",
     )
-    args = parser.parse_args()
-    if args.check:
-        return check()
-    regenerate()
-    return 0
+    args = parser.parse_args(argv)
+    run = check if args.check else regenerate
+    try:
+        return run()
+    except subprocess.CalledProcessError as failure:
+        return _report_compiler_failure(failure)
 
 
 if __name__ == "__main__":

@@ -2,11 +2,15 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
 
   // Full Dependabot replacement, scoped to the managers this repo actually
-  // uses.
+  // uses. The native pip-compile manager is the sole owner of the compiled
+  // dependency graph: it reads the compile command from the generated header
+  // of requirements/constraints.txt, delegates pyproject.toml to Renovate's
+  // own PEP 621 extractor and the .in inputs to its requirements extractor,
+  // and attaches the regenerated compiled lock to every source-input update.
+  // Enabling standalone pep621 / pip_requirements alongside it would split
+  // that ownership and let a runtime floor move without the lock.
   enabledManagers: [
-    "pep621",
     "pip-compile",
-    "pip_requirements",
     "github-actions",
     "dockerfile",
     "devcontainer",
@@ -14,54 +18,87 @@
 
   branchPrefix: "renovate/",
   labels: ["dependencies"],
+  dependencyDashboard: true,
 
   semanticCommits: "enabled",
   semanticCommitType: "fix",
   semanticCommitScope: "deps",
 
-  // Scoped to the one file it's meant for (deliberate transitive pins);
-  // without this it can also match generated requirements/*.txt files
-  // (constraints.txt, dev.txt) and edit pins directly, bypassing the
-  // pip-compile regeneration contract.
-  pip_requirements: {
-    fileMatch: ["^requirements/overrides\\.in$"],
+  // Match the compiled output only. The source inputs are discovered from the
+  // header pip-compile writes into it, so listing them here would duplicate
+  // ownership.
+  "pip-compile": {
+    managerFilePatterns: ["requirements/constraints.txt"],
   },
 
+  constraints: {
+    python: "==3.12",
+    // Deprecated upstream but still load-bearing: it is the only way to pin
+    // the compiler Renovate runs for artifact regeneration. Keep it until a
+    // Renovate migration provides a replacement, then remove it deliberately.
+    pipTools: "7.6.1",
+  },
+
+  // Bundled maintenance of the bare development tools and the transitive
+  // closure. The metadata is stated here rather than inherited: a maintenance
+  // branch is not keyed to a source file, so the file-keyed rules below do not
+  // reach it and it would otherwise fall back to the root fix / deps.
   lockFileMaintenance: {
     enabled: true,
     automerge: true,
     schedule: ["at any time"],
+    semanticCommitType: "chore",
+    semanticCommitScope: "deps-dev",
   },
 
   packageRules: [
     {
       // Runtime deps (dependencies + the cli extra) stay expressed as
       // ranges in pyproject.toml; Renovate widens the floor instead of
-      // pinning.
-      matchManagers: ["pep621"],
+      // pinning. Keyed by source file now that one manager owns them all.
+      matchManagers: ["pip-compile"],
+      matchFileNames: ["pyproject.toml"],
       rangeStrategy: "bump",
     },
     {
       // Runtime patch/minor/digest: tested, automerged. Majors fall
       // through with no automerge rule below — manual review.
-      matchManagers: ["pep621"],
+      matchManagers: ["pip-compile"],
+      matchFileNames: ["pyproject.toml"],
       matchUpdateTypes: ["patch", "minor", "digest"],
       automerge: true,
     },
     {
-      // requirements/dev-compile.in is the pip-compile manager's input
-      // for the dev side of the lock; automerge at every severity. No
-      // overlap with pep621-owned runtime packages — this input holds the
-      // dev tool names dev.txt references, not the compiled
-      // constraints.txt output.
+      // requirements/dev-compile.in holds the dev tool names dev.txt
+      // references; automerge at every severity. Bare names here and the
+      // transitive closure below them also move in bundled lock-file
+      // maintenance.
       matchManagers: ["pip-compile"],
       matchFileNames: ["requirements/dev-compile.in"],
       automerge: true,
       semanticCommitType: "chore",
       semanticCommitScope: "deps-dev",
     },
-    // github-actions, dockerfile, devcontainer (python base image), and
-    // requirements/overrides.in updates keep the default automerge:false
-    // — manual review.
+    {
+      // Deliberate transitive pins carry a reason and an issue reference —
+      // never automerged.
+      matchManagers: ["pip-compile"],
+      matchFileNames: ["requirements/overrides.in"],
+      automerge: false,
+    },
+    {
+      // The compiler pin lives in two places (constraints.pipTools above and
+      // requirements/dev-compile.in) and changing it changes generated
+      // output, so completion is a manual coordinated change. This rule sits
+      // last so it wins over the dev-input automerge above.
+      matchManagers: ["pip-compile"],
+      matchPackageNames: ["pip-tools"],
+      automerge: false,
+      prBodyNotes: [
+        "Update `constraints.pipTools` in `.github/renovate.json5` and the `pip-tools==` pin in `requirements/dev-compile.in` to the same version, then regenerate the compiled lock with `python tools/lock.py`.",
+      ],
+    },
+    // github-actions, dockerfile and devcontainer (python base image)
+    // updates keep the default automerge:false — manual review.
   ],
 }

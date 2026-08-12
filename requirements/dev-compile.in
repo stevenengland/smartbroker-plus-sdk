@@ -7,7 +7,7 @@ faker
 isort
 mockito
 mypy
-pip-tools
+pip-tools==7.6.1  # compiler pin; mirrored by constraints.pipTools in .github/renovate.json5
 pre-commit
 pyright
 pytest
