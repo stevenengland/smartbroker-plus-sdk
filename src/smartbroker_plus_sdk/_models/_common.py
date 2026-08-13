@@ -330,6 +330,48 @@ class TransactionType(str, Enum):
     BUY_CUSTOMERBONUS = "BUY_CUSTOMERBONUS"
 
 
+class TransactionState(str, Enum):
+    """Settlement state of a V2 account transaction.
+
+    Only ``CONFIRMED``, ``PRECONFIRMED`` and ``CANCELLED`` were observed in the
+    captured-responses corpus; the remaining members are mirrored from swagger
+    verbatim under the declared-vs-observed rule.
+    """
+
+    UNDER_RESERVE = "UNDER_RESERVE"
+    CANCELLED_UNDER_RESERVE = "CANCELLED_UNDER_RESERVE"
+    UNCONFIRMED = "UNCONFIRMED"
+    PRECONFIRMED = "PRECONFIRMED"
+    CONFIRMED = "CONFIRMED"
+    CANCELLED = "CANCELLED"
+    EXTERNALLY_PROCESSED = "EXTERNALLY_PROCESSED"
+    MODIFIED_UNDER_RESERVE = "MODIFIED_UNDER_RESERVE"
+
+
+class CancellationType(str, Enum):
+    """How a cancellable V2 account transaction would be undone.
+
+    Never observed: the corpus holds no cancellable transaction. See the Known
+    Absences section of docs/api_official/captured_responses/README.md.
+    """
+
+    REVERSE = "REVERSE"
+    OFFSETTING_ENTRY = "OFFSETTING_ENTRY"
+
+
+class TransactionSortField(str, Enum):
+    """Sortable column of the V2 account-transaction list.
+
+    Carried by the ``sortFields`` query parameter — Bruno's spelling, which the
+    server honours, not swagger's ignored ``sortColumns``. See
+    docs/api_official/documentation_issues.md.
+    """
+
+    BOOKING_DATE = "BOOKING_DATE"
+    VALUE_DATE = "VALUE_DATE"
+    TRANSACTION_TYPE = "TRANSACTION_TYPE"
+
+
 class ModificationRequestStatus(str, Enum):
     """Status of an order modification request."""
 

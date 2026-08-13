@@ -13,9 +13,12 @@ from typing import Optional
 from smartbroker_plus_sdk._models._account_transactions import (
     AccountTransactions as AccountTransactionsModel,
 )
-from smartbroker_plus_sdk._models._common import SortDirection
+from smartbroker_plus_sdk._models._account_transactions_v2 import (
+    AccountTransactionsV2 as AccountTransactionsV2Model,
+)
+from smartbroker_plus_sdk._models._common import SortDirection, TransactionSortField
 from smartbroker_plus_sdk._models._paging import Paging
-from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH
+from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH, _B2B_V2_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._resources._validation import validate_path_segment
 
@@ -23,6 +26,14 @@ logger = logging.getLogger(__name__)
 
 _PORTFOLIO_ID_LABEL = "portfolio_id"
 _ACCOUNT_ID_LABEL = "account_id"
+_ACCOUNT_NUMBER_LABEL = "account_number"
+
+# Declared by swagger for the V2 endpoint only (b2b-api-docs.yaml, the
+# ``pageOffset``/``pageSize``/``sortColumns`` parameter blocks). The shared
+# ``Paging`` object stays untightened — other resources page beyond these.
+_MAX_V2_PAGE_OFFSET = 9999
+_MAX_V2_PAGE_SIZE = 999
+_MAX_V2_SORT_FIELDS = 3
 
 
 @dataclass(frozen=True)
@@ -32,6 +43,52 @@ class AccountTransactionListFilters:
     paging: Paging = field(default_factory=Paging)
     sort_direction: Optional[SortDirection] = None
     sort_columns: Optional[list[str]] = None
+
+
+@dataclass(frozen=True)
+class AccountTransactionV2ListFilters:
+    """Query parameters for the V2 account transaction list endpoint.
+
+    Named apart from the V1 ``AccountTransactionListFilters`` because the two
+    differ on the wire: V2 sorts through ``sortFields``, typed to
+    :class:`TransactionSortField`, where V1 sends free-form ``sortColumns``.
+
+    The maxima are the ones swagger declares for this endpoint, checked here
+    rather than left to the server so an out-of-range page fails locally
+    instead of as a vendor 400. The minima belong to the shared
+    :class:`Paging`, which rejects a non-positive offset or size before this
+    class sees it.
+
+    Args:
+        paging: Row-cursor pagination, bounded to the declared V2 ceilings.
+        sort_direction: Ascending or descending.
+        sort_fields: Up to three columns to sort by, in precedence order.
+
+    Raises:
+        ValueError: If the paging exceeds the declared V2 ceilings, or more
+            than three sort fields are given.
+    """
+
+    paging: Paging = field(default_factory=Paging)
+    sort_direction: Optional[SortDirection] = None
+    sort_fields: Optional[list[TransactionSortField]] = None
+
+    def __post_init__(self) -> None:
+        if self.paging.page_offset > _MAX_V2_PAGE_OFFSET:
+            raise ValueError(
+                f"page_offset must be <= {_MAX_V2_PAGE_OFFSET}, "
+                f"got {self.paging.page_offset}",
+            )
+        if self.paging.page_size > _MAX_V2_PAGE_SIZE:
+            raise ValueError(
+                f"page_size must be <= {_MAX_V2_PAGE_SIZE}, "
+                f"got {self.paging.page_size}",
+            )
+        if self.sort_fields is not None and len(self.sort_fields) > _MAX_V2_SORT_FIELDS:
+            raise ValueError(
+                f"sort_fields accepts at most {_MAX_V2_SORT_FIELDS} entries, "
+                f"got {len(self.sort_fields)}",
+            )
 
 
 def account_transactions_path(portfolio_id: str, account_id: str) -> str:
@@ -82,6 +139,61 @@ def prepare_get_account_transactions(
     )
 
 
+def account_transactions_v2_path(portfolio_id: str, account_number: str) -> str:
+    """Build the URL path for the V2 account transactions endpoint.
+
+    The account segment is the cash settlement account number — the securities
+    account number yields a 400, as the sandbox probe records.
+    """
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    validate_path_segment(account_number, _ACCOUNT_NUMBER_LABEL)
+    return (
+        f"{_B2B_V2_BASE_PATH}/portfolios/{portfolio_id}"
+        + f"/account/{account_number}/transactions"
+    )
+
+
+def build_get_account_transactions_v2_request(
+    portfolio_id: str,
+    account_number: str,
+    filters: Optional[AccountTransactionV2ListFilters] = None,
+) -> ResourceRequest:
+    """Describe ``GET /b2b/api/v2/portfolios/{id}/account/{number}/transactions``."""
+    return ResourceRequest(
+        method="GET",
+        path=account_transactions_v2_path(portfolio_id, account_number),
+        query_params=_build_v2_query_params(filters),
+    )
+
+
+def prepare_get_account_transactions_v2(
+    portfolio_id: str,
+    account_number: str,
+    filters: Optional[AccountTransactionV2ListFilters] = None,
+) -> tuple[ResourceRequest, type[AccountTransactionsV2Model]]:
+    """Prepare the ``account_transactions.get_account_transactions_v2`` request.
+
+    Pure over inputs apart from a debug log. Returns the request and the
+    ``AccountTransactionsV2`` response-model class the resource method passes
+    to ``request``.
+
+    Raises:
+        ValueError: When ``portfolio_id`` or ``account_number`` contains unsafe
+            characters.
+    """
+    logger.debug(
+        "Listing V2 account transactions for portfolio %s, account %s",
+        portfolio_id,
+        account_number,
+    )
+    return (
+        build_get_account_transactions_v2_request(
+            portfolio_id, account_number, filters
+        ),
+        AccountTransactionsV2Model,
+    )
+
+
 def _build_query_params(
     filters: Optional[AccountTransactionListFilters],
 ) -> Optional[dict[str, str | list[str]]]:
@@ -93,4 +205,18 @@ def _build_query_params(
         query["sortDirection"] = filters.sort_direction.value
     if filters.sort_columns is not None:
         query["sortColumns"] = filters.sort_columns
+    return query
+
+
+def _build_v2_query_params(
+    filters: Optional[AccountTransactionV2ListFilters],
+) -> Optional[dict[str, str | list[str]]]:
+    if filters is None:
+        return None
+    query: dict[str, str | list[str]] = {}
+    query.update(filters.paging.to_query_params())
+    if filters.sort_direction is not None:
+        query["sortDirection"] = filters.sort_direction.value
+    if filters.sort_fields is not None:
+        query["sortFields"] = [field_name.value for field_name in filters.sort_fields]
     return query

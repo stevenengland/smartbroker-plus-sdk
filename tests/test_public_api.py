@@ -68,6 +68,9 @@ EXPECTED_SYMBOLS = frozenset(
         "ModificationRequestStatus",
         "CostReportPositionType",
         "TransactionType",
+        "TransactionState",
+        "CancellationType",
+        "TransactionSortField",
         # Models — common
         "ProblemDetail",
         "PaginatedResponse",
@@ -123,6 +126,7 @@ EXPECTED_SYMBOLS = frozenset(
         "OrderListFilters",
         "PositionListFilters",
         "AccountTransactionListFilters",
+        "AccountTransactionV2ListFilters",
         # Models — cost report
         "CostReport",
         "CostReportOrderData",
@@ -130,6 +134,12 @@ EXPECTED_SYMBOLS = frozenset(
         # Models — account transactions
         "AccountTransactions",
         "RestAccountTransaction",
+        "AccountTransactionsV2",
+        "AccountTransactionV2",
+        "AccountDetailsV2",
+        "SecurityDetailsV2",
+        "DeviseDetailsV2",
+        "AdditionalInformationV2",
         # Models — marketstate
         "Marketstate",
         "QuoteData",

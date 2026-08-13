@@ -403,6 +403,10 @@ instance of the #194 failure mode: here it is *Bruno* that misleads and
 the enum spelling that works, so the "Bruno wins" rule is a heuristic for
 the parameter name, not a licence to copy its values.
 
+The V2 read path consumes this finding: `AccountTransactionV2ListFilters`
+serialises `sortFields` with `TransactionSortField` members, and a readonly
+sandbox test re-verifies that the live server honours what the SDK sends.
+
 V1's `sortDirection` is **inconclusive** on this account. The unsorted
 default is already newest-first, so `desc` returns exactly the default
 order and cannot be told apart from the parameter being ignored; only

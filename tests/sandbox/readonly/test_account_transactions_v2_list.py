@@ -1,8 +1,10 @@
 """Readonly sandbox: V2 account transactions list — reconnaissance probe.
 
-The SDK has no V2 transactions method yet, so this probe issues the path
-through the shared ``sandbox_raw_get`` transport, exactly as the
-order-by-internal-id probe does. It exists so the findings recorded in
+This probe issues the path through the shared ``sandbox_raw_get`` transport,
+exactly as the order-by-internal-id probe does, so it characterises the
+endpoint independently of what the SDK happens to send — the SDK's own V2
+surface is exercised in ``test_account_transactions_v2_sdk.py``. It exists
+so the findings recorded in
 ``docs/api_official/documentation_issues.md`` can be re-verified against
 the live sandbox without a manual capture, and so a vendor change to any
 *confirmed* parameter surfaces as a failure rather than as a silently

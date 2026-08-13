@@ -57,10 +57,29 @@ from ._models._account_transactions import AccountTransactions as AccountTransac
 from ._models._account_transactions import (
     RestAccountTransaction as RestAccountTransaction,
 )
+from ._models._account_transactions_v2 import (
+    AccountDetailsV2 as AccountDetailsV2,
+)
+from ._models._account_transactions_v2 import (
+    AccountTransactionsV2 as AccountTransactionsV2,
+)
+from ._models._account_transactions_v2 import (
+    AccountTransactionV2 as AccountTransactionV2,
+)
+from ._models._account_transactions_v2 import (
+    AdditionalInformationV2 as AdditionalInformationV2,
+)
+from ._models._account_transactions_v2 import (
+    DeviseDetailsV2 as DeviseDetailsV2,
+)
+from ._models._account_transactions_v2 import (
+    SecurityDetailsV2 as SecurityDetailsV2,
+)
 from ._models._marketstate import CloseData as CloseData
 from ._models._marketstate import Marketstate as Marketstate
 from ._models._marketstate import QuoteData as QuoteData
 from ._models._common import AssetQuotation as AssetQuotation
+from ._models._common import CancellationType as CancellationType
 from ._models._common import CostReportPositionType as CostReportPositionType
 from ._models._common import InstrumentType as InstrumentType
 from ._models._common import ModificationRequestStatus as ModificationRequestStatus
@@ -74,6 +93,8 @@ from ._models._common import PaginatedResponse as PaginatedResponse
 from ._models._common import ProblemDetail as ProblemDetail
 from ._models._common import SortDirection as SortDirection
 from ._models._common import TrailingStopType as TrailingStopType
+from ._models._common import TransactionSortField as TransactionSortField
+from ._models._common import TransactionState as TransactionState
 from ._models._common import TransactionType as TransactionType
 from ._models._common import ValidityType as ValidityType
 from ._models._exchange_mapping import ExchangeMapping as ExchangeMapping
@@ -137,6 +158,9 @@ from ._models._transactions import TransactionStatus as TransactionStatus
 from ._models._transactions import TransactionStatusValue as TransactionStatusValue
 from ._resources._account_transactions_requests import (
     AccountTransactionListFilters as AccountTransactionListFilters,
+)
+from ._resources._account_transactions_requests import (
+    AccountTransactionV2ListFilters as AccountTransactionV2ListFilters,
 )
 from ._resources._orders_requests import OrderListFilters as OrderListFilters
 from ._resources._positions_requests import PositionListFilters as PositionListFilters
@@ -204,6 +228,9 @@ __all__ = [
     "ModificationRequestStatus",
     "CostReportPositionType",
     "TransactionType",
+    "TransactionState",
+    "CancellationType",
+    "TransactionSortField",
     # Models — common
     "ProblemDetail",
     "PaginatedResponse",
@@ -256,6 +283,7 @@ __all__ = [
     "OrderListFilters",
     "PositionListFilters",
     "AccountTransactionListFilters",
+    "AccountTransactionV2ListFilters",
     # Models — exchange mapping
     "ExchangeMapping",
     "ExchangeMappingList",
@@ -266,6 +294,12 @@ __all__ = [
     # Models — account transactions
     "AccountTransactions",
     "RestAccountTransaction",
+    "AccountTransactionsV2",
+    "AccountTransactionV2",
+    "AccountDetailsV2",
+    "SecurityDetailsV2",
+    "DeviseDetailsV2",
+    "AdditionalInformationV2",
     # Models — marketstate
     "Marketstate",
     "QuoteData",

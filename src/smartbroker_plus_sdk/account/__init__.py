@@ -9,9 +9,22 @@ from .._models._account_transactions import AccountTransactions as AccountTransa
 from .._models._account_transactions import (
     RestAccountTransaction as RestAccountTransaction,
 )
-from .._models._common import CostReportPositionType as CostReportPositionType
-from .._models._common import SortDirection as SortDirection
-from .._models._common import TransactionType as TransactionType
+from .._models._account_transactions_v2 import (
+    AccountDetailsV2 as AccountDetailsV2,
+    AccountTransactionsV2 as AccountTransactionsV2,
+    AccountTransactionV2 as AccountTransactionV2,
+    AdditionalInformationV2 as AdditionalInformationV2,
+    DeviseDetailsV2 as DeviseDetailsV2,
+    SecurityDetailsV2 as SecurityDetailsV2,
+)
+from .._models._common import (
+    CancellationType as CancellationType,
+    CostReportPositionType as CostReportPositionType,
+    SortDirection as SortDirection,
+    TransactionSortField as TransactionSortField,
+    TransactionState as TransactionState,
+    TransactionType as TransactionType,
+)
 from .._models._cost_report import CostReport as CostReport
 from .._models._cost_report import CostReportOrderData as CostReportOrderData
 from .._models._cost_report import CostReportPosition as CostReportPosition
@@ -34,6 +47,7 @@ from .._auth._two_factor_token_source import (
 from .._exceptions import TwoFactorAuthFailedError as TwoFactorAuthFailedError
 from .._resources._account_transactions_requests import (
     AccountTransactionListFilters as AccountTransactionListFilters,
+    AccountTransactionV2ListFilters as AccountTransactionV2ListFilters,
 )
 
 __all__ = [
@@ -48,9 +62,19 @@ __all__ = [
     "CostReportPosition",
     "CostReportPositionType",
     "AccountTransactionListFilters",
+    "AccountTransactionV2ListFilters",
     "AccountTransactions",
     "RestAccountTransaction",
+    "AccountTransactionsV2",
+    "AccountTransactionV2",
+    "AccountDetailsV2",
+    "SecurityDetailsV2",
+    "DeviseDetailsV2",
+    "AdditionalInformationV2",
     "TransactionType",
+    "TransactionState",
+    "CancellationType",
+    "TransactionSortField",
     "SortDirection",
     "TwoFactorAuthFailedError",
     "TwoFactorClient",

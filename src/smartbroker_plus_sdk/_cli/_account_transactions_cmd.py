@@ -1,5 +1,8 @@
 """Account Transactions CLI subcommand — list account transaction history."""
 
+from collections.abc import Sequence
+from typing import Optional, TypeVar
+
 import typer
 
 from smartbroker_plus_sdk._cli._client_factory import make_client
@@ -13,9 +16,12 @@ from smartbroker_plus_sdk._cli._options import (
 )
 from smartbroker_plus_sdk._cli._output import ColumnDef, ListView, render_list
 from smartbroker_plus_sdk._models._account_transactions import RestAccountTransaction
+from smartbroker_plus_sdk._models._account_transactions_v2 import AccountTransactionV2
+from smartbroker_plus_sdk._models._common import ApiVersion
 from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk._resources._account_transactions_requests import (
     AccountTransactionListFilters,
+    AccountTransactionV2ListFilters,
 )
 
 account_transactions_app = make_group(help="Account transaction commands.")
@@ -39,6 +45,80 @@ _ACCOUNT_TRANSACTIONS_VIEW: ListView[RestAccountTransaction] = ListView(
     ),
 )
 
+_API_VERSION_HELP = (
+    "API version to read from. v1 is the default and its output is unchanged; "
+    "v2 returns the richer nested record."
+)
+
+
+def _amount_text(row: AccountTransactionV2) -> str:
+    """Render the signed V2 amount, which is a number rather than V1's string."""
+    if row.amount is None:
+        return ""
+    return str(row.amount)
+
+
+def _transaction_type_text(row: AccountTransactionV2) -> str:
+    if row.transaction_type is None:
+        return ""
+    return row.transaction_type.value
+
+
+def _transaction_state_text(row: AccountTransactionV2) -> str:
+    if row.transaction_state is None:
+        return ""
+    return row.transaction_state.value
+
+
+def _cancellable_text(row: AccountTransactionV2) -> str:
+    if row.cancellable is None:
+        return ""
+    return str(row.cancellable)
+
+
+def _counter_party_name(row: AccountTransactionV2) -> str:
+    if row.account_details_counter_party is None:
+        return ""
+    return row.account_details_counter_party.customer_name or ""
+
+
+def _security_isin(row: AccountTransactionV2) -> str:
+    if row.security_details is None:
+        return ""
+    return row.security_details.isin or ""
+
+
+_ACCOUNT_TRANSACTIONS_V2_VIEW: ListView[AccountTransactionV2] = ListView(
+    title="Account Transactions",
+    standard=(
+        ColumnDef("Transaction ID", lambda row: row.internal_transaction_id or ""),
+        ColumnDef("Amount", _amount_text),
+        ColumnDef("Value Date", lambda row: row.value_date or ""),
+        ColumnDef("Booking Date", lambda row: row.booking_date or ""),
+        ColumnDef("Transaction Type", _transaction_type_text),
+        ColumnDef("State", _transaction_state_text),
+    ),
+    wide=(
+        ColumnDef("Counterparty Name", _counter_party_name),
+        ColumnDef("Booking Text", lambda row: row.booking_text or ""),
+        ColumnDef("ISIN", _security_isin),
+        ColumnDef("Cancellable", _cancellable_text),
+    ),
+)
+
+
+_Row = TypeVar("_Row")
+
+
+def _render_page(
+    cli_ctx: CliContext,
+    rows: Sequence[_Row],
+    total_rows: Optional[int],
+    view: ListView[_Row],
+) -> None:
+    """Render one page, falling back to the row count when the API omits the total."""
+    render_list(cli_ctx, rows, total=total_rows or len(rows), view=view)
+
 
 @account_transactions_app.command(name="list")
 @cli_error_handler
@@ -50,20 +130,38 @@ def list_account_transactions(
     portfolio: str = portfolio_option(),
     page_offset: int = page_offset_option(),
     page_size: int = page_size_option(),
+    api_version: ApiVersion = typer.Option(
+        ApiVersion.V1,
+        "--api-version",
+        case_sensitive=False,
+        help=_API_VERSION_HELP,
+    ),
 ) -> None:
     """List account transactions for a given account."""
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
-    filters = AccountTransactionListFilters(
-        paging=Paging(page_offset=page_offset, page_size=page_size)
+    paging = Paging(page_offset=page_offset, page_size=page_size)
+    if api_version == ApiVersion.V2:
+        v2_response = client.account_transactions.get_account_transactions_v2(
+            portfolio,
+            account_number=account_id,
+            filters=AccountTransactionV2ListFilters(paging=paging),
+        )
+        _render_page(
+            cli_ctx,
+            v2_response.account_transaction_list,
+            v2_response.total_rows,
+            _ACCOUNT_TRANSACTIONS_V2_VIEW,
+        )
+        return
+    v1_response = client.account_transactions.get_account_transactions(
+        portfolio,
+        account_id=account_id,
+        filters=AccountTransactionListFilters(paging=paging),
     )
-    response = client.account_transactions.get_account_transactions(
-        portfolio, account_id=account_id, filters=filters
-    )
-    total = response.total_rows or len(response.account_transaction_list)
-    render_list(
+    _render_page(
         cli_ctx,
-        response.account_transaction_list,
-        total=total,
-        view=_ACCOUNT_TRANSACTIONS_VIEW,
+        v1_response.account_transaction_list,
+        v1_response.total_rows,
+        _ACCOUNT_TRANSACTIONS_VIEW,
     )

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import subprocess
 import uuid
 from pathlib import Path
 import os
@@ -453,3 +454,50 @@ def cleanup_registry(
     registry.cancel_all(client, logger)
     registry.flatten_positions(client, logger)
     registry.assert_drained(client, logger)
+
+
+def _build_sandbox_cli_env() -> dict[str, str]:
+    env = dict(os.environ)
+    # NO_COLOR alone still leaves rich emitting bold escapes, which would make
+    # JSON output unparseable. The E2E CLI runner drops FORCE_COLOR for the
+    # same reason.
+    env.pop("FORCE_COLOR", None)
+    env["NO_COLOR"] = "1"
+    env["SMARTBROKER_BASE_URL"] = os.environ["SB_SANDBOX_BASE_URL"]
+    env["SMARTBROKER_ENV"] = os.environ.get("SB_SANDBOX_ENV") or "sand"
+    env["SMARTBROKER_CLIENT_ID"] = os.environ["SB_SANDBOX_CLIENT_ID"]
+    env["SMARTBROKER_CLIENT_SECRET"] = os.environ["SB_SANDBOX_CLIENT_SECRET"]
+    env["SMARTBROKER_API_KEY"] = os.environ.get("SB_SANDBOX_API_KEY", "")
+    auth_override = os.environ.get("SB_SANDBOX_AUTH_BASE_URL", "")
+    if auth_override:
+        env["SMARTBROKER_AUTH_BASE_URL"] = auth_override
+    return env
+
+
+@pytest.fixture(scope="session")
+def sandbox_cli_env() -> dict[str, str]:
+    """The ``SB_SANDBOX_* -> SMARTBROKER_*`` environment an ``sbplus`` subprocess needs.
+
+    One place to edit when a sandbox variable is renamed; the per-file copies
+    scattered across this tier are expected to collapse into it.
+    """
+    return _build_sandbox_cli_env()
+
+
+@pytest.fixture
+def run_sandbox_cli(
+    sandbox_cli_env: dict[str, str],
+) -> Callable[..., "subprocess.CompletedProcess[str]"]:
+    """Run ``sbplus`` against the sandbox and return the completed process."""
+
+    def _run(*args: str) -> "subprocess.CompletedProcess[str]":
+        return subprocess.run(
+            ["sbplus", *args],
+            capture_output=True,
+            text=True,
+            env=sandbox_cli_env,
+            timeout=60,
+            check=False,
+        )
+
+    return _run

@@ -7,10 +7,19 @@ Covers:
   omitted in non-TTY → non-zero exit (missing required option)
 - ``sbplus account-transactions list <accountNumber> --portfolio <pid>``
   against a 500 stub → non-zero exit via ``@cli_error_handler``
+- the same command with ``--api-version v2`` → the V2 path, the V2 query
+  string, and the V2 record rendered
+
+The V2 stubs match on the query string as well as the path, so a command
+that sent the wrong paging keys — or swagger's ignored ``sortColumns`` —
+would find no mapping and fail rather than quietly pass. WireMock only
+constrains the parameters a mapping names, so ``sortColumns`` is pinned
+absent explicitly; without that it would be ignored rather than rejected.
 """
 
 from __future__ import annotations
 
+import json
 import subprocess
 from collections.abc import Callable
 
@@ -111,3 +120,142 @@ def test_account_transactions_list_server_error_exits_nonzero(
         "account-transactions", "list", _ACCOUNT_NUMBER, "--portfolio", _PORTFOLIO_ID
     )
     assert result.returncode != 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+
+
+_V2_PATH = (
+    f"/b2b/api/v2/portfolios/{_PORTFOLIO_ID}/account/{_ACCOUNT_NUMBER}/transactions"
+)
+_V2_TRANSACTION_ID = "1868042"
+_V2_ISIN = "DE0005557508"
+
+
+def _stub_account_transactions_v2_ok(base_url: str) -> None:
+    mapping = {
+        "request": {
+            "method": "GET",
+            "urlPath": _V2_PATH,
+            "queryParameters": {
+                "pageOffset": {"equalTo": "1"},
+                "pageSize": {"equalTo": "20"},
+                "sortColumns": {"absent": True},
+            },
+        },
+        "response": {
+            "status": 200,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": {
+                "accountTransactionList": [
+                    {
+                        "internalTransactionId": _V2_TRANSACTION_ID,
+                        "valueDate": _VALUE_DATE,
+                        "bookingDate": _BOOKING_DATE,
+                        "transactionType": _TRANSACTION_TYPE,
+                        "transactionState": "CONFIRMED",
+                        "amount": 1500.0,
+                        "cancellable": False,
+                        "accountDetails": {
+                            "accountNumber": _ACCOUNT_NUMBER,
+                            "accountCurrency": "EUR",
+                        },
+                        "securityDetails": {
+                            "isin": _V2_ISIN,
+                            "displayName": "Deutsche Telekom AG",
+                            "instrumentType": "SHARE",
+                        },
+                    }
+                ],
+                "totalRows": 669,
+            },
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
+
+
+@pytest.mark.e2e
+def test_account_transactions_list_v2_renders_the_v2_record(
+    cli_runner: CliRunner, seeded_wiremock: str
+) -> None:
+    """``--api-version v2`` hits the V2 path with the V2 query string."""
+    _stub_account_transactions_v2_ok(seeded_wiremock)
+
+    result = cli_runner(
+        "account-transactions",
+        "list",
+        _ACCOUNT_NUMBER,
+        "--portfolio",
+        _PORTFOLIO_ID,
+        "--api-version",
+        "v2",
+    )
+
+    assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+    assert _V2_TRANSACTION_ID in result.stdout
+    assert "CONFIRMED" in result.stdout
+
+
+@pytest.mark.e2e
+def test_account_transactions_list_v2_json_carries_the_nested_blocks(
+    cli_runner: CliRunner, seeded_wiremock: str
+) -> None:
+    """The nested V2 blocks survive to the automation-facing JSON output."""
+    _stub_account_transactions_v2_ok(seeded_wiremock)
+
+    result = cli_runner(
+        "-o",
+        "json",
+        "account-transactions",
+        "list",
+        _ACCOUNT_NUMBER,
+        "--portfolio",
+        _PORTFOLIO_ID,
+        "--api-version",
+        "v2",
+    )
+
+    assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+    rendered = json.loads(result.stdout)
+    assert rendered[0]["internalTransactionId"] == _V2_TRANSACTION_ID
+    assert rendered[0]["securityDetails"]["isin"] == _V2_ISIN
+
+
+@pytest.mark.e2e
+def test_account_transactions_list_defaults_to_v1_when_only_v2_is_stubbed(
+    cli_runner: CliRunner, seeded_wiremock: str
+) -> None:
+    """The default must not drift to V2: with only V2 stubbed, the default fails."""
+    _stub_account_transactions_v2_ok(seeded_wiremock)
+
+    result = cli_runner(
+        "account-transactions", "list", _ACCOUNT_NUMBER, "--portfolio", _PORTFOLIO_ID
+    )
+
+    assert result.returncode != 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+    assert _V2_TRANSACTION_ID not in result.stdout
+
+
+@pytest.mark.e2e
+def test_account_transactions_list_v1_and_v2_coexist(
+    cli_runner: CliRunner, seeded_wiremock: str
+) -> None:
+    """Both versions answer from the same run; neither shadows the other."""
+    _stub_account_transactions_ok(seeded_wiremock)
+    _stub_account_transactions_v2_ok(seeded_wiremock)
+
+    v1_result = cli_runner(
+        "account-transactions", "list", _ACCOUNT_NUMBER, "--portfolio", _PORTFOLIO_ID
+    )
+    v2_result = cli_runner(
+        "account-transactions",
+        "list",
+        _ACCOUNT_NUMBER,
+        "--portfolio",
+        _PORTFOLIO_ID,
+        "--api-version",
+        "v2",
+    )
+
+    assert v1_result.returncode == 0, v1_result.stderr
+    assert v2_result.returncode == 0, v2_result.stderr
+    assert _TRANSACTION_ID in v1_result.stdout
+    assert _V2_TRANSACTION_ID in v2_result.stdout
+    assert _V2_TRANSACTION_ID not in v1_result.stdout
