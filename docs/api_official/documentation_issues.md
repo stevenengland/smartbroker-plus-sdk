@@ -84,6 +84,28 @@ does not validate `pageSize` bounds (unknown) but does validate that
 authoritative reference here; see
 [conventions](../ubiquitous_language.md).
 
+**Later measurement contradicts Gap 3 wherever it has been measured.**
+The V1 and V2 account-transaction endpoints and the V1 **order list** all
+treat `pageOffset` as a 1-based *row* offset, not a page index, and the
+transaction endpoints enforce bounds Gap 2 records as unknown. Three
+independent endpoints agreeing makes this the vendor's paging convention
+rather than a quirk of one surface — the Swagger declares only the
+bounds and never states the unit, which is what let the page-index
+reading stand unchallenged here. Assume a row cursor on any paged vendor
+endpoint until measured otherwise. See *V2 account transactions and
+order-by-internal-id: sandbox reconnaissance* below; the positions
+endpoint remains unmeasured, for want of a sandbox portfolio holding
+positions.
+
+This reading is load-bearing in shipped code: `orders.iter_all` and
+`positions.iter_all` were built on the page-index assumption and walk
+`pageOffset` one step at a time. Against a row cursor that re-reads
+overlapping rows and terminates early — measured once, at 106 distinct
+orders out of 667. The SDK-side defect is #664, which owns both the fix
+and the regression for that measurement; this entry records only the
+vendor behaviour behind it, which
+`tests/sandbox/readonly/test_orders_list.py` re-establishes.
+
 ## `QUOTE` missing from the basic-flow swagger enum; `RealtimeOrderRequest.model` absent from schema
 
 **Divergence.** The b2b swagger defines the basic-flow `OrderModel` enum
@@ -279,6 +301,205 @@ One reachability gap and several Swagger-only gaps are recorded below.
 (b2b-api-docs.yaml) but **not** exercised by any Bruno sample (the collection
 only ships V2 tradeability). It therefore can't be diffed against Bruno; left
 as-is on the Swagger witness.
+
+## V2 account transactions and order-by-internal-id: sandbox reconnaissance
+
+Both endpoints were about to be wrapped on the Swagger shape alone. This
+is the record of what the sandbox actually does, probed live on
+2026-08-13 with non-mutating `GET`s against one portfolio's cash account
+(669 transactions, 667 orders, all terminal). The corpus files are
+`account_transactions_v2/executed/GET_transactions.json` and
+`orders_byid/executed/GET_order_byid.json`; the probes are
+`tests/sandbox/readonly/test_account_transactions_v2_list.py`,
+`tests/sandbox/readonly/test_order_by_internal_id.py` and — for the V1
+claims below — `tests/sandbox/readonly/test_account_transactions_list.py`
+and `tests/sandbox/readonly/test_orders_list.py`.
+
+### Where the vendor sources are wrong
+
+Every divergence this spike measured, in one place. "Wrong" here means
+the live sandbox contradicts the source, not that the two sources merely
+disagree with each other. Each row is expanded in the sections below.
+
+| Source | Says | Sandbox does |
+|---|---|---|
+| Swagger | V2 sort parameter is `sortColumns` | Ignores it entirely; honours Bruno's `sortFields` |
+| Swagger | `maxItems: 3` on the V2 sort array | Not enforced — a fourth value returns 200 |
+| Swagger | V2 `pageOffset` / `pageSize` are optional and independent | All-or-nothing; either alone returns 400 |
+| Swagger | V2 paging bounds `pageSize` 1..999, `pageOffset` 1..9999 | Maxima enforced; **minima are not** — `pageSize=0`/`-1` and `pageOffset=0` return 200 |
+| Swagger + Gap 3 above | `pageOffset` is a 1-based page number | A 1-based **row** cursor — on V1 transactions, V2 transactions and the V1 order list alike (#664) |
+| Swagger | `AccountTransactionsV2.totalRows` (semantics unstated) | The full *filtered* result-set size, stable across offsets |
+| Swagger | Order-by-internal-id answers 404 for an unknown id | Always 400 — the 404 is never sent |
+| Swagger | V1 `.../accounttransactions/{accountNumber}` is `deprecated: true` | Answers 200 today; Bruno still ships it and no sunset date exists |
+| **Bruno** | V1 `sortColumns=bookingDate` (camelCase) | Indistinguishable from unsorted and from garbage; the enum spelling is what sorts |
+| **Bruno** | *(no request for order-by-internal-id at all)* | The endpoint exists and works |
+
+The last two matter beyond this spike: the repository's triage rule is
+"Bruno wins over Swagger", and this is the first measured case of Bruno
+being the wrong one. The rule survives — Bruno won on the V2 parameter
+*name* in the same breath — but it is a heuristic about names, not a
+warrant for its values.
+
+**How much of this the probes re-verify.** Every parameter status, every
+paging rule and every order-by-id claim below carries a case in those two
+modules, so re-running the readonly tier re-establishes them against the
+live sandbox. What the probes assert is the *relationship* — a narrowed
+window returns fewer rows than an unbounded one — not the absolute counts
+quoted below, which are the 2026-08-13 observation and will drift as the
+sandbox account does. Two claims have no case at all, both marked where
+they appear. The German `detail` string on a negative id is left
+unasserted deliberately — probe diagnostics never echo a vendor body, so
+that string cannot be checked without reintroducing the leak. And the
+`106 distinct orders out of 667` measurement of the shipped
+`orders.iter_all` is a **one-off observation**, not a probe: it records a
+defect, so a committed test pinning it would have to fail to be honest.
+Its regression belongs with the fix in #664. What the readonly tier does
+re-establish is the vendor behaviour underneath it — that the order
+list's `pageOffset` advances by rows.
+
+### Parameter status
+
+A parameter is **confirmed** only when it produced an observable change
+in the result set. **Accepted** means the server answered 2xx and
+nothing more — indistinguishable from being ignored. **Inconclusive**
+means the sandbox data could not tell the two apart. Only *confirmed*
+parameters may be relied on by the implementing slices.
+
+| Parameter | Status | Evidence |
+|---|---|---|
+| `sortFields` | confirmed | Ascending and descending under `BOOKING_DATE` return different first rows. An unknown member returns 400, so the server parses it as the typed enum. |
+| `sortColumns` | accepted, never applied | Swagger's spelling. A garbage value returns 200 (not parsed at all), and `sortColumns=VALUE_DATE` returns the identical unsorted result set. |
+| `sortDirection` | confirmed | `asc` and `desc` invert the order under `sortFields`. |
+| `dateFrom` / `dateTo` | confirmed, jointly and separately | A two-week window returns 167 rows against 669 unbounded, and each bound narrows the set on its own — neither needs the other. |
+| `dateMode` | confirmed | The same window returns 167 rows under `BOOKING_DATE` and 0 under `VALUE_DATE`. An unknown member returns 400. |
+| `showExecutedTransactions` | confirmed | `false` empties the result set; `true` restores all 669. |
+| `showOpenTransactions` | inconclusive | The account holds no open transactions, so `true` and `false` are indistinguishable — both return 0 when executed transactions are excluded. |
+| `pageOffset` / `pageSize` | confirmed | See *Paging* below. |
+
+### Sorting — Bruno wins over Swagger
+
+Swagger names the V2 sort parameter `sortColumns`; the Bruno request
+"Get Accounttransactions V2" sends `sortFields`. **The sandbox honours
+`sortFields`.** This is the same failure mode as #194 — following
+Swagger against Bruno — and the triage rule applies unchanged: Bruno
+wins. Its values are `TransactionSortField` members (`BOOKING_DATE`,
+`VALUE_DATE`, `TRANSACTION_TYPE`) spelled as the enum, not as camelCase
+field names.
+
+**The V1 endpoint takes the same vocabulary, and Bruno is wrong about
+it.** The vendor's V1 request sends `sortColumns=bookingDate`, and that
+camelCase value is indistinguishable from an unsorted call *and* from an
+outright garbage column name — all three return the account's default
+newest-first order. `sortColumns=BOOKING_DATE` sorts. So the two versions
+differ in the parameter **name** only (`sortColumns` on V1, `sortFields`
+on V2), never in the value vocabulary, and the SDK's existing V1
+`sort_columns` must be given enum members. This is a second, opposite
+instance of the #194 failure mode: here it is *Bruno* that misleads and
+the enum spelling that works, so the "Bruno wins" rule is a heuristic for
+the parameter name, not a licence to copy its values.
+
+V1's `sortDirection` is **inconclusive** on this account. The unsorted
+default is already newest-first, so `desc` returns exactly the default
+order and cannot be told apart from the parameter being ignored; only
+`asc` is observably applied. The probe therefore asserts the vocabulary
+finding through `asc` alone.
+
+Swagger declares `maxItems: 3` on the sort array. **It is not enforced**
+— four values are accepted with a 200. The SDK should still respect the
+declared limit rather than rely on the server's tolerance.
+
+### Paging — three surprises
+
+**Both parameters or neither.** Swagger marks `pageOffset` and
+`pageSize` optional and independent. In practice they are all-or-nothing:
+either one alone returns 400, both together return 200, and omitting
+both returns 200 with **the entire result set** — all 669 rows, no
+implicit page. A `Paging` value object that serializes one without the
+other turns a valid call into a 400.
+
+**`pageOffset` counts rows, not pages.** With `pageSize=2` and a stable
+sort, offset 1 returns rows 1–2 and offset 2 returns rows 2–3 — they
+overlap by one row. The offset is a 1-based *row* cursor, so an
+exhaustion loop must advance by `pageSize`, not by 1. This contradicts
+the 1-based-page-number reading recorded above under *Pagination query
+parameters* (Gap 3); the **V1** account-transactions endpoint behaves the
+same way, witnessed by its own probe in
+`tests/sandbox/readonly/test_account_transactions_list.py`, and so does
+the **V1 order list** — which means the shipped `orders.iter_all` walks
+the cursor wrongly and returns a fraction of the result set (#664). The
+positions endpoint could not be
+re-checked — the sandbox portfolio holds no positions — so that section
+stands unamended for positions, and the discrepancy is flagged here
+rather than silently resolved.
+
+**Maxima are enforced, minima are not.** `pageSize=999` and
+`pageOffset=9999` return 200; `pageSize=1000` and `pageOffset=10000`
+return 400, so the declared ceilings are real. Below the range nothing
+is enforced: `pageSize=0` and `pageSize=-1` return 200 with an empty
+list, and `pageOffset=0` returns the same rows as offset 1.
+
+### `totalRows` counts the whole result set
+
+Swagger declares `AccountTransactionsV2.totalRows` without saying what
+it counts. **The server populates it with the full result-set size, not
+the returned page**: a five-row page against this account reports
+`totalRows: 669`, unchanged across offsets. The exhaustion loop planned
+for #630 can therefore terminate on it directly. The number does respond
+to filters — a narrowed date window reports 167 — so it is the size of
+the *filtered* set, which is what an exhaustion loop wants.
+
+### The path segment is the cash account
+
+Both transaction endpoints spell the segment `accountNumber`, while the
+SDK's V1 method calls its parameter `account_id`. The working value is
+the **cash settlement account**, surfaced identically by
+`CustomerProfileAccountNumbers.account_number` and
+`Portfolio.accounts[].account_id` — the probe confirms those two are the
+same value, so either SDK source may be used. The **securities** account
+number (`Portfolio.security_accounts[].account_number`) returns 400.
+Note this is the opposite of the V2 account-scoped *order* list recorded
+in the corpus README, which requires the securities account and rejects
+the cash one — the same-looking segment means different things on the
+two surfaces.
+
+### V1 deprecation: Swagger says deprecated, Bruno and the server disagree
+
+The current b2b Swagger marks
+`GET /api/v1/portfolios/{portfolioId}/accounttransactions/{accountNumber}`
+— the endpoint the SDK actually wraps — with `deprecated: true`. The
+vendor's Bruno collection still ships "Get Accounttransactions" against
+that exact path, and the sandbox answers it with 200 today. There is no
+`/api/v1/portfolios/{id}/account/{accountNumber}/transactions` V1 twin —
+that path returns **404**, probed rather than inferred from the swagger's
+silence. The `/account/{accountNumber}/transactions` shape exists only on
+V2, so the deprecation is a version-to-version migration, not a path
+divergence within V1. No sunset date is announced anywhere in the vendor
+material. This is the input #631 consumes for its runtime deprecation
+message.
+
+### Order by internal id
+
+Swagger declares this endpoint; nothing else witnessed it — no Bruno
+request, and no captured response before this probe.
+
+**The response is a bare `Order`.** A single order object at the top
+level, with no `items`/`size`/`total` envelope, and carrying no field
+the SDK's existing `Order` model lacks. Fifty lookups spanning all seven
+order models found the model-specific fields (`limit`, `stopLimit`,
+`trailingStop`, `trailingStopType`) exactly where the model already
+declares them optional. The endpoint needs no new response type.
+
+**`internalId` is `Order.id`.** The int64 the order list already
+returns, not the string order `number` — passing the number returns 400.
+The two are separate identifiers and the path accepts only the former.
+
+**An unresolvable id returns 400, not 404.** Swagger documents a 404
+response; the server never sent one. A well-formed but unknown id
+returns 400 with the generic "Bad request from downstream service" body,
+a negative id returns 400 with an RFC 9457 detail
+(`"Transaktion nicht gefunden"`), and a non-numeric segment returns 400
+from the framework before routing. A wrapper that maps 404 to its
+not-found error will therefore never see it.
 
 ## See also
 

@@ -711,3 +711,41 @@ class TestOrdersV2FromCorpus:
         )
         assert orders.size == len(orders.items)
         assert orders.total is not None and orders.total >= 0
+
+
+class TestOrderByInternalIdFromCorpus:
+    """Order-by-internal-id returns a bare ``Order``, not a list envelope.
+
+    Swagger declares the response as ``Order`` but carries no Bruno witness
+    and, until the sandbox probe behind this fixture, no captured corpus.
+    The observed body is a single order object at the top level — no
+    ``items``/``size``/``total`` envelope — and every field it carries is
+    already declared on the existing model, so the endpoint needs no new
+    response type.
+    """
+
+    def _fixture_path(self) -> Path:
+        return (
+            Path(__file__).resolve().parents[2]
+            / "docs"
+            / "api_official"
+            / "captured_responses"
+            / "orders_byid"
+            / "executed"
+            / "GET_order_byid.json"
+        )
+
+    def test_response_decodes_as_a_bare_order(self) -> None:
+        payload = json.loads(self._fixture_path().read_text(encoding="utf-8"))
+
+        order = Order.model_validate(payload)
+
+        assert "items" not in payload
+        assert order.id and order.number
+        assert order.status is not None
+
+    def test_response_introduces_no_field_the_model_lacks(self) -> None:
+        payload = json.loads(self._fixture_path().read_text(encoding="utf-8"))
+        declared = {field.alias or name for name, field in Order.model_fields.items()}
+
+        assert set(payload) <= declared

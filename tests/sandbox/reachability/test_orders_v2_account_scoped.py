@@ -7,8 +7,8 @@ with an account number, declaring "no V2 account-scoped endpoint", so the
 SDK will never *build* the path.
 
 This probe settles the question empirically. It bypasses the SDK guard by
-issuing the path as a raw ``httpx`` request authorized with the public
-bearer, and asserts on the observed HTTP status:
+issuing the path through the shared ``sandbox_raw_get`` transport, and
+asserts on the observed HTTP status:
 
 * **200** proves an SDK gap — the endpoint serves a list and the guard is
   wrong. This is the observed outcome; see below.
@@ -34,46 +34,35 @@ only — removing the guard and wiring the path is follow-up owned by #456.
 
 from __future__ import annotations
 
-import os
-
-import httpx
-import pytest
-
 from smartbroker_plus_sdk import (
     OrderDirectionFilter,
     OrderStateScope,
-    SmartbrokerClient,
 )
+from tests.sandbox._raw_probe import (  # private-import-allow: test-suite-internal helper
+    RawGet,
+    describe,
+)
+
+_PATH = "/b2b/api/v2/portfolios/{portfolio_id}/account/{account_number}/orders/{scope}"
 
 
 def test_v2_account_scoped_order_list_exists(
-    sandbox_client: SmartbrokerClient,
+    sandbox_raw_get: RawGet,
     sandbox_portfolio_id: str,
     sandbox_security_account_id: str,
 ) -> None:
-    base_url = os.environ.get("SB_SANDBOX_BASE_URL", "")
-    if not base_url:
-        pytest.skip("SB_SANDBOX_BASE_URL not set")
-
-    scope = OrderStateScope.OPEN.value
-    url = (
-        f"{base_url.rstrip('/')}/b2b/api/v2/portfolios/{sandbox_portfolio_id}"
-        f"/account/{sandbox_security_account_id}/orders/{scope}"
+    path = _PATH.format(
+        portfolio_id=sandbox_portfolio_id,
+        account_number=sandbox_security_account_id,
+        scope=OrderStateScope.OPEN.value,
     )
-    token = sandbox_client.get_valid_access_token()
 
-    response = httpx.get(
-        url,
-        headers={"Authorization": f"Bearer {token}"},
-        params={"orderDirection": OrderDirectionFilter.ALL.value},
-        timeout=30.0,
-    )
+    response = sandbox_raw_get(path, orderDirection=OrderDirectionFilter.ALL.value)
 
     assert response.status_code == 200, (
-        "V2 account-scoped order list did not return 200 "
-        f"(got {response.status_code}: {response.text[:200]!r}). A non-200 "
-        "would mean the endpoint regressed or never existed; the documented "
-        "finding (#456) is that it is reachable."
+        f"V2 account-scoped order list did not return 200 ({describe(response)}). "
+        "A non-200 would mean the endpoint regressed or never existed; the "
+        "documented finding (#456) is that it is reachable."
     )
     body = response.json()
     assert "items" in body and "partialExecutionSummaries" in body, (

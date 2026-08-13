@@ -102,6 +102,35 @@ captured_responses/errors/<messageKey>.json
   `tests/sandbox/capture_responses.py` (e.g.
   `capture_error_mininvamount`).
 
+```
+captured_responses/account_transactions_v2/executed/GET_transactions.json
+captured_responses/orders_byid/executed/GET_order_byid.json
+```
+
+- `account_transactions_v2/` — the V2 account-scoped transaction list
+  (`GET /b2b/api/v2/portfolios/{portfolioId}/account/{accountNumber}/transactions`).
+  The `executed/` sub-segment plays the `<direction>` role and names the
+  only populated scope: the sandbox account holds no open transactions
+  (see Known Absences). Captured with an explicit five-row ascending page
+  against an account holding 669 rows, so the fixture shows `totalRows`
+  counting the *whole* result set rather than the page.
+- `orders_byid/` — order lookup by internal id
+  (`GET /b2b/api/v1/portfolios/{portfolioId}/orders/byid/{internalId}`).
+  The response is a bare `Order` object with no list envelope, and carries
+  no field the existing model lacks.
+
+Both fixtures were captured by the reconnaissance probe that characterised
+these endpoints ahead of their SDK surfaces. Neither has an operator
+capture seam in `tests/sandbox/capture_responses.py` yet: that operator
+drives the corpus through the SDK, and the two methods it would call
+(`get_account_transactions_v2`, `get_by_internal_id`) do not exist until
+the slices that wrap these endpoints land. The seams are written there,
+against the real methods, rather than as raw-HTTP duplicates that would be
+rewritten immediately. Until then the rerunnable probes in
+`tests/sandbox/readonly/` re-verify the live shape against these files,
+and the network-free guards in `tests/models/` hold their redaction and
+paging contract.
+
 #### Finding — V2 account-scoped list is reachable; the SDK guard is a gap
 
 `list_orders_path` refuses to build
@@ -188,6 +217,35 @@ parked on vendor support and tracked under #484 (parent PRD #480). When
 such a run lands the body, the `errors/` writer captures it through the
 existing seam with no further code change.
 
+Three V2 account-transaction shapes are intentionally absent from
+`account_transactions_v2/executed/GET_transactions.json`. **Open
+transactions**: the account holds none — `showOpenTransactions=true` with
+`showExecutedTransactions=false` returns `totalRows: 0` over an unbounded
+date range, so no `open/` sub-segment exists and the open-transaction
+filter could not be confirmed as anything more than *accepted*.
+**`cancellationType`**: absent from all 669 rows, because none is
+`cancellable` — the field appears only on a transaction the vendor still
+allows to be reversed, and the sandbox's are all settled or already
+cancelled. **`deviseDetails`**: absent from all 669 rows, because every
+transaction settles in the account's own EUR — the block carries the FX
+rate for a cross-currency booking, which needs a foreign-currency
+settlement account the sandbox does not have. The observed
+`transactionState` values are `CONFIRMED`, `PRECONFIRMED` and
+`CANCELLED`; the other five members of the Swagger enum never appeared.
+Provoking any of these needs sandbox state that cannot be produced from
+the API surface, so the models that bind these fields are guarded by
+synthetic unit tests instead.
+
+An order-by-internal-id response for an **open** order is intentionally
+absent from `orders_byid/executed/GET_order_byid.json`. The sandbox depot
+holds no open orders, so every reachable order is terminal (`EXECUTED` or
+`CANCELLED`). Scanning fifty ids across all seven order models found no
+field beyond those the committed fixture and the existing `Order` model
+already carry, and the model-specific fields (`limit`, `stopLimit`,
+`trailingStop`, `trailingStopType`) appear exactly where the model
+declares them optional — so the absent open-order body is a state
+variation, not a shape variation.
+
 ### CLI parity
 
 The `sbplus orders list` command (`_cli/_orders_cmd.py`) exposes no
@@ -231,11 +289,22 @@ Currently scrubbed:
 | `depotNumber` | `<PORTFOLIO_ID>` |
 | `profileId` | `<PROFILE_ID>` |
 | `orderId` | `<ORDER_ID>` |
+| `iban` | `<IBAN>` |
+| `customerName` | `<CUSTOMER_NAME>` |
 
 Aliases share a placeholder where the API surfaces the same identifier
 under a second field name (`depotNumber` ≡ `portfolioId`,
 `accountNumberForPayment` ≡ `accountNumber`) so the redacted view stays
 internally consistent.
+
+`iban` and `customerName` were added for the V2 account-transaction
+bodies, which nest their identifiers two levels down in `accountDetails`
+and `accountDetailsCounterParty`. The counterparty block is the sharper
+case: on a SEPA credit entry it carries an *external* IBAN and the
+counterparty's name — a real person's name reaching the corpus through a
+field no other surface exposes. Both keys are scrubbed at every depth,
+so the same names in any future response are covered without a further
+edit.
 
 Replaces *values only*. Field presence, JSON types, and nesting
 structure are preserved untouched, so the redacted corpus stays a

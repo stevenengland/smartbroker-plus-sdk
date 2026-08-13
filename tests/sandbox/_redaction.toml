@@ -5,10 +5,12 @@ portfolioId = "<PORTFOLIO_ID>"
 depotNumber = "<PORTFOLIO_ID>"
 profileId = "<PROFILE_ID>"
 orderId = "<ORDER_ID>"
+iban = "<IBAN>"
+customerName = "<CUSTOMER_NAME>"
 
 [url_redaction]
 spec_files = [
-  "docs/api_official/_vendor/swagger/b2b-api-docs.yaml",
-  "docs/api_official/_vendor/swagger/token-service-api.yaml",
-  "docs/api_official/_vendor/swagger/transaction-service-api.yaml",
+    "docs/api_official/_vendor/swagger/b2b-api-docs.yaml",
+    "docs/api_official/_vendor/swagger/token-service-api.yaml",
+    "docs/api_official/_vendor/swagger/transaction-service-api.yaml",
 ]

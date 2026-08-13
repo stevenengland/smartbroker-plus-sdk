@@ -20,6 +20,10 @@ from tests.sandbox._sandbox_client import (  # private-import-allow: test-suite-
     install_two_factor_source,
     refresh_and_persist,
 )
+from tests.sandbox._raw_probe import (  # private-import-allow: test-suite-internal helper
+    RawGet,
+    build_raw_get,
+)
 from tests.sandbox._token_source import (  # private-import-allow: test-suite-internal helper
     SandboxTokenSource,
     load_sandbox_tokens,
@@ -289,6 +293,22 @@ def sandbox_refresh(
         return refresh_and_persist(client, source, on_failure=pytest.fail)
 
     return _refresh
+
+
+@pytest.fixture
+def sandbox_raw_get(sandbox_client: SmartbrokerClient) -> RawGet:
+    """Authenticated raw ``GET`` for vendor paths the SDK does not wrap yet.
+
+    Reconnaissance probes share this rather than each building their own
+    transport: base-URL lookup, bearer construction, timeout policy and the
+    request itself live in :mod:`tests.sandbox._raw_probe`, so a probe owns
+    only its endpoint path and its assertions. Skips when
+    ``SB_SANDBOX_BASE_URL`` is unset.
+    """
+    base_url = os.environ.get("SB_SANDBOX_BASE_URL", "")
+    if not base_url:
+        pytest.skip("SB_SANDBOX_BASE_URL not set")
+    return build_raw_get(base_url, sandbox_client.get_valid_access_token())
 
 
 @pytest.fixture(scope="session")

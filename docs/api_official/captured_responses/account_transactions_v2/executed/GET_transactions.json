@@ -1,0 +1,134 @@
+{
+  "accountTransactionList": [
+    {
+      "accountDetails": {
+        "accountCurrency": "EUR",
+        "accountNumber": "<ACCOUNT_NUMBER>",
+        "accountProduct": "ACPSTDEUR",
+        "iban": "<IBAN>"
+      },
+      "accountDetailsCounterParty": {
+        "accountCurrency": "EUR",
+        "customerName": "<CUSTOMER_NAME>",
+        "iban": "<IBAN>"
+      },
+      "additionalInformation": {},
+      "amount": 150000,
+      "bookingDate": "2026-04-28",
+      "cancellable": false,
+      "internalTransactionId": "1868042",
+      "transactionState": "CONFIRMED",
+      "transactionType": "SEPACREDITENTRY",
+      "valueDate": "2026-04-28"
+    },
+    {
+      "accountDetails": {
+        "accountCurrency": "EUR",
+        "accountNumber": "<ACCOUNT_NUMBER>",
+        "accountProduct": "ACPSTDEUR",
+        "iban": "<IBAN>"
+      },
+      "accountDetailsCounterParty": {
+        "accountCurrency": "EUR"
+      },
+      "additionalInformation": {
+        "comment1": "DE0005557508 DT.TELEKOM AG NA"
+      },
+      "amount": -28.2,
+      "bookingDate": "2026-05-04",
+      "cancellable": false,
+      "internalTransactionId": "1877380",
+      "referenceId": 7875347,
+      "securityDetails": {
+        "displayName": "Deutsche Telekom AG",
+        "instrumentType": "SHARE",
+        "isin": "DE0005557508"
+      },
+      "transactionState": "CANCELLED",
+      "transactionType": "BUY",
+      "valueDate": "2026-05-06"
+    },
+    {
+      "accountDetails": {
+        "accountCurrency": "EUR",
+        "accountNumber": "<ACCOUNT_NUMBER>",
+        "accountProduct": "ACPSTDEUR",
+        "iban": "<IBAN>"
+      },
+      "accountDetailsCounterParty": {
+        "accountCurrency": "EUR"
+      },
+      "additionalInformation": {
+        "comment1": "DE0007100000 MERCEDES-BENZ GRP NA O.N."
+      },
+      "amount": -49.11,
+      "bookingDate": "2026-05-05",
+      "cancellable": false,
+      "internalTransactionId": "1881646",
+      "referenceId": 7879287,
+      "securityDetails": {
+        "displayName": "Mercedes-Benz Group AG",
+        "instrumentType": "SHARE",
+        "isin": "DE0007100000"
+      },
+      "transactionState": "CANCELLED",
+      "transactionType": "BUY",
+      "valueDate": "2026-05-07"
+    },
+    {
+      "accountDetails": {
+        "accountCurrency": "EUR",
+        "accountNumber": "<ACCOUNT_NUMBER>",
+        "accountProduct": "ACPSTDEUR",
+        "iban": "<IBAN>"
+      },
+      "accountDetailsCounterParty": {
+        "accountCurrency": "EUR"
+      },
+      "additionalInformation": {
+        "comment1": "DE0007100000 MERCEDES-BENZ GRP NA O.N."
+      },
+      "amount": -52.32,
+      "bookingDate": "2026-05-05",
+      "cancellable": false,
+      "internalTransactionId": "1881645",
+      "referenceId": 7879285,
+      "securityDetails": {
+        "displayName": "Mercedes-Benz Group AG",
+        "instrumentType": "SHARE",
+        "isin": "DE0007100000"
+      },
+      "transactionState": "CANCELLED",
+      "transactionType": "BUY",
+      "valueDate": "2026-05-07"
+    },
+    {
+      "accountDetails": {
+        "accountCurrency": "EUR",
+        "accountNumber": "<ACCOUNT_NUMBER>",
+        "accountProduct": "ACPSTDEUR",
+        "iban": "<IBAN>"
+      },
+      "accountDetailsCounterParty": {
+        "accountCurrency": "EUR"
+      },
+      "additionalInformation": {
+        "comment1": "US67066G1040 NVIDIA CORP.      DL-,001"
+      },
+      "amount": -92.02,
+      "bookingDate": "2026-05-15",
+      "cancellable": false,
+      "internalTransactionId": "1903852",
+      "referenceId": 7896743,
+      "securityDetails": {
+        "displayName": "Nvidia Corp",
+        "instrumentType": "SHARE",
+        "isin": "US67066G1040"
+      },
+      "transactionState": "CANCELLED",
+      "transactionType": "BUY",
+      "valueDate": "2026-05-19"
+    }
+  ],
+  "totalRows": 669
+}

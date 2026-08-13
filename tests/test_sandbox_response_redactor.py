@@ -1,7 +1,8 @@
 """Unit tests for the sandbox response redactor.
 
-Covers TOML config loading and the pure recursive field-scrubbing
-function over sample payloads.
+Covers TOML config loading, the pure recursive field-scrubbing function
+over sample payloads, and the shipped configuration's coverage of the
+identifier fields the committed corpus actually carries.
 """
 
 from __future__ import annotations
@@ -12,6 +13,10 @@ from tests.sandbox._response_redactor import (  # private-import-allow: test-sui
     JsonValue,
     load_redaction_config,
     redact,
+)
+
+_SHIPPED_CONFIG_PATH = (
+    Path(__file__).resolve().parents[1] / "tests" / "sandbox" / "_redaction.toml"
 )
 
 
@@ -88,3 +93,71 @@ class TestRedact:
             ],
             "meta": {"nested": {"orderId": "<ORDER_ID>", "label": "keep"}},
         }
+
+
+class TestShippedConfigCoversTransactionIdentifiers:
+    """The shipped config must reach the identifiers a V2 transaction carries.
+
+    A V2 account transaction nests its identifiers two levels down, in
+    ``accountDetails`` and ``accountDetailsCounterParty``. The counterparty
+    block is the sharper case: on a SEPA credit entry it carries an
+    *external* IBAN and the counterparty's name, neither of which appears
+    anywhere else in the API surface.
+    """
+
+    def test_shipped_config_scrubs_nested_account_and_counterparty_identifiers(
+        self,
+    ) -> None:
+        config = load_redaction_config(_SHIPPED_CONFIG_PATH)
+        payload: dict[str, JsonValue] = {
+            "accountTransactionList": [
+                {
+                    "accountDetails": {
+                        "accountNumber": "1234567890",
+                        "iban": "DE00000000001234567890",
+                        "accountCurrency": "EUR",
+                    },
+                    "accountDetailsCounterParty": {
+                        "iban": "DE00000000000987654321",
+                        "customerName": "Ada Lovelace",
+                        "accountCurrency": "EUR",
+                    },
+                    "amount": 150000,
+                }
+            ]
+        }
+
+        result = redact(payload, config)
+
+        assert result == {
+            "accountTransactionList": [
+                {
+                    "accountDetails": {
+                        "accountNumber": "<ACCOUNT_NUMBER>",
+                        "iban": "<IBAN>",
+                        "accountCurrency": "EUR",
+                    },
+                    "accountDetailsCounterParty": {
+                        "iban": "<IBAN>",
+                        "customerName": "<CUSTOMER_NAME>",
+                        "accountCurrency": "EUR",
+                    },
+                    "amount": 150000,
+                }
+            ]
+        }
+
+    def test_shipped_config_leaves_security_and_comment_fields_intact(self) -> None:
+        config = load_redaction_config(_SHIPPED_CONFIG_PATH)
+        payload: dict[str, JsonValue] = {
+            "securityDetails": {
+                "isin": "DE0007100000",
+                "displayName": "Mercedes-Benz Group AG",
+                "unitInfo": "STK               1",
+            },
+            "additionalInformation": {"comment1": "DE0007100000 MERCEDES-BENZ GRP NA"},
+        }
+
+        result = redact(payload, config)
+
+        assert result == payload
