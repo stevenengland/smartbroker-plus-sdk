@@ -113,13 +113,22 @@ def _active_key(stores: _AuthStores) -> str | None:
 
 def _entry_for_key(
     key: str,
-    stores: _AuthStores,
+    prefs_by_key: dict[str, CredentialPreferences],
     active_key: str | None,
 ) -> CredentialEntry | None:
+    """Build the display entry for ``key`` from an already-loaded prefs map.
+
+    Takes the map rather than the store so a caller iterating N keys pays
+    for one ``load_all`` instead of N. Since ``load`` delegates to
+    ``load_all``, a per-key read would re-parse the whole prefs file each
+    time round — and, while a legacy row is still unmigrated, re-run the
+    migration and rewrite the file on every iteration of what is meant to
+    be a display path.
+    """
     parts = key.split("|", 1)
     if len(parts) != 2:
         return None
-    pref = stores.prefs.load(key)
+    pref = prefs_by_key.get(key)
     if pref is None:
         return None
     return CredentialEntry(
@@ -143,9 +152,10 @@ def _pick_existing_or_new(cli_ctx: CliContext, stores: _AuthStores) -> bool:
     if not keys:
         return False
     active_key = _active_key(stores)
+    prefs_by_key = stores.prefs.load_all()
     entries: list[CredentialEntry] = []
     for key in keys:
-        entry = _entry_for_key(key, stores, active_key)
+        entry = _entry_for_key(key, prefs_by_key, active_key)
         if entry is not None:
             entries.append(entry)
     choice = select_credential(entries)
@@ -288,10 +298,16 @@ def _prompt_alias(
     canonical sand/prod aliases pass through unchecked because the
     reserved-name check is intentionally scoped to user-typed overrides
     on custom-URL logins.
+
+    The suggestion steps aside to the next free name when the derived
+    one is already taken, so the flow never proposes a default it would
+    then reject. A name the user types is still checked for uniqueness.
     """
-    default = _default_alias(cli_ctx, is_custom)
     reserved_values = {member.value for member in credential_mod.ReservedCredential}
     aliases_taken = _existing_aliases(stores)
+    default = credential_mod.next_free_alias(
+        _default_alias(cli_ctx, is_custom), aliases_taken
+    )
 
     for _ in range(_ALIAS_RETRY_LIMIT):
         typed = typer.prompt("Alias", default=default).strip()
@@ -445,13 +461,33 @@ def _run_pkce(
     cache.save(key_for(credential), cached_token)
 
 
+def _configured_keys(
+    stores: _AuthStores,
+    prefs_by_key: dict[str, CredentialPreferences],
+) -> list[str]:
+    """Every key that names a configured credential, cached ones first.
+
+    A credential is configured once it has a preferences row, whether or
+    not it still holds a token. Scanning the token cache alone hides rows
+    whose tokens were cleared or never minted — and the store's own
+    per-environment singleton rule counts those rows, so a guard that
+    misses them lets the flow walk into a rejection it cannot recover
+    from.
+    """
+    cached = list(stores.cache.keys())
+    cached_set = set(cached)
+    prefs_only = [key for key in prefs_by_key if key not in cached_set]
+    return cached + prefs_only
+
+
 def _find_env_credential(
     stores: _AuthStores, environment: str
 ) -> CredentialEntry | None:
-    """Return the cached CredentialEntry for a named environment, or None."""
+    """Return the configured CredentialEntry for a named environment, or None."""
     active_key = _active_key(stores)
-    for key in stores.cache.keys():
-        pref = stores.prefs.load(key)
+    prefs_by_key = stores.prefs.load_all()
+    for key in _configured_keys(stores, prefs_by_key):
+        pref = prefs_by_key.get(key)
         if pref is None or pref.environment != environment:
             continue
         parts = key.split("|", 1)
@@ -638,13 +674,13 @@ def _active_entry(
     """Return the ``CredentialEntry`` for the active credential.
 
     Falls back to a bare entry when no prefs row backs the active token
-    (legacy/test-scaffold paths). Lazy migration in ``prefs.load_all`` is
-    invoked via ``_entry_for_key`` so aliases land before the first read.
+    (legacy/test-scaffold paths). The ``load_all`` here is what triggers
+    lazy migration, so aliases land before the first read.
     """
     cache_key = key_for(
         Credential(base_url=active.base_url, client_id=active.client_id)
     )
-    entry = _entry_for_key(cache_key, stores, active_key=cache_key)
+    entry = _entry_for_key(cache_key, stores.prefs.load_all(), active_key=cache_key)
     if entry is not None:
         return entry
     return CredentialEntry(
@@ -740,6 +776,7 @@ def status(  # noqa: WPS213, WPS231
             _console.print("No cached credentials.")
             return
         active_key = _active_key(stores)
+        prefs_by_key = stores.prefs.load_all()
         table = Table(title="Cached Credentials")
         table.add_column("Credential")
         table.add_column("Status")
@@ -749,7 +786,7 @@ def status(  # noqa: WPS213, WPS231
             if token is None:
                 table.add_row(key, "[red]CORRUPT[/red]", "-")
                 continue
-            entry = _entry_for_key(key, stores, active_key)
+            entry = _entry_for_key(key, prefs_by_key, active_key)
             label = key if entry is None else display_label(entry)
             status_text = _token_status_text(token, now)
             expires_text = _expires_text(token, now)
@@ -808,8 +845,9 @@ def list_credentials(ctx: typer.Context) -> None:
         _console.print("No cached credentials.")
         return
     active_key = _active_key(stores)
+    prefs_by_key = stores.prefs.load_all()
     for key in keys:
-        entry = _entry_for_key(key, stores, active_key)
+        entry = _entry_for_key(key, prefs_by_key, active_key)
         label = key if entry is None else display_label(entry)
         prefix = "* " if key == active_key else "  "
         _console.print(f"{prefix}{label}")

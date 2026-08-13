@@ -136,7 +136,7 @@ class TestCredentialPreferencesStoreSave:
     def test_save_then_load_round_trips(self, tmp_path: Path) -> None:
         store = CredentialPreferencesStore(tmp_path)
         prefs = CredentialPreferences(
-            schema_version=1, environment="prod", auth_base_override=None
+            schema_version=1, environment="prod", auth_base_override=None, alias="mine"
         )
         store.save("mykey", prefs)
         loaded = store.load("mykey")
@@ -173,10 +173,10 @@ class TestCredentialPreferencesStoreSave:
     def test_second_save_updates_existing_entry(self, tmp_path: Path) -> None:
         store = CredentialPreferencesStore(tmp_path)
         prefs_sand = CredentialPreferences(
-            schema_version=1, environment="sand", auth_base_override=None
+            schema_version=1, environment="sand", auth_base_override=None, alias="s"
         )
         prefs_prod = CredentialPreferences(
-            schema_version=1, environment="prod", auth_base_override=None
+            schema_version=1, environment="prod", auth_base_override=None, alias="p"
         )
         store.save("k", prefs_sand)
         store.save("k", prefs_prod)
@@ -185,10 +185,10 @@ class TestCredentialPreferencesStoreSave:
     def test_multiple_keys_stored_independently(self, tmp_path: Path) -> None:
         store = CredentialPreferencesStore(tmp_path)
         prefs_a = CredentialPreferences(
-            schema_version=1, environment="sand", auth_base_override=None
+            schema_version=1, environment="sand", auth_base_override=None, alias="a"
         )
         prefs_b = CredentialPreferences(
-            schema_version=1, environment="prod", auth_base_override=None
+            schema_version=1, environment="prod", auth_base_override=None, alias="b"
         )
         store.save("key-a", prefs_a)
         store.save("key-b", prefs_b)
@@ -314,6 +314,6 @@ class TestLegacyAccountPrefsFileMigratesToNewName:
         assert loaded is not None
         assert loaded.environment == "sand"
         assert loaded.auth_base_override is None
-        assert loaded.alias is None
+        assert loaded.alias == "x"  # backfilled on read from the key's host
         assert not legacy_file.exists()
         assert (tmp_path / "credential_prefs.json").exists()

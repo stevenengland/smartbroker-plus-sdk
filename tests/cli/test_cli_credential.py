@@ -128,6 +128,29 @@ class TestDeriveAliasFromBaseUrl:
         assert result == "sso.example.com"
 
 
+class TestNextFreeAlias:
+    """The shared collision-suffix policy: first claim keeps the bare name."""
+
+    def test_returns_base_when_nothing_taken(self) -> None:
+        assert credential_mod.next_free_alias("sand", []) == "sand"
+
+    def test_returns_base_when_taken_holds_other_names(self) -> None:
+        assert credential_mod.next_free_alias("sand", ["prod", "dev"]) == "sand"
+
+    def test_suffixes_from_two_on_first_collision(self) -> None:
+        assert credential_mod.next_free_alias("sand", ["sand"]) == "sand-2"
+
+    def test_skips_over_taken_suffixes(self) -> None:
+        taken = ["sand", "sand-2", "sand-3"]
+        assert credential_mod.next_free_alias("sand", taken) == "sand-4"
+
+    def test_fills_a_gap_left_by_a_freed_suffix(self) -> None:
+        assert credential_mod.next_free_alias("sand", ["sand", "sand-3"]) == "sand-2"
+
+    def test_ignores_none_entries(self) -> None:
+        assert credential_mod.next_free_alias("sand", [None, "sand", None]) == "sand-2"
+
+
 def _entry(
     *,
     alias: str | None = None,

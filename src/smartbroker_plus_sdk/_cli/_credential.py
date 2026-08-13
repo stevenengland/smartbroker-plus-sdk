@@ -103,6 +103,24 @@ def derive_alias_from_base_url(base_url: str) -> str:
     return urlparse(base_url).hostname or base_url
 
 
+def next_free_alias(base: str, taken: Iterable[Optional[str]]) -> str:
+    """Return ``base``, or the first free ``base-2``, ``base-3``, … variant.
+
+    The single collision-suffix policy: the first credential to claim a
+    name keeps the bare form, later arrivals step aside. Shared by the
+    lazy migration that backfills legacy rows and by the login prompt
+    that suggests a default, so a suggestion can never land on a name
+    the migration has already handed out.
+    """
+    claimed = {name for name in taken if name is not None}
+    if base not in claimed:
+        return base
+    suffix = 2
+    while f"{base}-{suffix}" in claimed:
+        suffix += 1
+    return f"{base}-{suffix}"
+
+
 def is_alias_used(alias: str, existing: Iterable[Optional[str]]) -> bool:
     """Return ``True`` iff ``alias`` matches any non-None entry in ``existing``.
 

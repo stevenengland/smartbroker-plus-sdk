@@ -12,12 +12,15 @@ Covers acceptance criteria AC6, AC7, AC8 of slice #400:
 """
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
 import pytest
+from mockito import ANY, when
 
 from smartbroker_plus_sdk._auth._credential_prefs import (
+    CredentialPreferences,
     CredentialPreferencesStore,
 )
 
@@ -166,6 +169,108 @@ class TestLoadAllStderrNotice:
         capsys.readouterr()  # drain first-call notice
         store.load_all()
         assert capsys.readouterr().err == ""
+
+
+class TestSingleKeyLoadSeesMigratedState:
+    """``load`` presents the same migrated view as ``load_all``.
+
+    Regression for #494: the single-key loader used to return the raw
+    ``alias=None`` row, so callers reading one key at a time (the
+    environment-singleton guard among them) decided against an
+    unmigrated view while ``load_all`` migrated behind their back.
+    """
+
+    def test_returns_derived_alias_for_legacy_row(self, tmp_path: Path) -> None:
+        _write_prefs_file(tmp_path, {_SAND_KEY: _legacy_row("sand")})
+        store = CredentialPreferencesStore(tmp_path)
+
+        pref = store.load(_SAND_KEY)
+
+        assert pref is not None
+        assert pref.alias == "sand"
+
+    def test_persists_migration_triggered_by_single_key_load(
+        self, tmp_path: Path
+    ) -> None:
+        prefs_file = _write_prefs_file(tmp_path, {_SAND_KEY: _legacy_row("sand")})
+        store = CredentialPreferencesStore(tmp_path)
+
+        store.load(_SAND_KEY)
+
+        on_disk = json.loads(prefs_file.read_text())
+        assert on_disk[_SAND_KEY]["alias"] == "sand"
+
+    def test_announces_once_across_both_loaders(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        _write_prefs_file(tmp_path, {_SAND_KEY: _legacy_row("sand")})
+        store = CredentialPreferencesStore(tmp_path)
+
+        store.load(_SAND_KEY)
+        announced = capsys.readouterr().err
+        store.load_all()
+
+        assert f"migrated: {_SAND_KEY} → alias 'sand'" in announced
+        assert capsys.readouterr().err == ""
+
+    def test_missing_key_still_returns_none(self, tmp_path: Path) -> None:
+        _write_prefs_file(tmp_path, {_SAND_KEY: _legacy_row("sand")})
+        store = CredentialPreferencesStore(tmp_path)
+
+        assert store.load(f"{_PROD_BASE}|absent") is None
+
+
+class TestPersistFailureIsNonFatal:
+    """A read stays a read when the migration write cannot land.
+
+    The migration persists as a side effect of a load, so an unwritable
+    cache directory — root-owned after a ``sudo`` invocation, a read-only
+    mount, a full disk — would otherwise turn every read-only command
+    (``auth list``, ``auth status``) into an error exit over a write it
+    never asked for.
+    """
+
+    def test_load_all_returns_migrated_rows_when_write_fails(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        _write_prefs_file(tmp_path, {_SAND_KEY: _legacy_row("sand")})
+        store = CredentialPreferencesStore(tmp_path)
+        when(store)._write_store(ANY).thenRaise(OSError("read-only file system"))
+
+        with caplog.at_level(logging.WARNING):
+            rows = store.load_all()
+
+        assert rows[_SAND_KEY].alias == "sand"
+        assert "Could not persist migrated aliases" in caplog.text
+
+    def test_load_returns_migrated_row_when_write_fails(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        _write_prefs_file(tmp_path, {_SAND_KEY: _legacy_row("sand")})
+        store = CredentialPreferencesStore(tmp_path)
+        when(store)._write_store(ANY).thenRaise(OSError("read-only file system"))
+
+        with caplog.at_level(logging.WARNING):
+            pref = store.load(_SAND_KEY)
+
+        assert pref is not None
+        assert pref.alias == "sand"
+
+    def test_save_still_propagates_write_failures(self, tmp_path: Path) -> None:
+        """Only the migration write is best-effort; an asked-for write is not."""
+        store = CredentialPreferencesStore(tmp_path)
+        when(store)._write_store(ANY).thenRaise(OSError("read-only file system"))
+
+        with pytest.raises(OSError):
+            store.save(
+                _SAND_KEY,
+                CredentialPreferences(
+                    schema_version=1,
+                    environment="sand",
+                    auth_base_override=None,
+                    alias="sand",
+                ),
+            )
 
 
 class TestLoadAllAlreadyMigrated:

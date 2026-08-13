@@ -751,12 +751,18 @@ class TestAuthList:
         assert result.exit_code == 0
         assert "My Broker" in result.output
 
-    def test_list_shows_hostname_fallback_for_custom_account_without_alias(
+    def test_list_shows_backfilled_alias_for_custom_account_without_alias(
         self,
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        """auth list shows hostname when no alias set for custom account."""
+        """auth list shows the alias lazy migration backfilled onto a legacy row.
+
+        The row is persisted with ``alias=None``; reading it migrates it to
+        the alias derived from the cache key's base URL. Listing the
+        pre-migration hostname would name something ``auth use`` cannot
+        resolve.
+        """
         from smartbroker_plus_sdk._auth._credential_prefs import (
             CredentialPreferences,
             CredentialPreferencesStore,
@@ -782,7 +788,7 @@ class TestAuthList:
         )
 
         assert result.exit_code == 0
-        assert "sso.example.com" in result.output
+        assert "api.example.com" in result.output
 
 
 class TestAuthLoginPicker:

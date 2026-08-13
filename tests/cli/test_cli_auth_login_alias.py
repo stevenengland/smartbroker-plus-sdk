@@ -6,6 +6,7 @@ uniqueness gate (pre-PKCE), reserved-on-custom guard, malformed
 re-prompt cap, and the ``display_long``-formatted success line.
 """
 
+import json
 import time
 from pathlib import Path
 from typing import Any
@@ -350,6 +351,268 @@ class TestMalformedAliasReprompt:
         key = f"{_CUSTOM_API_BASE}|{_CLIENT_ID}"
         assert FileTokenCache(tmp_path).load(key) is None
         assert ActiveCredentialStore(tmp_path).load() is None
+
+
+_LEGACY_CLIENT_ID = "api-trading"
+
+
+def _write_legacy_prefs_row(
+    tmp_path: Path,
+    key: str,
+    *,
+    environment: str | None,
+    auth_base_override: str | None,
+) -> None:
+    """Write an unmigrated (``alias: null``) prefs row straight to disk.
+
+    Bypasses ``CredentialPreferencesStore.save`` deliberately: the store
+    now migrates on every read, so a legacy row can only be staged by
+    writing the pre-migration byte format.
+    """
+    (tmp_path / "credential_prefs.json").write_text(
+        json.dumps(
+            {
+                key: {
+                    "schema_version": 1,
+                    "environment": environment,
+                    "auth_base_override": auth_base_override,
+                    "alias": None,
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+
+class TestLoginWithUnmigratedCredentialForSameEnvironment:
+    """Adding a credential when a legacy row already holds the derived alias.
+
+    Regression for #494. Migration used to run at the alias prompt, after
+    the environment-singleton guard had already passed on an unmigrated
+    view — so the legacy row silently claimed the very alias the new
+    credential had just defaulted to, and the flow rejected itself.
+    """
+
+    def test_prefs_only_legacy_row_reaches_the_singleton_guard(
+        self, runner: Any, tmp_path: Path
+    ) -> None:
+        """A legacy row with no cached token is still an existing credential."""
+        _write_legacy_prefs_row(
+            tmp_path,
+            f"{_sand_base()}|{_LEGACY_CLIENT_ID}",
+            environment="sand",
+            auth_base_override=None,
+        )
+        _wire_pkce(runner)
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+                "--env",
+                "sand",
+            ],
+            # replace prompt → y; persistence consent → y; alias → default
+            input="y\ny\n\n",
+        )
+
+        assert result.exit_code == 0
+        assert "already used by another credential" not in result.output
+        prefs_store = CredentialPreferencesStore(tmp_path)
+        assert prefs_store.load(f"{_sand_base()}|{_LEGACY_CLIENT_ID}") is None
+        new_pref = prefs_store.load(f"{_sand_base()}|{_CLIENT_ID}")
+        assert new_pref is not None
+        assert new_pref.alias == "sand"
+
+    def test_guard_names_the_legacy_row_by_its_migrated_alias(
+        self, runner: Any, tmp_path: Path
+    ) -> None:
+        """Migration is observable to the guard, not merely before the prompt.
+
+        The replace prompt renders the credential it found. Naming it
+        ``sand`` proves the row was already migrated when the guard read
+        it — an unmigrated row has no alias to render.
+        """
+        _write_legacy_prefs_row(
+            tmp_path,
+            f"{_sand_base()}|{_LEGACY_CLIENT_ID}",
+            environment="sand",
+            auth_base_override=None,
+        )
+        _wire_pkce(runner)
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+                "--env",
+                "sand",
+            ],
+            input="n\n",  # decline the replace prompt
+        )
+
+        assert result.exit_code == 1
+        expected = f"sand ({_LEGACY_CLIENT_ID} @ {_sand_base()})"
+        assert expected in result.output
+        verify(auth_cmd_mod, times=0).wait_for_authorization_code(...)
+
+
+class TestDefaultAliasStepsAsideForAnAlreadyTakenName:
+    """The suggested default never collides with a name already in use.
+
+    A legacy custom-URL row sharing the canonical base URL migrates to
+    the very alias a named-environment login defaults to. The two
+    credentials are both legitimate — no environment-singleton conflict
+    holds them apart — so the incoming one is offered the next free name
+    instead of being rejected for a name it never chose.
+    """
+
+    def test_default_steps_to_next_free_name(self, runner: Any, tmp_path: Path) -> None:
+        legacy_key = f"{_sand_base()}|{_LEGACY_CLIENT_ID}"
+        _write_legacy_prefs_row(
+            tmp_path,
+            legacy_key,
+            environment=None,
+            auth_base_override=_CUSTOM_AUTH_BASE,
+        )
+        FileTokenCache(tmp_path).save(legacy_key, _fresh_token())
+        _wire_pkce(runner)
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "auth",
+                "login",
+                "--env",
+                "sand",
+            ],
+            # persistence consent → y; alias → accept the suggested default
+            input="y\n\n",
+        )
+
+        assert result.exit_code == 0
+        assert "already used by another credential" not in result.output
+        prefs_store = CredentialPreferencesStore(tmp_path)
+        legacy = prefs_store.load(legacy_key)
+        assert legacy is not None
+        assert legacy.alias == "sand"
+        new_pref = prefs_store.load(f"{_sand_base()}|{_CLIENT_ID}")
+        assert new_pref is not None
+        assert new_pref.alias == "sand-2"
+
+
+class TestTypedAliasCollisionStillRejected:
+    """Stepping the default aside does not soften the uniqueness gate.
+
+    Only the *suggested* name steps aside. A name the user types is
+    still measured against every configured alias, including the one the
+    suggestion just vacated.
+    """
+
+    def test_typing_the_vacated_name_is_rejected(
+        self, runner: Any, tmp_path: Path
+    ) -> None:
+        derived_default = "auth.example.com"
+        taken_key = f"{_CUSTOM_API_BASE}|other-client"
+        prefs_store = CredentialPreferencesStore(tmp_path)
+        prefs_store.save(
+            taken_key,
+            CredentialPreferences(
+                schema_version=1,
+                environment=None,
+                auth_base_override=_CUSTOM_AUTH_BASE,
+                alias=derived_default,
+            ),
+        )
+        FileTokenCache(tmp_path).save(taken_key, _fresh_token())
+        _wire_pkce(runner)
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--base-url",
+                _CUSTOM_API_BASE,
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "--auth-base-url",
+                _CUSTOM_AUTH_BASE,
+                "auth",
+                "login",
+            ],
+            # persistence consent → y; then type the already-taken name
+            input=f"y\n{derived_default}\n",
+        )
+
+        assert result.exit_code == 1
+        assert "already used by another credential" in (result.output + result.stderr)
+        verify(auth_cmd_mod, times=0).wait_for_authorization_code(...)
+
+    def test_suggested_default_for_that_same_login_is_free(
+        self, runner: Any, tmp_path: Path
+    ) -> None:
+        taken_key = f"{_CUSTOM_API_BASE}|other-client"
+        prefs_store = CredentialPreferencesStore(tmp_path)
+        prefs_store.save(
+            taken_key,
+            CredentialPreferences(
+                schema_version=1,
+                environment=None,
+                auth_base_override=_CUSTOM_AUTH_BASE,
+                alias="auth.example.com",
+            ),
+        )
+        FileTokenCache(tmp_path).save(taken_key, _fresh_token())
+        _wire_pkce(runner)
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--base-url",
+                _CUSTOM_API_BASE,
+                "--client-id",
+                _CLIENT_ID,
+                "--client-secret",
+                _CLIENT_SECRET,
+                "--auth-base-url",
+                _CUSTOM_AUTH_BASE,
+                "auth",
+                "login",
+            ],
+            input="y\n\n",
+        )
+
+        assert result.exit_code == 0
+        new_pref = CredentialPreferencesStore(tmp_path).load(
+            f"{_CUSTOM_API_BASE}|{_CLIENT_ID}"
+        )
+        assert new_pref is not None
+        assert new_pref.alias == "auth.example.com-2"
 
 
 class TestSharedAliasPromptBranchRemoved:

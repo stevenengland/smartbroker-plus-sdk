@@ -80,15 +80,20 @@ def _migrate_legacy_aliases(
     Collision policy: the first row to claim a given alias keeps the
     bare name; subsequent rows that derive to the same alias get
     ``-2``, ``-3``, … . Rows that were already aliased before the call
-    pin their existing names.
+    pin their existing names. The suffix rule is shared with the login
+    prompt, so the import is function-level for the same reason as
+    ``_derive_alias_for_key``'s: ``_cli._credential`` imports from this
+    package, and a module-level import would close the cycle.
     """
+    from smartbroker_plus_sdk._cli._credential import next_free_alias
+
     taken: set[str] = {row.alias for row in rows.values() if row.alias is not None}
     migrated: list[tuple[str, str]] = []
     for key, row in list(rows.items()):
         if row.alias is not None:
             continue
         derived = _derive_alias_for_key(key)
-        alias = _next_free_alias(derived, taken)
+        alias = next_free_alias(derived, taken)
         taken.add(alias)
         rows[key] = dataclasses.replace(row, alias=alias)
         migrated.append((key, alias))
@@ -104,15 +109,6 @@ def _announce_migrations(
             continue
         already_announced.add(key)
         print(f"migrated: {key} → alias '{alias}'", file=sys.stderr)
-
-
-def _next_free_alias(base: str, taken: set[str]) -> str:
-    if base not in taken:
-        return base
-    suffix = 2
-    while f"{base}-{suffix}" in taken:
-        suffix += 1
-    return f"{base}-{suffix}"
 
 
 class CredentialPreferencesStore:
@@ -137,6 +133,13 @@ class CredentialPreferencesStore:
     def load(self, key: str) -> Optional[CredentialPreferences]:
         """Load preferences for the given credential key.
 
+        Delegates to ``load_all`` so a single-key read observes exactly
+        the same lazy-migrated view as a bulk read. Reading one key at a
+        time must not expose a legacy ``alias=None`` row that a later
+        bulk read would migrate — callers that decided against the
+        unmigrated view raced the migration and drew the wrong
+        conclusion.
+
         Args:
             key: Cache key (``base_url|client_id``).
 
@@ -144,17 +147,7 @@ class CredentialPreferencesStore:
             The stored preferences, or None if the file is missing, corrupt,
             or the entry is malformed.  Never raises.
         """
-        store = self._read_store()
-        entry = store.get(key)
-        if entry is None:
-            return None
-        if not isinstance(entry, dict):
-            return None
-        try:
-            return CredentialPreferences.from_dict(entry)
-        except (TypeError, ValueError, KeyError):
-            logger.warning("Malformed credential_prefs entry for key %r", key)
-            return None
+        return self.load_all().get(key)
 
     def load_all(self) -> dict[str, CredentialPreferences]:
         """Load every preferences row, lazy-migrating legacy ``alias=None`` entries.
@@ -167,7 +160,10 @@ class CredentialPreferencesStore:
         earlier in this same migration pass), append ``-2``, ``-3``, … until
         a free name is found.
 
-        The mutated store is persisted back to disk in the same call. A
+        The mutated store is persisted back to disk in the same call, on a
+        best-effort basis: an unwritable cache directory is logged as a
+        warning and the migrated rows are returned anyway, so a read-only
+        command never fails over a write it did not ask for. A
         single stderr line per newly-derived alias is emitted on first load
         (``migrated: <key> → alias '<alias>'``); subsequent ``load_all()``
         invocations on the same store instance emit nothing for keys that
@@ -192,7 +188,14 @@ class CredentialPreferencesStore:
             return rows
 
         migrated = _migrate_legacy_aliases(rows)
-        self._persist_migrated(rows, raw_store)
+        try:
+            self._persist_migrated(rows, raw_store)
+        except OSError:
+            logger.warning(
+                "Could not persist migrated aliases to %s; "
+                "the migrated view is in-memory only for this run",
+                self._path,
+            )
         _announce_migrations(migrated, self._announced_migrations)
         return rows
 
