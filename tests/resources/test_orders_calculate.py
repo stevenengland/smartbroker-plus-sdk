@@ -4,7 +4,7 @@ Exercises internal resource layer; retains internal imports per public-surface
 exception rule (see issue #45).
 """
 
-from typing import cast
+from typing import Optional, cast
 
 import httpx
 import pytest
@@ -48,9 +48,23 @@ _ISIN = "DE0007100000"
 _EXCHANGE = "GETTEX"
 _REALTIME_EXCHANGE = "EDG"
 _REALTIME_SELL_ISIN = "US0378331005"
+_CUSTODY_COUNTRY = "DE"
 _UNITS = 10.0
 _BASIC_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/calculate/basic"
 _REALTIME_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/calculate/realtime"
+
+
+# The API derives the custody country for a BUY and requires it for a SELL,
+# so each direction carries its own request value and expected payload keys.
+_DIRECTION_CASES = (
+    pytest.param(OrderDirection.BUY, None, {}, id="buy"),
+    pytest.param(
+        OrderDirection.SELL,
+        _CUSTODY_COUNTRY,
+        {"custodyCountry": _CUSTODY_COUNTRY},
+        id="sell",
+    ),
+)
 
 
 def _default_headers() -> dict[str, str]:
@@ -137,8 +151,15 @@ def _realtime_calc_response_json() -> dict[str, object]:
 class TestCalculateBasicSync:
     """Basic-calculate facade, sync path."""
 
-    @pytest.mark.parametrize("direction", [OrderDirection.BUY, OrderDirection.SELL])
-    def test_market_dispatches_to_basic_path(self, direction: OrderDirection) -> None:
+    @pytest.mark.parametrize(
+        ("direction", "custody_country", "custody_payload"), _DIRECTION_CASES
+    )
+    def test_market_dispatches_to_basic_path(
+        self,
+        direction: OrderDirection,
+        custody_country: Optional[str],
+        custody_payload: dict[str, object],
+    ) -> None:
         raw = mock(httpx.Client)
         payload: dict[str, object] = {
             "direction": direction.value,
@@ -146,6 +167,7 @@ class TestCalculateBasicSync:
             "exchange": _EXCHANGE,
             "model": "MARKET",
             "units": _UNITS,
+            **custody_payload,
         }
         when(raw).request(
             "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
@@ -155,6 +177,7 @@ class TestCalculateBasicSync:
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
+                custody_country=custody_country,
                 isin=_ISIN,
                 exchange=_EXCHANGE,
                 model=OrderModel.MARKET,
@@ -167,8 +190,15 @@ class TestCalculateBasicSync:
             "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
         )
 
-    @pytest.mark.parametrize("direction", [OrderDirection.BUY, OrderDirection.SELL])
-    def test_limit_dispatches_with_limit(self, direction: OrderDirection) -> None:
+    @pytest.mark.parametrize(
+        ("direction", "custody_country", "custody_payload"), _DIRECTION_CASES
+    )
+    def test_limit_dispatches_with_limit(
+        self,
+        direction: OrderDirection,
+        custody_country: Optional[str],
+        custody_payload: dict[str, object],
+    ) -> None:
         raw = mock(httpx.Client)
         payload: dict[str, object] = {
             "direction": direction.value,
@@ -177,6 +207,7 @@ class TestCalculateBasicSync:
             "model": "LIMIT",
             "units": _UNITS,
             "limit": 135.0,
+            **custody_payload,
         }
         when(raw).request(
             "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
@@ -186,6 +217,7 @@ class TestCalculateBasicSync:
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
+                custody_country=custody_country,
                 isin=_ISIN,
                 exchange=_EXCHANGE,
                 model=OrderModel.LIMIT,
@@ -199,9 +231,14 @@ class TestCalculateBasicSync:
             "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
         )
 
-    @pytest.mark.parametrize("direction", [OrderDirection.BUY, OrderDirection.SELL])
+    @pytest.mark.parametrize(
+        ("direction", "custody_country", "custody_payload"), _DIRECTION_CASES
+    )
     def test_stop_limit_dispatches_with_stop_limit(
-        self, direction: OrderDirection
+        self,
+        direction: OrderDirection,
+        custody_country: Optional[str],
+        custody_payload: dict[str, object],
     ) -> None:
         raw = mock(httpx.Client)
         payload: dict[str, object] = {
@@ -211,6 +248,7 @@ class TestCalculateBasicSync:
             "model": "STOP_LIMIT",
             "units": _UNITS,
             "stopLimit": 120.0,
+            **custody_payload,
         }
         when(raw).request(
             "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
@@ -220,6 +258,7 @@ class TestCalculateBasicSync:
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
+                custody_country=custody_country,
                 isin=_ISIN,
                 exchange=_EXCHANGE,
                 model=OrderModel.STOP_LIMIT,
@@ -244,6 +283,7 @@ class TestCalculateBasicSync:
             "trailingStop": 10.0,
             "trailingStopType": "ABSOLUTE",
             "stopLimit": 15.0,
+            "custodyCountry": _CUSTODY_COUNTRY,
         }
         when(raw).request(
             "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
@@ -260,6 +300,7 @@ class TestCalculateBasicSync:
                 trailing_stop=10.0,
                 trailing_stop_type=TrailingStopType.ABSOLUTE,
                 stop_limit=15.0,
+                custody_country=_CUSTODY_COUNTRY,
             ),
         )
 
@@ -340,8 +381,15 @@ class TestCalculateBasicAsync:
     """Async parity for basic-calculate cases."""
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("direction", [OrderDirection.BUY, OrderDirection.SELL])
-    async def test_market_dispatches_async(self, direction: OrderDirection) -> None:
+    @pytest.mark.parametrize(
+        ("direction", "custody_country", "custody_payload"), _DIRECTION_CASES
+    )
+    async def test_market_dispatches_async(
+        self,
+        direction: OrderDirection,
+        custody_country: Optional[str],
+        custody_payload: dict[str, object],
+    ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         payload: dict[str, object] = {
             "direction": direction.value,
@@ -349,6 +397,7 @@ class TestCalculateBasicAsync:
             "exchange": _EXCHANGE,
             "model": "MARKET",
             "units": _UNITS,
+            **custody_payload,
         }
         when(raw).request(
             "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
@@ -358,6 +407,7 @@ class TestCalculateBasicAsync:
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
+                custody_country=custody_country,
                 isin=_ISIN,
                 exchange=_EXCHANGE,
                 model=OrderModel.MARKET,
@@ -371,8 +421,15 @@ class TestCalculateBasicAsync:
         )
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("direction", [OrderDirection.BUY, OrderDirection.SELL])
-    async def test_limit_dispatches_async(self, direction: OrderDirection) -> None:
+    @pytest.mark.parametrize(
+        ("direction", "custody_country", "custody_payload"), _DIRECTION_CASES
+    )
+    async def test_limit_dispatches_async(
+        self,
+        direction: OrderDirection,
+        custody_country: Optional[str],
+        custody_payload: dict[str, object],
+    ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         payload: dict[str, object] = {
             "direction": direction.value,
@@ -381,6 +438,7 @@ class TestCalculateBasicAsync:
             "model": "LIMIT",
             "units": _UNITS,
             "limit": 135.0,
+            **custody_payload,
         }
         when(raw).request(
             "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
@@ -390,6 +448,7 @@ class TestCalculateBasicAsync:
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
+                custody_country=custody_country,
                 isin=_ISIN,
                 exchange=_EXCHANGE,
                 model=OrderModel.LIMIT,
@@ -404,8 +463,15 @@ class TestCalculateBasicAsync:
         )
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("direction", [OrderDirection.BUY, OrderDirection.SELL])
-    async def test_stop_limit_dispatches_async(self, direction: OrderDirection) -> None:
+    @pytest.mark.parametrize(
+        ("direction", "custody_country", "custody_payload"), _DIRECTION_CASES
+    )
+    async def test_stop_limit_dispatches_async(
+        self,
+        direction: OrderDirection,
+        custody_country: Optional[str],
+        custody_payload: dict[str, object],
+    ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         payload: dict[str, object] = {
             "direction": direction.value,
@@ -414,6 +480,7 @@ class TestCalculateBasicAsync:
             "model": "STOP_LIMIT",
             "units": _UNITS,
             "stopLimit": 120.0,
+            **custody_payload,
         }
         when(raw).request(
             "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
@@ -423,6 +490,7 @@ class TestCalculateBasicAsync:
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
+                custody_country=custody_country,
                 isin=_ISIN,
                 exchange=_EXCHANGE,
                 model=OrderModel.STOP_LIMIT,
@@ -448,6 +516,7 @@ class TestCalculateBasicAsync:
             "trailingStop": 10.0,
             "trailingStopType": "ABSOLUTE",
             "stopLimit": 15.0,
+            "custodyCountry": _CUSTODY_COUNTRY,
         }
         when(raw).request(
             "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
@@ -464,6 +533,7 @@ class TestCalculateBasicAsync:
                 trailing_stop=10.0,
                 trailing_stop_type=TrailingStopType.ABSOLUTE,
                 stop_limit=15.0,
+                custody_country=_CUSTODY_COUNTRY,
             ),
         )
 
@@ -617,46 +687,6 @@ class TestCalculateRealtimeSync:
             params=None,
         )
 
-    def test_sell_without_custody_country_dispatches(self) -> None:
-        raw = mock(httpx.Client)
-        payload: dict[str, object] = {
-            "direction": "SELL",
-            "isin": _REALTIME_SELL_ISIN,
-            "exchange": _REALTIME_EXCHANGE,
-            "units": 5.0,
-        }
-        when(raw).request(
-            "POST",
-            _REALTIME_PATH,
-            headers=_default_headers(),
-            json=payload,
-            params=None,
-        ).thenReturn(_make_response(_realtime_calc_response_json()))
-
-        result = _sync_resource(raw).calculate_realtime(
-            _PORTFOLIO,
-            RealtimeOrderRequest(
-                direction=OrderDirection.SELL,
-                isin=_REALTIME_SELL_ISIN,
-                exchange=_REALTIME_EXCHANGE,
-                units=5.0,
-            ),
-        )
-
-        assert isinstance(result, CalculationRealtimeResponse)
-        verify(raw).request(
-            "POST",
-            _REALTIME_PATH,
-            headers=_default_headers(),
-            json=payload,
-            params=None,
-        )
-
-
-# ---------------------------------------------------------------------------
-# Realtime calculate — async
-# ---------------------------------------------------------------------------
-
 
 class TestCalculateRealtimeAsync:
     """Async parity for realtime-calculate cases."""
@@ -734,47 +764,6 @@ class TestCalculateRealtimeAsync:
             json=payload,
             params=None,
         )
-
-    @pytest.mark.asyncio
-    async def test_sell_without_custody_country_dispatches_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        payload: dict[str, object] = {
-            "direction": "SELL",
-            "isin": _REALTIME_SELL_ISIN,
-            "exchange": _REALTIME_EXCHANGE,
-            "units": 5.0,
-        }
-        when(raw).request(
-            "POST",
-            _REALTIME_PATH,
-            headers=_default_headers(),
-            json=payload,
-            params=None,
-        ).thenReturn(_make_response(_realtime_calc_response_json()))
-
-        result = await _async_resource(raw).calculate_realtime(
-            _PORTFOLIO,
-            RealtimeOrderRequest(
-                direction=OrderDirection.SELL,
-                isin=_REALTIME_SELL_ISIN,
-                exchange=_REALTIME_EXCHANGE,
-                units=5.0,
-            ),
-        )
-
-        assert isinstance(result, CalculationRealtimeResponse)
-        verify(raw).request(
-            "POST",
-            _REALTIME_PATH,
-            headers=_default_headers(),
-            json=payload,
-            params=None,
-        )
-
-
-# ---------------------------------------------------------------------------
-# Request validation — per-model
-# ---------------------------------------------------------------------------
 
 
 class TestCalculateRequestValidation:
@@ -885,6 +874,7 @@ class TestCalculateErrorMapping:
                     model=OrderModel.STOP_LIMIT,
                     units=_UNITS,
                     stop_limit=5.0,
+                    custody_country=_CUSTODY_COUNTRY,
                 ),
             )
 

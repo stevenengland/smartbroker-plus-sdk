@@ -91,7 +91,7 @@ CALCULATED_REALTIME_VIEW: ListView[CalculationRealtimeResponse] = ListView(
 
 _CALCULATE_EPILOG = (
     "Model rules: QUOTE sends a realtime quote request. "
-    "SELL direction typically requires --custody-country."
+    "SELL direction requires --custody-country."
 )
 
 

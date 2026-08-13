@@ -626,6 +626,8 @@ class TestCalculateOrder:
                 "sell",
                 "--units",
                 "1",
+                "--custody-country",
+                "DE",
             ],
         )
 
@@ -659,6 +661,8 @@ class TestCalculateOrder:
                     input_val,
                     "--units",
                     "1",
+                    "--custody-country",
+                    "DE",
                 ],
             )
 

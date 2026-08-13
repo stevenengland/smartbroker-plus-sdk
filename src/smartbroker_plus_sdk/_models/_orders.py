@@ -31,6 +31,14 @@ _ORDER_TYPE_REQUIRED_FIELDS = MappingProxyType(
 )
 
 
+def _check_sell_custody_country(
+    direction: OrderDirection,
+    custody_country: Optional[str],
+) -> None:
+    if direction is OrderDirection.SELL and custody_country is None:
+        raise ValueError("custody_country is required for SELL orders")
+
+
 # ---------------------------------------------------------------------------
 # Request models (SDK user → API)
 # ---------------------------------------------------------------------------
@@ -91,6 +99,11 @@ class OrderRequest(BaseModel):
                 )
         return self
 
+    @model_validator(mode="after")
+    def _check_sell_custody(self) -> OrderRequest:
+        _check_sell_custody_country(self.direction, self.custody_country)
+        return self
+
 
 class RealtimeOrderRequest(BaseModel):
     """Input for realtime order calculation.
@@ -101,7 +114,7 @@ class RealtimeOrderRequest(BaseModel):
         exchange: Exchange short code.
         units: Number of units / nominal amount.
         model: Order model (e.g. QUOTE). Omitted from the wire when None.
-        custody_country: Custody country short code.
+        custody_country: Required when direction is SELL.
     """
 
     direction: OrderDirection
@@ -112,6 +125,11 @@ class RealtimeOrderRequest(BaseModel):
     custody_country: Optional[str] = Field(
         default=None, serialization_alias="custodyCountry"
     )
+
+    @model_validator(mode="after")
+    def _check_sell_custody(self) -> RealtimeOrderRequest:
+        _check_sell_custody_country(self.direction, self.custody_country)
+        return self
 
 
 # ---------------------------------------------------------------------------

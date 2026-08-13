@@ -288,7 +288,8 @@ def search_orders(
 _CALCULATE_EPILOG = (
     "Model rules: LIMIT requires --limit; STOP_LIMIT requires --stop-limit; "
     "TRAILING_STOP_LOSS requires --trailing-stop and --trailing-stop-type. "
-    "Validity rules: GOOD_FOR_DATE requires --validity-date-time."
+    "Validity rules: GOOD_FOR_DATE requires --validity-date-time. "
+    "SELL direction requires --custody-country."
 )
 
 
