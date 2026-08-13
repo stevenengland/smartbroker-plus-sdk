@@ -1,8 +1,7 @@
 """Centralized HTTP response → SDK exception mapping."""
 
-from collections.abc import Awaitable
 from types import MappingProxyType
-from typing import Callable, Optional, TypeVar
+from typing import Optional
 
 import httpx
 from pydantic import ValidationError as PydanticValidationError
@@ -13,12 +12,9 @@ from smartbroker_plus_sdk._exceptions import (
     NotFoundError,
     ServerError,
     SmartbrokerApiError,
-    TwoFactorAuthFailedError,
     ValidationError,
     _MESSAGE_KEY_MAP,
 )
-
-_CascadeResult = TypeVar("_CascadeResult")
 from smartbroker_plus_sdk._models._common import ProblemDetail
 
 _SERVER_ERROR_MIN = 500
@@ -114,87 +110,3 @@ def exception_for_status(
     """
     exc_class = exception_class_for_status(status_code)
     return exc_class(message or f"HTTP {status_code}")
-
-
-def _raise_two_factor_auth_failed(after_refresh: bool) -> None:
-    suffix = (
-        "persistent 401 after bearer refresh"
-        if after_refresh
-        else "bearer outside safety margin"
-    )
-    raise TwoFactorAuthFailedError("2FA-guarded request rejected: {0}".format(suffix))
-
-
-def cascade_two_factor_request(
-    attempt: Callable[[], _CascadeResult],
-    bearer_is_stale: Callable[[], bool],
-    bearer_refresher: Callable[[], object],
-) -> _CascadeResult:
-    """Apply the local-state-first 401 decision for 2FA-guarded endpoints.
-
-    Calls ``attempt()``.  On ``AuthenticationError`` (HTTP 401): if the cached
-    bearer is outside its 60-second safety margin the error is attributed to
-    the 2FA token and ``TwoFactorAuthFailedError`` is raised immediately.
-    Otherwise the bearer is refreshed and ``attempt()`` is retried exactly
-    once; a persistent 401 still raises ``TwoFactorAuthFailedError``.
-
-    Args:
-        attempt: Callable that performs (and re-performs) the guarded request.
-        bearer_is_stale: Returns ``True`` when the bearer is outside its
-            60-second safety margin.
-        bearer_refresher: Forces an OAuth bearer refresh.
-
-    Returns:
-        The return value of ``attempt()`` on success.
-
-    Raises:
-        TwoFactorAuthFailedError: On any 401 that cannot be resolved.
-    """
-    first_auth_error = None
-    try:
-        return attempt()
-    except AuthenticationError as exc:
-        first_auth_error = exc
-    if bearer_is_stale():
-        _raise_two_factor_auth_failed(after_refresh=False)
-    bearer_refresher()
-    try:
-        return attempt()
-    except AuthenticationError:
-        _raise_two_factor_auth_failed(after_refresh=True)
-    raise first_auth_error  # unreachable; satisfies type checker
-
-
-async def async_cascade_two_factor_request(
-    attempt: Callable[[], Awaitable[_CascadeResult]],
-    bearer_is_stale: Callable[[], bool],
-    bearer_refresher: Callable[[], Awaitable[object]],
-) -> _CascadeResult:
-    """Async variant of :func:`cascade_two_factor_request`.
-
-    Args:
-        attempt: Async callable that performs (and re-performs) the guarded
-            request.
-        bearer_is_stale: Sync callable returning ``True`` when the bearer is
-            outside its 60-second safety margin.
-        bearer_refresher: Async callable that forces an OAuth bearer refresh.
-
-    Returns:
-        The return value of ``attempt()`` on success.
-
-    Raises:
-        TwoFactorAuthFailedError: On any 401 that cannot be resolved.
-    """
-    first_auth_error = None
-    try:
-        return await attempt()
-    except AuthenticationError as exc:
-        first_auth_error = exc
-    if bearer_is_stale():
-        _raise_two_factor_auth_failed(after_refresh=False)
-    await bearer_refresher()
-    try:
-        return await attempt()
-    except AuthenticationError:
-        _raise_two_factor_auth_failed(after_refresh=True)
-    raise first_auth_error  # unreachable; satisfies type checker

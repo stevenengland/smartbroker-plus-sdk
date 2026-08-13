@@ -64,8 +64,7 @@ twin via `tools/unasync.py`.
   the concrete impl classes are generated.
 - **Hand-written foundation primitives** — a small set of transport-band
   classes stay hand-written with both flavors co-located in one file:
-  `_transport/_http_transport.py`, `_resources/_guarded_resource.py`, and
-  `_transport/_two_factor_guard.py`. They wrap the HTTP transport and accept
+  `_transport/_http_transport.py` and `_transport/_two_factor_guard.py`. They wrap the HTTP transport and accept
   flavor-divergent callback types — `Callable[[], str]` on the sync side
   versus `Callable[[], Awaitable[str]]` on the async side (the bearer,
   refresher, and 2FA token sources). The generator rewrites identifiers and
@@ -125,8 +124,8 @@ the `LoggingTransport` / `AsyncLoggingTransport` conversion), which
 proved the pipeline. The full migration is now complete and merged to
 `main` — every resource, auth orchestrator, client mixin, and auth-policy
 impl class is generated from its `_*_async.py` source, with the
-foundation primitives (`_http_transport.py`, `_guarded_resource.py`,
-`_two_factor_guard.py`) kept twin by the documented `Awaitable[T] → T`
+foundation primitives (`_http_transport.py`, `_two_factor_guard.py`)
+kept twin by the documented `Awaitable[T] → T`
 fallback. Status may later move to `Superseded by ADR-NNN` if a future
 re-architecture replaces unasync (e.g., adopting Stainless codegen).
 

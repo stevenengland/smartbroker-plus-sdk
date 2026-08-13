@@ -2,8 +2,6 @@
 # Run `python tools/unasync.py` to regenerate after editing the source.
 """Order Modifications resource — discover, preview, apply, and audit order changes."""
 
-from typing import Callable, Optional
-
 from smartbroker_plus_sdk._models._modifications import (
     CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
@@ -12,10 +10,6 @@ from smartbroker_plus_sdk._models._modifications import (
     ModificationRequest,
 )
 from smartbroker_plus_sdk._models._orders import Order
-from smartbroker_plus_sdk._resources._guarded_resource import (
-    GuardedResourceMixin,
-    Refresher,
-)
 from smartbroker_plus_sdk._resources._order_modifications_requests import (
     prepare_calculate_modification,
     prepare_get_modification_history,
@@ -28,18 +22,16 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
 )
 
 
-class OrderModifications(GuardedResourceMixin):
+class OrderModifications:
     """Resource for the Order Modifications API endpoints."""
 
     def __init__(
         self,
         http: HttpTransport,
         http_guard: TwoFactorGuardedHttpTransport,
-        bearer_is_stale: Optional[Callable[[], bool]] = None,
-        bearer_refresher: Optional[Refresher] = None,
     ) -> None:
-        super().__init__(http_guard, bearer_is_stale, bearer_refresher)
         self._http = http
+        self._http_guard = http_guard
 
     def get_modification_properties(
         self,
@@ -104,10 +96,8 @@ class OrderModifications(GuardedResourceMixin):
             TwoFactorError: When 2FA approval fails or times out.
         """
         req, model = prepare_modify_order(portfolio_id, order_id, request)
-        return self._guarded(
-            lambda: self._http_guard.request(
-                req.method, req.path, response_model=model, json_body=req.json_body
-            )
+        return self._http_guard.request(
+            req.method, req.path, response_model=model, json_body=req.json_body
         )
 
     def get_modification_history(

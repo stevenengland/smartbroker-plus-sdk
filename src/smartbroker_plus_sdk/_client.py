@@ -31,9 +31,13 @@ from smartbroker_plus_sdk._transport._logging_transport_async import (
     AsyncLoggingTransport,
 )
 from smartbroker_plus_sdk._transport._two_factor_guard import (
+    AsyncTwoFactorCascade,
+    AsyncTwoFactorGuardOptions,
     AsyncTwoFactorGuardedHttpTransport,
     AsyncTwoFactorSource,
     SyncTwoFactorSource,
+    TwoFactorCascade,
+    TwoFactorGuardOptions,
     TwoFactorGuardedHttpTransport,
 )
 from smartbroker_plus_sdk._resources._account_transactions import AccountTransactions
@@ -164,23 +168,21 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
             http=self._http,
             two_factor=self._two_factor,
             bearer_source=self._oauth.get_valid_access_token,
+            options=TwoFactorGuardOptions(
+                cascade=TwoFactorCascade(
+                    bearer_is_stale=self._oauth.bearer_is_stale,
+                    bearer_refresher=self._oauth.refresh_access_token,
+                )
+            ),
         )
-        self._orders = Orders(
-            self._http,
-            http_guard=self._http_guard,
-            bearer_is_stale=self._oauth.bearer_is_stale,
-            bearer_refresher=self._oauth.refresh_access_token,
-        )
+        self._orders = Orders(self._http, http_guard=self._http_guard)
         self._portfolios = Portfolios(self._http)
         self._positions = Positions(self._http)
         self._tradeability = Tradeability(self._http)
         self._cost_report = CostReports(self._http)
         self._account_transactions = AccountTransactions(self._http)
         self._order_modifications = OrderModifications(
-            self._http,
-            http_guard=self._http_guard,
-            bearer_is_stale=self._oauth.bearer_is_stale,
-            bearer_refresher=self._oauth.refresh_access_token,
+            self._http, http_guard=self._http_guard
         )
         self._marketstate = Marketstate(self._http)
         self._profile = Profile(self._http)
@@ -343,23 +345,21 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             http=self._http,
             two_factor=self._two_factor,
             bearer_source=self._oauth.get_valid_access_token,
+            options=AsyncTwoFactorGuardOptions(
+                cascade=AsyncTwoFactorCascade(
+                    bearer_is_stale=self._oauth.bearer_is_stale,
+                    bearer_refresher=self._oauth.refresh_access_token,
+                )
+            ),
         )
-        self._orders = AsyncOrders(
-            self._http,
-            http_guard=self._http_guard,
-            bearer_is_stale=self._oauth.bearer_is_stale,
-            bearer_refresher=self._oauth.refresh_access_token,
-        )
+        self._orders = AsyncOrders(self._http, http_guard=self._http_guard)
         self._portfolios = AsyncPortfolios(self._http)
         self._positions = AsyncPositions(self._http)
         self._tradeability = AsyncTradeability(self._http)
         self._cost_report = AsyncCostReports(self._http)
         self._account_transactions = AsyncAccountTransactions(self._http)
         self._order_modifications = AsyncOrderModifications(
-            self._http,
-            http_guard=self._http_guard,
-            bearer_is_stale=self._oauth.bearer_is_stale,
-            bearer_refresher=self._oauth.refresh_access_token,
+            self._http, http_guard=self._http_guard
         )
         self._marketstate = AsyncMarketstate(self._http)
         self._profile = AsyncProfile(self._http)

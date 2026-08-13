@@ -15,7 +15,6 @@ _HEADER_FIRST_LINE = "# GENERATED FROM"
 _HAND_WRITTEN_FOUNDATION_PRIMITIVES = frozenset(
     {
         "_transport/_http_transport.py",
-        "_resources/_guarded_resource.py",
         "_transport/_two_factor_guard.py",
     }
 )

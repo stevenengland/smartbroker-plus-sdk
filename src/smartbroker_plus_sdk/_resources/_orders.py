@@ -3,7 +3,7 @@
 """Orders resource — order calculation, placement, listing, and cancellation."""
 
 from collections.abc import Iterator
-from typing import Callable, Literal, Optional, overload
+from typing import Literal, Optional, overload
 
 from smartbroker_plus_sdk._models._orders import (
     CalculatedOrder,
@@ -19,10 +19,6 @@ from smartbroker_plus_sdk._models._orders import (
     OrdersV2 as OrdersV2Model,
 )
 from smartbroker_plus_sdk._models._common import OrderStateScope
-from smartbroker_plus_sdk._resources._guarded_resource import (
-    GuardedResourceMixin,
-    Refresher,
-)
 from smartbroker_plus_sdk._resources._orders_requests import (
     OrderListFilters,
     check_iter_all_paging,
@@ -41,18 +37,16 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
 )
 
 
-class Orders(GuardedResourceMixin):
+class Orders:
     """Resource for the Orders API endpoints."""
 
     def __init__(
         self,
         http: HttpTransport,
         http_guard: TwoFactorGuardedHttpTransport,
-        bearer_is_stale: Optional[Callable[[], bool]] = None,
-        bearer_refresher: Optional[Refresher] = None,
     ) -> None:
-        super().__init__(http_guard, bearer_is_stale, bearer_refresher)
         self._http = http
+        self._http_guard = http_guard
 
     @overload
     def list(
@@ -236,10 +230,8 @@ class Orders(GuardedResourceMixin):
             TwoFactorError: When 2FA approval fails or times out.
         """
         req, model = prepare_place(portfolio_id, order_data)
-        return self._guarded(
-            lambda: self._http_guard.request(
-                req.method, req.path, response_model=model, json_body=req.json_body
-            )
+        return self._http_guard.request(
+            req.method, req.path, response_model=model, json_body=req.json_body
         )
 
     def place_realtime(
@@ -262,10 +254,8 @@ class Orders(GuardedResourceMixin):
             TwoFactorError: When 2FA approval fails or times out.
         """
         req, model = prepare_place_realtime(portfolio_id, order_data, customer_id)
-        return self._guarded(
-            lambda: self._http_guard.request(
-                req.method, req.path, response_model=model, json_body=req.json_body
-            )
+        return self._http_guard.request(
+            req.method, req.path, response_model=model, json_body=req.json_body
         )
 
     def cancel(
@@ -284,4 +274,4 @@ class Orders(GuardedResourceMixin):
             NotFoundError: When the order does not exist.
         """
         req, _ = prepare_cancel(portfolio_id, order_number)
-        self._guarded(lambda: self._http_guard.request_void(req.method, req.path))
+        self._http_guard.request_void(req.method, req.path)
