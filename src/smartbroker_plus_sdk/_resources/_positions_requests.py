@@ -126,13 +126,15 @@ def check_iter_all_paging(filters: PositionListFilters) -> None:
 def iter_all_page_filters(
     filters: PositionListFilters,
     *,
-    page_number: int,
+    page_ordinal: int,
     page_size: int,
 ) -> PositionListFilters:
-    """Compute the per-page filters for one ``iter_all`` page.
+    """Compute the per-page filters for the ``page_ordinal``-th ``iter_all`` page.
 
     Drives the ``for``/``async for`` loop in the resource bodies: callers
-    invoke this once per page with an incrementing ``page_number``, yielding
-    the page-request sequence ``Paging(page_offset=1..N, page_size=...)``.
+    invoke this once per page with an incrementing ``page_ordinal``. Ordinals
+    count pages from 1; the vendor's ``pageOffset`` counts rows, so the emitted
+    sequence advances by ``page_size``. :meth:`Paging.for_page` owns that
+    conversion.
     """
-    return replace(filters, paging=Paging(page_offset=page_number, page_size=page_size))
+    return replace(filters, paging=Paging.for_page(page_ordinal, page_size))

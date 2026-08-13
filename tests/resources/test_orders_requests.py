@@ -222,6 +222,21 @@ def test_default_filters_send_page_offset_1_on_wire() -> None:
     assert params["pageSize"] == "20"
 
 
+def test_caller_supplied_paging_reaches_the_wire_verbatim() -> None:
+    """A single-page call forwards the caller's offset; only ``iter_all`` computes one.
+
+    Offset 1 is a fixed point under any offset arithmetic, so the default
+    case above cannot tell forwarding apart from a transformation.
+    """
+    filters = req.OrderListFilters(
+        order_direction=OrderDirectionFilter.ALL,
+        paging=Paging(page_offset=7, page_size=50),
+    )
+    params = req.build_list_params(filters)
+    assert params["pageOffset"] == "7"
+    assert params["pageSize"] == "50"
+
+
 class TestBuildListOrdersRequest:
     def test_builds_v1_portfolio_scope(self) -> None:
         r = req.build_list_orders_request(
@@ -567,27 +582,27 @@ class TestIterAllPaging:
         req.check_iter_all_paging(_all_filters())
 
     def test_page_filters_set_offset_and_size(self) -> None:
-        page = req.iter_all_page_filters(_all_filters(), page_number=2, page_size=100)
-        assert page.paging == Paging(page_offset=2, page_size=100)
+        page = req.iter_all_page_filters(_all_filters(), page_ordinal=2, page_size=100)
+        assert page.paging == Paging(page_offset=101, page_size=100)
         assert page.order_direction == OrderDirectionFilter.ALL
 
     def test_page_filters_preserve_other_fields(self) -> None:
         base = req.OrderListFilters(
             order_direction=OrderDirectionFilter.ALL, isin="US67066G1040"
         )
-        page = req.iter_all_page_filters(base, page_number=1, page_size=20)
+        page = req.iter_all_page_filters(base, page_ordinal=1, page_size=20)
         assert page.isin == "US67066G1040"
 
-    def test_per_page_request_sequence(self) -> None:
+    def test_per_page_request_sequence_advances_by_page_size(self) -> None:
         offsets = []
         for n in (1, 2, 3):
             page = req.build_list_orders_request(
                 "P-1",
                 scope=OrderStateScope.OPEN,
                 filters=req.iter_all_page_filters(
-                    _all_filters(), page_number=n, page_size=100
+                    _all_filters(), page_ordinal=n, page_size=100
                 ),
             )
             assert page.query_params is not None
             offsets.append(page.query_params["pageOffset"])
-        assert offsets == ["1", "2", "3"]
+        assert offsets == ["1", "101", "201"]

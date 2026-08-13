@@ -17,6 +17,7 @@ from smartbroker_plus_sdk._cli._output import (
 )
 from smartbroker_plus_sdk._cli._options import (
     account_option,
+    page_offset_option,
     page_size_option,
     portfolio_option,
 )
@@ -86,9 +87,7 @@ def list_positions(
             "or Portfolio.crypto_accounts[].accountNumber."
         ),
     ),
-    page_offset: int = typer.Option(
-        1, "--page-offset", help="Pagination offset (1-based)."
-    ),
+    page_offset: int = page_offset_option(),
     page_size: int = page_size_option(),
 ) -> None:
     """List positions for a portfolio."""
@@ -141,9 +140,7 @@ def list_positions_for_account(
         help="Account number. Use Portfolio.security_accounts[].accountNumber or Portfolio.crypto_accounts[].accountNumber."
     ),
     portfolio: str = portfolio_option(),
-    page_offset: int = typer.Option(
-        1, "--page-offset", help="Pagination offset (1-based)."
-    ),
+    page_offset: int = page_offset_option(),
     page_size: int = page_size_option(),
 ) -> None:
     """List positions scoped to a specific account within a portfolio."""

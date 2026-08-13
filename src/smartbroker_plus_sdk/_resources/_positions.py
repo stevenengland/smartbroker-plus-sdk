@@ -98,18 +98,20 @@ class Positions:
         """
         base = filters or PositionListFilters()
         check_iter_all_paging(base)
-        page_num = 1
+        page_ordinal = 1
         total_seen = 0
         while True:
             page = self._fetch_page(
                 portfolio_id,
                 account_number,
-                iter_all_page_filters(base, page_number=page_num, page_size=page_size),
+                iter_all_page_filters(
+                    base, page_ordinal=page_ordinal, page_size=page_size
+                ),
             )
             for position in page.items:
                 yield position
             total_seen += len(page.items)
-            page_num += 1
+            page_ordinal += 1
             if total_seen >= page.total or not page.items:
                 return
 

@@ -4,7 +4,7 @@ The paging case is load-bearing beyond this endpoint. The account
 transactions reconnaissance found `pageOffset` to be a row cursor rather
 than a page index, and the order list behaving the same way is what makes
 that the vendor's convention rather than a quirk of one surface — and what
-makes the shipped `iter_all` wrong (#664).
+made the shipped `iter_all` wrong (#664, fixed in #666).
 
 That case compares three separate live requests positionally, so it rests
 on the server answering all three under one reproducible ordering. The
@@ -31,6 +31,7 @@ _PAGE_SIZE = 3
 _UNRECOGNISED_COLUMN = "NOT_A_COLUMN"
 _OTHER_COLUMN = "ISIN"
 _PAGING_COLUMN = "NUMBER"
+_ITER_ALL_PAGE_SIZE = 100
 
 
 def test_orders_list_open(
@@ -180,10 +181,10 @@ def test_order_list_page_offset_counts_rows_not_pages(
 
     An exhaustion loop that treats the offset as a page number re-reads
     rows it has already yielded and terminates having covered a prefix of
-    the result set — which is what the shipped ``orders.iter_all`` does
-    (#664). Asserts the cursor semantics rather than that defect: the
-    defect's own regression belongs with its fix, and a test pinning the
-    broken walk would have to fail to be honest.
+    the result set — which is what ``orders.iter_all`` did until #666.
+    Asserts the cursor semantics rather than that defect: the defect's own
+    regression is the drain probe below, and a test pinning the broken walk
+    would have to fail to be honest.
 
     Every row this indexes is guarded first. A portfolio holding exactly
     ``_PAGE_SIZE`` orders has enough rows to fill the first page and none
@@ -224,6 +225,66 @@ def test_order_list_page_offset_counts_rows_not_pages(
         f"Offset {1 + _PAGE_SIZE} returned a row already in the first page, "
         "so a walk advancing by page size would re-read rows"
     )
+
+
+def test_iter_all_yields_every_order_in_the_portfolio_exactly_once(
+    sandbox_client: SmartbrokerClient, sandbox_portfolio_id: str
+) -> None:
+    """Drain the whole portfolio and compare against the server's own count.
+
+    This is the check that would have caught #664. The unit tier pins the
+    offset sequence against a stub that was written from this endpoint's
+    measured behaviour; only a live drain can say the measurement still
+    holds.
+
+    The three failure modes are deliberately not collapsed into one
+    assertion, because they are not the same news:
+
+    * A duplicate emission is the defect's own signature — 594 of them
+      against 667 orders. It cannot be produced by anything happening in
+      the portfolio while the walk runs, so it is asserted outright.
+    * A total that is absent is a vendor contract change. ``iter_all``
+      terminates on it, so losing it silently costs the walk its stopping
+      condition — worth a failure, not a skip.
+    * A total that moves between the two reads means the portfolio changed
+      under the walk. The readonly and mutating tiers may share a
+      portfolio, so a second operator can cause this. A skip says that;
+      an assertion would report it as a paging defect.
+    """
+    reported_before = _reported_total(sandbox_client, sandbox_portfolio_id)
+    if reported_before is None:
+        pytest.fail(
+            "The order list reported no total, so iter_all has no stopping "
+            "condition and this probe has nothing to compare against"
+        )
+
+    walked = list(
+        sandbox_client.orders.iter_all(
+            sandbox_portfolio_id,
+            scope=OrderStateScope.ALL,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+            page_size=_ITER_ALL_PAGE_SIZE,
+        )
+    )
+    emitted = len(walked)
+    distinct = len({order.id for order in walked})
+
+    assert emitted == distinct, (
+        f"iter_all emitted {emitted} orders of which {distinct} were distinct, "
+        "so the walk is re-reading rows it has already yielded"
+    )
+
+    if _reported_total(sandbox_client, sandbox_portfolio_id) != reported_before:
+        pytest.skip("The portfolio's order count changed during the walk")
+    assert distinct == reported_before, (
+        f"iter_all yielded {distinct} orders but the endpoint reports "
+        f"{reported_before}, so the walk covered a prefix of the result set"
+    )
+
+
+def _reported_total(client: SmartbrokerClient, portfolio_id: str) -> int | None:
+    """Return the endpoint's own count of the portfolio's orders."""
+    return _page(client, portfolio_id, page_offset=1).total
 
 
 def _page(

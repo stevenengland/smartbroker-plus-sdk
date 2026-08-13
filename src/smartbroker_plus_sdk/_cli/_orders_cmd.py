@@ -21,6 +21,7 @@ from smartbroker_plus_sdk._cli._orders_realtime_cmd import realtime_app
 from smartbroker_plus_sdk._cli._options import (
     account_option,
     exchange_option,
+    page_offset_option,
     page_size_option,
     portfolio_option,
 )
@@ -187,9 +188,7 @@ def list_orders(  # noqa: WPS211
     sort_columns: Optional[list[str]] = typer.Option(
         None, "--sort-columns", help="Column(s) to sort by (repeatable)."
     ),
-    page_offset: int = typer.Option(
-        1, "--page-offset", help="Pagination offset (1-based)."
-    ),
+    page_offset: int = page_offset_option(),
     page_size: int = page_size_option(),
     account_number: Optional[str] = account_option(
         help="List a specific securities account's orders (V2 account scope).",

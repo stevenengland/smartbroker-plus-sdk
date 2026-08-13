@@ -228,20 +228,20 @@ class TestIterAllPaging:
 
     def test_page_filters_set_offset_and_size(self) -> None:
         page = iter_all_page_filters(
-            PositionListFilters(), page_number=2, page_size=100
+            PositionListFilters(), page_ordinal=2, page_size=100
         )
-        assert page.paging == Paging(page_offset=2, page_size=100)
+        assert page.paging == Paging(page_offset=101, page_size=100)
 
     def test_page_filters_preserve_other_fields(self) -> None:
         base = PositionListFilters(sort_direction=SortDirection.ASC)
-        page = iter_all_page_filters(base, page_number=1, page_size=20)
+        page = iter_all_page_filters(base, page_ordinal=1, page_size=20)
         assert page.sort_direction is SortDirection.ASC
         assert page.paging == Paging(page_offset=1, page_size=20)
 
-    def test_produces_increasing_page_offset_sequence(self) -> None:
+    def test_page_offset_sequence_advances_by_the_page_size(self) -> None:
         base = PositionListFilters()
         offsets = [
-            iter_all_page_filters(base, page_number=n, page_size=25).paging.page_offset
+            iter_all_page_filters(base, page_ordinal=n, page_size=25).paging.page_offset
             for n in range(1, 4)
         ]
-        assert offsets == [1, 2, 3]
+        assert offsets == [1, 26, 51]

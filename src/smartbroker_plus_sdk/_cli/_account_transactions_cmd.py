@@ -6,7 +6,11 @@ from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
-from smartbroker_plus_sdk._cli._options import page_size_option, portfolio_option
+from smartbroker_plus_sdk._cli._options import (
+    page_offset_option,
+    page_size_option,
+    portfolio_option,
+)
 from smartbroker_plus_sdk._cli._output import ColumnDef, ListView, render_list
 from smartbroker_plus_sdk._models._account_transactions import RestAccountTransaction
 from smartbroker_plus_sdk._models._paging import Paging
@@ -44,9 +48,7 @@ def list_account_transactions(
         ..., help="Cash settlement account ID (Portfolio.accounts[].accountId)."
     ),
     portfolio: str = portfolio_option(),
-    page_offset: int = typer.Option(
-        1, "--page-offset", help="Pagination offset (1-based)."
-    ),
+    page_offset: int = page_offset_option(),
     page_size: int = page_size_option(),
 ) -> None:
     """List account transactions for a given account."""

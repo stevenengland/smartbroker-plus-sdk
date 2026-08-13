@@ -125,11 +125,11 @@ class AsyncOrders:
             ValueError: When filters.paging differs from the default Paging().
         """
         check_iter_all_paging(filters)
-        page_number = 1
+        page_ordinal = 1
         items_seen = 0
         while True:
             page_filters = iter_all_page_filters(
-                filters, page_number=page_number, page_size=page_size
+                filters, page_ordinal=page_ordinal, page_size=page_size
             )
             page = await self.list(
                 portfolio_id,
@@ -140,7 +140,7 @@ class AsyncOrders:
             for order in page.items:
                 yield order
             items_seen += len(page.items)
-            page_number += 1
+            page_ordinal += 1
             if (page.total is not None and items_seen >= page.total) or not page.items:
                 return
 

@@ -23,6 +23,37 @@ class TestPagingDefaults:
         assert params == {"pageOffset": "1", "pageSize": "20"}
 
 
+class TestPagingForPage:
+    """``for_page`` converts a page ordinal into a row cursor."""
+
+    def test_first_page_starts_at_the_first_row(self) -> None:
+        assert Paging.for_page(1, 50) == Paging(page_offset=1, page_size=50)
+
+    @pytest.mark.parametrize(
+        ("page_ordinal", "expected_offset"),
+        [(1, 1), (2, 51), (3, 101), (10, 451)],
+        ids=["first", "second", "third", "tenth"],
+    )
+    def test_successive_pages_advance_by_the_page_size(
+        self,
+        page_ordinal: int,
+        expected_offset: int,
+    ) -> None:
+        assert Paging.for_page(page_ordinal, 50).page_offset == expected_offset
+
+    def test_defaults_to_the_default_page_size(self) -> None:
+        assert Paging.for_page(2) == Paging(page_offset=21, page_size=20)
+
+    @pytest.mark.parametrize(
+        "page_ordinal",
+        [0, -1, -100],
+        ids=["zero", "minus-one", "large-negative"],
+    )
+    def test_rejects_non_positive_ordinal(self, page_ordinal: int) -> None:
+        with pytest.raises(ValueError, match="page_ordinal"):
+            Paging.for_page(page_ordinal, 50)
+
+
 class TestPagingValidation:
     """Paging rejects invalid offset and size at construction."""
 

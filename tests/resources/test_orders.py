@@ -2,7 +2,7 @@
 
 # Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
 
-from typing import Optional, cast
+from typing import AsyncIterator, Optional, cast
 
 import httpx
 import pytest
@@ -48,11 +48,18 @@ from smartbroker_plus_sdk import (
     ValidityType,
 )
 from smartbroker_plus_sdk.trading import Orders as OrdersModel
-from smartbroker_plus_sdk import Paging
+from smartbroker_plus_sdk import (
+    AsyncSmartbrokerClient,
+    Paging,
+    SmartbrokerClient,
+)
 
 _API_KEY = "key"
 _BEARER = "tok"
 _PORTFOLIO = "P-1"
+_BASE_URL = "https://api.example.com"
+_TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
+_CREDENTIAL_LIFETIME_S = 300
 _ORDER_NUMBER = "ORD-001"
 _CREATE_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/create/basic"
 _CREATE_REALTIME_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/create/realtime"
@@ -710,6 +717,147 @@ def _order_json(order_id: int) -> dict[str, object]:
         "creationDateTime": "2026-04-04T10:00:00Z",
         "tradeCurrency": "EUR",
     }
+
+
+_request_cap = 50
+_row_cursor_order_ids = [1, 2, 3, 4, 5, 6, 7]
+_row_cursor_page_size = 3
+_row_cursor_offsets = [1, 4, 7]
+
+
+async def _drain_orders(iterator: AsyncIterator[Order]) -> list[Order]:
+    return [order async for order in iterator]
+
+
+class _RowCursorOrderPages:
+    """Serve a fixture list the way the vendor does — ``pageOffset`` is a row.
+
+    A stub that answers any offset with a canned page cannot fail against a
+    broken walk, which is why the pre-fix suite stayed green. This one indexes
+    the fixture list by the offset it is handed and records the sequence. It
+    answers at the HTTP boundary, so the walk under test runs through the whole
+    client stack rather than through a resource wired by the test.
+    """
+
+    def __init__(self, order_ids: list[int]) -> None:
+        self._order_ids = order_ids
+        self.offsets: list[int] = []
+
+    def __call__(self, *args: object, **kwargs: object) -> httpx.Response:
+        params = cast(dict[str, str], kwargs["params"])
+        offset = int(params["pageOffset"])
+        page_size = int(params["pageSize"])
+        self.offsets.append(offset)
+        if len(self.offsets) > _request_cap:
+            raise AssertionError(f"iter_all did not terminate: {self.offsets}")
+        window = self._order_ids[offset - 1 : offset - 1 + page_size]
+        return _make_response(
+            {
+                "items": [_order_json(order_id) for order_id in window],
+                "total": len(self._order_ids),
+                "size": len(window),
+            },
+        )
+
+
+class TestOrdersIterAllWalksARowCursor:
+    """iter_all advances pageOffset by the page size, yielding each order once.
+
+    The walk runs through ``SmartbrokerClient.orders``, so a break in the
+    client's own wiring fails these tests too. The fixture list is deliberately
+    not a multiple of the page size, so a walk that miscounts the final partial
+    page shows up as a missing order rather than as a coincidentally correct
+    total.
+    """
+
+    def _client_answering(self, pages: _RowCursorOrderPages) -> SmartbrokerClient:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenAnswer(pages)
+        client = SmartbrokerClient(
+            base_url=_BASE_URL,
+            token_url=_TOKEN_URL,
+            api_key=None,
+            httpx_client=raw,
+        )
+        client.set_credentials(_BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
+        return client
+
+    def _async_client_answering(
+        self,
+        pages: _RowCursorOrderPages,
+    ) -> AsyncSmartbrokerClient:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenAnswer(pages)
+        client = AsyncSmartbrokerClient(
+            base_url=_BASE_URL,
+            token_url=_TOKEN_URL,
+            api_key=None,
+            httpx_client=raw,
+        )
+        client.set_credentials(_BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
+        return client
+
+    def test_emits_offsets_advancing_by_the_page_size(self) -> None:
+        pages = _RowCursorOrderPages(_row_cursor_order_ids)
+        client = self._client_answering(pages)
+
+        list(
+            client.orders.iter_all(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+                page_size=_row_cursor_page_size,
+            )
+        )
+
+        assert pages.offsets == _row_cursor_offsets
+
+    def test_yields_every_order_exactly_once(self) -> None:
+        client = self._client_answering(_RowCursorOrderPages(_row_cursor_order_ids))
+
+        collected = list(
+            client.orders.iter_all(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+                page_size=_row_cursor_page_size,
+            )
+        )
+
+        assert [order.id for order in collected] == _row_cursor_order_ids
+
+    @pytest.mark.asyncio
+    async def test_async_emits_offsets_advancing_by_the_page_size(self) -> None:
+        pages = _RowCursorOrderPages(_row_cursor_order_ids)
+        client = self._async_client_answering(pages)
+
+        await _drain_orders(
+            client.orders.iter_all(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+                page_size=_row_cursor_page_size,
+            )
+        )
+
+        assert pages.offsets == _row_cursor_offsets
+
+    @pytest.mark.asyncio
+    async def test_async_yields_every_order_exactly_once(self) -> None:
+        client = self._async_client_answering(
+            _RowCursorOrderPages(_row_cursor_order_ids),
+        )
+
+        collected = await _drain_orders(
+            client.orders.iter_all(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+                page_size=_row_cursor_page_size,
+            )
+        )
+
+        assert [order.id for order in collected] == _row_cursor_order_ids
 
 
 class TestOrdersIterAllFacade:

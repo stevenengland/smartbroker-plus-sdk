@@ -386,8 +386,12 @@ def check_iter_all_paging(filters: OrderListFilters) -> None:
 def iter_all_page_filters(
     filters: OrderListFilters,
     *,
-    page_number: int,
+    page_ordinal: int,
     page_size: int,
 ) -> OrderListFilters:
-    """Compute the per-page filters for one ``iter_all`` page."""
-    return replace(filters, paging=Paging(page_offset=page_number, page_size=page_size))
+    """Compute the per-page filters for the ``page_ordinal``-th ``iter_all`` page.
+
+    ``page_ordinal`` counts pages from 1; the vendor's ``pageOffset`` counts
+    rows. :meth:`Paging.for_page` owns that conversion.
+    """
+    return replace(filters, paging=Paging.for_page(page_ordinal, page_size))

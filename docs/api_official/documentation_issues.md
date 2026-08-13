@@ -97,13 +97,13 @@ order-by-internal-id: sandbox reconnaissance* below; the positions
 endpoint remains unmeasured, for want of a sandbox portfolio holding
 positions.
 
-This reading is load-bearing in shipped code: `orders.iter_all` and
-`positions.iter_all` were built on the page-index assumption and walk
-`pageOffset` one step at a time. Against a row cursor that re-reads
-overlapping rows and terminates early — measured once, at 106 distinct
-orders out of 667. The SDK-side defect is #664, which owns both the fix
-and the regression for that measurement; this entry records only the
-vendor behaviour behind it, which
+This reading was load-bearing in shipped code: `orders.iter_all` and
+`positions.iter_all` were built on the page-index assumption and walked
+`pageOffset` one step at a time. Against a row cursor that re-read
+overlapping rows and terminated early — measured once, at 106 distinct
+orders out of 667. Both iterators now advance by the page size (#664,
+fixed in #666), and `Paging` documents the unit; this entry records only
+the vendor behaviour behind the defect, which
 `tests/sandbox/readonly/test_orders_list.py` re-establishes.
 
 ## `QUOTE` missing from the basic-flow swagger enum; `RealtimeOrderRequest.model` absent from schema
@@ -353,11 +353,13 @@ sandbox account does. Two claims have no case at all, both marked where
 they appear. The German `detail` string on a negative id is left
 unasserted deliberately — probe diagnostics never echo a vendor body, so
 that string cannot be checked without reintroducing the leak. And the
-`106 distinct orders out of 667` measurement of the shipped
-`orders.iter_all` is a **one-off observation**, not a probe: it records a
-defect, so a committed test pinning it would have to fail to be honest.
-Its regression belongs with the fix in #664. What the readonly tier does
-re-establish is the vendor behaviour underneath it — that the order
+`106 distinct orders out of 667` measurement of the then-shipped
+`orders.iter_all` is a **one-off observation**, not a probe: it recorded a
+defect, so a committed test pinning it would have had to fail to be
+honest. Its regression shipped with the fix (#664, fixed in #666) as the
+readonly tier's drain probe, which walks the whole portfolio and compares
+against the endpoint's own count. What the readonly tier also
+re-establishes is the vendor behaviour underneath it — that the order
 list's `pageOffset` advances by rows.
 
 ### Parameter status
@@ -481,8 +483,9 @@ the 1-based-page-number reading recorded above under *Pagination query
 parameters* (Gap 3); the **V1** account-transactions endpoint behaves the
 same way, witnessed by its own probe in
 `tests/sandbox/readonly/test_account_transactions_list.py`, and so does
-the **V1 order list** — which means the shipped `orders.iter_all` walks
-the cursor wrongly and returns a fraction of the result set (#664). The
+the **V1 order list** — which is why `orders.iter_all` walked the cursor
+wrongly and returned a fraction of the result set until it was corrected
+to advance by the page size (#664, fixed in #666). The
 positions endpoint could not be
 re-checked — the sandbox portfolio holds no positions — so that section
 stands unamended for positions, and the discrepancy is flagged here

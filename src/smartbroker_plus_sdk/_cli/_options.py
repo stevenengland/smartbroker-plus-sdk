@@ -18,6 +18,10 @@ _PORTFOLIO_HELP = "Portfolio ID."
 _ACCOUNT_HELP = "Account ID."
 _EXCHANGE_HELP = "Exchange short code."
 _PAGE_SIZE_HELP = "Page size."
+_PAGE_OFFSET_HELP = (
+    "Index of the first item to return (1-based row cursor, not a "
+    "page number) — with --page-size 100 the next page starts at 101."
+)
 
 
 def portfolio_option(
@@ -56,6 +60,22 @@ def exchange_option(
         "--exchange",
         help=help,
         envvar="SMARTBROKER_EXCHANGE",
+    )
+
+
+def page_offset_option(
+    default: int = 1,
+    help: str = _PAGE_OFFSET_HELP,
+) -> Any:
+    """Build the ``--page-offset`` option.
+
+    Deliberately unbound from the environment: the offset is a cursor into one
+    result set, so an ambient value would silently skip rows on every listing.
+    """
+    return typer.Option(
+        default,
+        "--page-offset",
+        help=help,
     )
 
 
