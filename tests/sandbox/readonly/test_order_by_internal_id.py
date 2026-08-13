@@ -1,11 +1,12 @@
-"""Readonly sandbox: order lookup by internal id — reconnaissance probe.
+"""Readonly sandbox: order lookup by internal id.
 
 Swagger declares this endpoint and nothing else does: there is no Bruno
-request for it and, before this probe, no captured response. The SDK has
-no method for it yet, so the path is issued through the shared
-``sandbox_raw_get`` transport.
+request for it. The happy path runs through the SDK's own
+``orders.get_by_internal_id``; the remaining checks stay on the shared
+``sandbox_raw_get`` transport, because they record raw status codes the
+SDK turns into exceptions and payload shapes it has already parsed away.
 
-The probe pins what the implementing slice depends on: the ``internalId``
+Together they pin what the typed surface rests on: the ``internalId``
 segment is ``Order.id`` (the int64 the list already returns, not the
 string order ``number``), the response is a bare ``Order`` object rather
 than a list envelope, it carries no field the existing model lacks across
@@ -72,18 +73,15 @@ def any_order(listed_orders: list[Order]) -> Order:
 
 
 def test_lookup_by_internal_id_returns_the_same_order(
-    sandbox_raw_get: RawGet,
+    sandbox_client: SmartbrokerClient,
     sandbox_portfolio_id: str,
     any_order: Order,
 ) -> None:
-    response = sandbox_raw_get(_by_id_path(sandbox_portfolio_id, any_order.id))
+    """The SDK method resolves a listed order's id back to that same order."""
+    looked_up = sandbox_client.orders.get_by_internal_id(
+        sandbox_portfolio_id, any_order.id
+    )
 
-    assert (
-        response.status_code == 200
-    ), f"Order lookup by internal id did not return 200 ({describe(response)})"
-    payload = response.json()
-    assert "items" not in payload
-    looked_up = Order.model_validate(payload)
     same_order_came_back = (
         looked_up.id == any_order.id and looked_up.number == any_order.number
     )
@@ -92,6 +90,25 @@ def test_lookup_by_internal_id_returns_the_same_order(
         "Lookup by internal id returned a different order than the one "
         "requested (compared by id and number)"
     )
+
+
+def test_the_lookup_response_is_not_wrapped_in_a_list_envelope(
+    sandbox_raw_get: RawGet,
+    sandbox_portfolio_id: str,
+    any_order: Order,
+) -> None:
+    """The wire body is a bare order — the shape the typed method assumes.
+
+    The SDK method parses the envelope question away, so the raw transport
+    is what can still observe it.
+    """
+    response = sandbox_raw_get(_by_id_path(sandbox_portfolio_id, any_order.id))
+
+    assert (
+        response.status_code == 200
+    ), f"Order lookup by internal id did not return 200 ({describe(response)})"
+
+    assert "items" not in response.json()
 
 
 def test_the_lookup_response_needs_no_new_model(

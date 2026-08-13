@@ -82,6 +82,17 @@ def get_order_path(
     return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/{order_number}"
 
 
+def get_order_by_internal_id_path(portfolio_id: str, internal_id: int) -> str:
+    """Build the get-order-by-internal-id endpoint path.
+
+    ``internal_id`` is the vendor's 64-bit ``Order.id``, distinct from the
+    order ``number`` the by-number lookup takes. Typing it as ``int`` is the
+    only constraint the SDK imposes: the vendor declares no range of its own.
+    """
+    validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
+    return f"{_B2B_BASE_PATH}/portfolios/{portfolio_id}/orders/byid/{internal_id}"
+
+
 def list_orders_path(
     portfolio_id: str,
     *,
@@ -214,6 +225,17 @@ def build_get_order_request(
     )
 
 
+def build_get_order_by_internal_id_request(
+    portfolio_id: str,
+    internal_id: int,
+) -> ResourceRequest:
+    """Describe GET /b2b/api/v1/portfolios/{id}/orders/byid/{internalId}."""
+    return ResourceRequest(
+        method="GET",
+        path=get_order_by_internal_id_path(portfolio_id, internal_id),
+    )
+
+
 def build_calculate_request(
     portfolio_id: str,
     request: OrderRequest,
@@ -313,6 +335,21 @@ def prepare_get(
         portfolio_id, order_number, account_number=account_number
     )
     return request, OrdersModel
+
+
+def prepare_get_by_internal_id(
+    portfolio_id: str,
+    internal_id: int,
+) -> tuple[ResourceRequest, type[Order]]:
+    """Build the get-order-by-internal-id request and its response model.
+
+    The endpoint answers with a bare ``Order``, not the ``Orders`` wrapper
+    the by-number lookup returns.
+    """
+    logger.debug(
+        "Getting order by internal id %s in portfolio %s", internal_id, portfolio_id
+    )
+    return build_get_order_by_internal_id_request(portfolio_id, internal_id), Order
 
 
 def prepare_calculate(

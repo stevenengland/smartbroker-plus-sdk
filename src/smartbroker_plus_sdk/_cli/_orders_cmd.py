@@ -252,6 +252,25 @@ def show_order(
     render_detail(cli_ctx, retrieved.items[0], view=ORDER_VIEW)
 
 
+@orders_app.command(name="get-by-id")
+@cli_error_handler
+def show_order_by_internal_id(
+    ctx: typer.Context,
+    internal_id: int = typer.Argument(
+        help="The order's internal id — Order.id, not the order number."
+    ),
+    portfolio: str = portfolio_option(),
+) -> None:
+    """Get a single order by its internal id."""
+    cli_ctx: CliContext = ctx.obj
+    client = make_client(cli_ctx)
+    try:
+        retrieved = client.orders.get_by_internal_id(portfolio, internal_id)
+    except NotFoundError:
+        raise NotFoundError(f"No order with internal id {internal_id} found.")
+    render_detail(cli_ctx, retrieved, view=ORDER_VIEW)
+
+
 _SEARCH_EPILOG = (
     "Tokens are key<op>value, combined with AND. Operators: = (equality), "
     "~ (case-insensitive substring), >= / <= (bounded range). "

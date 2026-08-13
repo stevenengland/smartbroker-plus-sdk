@@ -77,6 +77,20 @@ class _FakeOrdersGet:
         return self._result
 
 
+class _FakeOrdersGetByInternalId:
+    def __init__(self, result: Order) -> None:
+        self._result = result
+        self.last_portfolio_id: Optional[str] = None
+        self.last_internal_id: Optional[int] = None
+        self.call_count = 0
+
+    def get_by_internal_id(self, portfolio_id: str, internal_id: int) -> Order:
+        self.last_portfolio_id = portfolio_id
+        self.last_internal_id = internal_id
+        self.call_count += 1
+        return self._result
+
+
 class _FakeOrdersList:
     def __init__(self, pages: list[Orders]) -> None:
         self._pages = iter(pages)
@@ -214,6 +228,7 @@ class _FakeClient:
         self,
         orders: (
             _FakeOrdersGet
+            | _FakeOrdersGetByInternalId
             | _FakeOrdersList
             | _FakeOrdersCalculate
             | _FakeOrdersPlace
@@ -281,6 +296,57 @@ class TestShowOrder:
 
         assert result.exit_code == 3
         assert "No order with number 999 found." in (result.output + result.stderr)
+
+
+def test_orders_get_by_id_help(runner: Any) -> None:
+    result = runner.invoke(app, ["orders", "get-by-id", "--help"])
+    assert result.exit_code == 0
+    assert_help_documents(result.output, "INTERNAL_ID")
+    assert "--portfolio" in result.output
+
+
+class TestShowOrderByInternalId:
+    def test_the_internal_id_reaches_the_resource_as_an_int(self, runner: Any) -> None:
+        fake_orders = _FakeOrdersGetByInternalId(result=_make_order(8243697))
+        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+
+        result = runner.invoke(
+            app, ["orders", "get-by-id", "8243697", "--portfolio", "P1"]
+        )
+
+        assert result.exit_code == 0, result.output
+        assert fake_orders.call_count == 1
+        assert fake_orders.last_portfolio_id == "P1"
+        assert fake_orders.last_internal_id == 8243697
+
+    def test_a_non_numeric_internal_id_is_rejected_by_the_parser(
+        self, runner: Any
+    ) -> None:
+        fake_orders = _FakeOrdersGetByInternalId(result=_make_order(1))
+        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+
+        result = runner.invoke(
+            app, ["orders", "get-by-id", "not-a-number", "--portfolio", "P1"]
+        )
+
+        assert result.exit_code != 0
+        assert fake_orders.call_count == 0
+
+    def test_not_found_reports_message_naming_the_internal_id(
+        self, runner: Any
+    ) -> None:
+        from smartbroker_plus_sdk import NotFoundError
+
+        fake_orders = _FakeOrdersGetByInternalId(result=_make_order(1))
+        when(fake_orders).get_by_internal_id(...).thenRaise(
+            NotFoundError("order not found")
+        )
+        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+
+        result = runner.invoke(app, ["orders", "get-by-id", "999", "--portfolio", "P1"])
+
+        assert result.exit_code == 3
+        assert "No order with internal id 999 found." in (result.output + result.stderr)
 
 
 class TestListOrders:

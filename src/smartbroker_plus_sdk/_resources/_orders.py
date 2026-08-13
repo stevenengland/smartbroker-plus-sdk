@@ -27,6 +27,7 @@ from smartbroker_plus_sdk._resources._orders_requests import (
     prepare_calculate_realtime,
     prepare_cancel,
     prepare_get,
+    prepare_get_by_internal_id,
     prepare_list,
     prepare_place,
     prepare_place_realtime,
@@ -166,6 +167,29 @@ class Orders:
         req, model = prepare_get(
             portfolio_id, order_number, account_number=account_number
         )
+        return self._http.request(req.method, req.path, response_model=model)
+
+    def get_by_internal_id(
+        self,
+        portfolio_id: str,
+        internal_id: int,
+    ) -> Order:
+        """Retrieve a single order by its internal id.
+
+        The internal id is ``Order.id`` — the vendor's 64-bit identifier —
+        not the order ``number`` that :meth:`get` takes.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            internal_id: The order's internal id.
+
+        Returns:
+            The order itself, not a wrapper.
+
+        Raises:
+            ValueError: When portfolio_id is empty or path-unsafe.
+        """
+        req, model = prepare_get_by_internal_id(portfolio_id, internal_id)
         return self._http.request(req.method, req.path, response_model=model)
 
     def calculate(

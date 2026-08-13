@@ -22,6 +22,7 @@ from ._stubs import (
     _PORTFOLIO_ID,
     _POSITION_ISIN,
     stub_order_get,
+    stub_order_get_by_internal_id,
     stub_orders_list_all,
 )
 
@@ -50,6 +51,42 @@ def test_orders_get_json(cli_runner: CliRunner, seeded_wiremock: str) -> None:
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     data = json.loads(result.stdout)
     assert data["id"] == _ORDER_ID
+
+
+@pytest.mark.e2e
+def test_orders_get_by_id_json(cli_runner: CliRunner, seeded_wiremock: str) -> None:
+    """``sbplus -o json orders get-by-id <internal_id>`` hits the byid path.
+
+    The stub answers only ``/orders/byid/{internalId}``, so a request that
+    went to the by-number endpoint instead would not match it.
+    """
+    stub_order_get_by_internal_id(seeded_wiremock, _PORTFOLIO_ID, _ORDER_ID)
+    result = cli_runner(
+        "-o",
+        "json",
+        "orders",
+        "get-by-id",
+        str(_ORDER_ID),
+        "--portfolio",
+        _PORTFOLIO_ID,
+    )
+    assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+    data = json.loads(result.stdout)
+    assert data["id"] == _ORDER_ID
+    assert data["isin"] == _POSITION_ISIN
+
+
+@pytest.mark.e2e
+def test_orders_get_by_id_table_output(
+    cli_runner: CliRunner, seeded_wiremock: str
+) -> None:
+    """The default table rendering shows the looked-up order's own fields."""
+    stub_order_get_by_internal_id(seeded_wiremock, _PORTFOLIO_ID, _ORDER_ID)
+    result = cli_runner(
+        "orders", "get-by-id", str(_ORDER_ID), "--portfolio", _PORTFOLIO_ID
+    )
+    assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+    assert _POSITION_ISIN in result.stdout
 
 
 @pytest.mark.e2e

@@ -22,6 +22,32 @@ _TRANSACTION_ID = "txn-e2e-001"
 _MODIFICATION_HISTORY_ENTRY_ID = 1001
 
 
+def _fake_order() -> dict[str, object]:
+    """Return the one order body every order stub answers with.
+
+    The list, by-number and by-internal-id endpoints all describe the same
+    order; only the envelope around it differs, so the body lives here once.
+    """
+    return {
+        "id": _ORDER_ID,
+        "number": str(_ORDER_ID),
+        "isin": _POSITION_ISIN,
+        "assetName": "NVIDIA Corp.",
+        "assetQuotation": "UNIT",
+        "instrumentType": "SHARE",
+        "direction": "BUY",
+        "exchange": "NAD",
+        "units": 1.0,
+        "model": "MARKET",
+        "status": "OPEN",
+        "validityType": "GOOD_FOR_THE_DAY",
+        "isCancellable": True,
+        "isModifiable": False,
+        "creationDateTime": "2024-01-01T10:00:00",
+        "tradeCurrency": "EUR",
+    }
+
+
 def stub_portfolios(base_url: str) -> None:
     """Register GET /b2b/api/v1/portfolios with a single fake portfolio."""
     mapping = {
@@ -151,26 +177,7 @@ def stub_orders_list_all(base_url: str, portfolio_id: str) -> None:
             "status": 200,
             "headers": {"Content-Type": "application/json"},
             "jsonBody": {
-                "items": [
-                    {
-                        "id": _ORDER_ID,
-                        "number": str(_ORDER_ID),
-                        "isin": _POSITION_ISIN,
-                        "assetName": "NVIDIA Corp.",
-                        "assetQuotation": "UNIT",
-                        "instrumentType": "SHARE",
-                        "direction": "BUY",
-                        "exchange": "NAD",
-                        "units": 1.0,
-                        "model": "MARKET",
-                        "status": "OPEN",
-                        "validityType": "GOOD_FOR_THE_DAY",
-                        "isCancellable": True,
-                        "isModifiable": False,
-                        "creationDateTime": "2024-01-01T10:00:00",
-                        "tradeCurrency": "EUR",
-                    }
-                ],
+                "items": [_fake_order()],
                 "size": 1,
                 "total": 1,
             },
@@ -198,28 +205,34 @@ def stub_order_get(base_url: str, portfolio_id: str, order_number: str) -> None:
             "status": 200,
             "headers": {"Content-Type": "application/json"},
             "jsonBody": {
-                "items": [
-                    {
-                        "id": _ORDER_ID,
-                        "number": str(_ORDER_ID),
-                        "isin": _POSITION_ISIN,
-                        "assetName": "NVIDIA Corp.",
-                        "assetQuotation": "UNIT",
-                        "instrumentType": "SHARE",
-                        "direction": "BUY",
-                        "exchange": "NAD",
-                        "units": 1.0,
-                        "model": "MARKET",
-                        "status": "OPEN",
-                        "validityType": "GOOD_FOR_THE_DAY",
-                        "isCancellable": True,
-                        "isModifiable": False,
-                        "creationDateTime": "2024-01-01T10:00:00",
-                        "tradeCurrency": "EUR",
-                    }
-                ],
+                "items": [_fake_order()],
                 "size": 1,
             },
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
+
+
+def stub_order_get_by_internal_id(
+    base_url: str, portfolio_id: str, internal_id: int
+) -> None:
+    """Register GET /b2b/api/v1/portfolios/{id}/orders/byid/{internalId}.
+
+    Unlike the by-number endpoint, this one answers with a bare order
+    object — no ``items``/``size`` wrapper — as the captured sandbox
+    response records.
+    """
+    mapping = {
+        "request": {
+            "method": "GET",
+            "urlPathPattern": (
+                f"/b2b/api/v1/portfolios/{portfolio_id}/orders/byid/{internal_id}"
+            ),
+        },
+        "response": {
+            "status": 200,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": _fake_order(),
         },
     }
     httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)

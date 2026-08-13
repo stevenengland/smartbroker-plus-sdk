@@ -64,6 +64,23 @@ def test_get_order_path_validates_account_number() -> None:
         req.get_order_path("P-1", "ORD-1", account_number="../evil")
 
 
+def test_get_order_by_internal_id_path_renders_the_int_id() -> None:
+    assert (
+        req.get_order_by_internal_id_path("P-1", 8243697)
+        == "/b2b/api/v1/portfolios/P-1/orders/byid/8243697"
+    )
+
+
+def test_get_order_by_internal_id_path_validates_portfolio_id() -> None:
+    with pytest.raises(ValueError, match="invalid characters"):
+        req.get_order_by_internal_id_path("../evil", 8243697)
+
+
+def test_get_order_by_internal_id_path_rejects_an_empty_portfolio_id() -> None:
+    with pytest.raises(ValueError, match="invalid characters"):
+        req.get_order_by_internal_id_path("", 8243697)
+
+
 def test_list_orders_path_v1_portfolio_scope() -> None:
     path = req.list_orders_path("P-1", scope=OrderStateScope.OPEN)
     assert path == "/b2b/api/v1/portfolios/P-1/orders/open"
@@ -495,6 +512,15 @@ class TestPrepareGet:
         assert model is Orders
         assert (
             descriptor.path == "/b2b/api/v1/portfolios/P-1/account/ACC-9/orders/ORD-1"
+        )
+
+
+class TestPrepareGetByInternalId:
+    def test_returns_request_and_the_bare_order_model(self) -> None:
+        descriptor, model = req.prepare_get_by_internal_id("P-1", 8243697)
+        assert model is Order
+        assert descriptor == ResourceRequest(
+            method="GET", path="/b2b/api/v1/portfolios/P-1/orders/byid/8243697"
         )
 
 
