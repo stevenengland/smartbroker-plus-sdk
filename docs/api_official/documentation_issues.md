@@ -332,13 +332,16 @@ disagree with each other. Each row is expanded in the sections below.
 | Swagger | Order-by-internal-id answers 404 for an unknown id | Always 400 — the 404 is never sent |
 | Swagger | V1 `.../accounttransactions/{accountNumber}` is `deprecated: true` | Answers 200 today; Bruno still ships it and no sunset date exists |
 | **Bruno** | V1 `sortColumns=bookingDate` (camelCase) | Indistinguishable from unsorted and from garbage; the enum spelling is what sorts |
+| **Bruno** | Order list `sortColumns=executionDateTime` | Ignored — while `creationDateTime` and `units`, from the same collection, do sort |
 | **Bruno** | *(no request for order-by-internal-id at all)* | The endpoint exists and works |
 
-The last two matter beyond this spike: the repository's triage rule is
-"Bruno wins over Swagger", and this is the first measured case of Bruno
-being the wrong one. The rule survives — Bruno won on the V2 parameter
-*name* in the same breath — but it is a heuristic about names, not a
-warrant for its values.
+The three Bruno rows matter beyond this spike: the repository's triage
+rule is "Bruno wins over Swagger", and these are the first measured cases
+of Bruno being the wrong one. The rule survives — Bruno won on the V2
+parameter *name* in the same breath — but it is a heuristic about names,
+not a warrant for its values, and it does not hold uniformly even within
+one collection: of Bruno's three distinct order-list sort values, two
+work and one does nothing.
 
 **How much of this the probes re-verify.** Every parameter status, every
 paging rule and every order-by-id claim below carries a case in those two
@@ -407,6 +410,59 @@ finding through `asc` alone.
 Swagger declares `maxItems: 3` on the sort array. **It is not enforced**
 — four values are accepted with a 200. The SDK should still respect the
 declared limit rather than rely on the server's tolerance.
+
+### `sortColumns` is declared everywhere and specified nowhere
+
+Swagger declares `sortColumns` as a bare `array` of `string` — no enum,
+no vocabulary, no statement of what an unrecognised value does — in
+**all fifteen** of its list-endpoint declarations. Nothing in the
+declaration distinguishes a column the server sorts on from one it has
+never heard of, and the server does not distinguish them either: it
+answers 200 to both.
+
+**The parameter name predicts the failure mode.** Where a sort parameter
+is declared as a typed enum, the server parses it and rejects an unknown
+member with 400 — V2's `sortFields` (Bruno's name; absent from swagger
+entirely) and `dateMode` both do. Where it is declared as a bare string
+array — `sortColumns`, everywhere it appears — an unknown value is
+accepted and silently dropped.
+
+#### The vocabulary is per endpoint family, and the two families disagree
+
+Account transactions take the **enum member spelling** and ignore the
+camelCase field name: `BOOKING_DATE` sorts, `bookingDate` does not (see
+the section above). The **order list is the exact reverse.** It takes
+camelCase *field* names, matched case-insensitively, and ignores the
+enum-style spelling:
+
+| Order list `sortColumns` | Result |
+|---|---|
+| `creationDateTime`, `units`, `number`, `isin` | honoured |
+| `UNITS`, `NUMBER`, `ISIN` | honoured — matching is case-insensitive |
+| `CREATION_DATE_TIME`, `CREATION_DATE`, `EXECUTION_DATE_TIME` | ignored |
+| `executionDateTime` | ignored — a real field, still not sortable |
+| `NOT_A_COLUMN` | ignored |
+
+Two things follow. **There is no single vocabulary rule for this API**:
+whichever spelling a slice picks, it is right for one endpoint family and
+wrong for the other, so each surface needs its own probe. And **being a
+model field is not sufficient** — `executionDateTime` is declared on the
+order model, is what Bruno's own "Get Executed Sell Orders" sends, and
+changes nothing.
+
+Measured by comparing ascending against descending per column, which is
+the only sound test: equality with the *unsorted* order proves nothing,
+because the default may coincide with the requested one. Positions were
+probed the same way and are **inconclusive** — the sandbox portfolio
+holds a single position, so no ordering is observable there.
+
+The consequence for the SDK: **a 200 is not evidence that a sort was
+applied.** Only an observable change is, which is why the
+parameter-status rubric above separates *confirmed* from *accepted*. A
+column name copied from a model field, a swagger property or a Bruno
+request is a guess until a probe moves the order — as `bookingDate` and
+`executionDateTime` both show, each a value the vendor's own collection
+sends and the vendor's own server ignores.
 
 ### Paging — three surprises
 
