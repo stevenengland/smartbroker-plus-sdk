@@ -110,6 +110,7 @@ _ENUM_EXPECTED_VALUES = (
             "GOOD_THIS_MONTH_PLUS_ONE",
             "GOOD_TILL_CANCELLED",
             "GOOD_FOR_DATE",
+            "UNDEFINED",
         },
         id="ValidityType",
     ),
@@ -235,6 +236,10 @@ class TestEnumValues:
     ) -> None:
         actual = {member.value for member in enum_class}
         assert actual == expected
+
+    def test_validity_type_undefined_round_trips_to_wire_value(self) -> None:
+        assert ValidityType("UNDEFINED") is ValidityType.UNDEFINED
+        assert ValidityType.UNDEFINED.value == "UNDEFINED"
 
     def test_order_direction_has_buy_and_sell(self) -> None:
         assert OrderDirection.BUY.value == "BUY"

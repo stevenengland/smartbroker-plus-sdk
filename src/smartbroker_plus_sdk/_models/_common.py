@@ -103,6 +103,10 @@ class ValidityType(str, Enum):
     GOOD_THIS_MONTH_PLUS_ONE = "GOOD_THIS_MONTH_PLUS_ONE"
     GOOD_TILL_CANCELLED = "GOOD_TILL_CANCELLED"
     GOOD_FOR_DATE = "GOOD_FOR_DATE"
+    UNDEFINED = "UNDEFINED"
+    """Declared by swagger's ``OrderValidityType``; never observed in the captured-responses
+    corpus. Mirrored rather than coerced to ``None``, and bidirectional like the schema it
+    mirrors. See docs/api_official/documentation_issues.md for the declared-vs-observed rule."""
 
 
 class InstrumentType(str, Enum):

@@ -83,7 +83,7 @@ An **Order** is a customer's instruction to trade an instrument. Lifecycle:
 | ------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | **Order direction** | `BUY` or `SELL`.                                                                                                        |
 | **Order model**     | The *kind* of order: `MARKET`, `LIMIT`, `STOP_MARKET`, `STOP_LIMIT`, `TRAILING_STOP_LOSS`, `ONE_CANCELS_THE_OTHER` (OCO). |
-| **Validity type**   | `GOOD_FOR_THE_DAY`, `GOOD_THIS_MONTH(_PLUS_ONE)`, `GOOD_TILL_CANCELLED`, `GOOD_FOR_DATE`.                               |
+| **Validity type**   | `GOOD_FOR_THE_DAY`, `GOOD_THIS_MONTH(_PLUS_ONE)`, `GOOD_TILL_CANCELLED`, `GOOD_FOR_DATE`, and `UNDEFINED` (see `docs/api_official/documentation_issues.md`). |
 | **Calculate**       | Pre-flight pricing (basic or realtime) returning calculated order data + fees. Required before create.                  |
 | **Create**          | Submission of an order using the calculated payload. Requires 2FA token.                                                |
 | **Exante request ID** | Server correlation ID (`exanteRequestid`) tying a calculation to its create or modify follow-up.                      |

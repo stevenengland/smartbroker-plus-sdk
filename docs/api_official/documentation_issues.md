@@ -126,6 +126,50 @@ Python's null for "doesn't apply" — while real trailing-stop
 values still validate strictly and any unknown value still raises
 `ValidationError`, so future vendor drift is not silently masked.
 
+The opposite treatment of the same wire string on `validityType` is
+deliberate; the rule that separates them is in the next section.
+
+## `UNDEFINED` on `OrderValidityType`, and the declared-vs-observed rule
+
+Swagger's `OrderValidityType` declares six members: the five validity
+periods plus `UNDEFINED`. The captured-responses corpus has never
+witnessed it — `validityType` appears there only as
+`GOOD_FOR_THE_DAY` — and Bruno sends nothing but real validity
+periods.
+
+**SDK stance.** `ValidityType` mirrors the declared shape, `UNDEFINED`
+included, so a response carrying it parses instead of raising.
+
+**The rule.** `"UNDEFINED"` arrives on the wire in two different
+capacities, and the deciding question is whether the vendor *declares*
+the value:
+
+| Vendor declares it? | Treatment | Examples |
+| --- | --- | --- |
+| Yes | Mirror it as a real enum member | `OrderValidityType`; `TransactionType` (swagger `TransactionType`, first member); `ModificationRequestStatus` (swagger `RestModificationRequestStatus`) |
+| No — observed only | Keep the enum vendor-shaped, coerce the sentinel at the model boundary | `trailingStopType` (section above) |
+
+A declared member means the SDK is describing the contract it wraps; an
+observed-only sentinel means the SDK is compensating for one, and
+compensation belongs at the boundary rather than in a public value
+object. The first row is not new with `OrderValidityType` — the two
+other declared `UNDEFINED` members in `_models/_common.py` were already
+mirrored on the same grounds.
+
+**Consequence: the request direction widens too.** `OrderValidityType`
+is a single bidirectional component. Request schemas
+(`LimitOrderRequest`, `OrderModificationCalculationRequest`,
+`RestOrderModificationHistoryRequest`) reference the same one as the
+response schemas (`Order`, `CalculatedOrder`). Mirroring it therefore
+also makes `UNDEFINED` settable on `OrderRequest.validity_type` and
+`ModificationCalculationRequest.validity_type`, and makes
+`sbplus orders calculate --validity-type undefined` an advertised
+invocation. That is accepted rather than filtered: this SDK is a pure
+wrapper, and narrowing an outbound enum the vendor declares
+bidirectionally would advertise a contract the vendor does not have.
+Whether the value is honoured on ingress is the vendor's answer to
+give.
+
 ## `GET /v1/marketstate` serves the crypto feed only, and fails with an undocumented 500
 
 **Divergence 1 — the declared scope is generic; the real scope is crypto.** The b2b swagger

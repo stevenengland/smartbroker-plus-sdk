@@ -805,6 +805,36 @@ class TestCalculateOrder:
         assert fake_orders.last_request is not None
         assert fake_orders.last_request.validity_date_time == "2026-12-31T17:00:00Z"
 
+    def test_undefined_validity_type_is_accepted(self, runner: Any) -> None:
+        calc_response = _make_calc_response(OrderDirection.BUY)
+        fake_orders = _FakeOrdersCalculate(calc_response)
+        fake_client = _FakeClient(fake_orders)
+        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+
+        result = runner.invoke(
+            app,
+            [
+                "orders",
+                "calculate",
+                "--portfolio",
+                "P1",
+                "--isin",
+                "US67066G1040",
+                "--exchange",
+                "NAD",
+                "--direction",
+                "buy",
+                "--units",
+                "1",
+                "--validity-type",
+                "undefined",
+            ],
+        )
+
+        assert result.exit_code == 0
+        assert fake_orders.last_request is not None
+        assert fake_orders.last_request.validity_type == ValidityType.UNDEFINED
+
     def test_flags_omitted_sends_none(self, runner: Any) -> None:
         calc_response = _make_calc_response(OrderDirection.BUY)
         fake_orders = _FakeOrdersCalculate(calc_response)

@@ -240,6 +240,15 @@ class TestModificationCalculationRequest:
 
         assert serialized["validityType"] == "GOOD_TILL_CANCELLED"
 
+    def test_serializes_undefined_validity_type(self) -> None:
+        order = Order.model_validate(_order_json())
+        request = ModificationCalculationRequest(
+            order_data=order, validity_type=ValidityType.UNDEFINED
+        )
+        serialized = request.model_dump(by_alias=True, exclude_none=True)
+
+        assert serialized["validityType"] == "UNDEFINED"
+
 
 # ---------------------------------------------------------------------------
 # CalculatedModificationValues

@@ -434,6 +434,12 @@ class TestOrder:
         order = Order.model_validate(raw)
         assert order.trailing_stop_type == TrailingStopType.ABSOLUTE
 
+    def test_undefined_validity_type_parses(self) -> None:
+        raw = _order_json()
+        raw["validityType"] = "UNDEFINED"
+        order = Order.model_validate(raw)
+        assert order.validity_type == ValidityType.UNDEFINED
+
     def test_quote_order_model(self) -> None:
         raw = _order_json()
         raw["model"] = "QUOTE"

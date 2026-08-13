@@ -114,6 +114,14 @@ class TestOrderRequest:
         assert payload["custodyCountry"] == "DE"
         assert payload["accountNumber"] == "ACC-1"
 
+    def test_undefined_validity_type_is_settable_and_serializes(self) -> None:
+        req = OrderRequest(
+            **_market_order_kwargs(),
+            validity_type=ValidityType.UNDEFINED,
+        )
+        payload = req.model_dump(by_alias=True, exclude_none=True)
+        assert payload["validityType"] == "UNDEFINED"
+
     def test_rejects_missing_required_fields(self) -> None:
         with pytest.raises(ValidationError):
             OrderRequest.model_validate({"direction": "BUY", "isin": "X"})
