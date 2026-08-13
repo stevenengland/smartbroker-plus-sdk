@@ -8,6 +8,12 @@ too (PRD #320 D2). For crypto ISINs where the vendor rejects QUOTE-calc
 at all, the function falls through to ``client.marketstate.get_crypto_prices``
 and pulls the bid/ask midpoint instead (PRD #320 D4).
 
+That fallback is reached for crypto ISINs alone because the marketstate
+endpoint accepts nothing else — it serves the Baader crypto feed, and a
+securities ISIN answers with an unhandled server error. The branch is a
+consequence of the vendor's scope, not a convenience chosen because the
+primary path happens to cover equity.
+
 A caller-supplied cache (``dict[tuple[str, str], Decimal]``) memoises
 the discovered price for the rest of the run; see
 ``CaptureSession.spot_cache`` in ``tests/sandbox/capture_responses.py``.

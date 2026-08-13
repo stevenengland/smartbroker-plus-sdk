@@ -21,6 +21,12 @@ logger = logging.getLogger(__name__)
 def build_get_crypto_prices_request(isin: str) -> ResourceRequest:
     """Describe ``GET /b2b/api/v1/marketstate?isin=<isin>``.
 
+    The endpoint serves the Baader crypto feed only, and swagger's
+    instrument-neutral ``isin`` does not say so. A securities ISIN
+    answers with an unhandled server error. No client-side filtering is
+    applied here: the restriction is the server's, and a future widening
+    should become visible without an SDK change.
+
     Args:
         isin: ISIN identifier for the instrument.
 

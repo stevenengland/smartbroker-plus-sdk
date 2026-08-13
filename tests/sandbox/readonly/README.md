@@ -38,10 +38,12 @@ HTTP path.
   - `SB_SANDBOX_ISIN`, `SB_SANDBOX_EXCHANGE` (optional; tests using
     them skip when unset — `test_cost_report_calculate`,
     `test_tradeability_check`).
-  - `SB_SANDBOX_CRYPTO_ISIN` (optional; consumed by
-    `test_marketstate_get_crypto_prices` which skips when unset).
-    The `marketstate` CLI test uses a hard-coded BTC ISIN
-    (`XC000A2YY6Q6`) instead.
+  - `SB_SANDBOX_CRYPTO_ISIN` (optional; an **override**, never a
+    gate). `test_marketstate_get_crypto_prices` runs either way,
+    against the vendor's published sample crypto ISIN
+    (`XC000A2YY6Q6`) unless this variable substitutes a different
+    crypto instrument. The `marketstate` CLI test hard-codes the same
+    sample ISIN and ignores the variable.
   - `SB_SANDBOX_API_KEY`, `SB_SANDBOX_AUTH_BASE_URL`, `SB_SANDBOX_ENV`
     (optional; forwarded to the CLI subprocess when set).
 - **Portfolio** — a partner-provisioned sandbox portfolio with at
@@ -136,7 +138,8 @@ only on a real run, so treat a green live run as a done-criterion.
 
 | Test ID | CLI Equivalent | Expected Outcome | Notes |
 | --- | --- | --- | --- |
-| `test_marketstate_get.py::test_marketstate_get_crypto_prices` | `sbplus marketstate crypto-prices $SB_SANDBOX_CRYPTO_ISIN` | `Marketstate` whose `isin` field matches the requested ISIN | Skips when `SB_SANDBOX_CRYPTO_ISIN` is unset. |
+| `test_marketstate_get.py::test_marketstate_get_crypto_prices` | `sbplus marketstate crypto-prices XC000A2YY6Q6` | `Marketstate` whose `isin` field matches the requested ISIN | Runs unconditionally against the vendor's published sample crypto ISIN; `SB_SANDBOX_CRYPTO_ISIN` substitutes a different one. |
+| `test_marketstate_get.py::test_marketstate_rejects_a_securities_isin` | `sbplus marketstate crypto-prices DE0007100000` | `RetryExhaustedError` whose cause is a `ServerError` | Pins the crypto-only scope from the negative side. Costs four attempts and ~7 s of backoff — the 500 is retryable and the GET is safe. |
 | `test_marketstate_cli.py::test_marketstate_crypto_prices_cli` | `sbplus marketstate crypto-prices XC000A2YY6Q6` | Exit 0; stdout contains `XC000A2YY6Q6` | CLI subprocess. Hard-codes Bitcoin's ISIN — independent of `SB_SANDBOX_CRYPTO_ISIN`. |
 
 ## CLI parity table — tradeability

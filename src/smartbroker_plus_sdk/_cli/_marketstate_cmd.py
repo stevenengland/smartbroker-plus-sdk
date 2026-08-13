@@ -89,7 +89,11 @@ _MARKETSTATE_VIEW: ListView[Marketstate] = ListView(
 @marketstate_app.command(name="crypto-prices")
 @cli_error_handler
 def fetch_crypto_prices(ctx: typer.Context, isin: str = typer.Argument(...)) -> None:
-    """Fetch live crypto pricing data for an instrument by ISIN."""
+    """Fetch live crypto pricing data for an instrument by ISIN.
+
+    The endpoint serves the Baader crypto feed only. A securities ISIN
+    answers with an unhandled server error, not an empty result.
+    """
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
     record = client.marketstate.get_crypto_prices(isin)

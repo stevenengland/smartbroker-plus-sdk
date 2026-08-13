@@ -16,6 +16,13 @@ class AsyncMarketstate:
     async def get_crypto_prices(self, isin: str) -> MarketstateModel:
         """Get live market state and pricing data for a crypto instrument.
 
+        The endpoint serves the Baader crypto feed only, despite the
+        instrument-neutral ``isin`` the vendor publishes for it. A
+        securities ISIN answers with an unhandled server error, which
+        the retry runner reports to the caller as
+        :class:`~smartbroker_plus_sdk.exceptions.RetryExhaustedError`
+        once the retries for that status are spent.
+
         Args:
             isin: ISIN identifier for the instrument.
 

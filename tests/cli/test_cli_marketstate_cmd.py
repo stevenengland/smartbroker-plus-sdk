@@ -50,6 +50,15 @@ def test_marketstate_crypto_prices_subcommand_exists(runner: Any) -> None:
     assert "ISIN" in result.output
 
 
+def test_marketstate_crypto_prices_help_states_the_scope(runner: Any) -> None:
+    result = runner.invoke(app, ["marketstate", "crypto-prices", "--help"])
+
+    help_text = " ".join(result.output.split())
+
+    assert "Baader crypto feed only" in help_text
+    assert "securities ISIN" in help_text
+
+
 def test_marketstate_crypto_prices_renders_isin(runner: Any) -> None:
     isin = "XC000A2YY6Q6"
     when(marketstate_cmd_mod).make_client(...).thenReturn(
