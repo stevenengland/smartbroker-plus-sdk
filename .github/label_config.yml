@@ -4,6 +4,10 @@
 # The repository labels will be automatically configured using this file and
 # the GitHub Action https://github.com/marketplace/actions/github-labeler.
 #
+# This set is shared verbatim across the sibling repositories, so that a
+# label means the same thing and looks the same wherever it is used. Add a
+# label here only if it earns its place in all of them.
+#
 # The workflow runs with `skip-delete: false`, so this file is the complete
 # and authoritative set: any label missing here is deleted from the
 # repository on the next run, together with every issue assignment it holds.
@@ -36,7 +40,7 @@
 # A defect that is not ours — the warm band, but browned off so it never
 # reads as one of our own alerts.
 - name: vendor
-  description: Defect or limitation in the vendor API rather than in this SDK
+  description: Defect or limitation in the upstream vendor API rather than in this project
   color: "8a4b38"
 
 # Behaviour-preserving work inside the shipped code — teal, darkest where
@@ -69,57 +73,17 @@
   description: Continuous Integration
   color: "9ecbff"
 
-# Ecosystem markers applied by the dependency bot — the same blue, drained
-# of saturation, because they qualify a dependency pull request rather than
-# classify it.
-- name: python
-  description: Pull requests that update python code
-  color: "5c7a99"
-- name: github_actions
-  description: Pull requests that update GitHub Actions code
-  color: "8fa5ba"
-
-# Planning pipeline — violet, palest at the earliest stage, deepening along
-# the route work actually travels: triage, then a PRD is needed, then the
-# PRD exists, then it is broken into slices that each need a plan.
+# Lifecycle gates — violet, palest at the earliest stage. An issue moves
+# needs-triage -> needs-spec -> spec as its shape is settled.
 - name: needs-triage
-  description: Awaiting triage
+  description: Surfaced during other work; needs scoping/triage before actioning
   color: "c8b0f0"
-- name: needs-plan
-  description: Slice lacks an implementation plan comment
-  color: "b18ceb"
-- name: needs-prd
-  description: Requires a PRD before implementation can start
+- name: needs-spec
+  description: Triaged, but the solution shape is undecided; needs a written spec
   color: "a371f7"
-- name: slice
-  description: Child slice of a parent PRD
-  color: "8b5cf6"
-- name: sliced
-  description: Parent PRD that has been broken into slice issues
+- name: spec
+  description: Carries the agreed specification for a body of work
   color: "6f42c1"
-- name: PRD
-  description: Product Requirements Document
-  color: "4c1d95"
-
-# Priority — rose, deepest first. The most saturated family in the set,
-# because this is the axis that decides what gets picked up next.
-- name: P1
-  description: Priority 1 — Core SDK
-  color: "8c0f2e"
-- name: P2
-  description: Priority 2 — Complete API coverage
-  color: "c9366b"
-- name: P3
-  description: Priority 3 — Cleanup & consistency
-  color: "f0a3bd"
-
-# How much of a human the work needs — one hue, two extremes.
-- name: HITL
-  description: Requires human interaction
-  color: "fbca04"
-- name: AFK
-  description: Can be implemented without human interaction
-  color: "fff3c4"
 
 # Inbound and community — orchid, palest where the barrier to entry is
 # lowest.
