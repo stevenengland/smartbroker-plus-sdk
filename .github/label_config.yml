@@ -3,63 +3,147 @@
 #
 # The repository labels will be automatically configured using this file and
 # the GitHub Action https://github.com/marketplace/actions/github-labeler.
+#
+# The workflow runs with `skip-delete: false`, so this file is the complete
+# and authoritative set: any label missing here is deleted from the
+# repository on the next run, together with every issue assignment it holds.
+#
+# Colours are grouped into families, and within a family they form a
+# lightness ramp. The family tells you what kind of label it is at a glance;
+# the position in the ramp tells you where in that family it sits. Every
+# colour is quoted, because an unquoted all-digit value such as 016175 is
+# read as a YAML 1.1 octal integer rather than a hex colour.
+
+# Runtime-affecting change — red through amber to green, darkest = highest
+# risk. These are the labels that decide the release notes and the version
+# bump.
 - name: breaking
   description: Breaking Changes
-  color: bfd4f2
+  color: "b60205"
 - name: bug
   description: Something isn't working
-  color: d73a4a
-- name: build
-  description: Build System and Dependencies
-  color: bfdadc
-- name: ci
-  description: Continuous Integration
-  color: 4a97d6
-- name: dependencies
-  description: Pull requests that update a dependency file
-  color: 0366d6
-- name: documentation
-  description: Improvements or additions to documentation
-  color: 0075ca
-- name: duplicate
-  description: This issue or pull request already exists
-  color: cfd3d7
-- name: enhancement
-  description: New feature or request
-  color: a2eeef
-- name: good first issue
-  description: Good for newcomers
-  color: 7057ff
-- name: help wanted
-  description: Extra attention is needed
-  color: "008672"
-- name: invalid
-  description: This doesn't seem right
-  color: e4e669
-- name: performance
-  description: Performance
-  color: "016175"
-- name: question
-  description: Further information is requested
-  color: d876e3
-- name: refactoring
-  description: Refactoring
-  color: ef67c4
-- name: removal
-  description: Removals and Deprecations
-  color: 9ae7ea
-- name: style
-  description: Style
-  color: c120e5
+  color: "d73a4a"
 - name: security
   description: Handles a security issue
-  color: be4d25
+  color: "e36209"
+- name: removal
+  description: Removals and Deprecations
+  color: "d4a72c"
+- name: enhancement
+  description: New feature or request
+  color: "0e8a16"
+
+# A defect that is not ours — the warm band, but browned off so it never
+# reads as one of our own alerts.
+- name: vendor
+  description: Defect or limitation in the vendor API rather than in this SDK
+  color: "8a4b38"
+
+# Behaviour-preserving work inside the shipped code — teal, darkest where
+# the change cuts deepest.
+- name: performance
+  description: Performance
+  color: "006b75"
+- name: refactoring
+  description: Refactoring
+  color: "0f9b8e"
 - name: testing
   description: Testing
-  color: b1fc6f
+  color: "35c9b5"
+- name: style
+  description: Style
+  color: "9fe5db"
+
+# Outside the shipped code — blue. Automation, packaging and prose, none of
+# which changes runtime behaviour.
+- name: build
+  description: Build System and Dependencies
+  color: "10259e"
+- name: dependencies
+  description: Pull requests that update a dependency file
+  color: "2f6feb"
+- name: documentation
+  description: Improvements or additions to documentation
+  color: "0075ca"
+- name: ci
+  description: Continuous Integration
+  color: "9ecbff"
+
+# Ecosystem markers applied by the dependency bot — the same blue, drained
+# of saturation, because they qualify a dependency pull request rather than
+# classify it.
+- name: python
+  description: Pull requests that update python code
+  color: "5c7a99"
+- name: github_actions
+  description: Pull requests that update GitHub Actions code
+  color: "8fa5ba"
+
+# Planning pipeline — violet, palest at the earliest stage, deepening along
+# the route work actually travels: triage, then a PRD is needed, then the
+# PRD exists, then it is broken into slices that each need a plan.
+- name: needs-triage
+  description: Awaiting triage
+  color: "c8b0f0"
+- name: needs-plan
+  description: Slice lacks an implementation plan comment
+  color: "b18ceb"
+- name: needs-prd
+  description: Requires a PRD before implementation can start
+  color: "a371f7"
+- name: slice
+  description: Child slice of a parent PRD
+  color: "8b5cf6"
+- name: sliced
+  description: Parent PRD that has been broken into slice issues
+  color: "6f42c1"
+- name: PRD
+  description: Product Requirements Document
+  color: "4c1d95"
+
+# Priority — rose, deepest first. The most saturated family in the set,
+# because this is the axis that decides what gets picked up next.
+- name: P1
+  description: Priority 1 — Core SDK
+  color: "8c0f2e"
+- name: P2
+  description: Priority 2 — Complete API coverage
+  color: "c9366b"
+- name: P3
+  description: Priority 3 — Cleanup & consistency
+  color: "f0a3bd"
+
+# How much of a human the work needs — one hue, two extremes.
+- name: HITL
+  description: Requires human interaction
+  color: "fbca04"
+- name: AFK
+  description: Can be implemented without human interaction
+  color: "fff3c4"
+
+# Inbound and community — orchid, palest where the barrier to entry is
+# lowest.
+- name: good first issue
+  description: Good for newcomers
+  color: "ef9fdb"
+- name: question
+  description: Further information is requested
+  color: "d876e3"
+- name: help wanted
+  description: Extra attention is needed
+  color: "a01d7a"
+
+# No action, or deliberately absent from the release notes — grey, darkest
+# where the decision is most final.
 - name: wontfix
   description: This will not be worked on
-  color: ffffff
+  color: "ffffff"
+- name: duplicate
+  description: This issue or pull request already exists
+  color: "cfd3d7"
+- name: invalid
+  description: This doesn't seem right
+  color: "9aa0a6"
 - name: skip-changelog
   description: This will not be added to release notes
-  color: "dddddd"
+  color: "6a737d"
