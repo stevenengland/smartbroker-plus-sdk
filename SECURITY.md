@@ -15,9 +15,28 @@ Include as much detail as possible:
 - Steps to reproduce or a minimal proof-of-concept
 - Affected versions (if known)
 
-<!-- TODO: Once the repository goes public, enable GitHub Private Vulnerability
-Reporting under Settings → Security and replace the paragraph above with PVR
-instructions. -->
+## Before This Repository Goes Public
+
+The reporting instructions above are accurate while the repository is private.
+Publication invalidates them, so it carries this checklist:
+
+1. Enable **Private Vulnerability Reporting** under Settings → Advanced
+   Security, and confirm that the repository's **Security** tab then offers
+   **Report a vulnerability**.
+2. Replace the paragraph under
+   [Reporting a Vulnerability](#reporting-a-vulnerability) that begins "This
+   repository is currently private" with this text, verbatim:
+
+   > Please report security vulnerabilities through GitHub's
+   > [Private Vulnerability Reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing/privately-reporting-a-security-vulnerability)
+   > (PVR): open the repository's **Security** tab, choose **Report a
+   > vulnerability**, and complete the advisory form. The report stays private
+   > to you and the maintainers until an advisory is published.
+
+3. Delete this section.
+
+Step 1 comes before step 2: the replacement text names a channel that does not
+exist until PVR is enabled.
 
 ## Response Window
 

@@ -88,7 +88,7 @@ jobs:
           fi
 
       - name: Run Renovate
-        uses: renovatebot/github-action@v46.1.18
+        uses: renovatebot/github-action@b50d2ba2bd928235abdcc14d06dfafc217f1c565  # v46.1.18
         with:
           renovate-version: ${{ env.RENOVATE_VERSION }}
         env:
