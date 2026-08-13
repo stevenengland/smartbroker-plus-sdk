@@ -8,6 +8,7 @@ See ``_portfolios_requests.py`` for the full pattern-setter conventions
 
 import logging
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Optional
 
 from smartbroker_plus_sdk._models._account_transactions import (
@@ -16,7 +17,11 @@ from smartbroker_plus_sdk._models._account_transactions import (
 from smartbroker_plus_sdk._models._account_transactions_v2 import (
     AccountTransactionsV2 as AccountTransactionsV2Model,
 )
-from smartbroker_plus_sdk._models._common import SortDirection, TransactionSortField
+from smartbroker_plus_sdk._models._common import (
+    SortDirection,
+    TransactionDateMode,
+    TransactionSortField,
+)
 from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk._resources._b2b_base import _B2B_BASE_PATH, _B2B_V2_BASE_PATH
 from smartbroker_plus_sdk._resources._request import ResourceRequest
@@ -59,10 +64,19 @@ class AccountTransactionV2ListFilters:
     :class:`Paging`, which rejects a non-positive offset or size before this
     class sees it.
 
+    Every filter is optional and omitted from the query string when unset, so
+    the server's own defaults stand for anything the caller does not ask for.
+
     Args:
         paging: Row-cursor pagination, bounded to the declared V2 ceilings.
         sort_direction: Ascending or descending.
         sort_fields: Up to three columns to sort by, in precedence order.
+        date_from: Earliest date to include, inclusive.
+        date_to: Latest date to include, inclusive.
+        date_mode: Which date the window applies to. Left unset, the server
+            applies its own ``BOOKING_DATE`` default.
+        show_executed_transactions: Whether executed transactions are
+            included. Left unset, the server includes them.
 
     Raises:
         ValueError: If the paging exceeds the declared V2 ceilings, or more
@@ -72,6 +86,10 @@ class AccountTransactionV2ListFilters:
     paging: Paging = field(default_factory=Paging)
     sort_direction: Optional[SortDirection] = None
     sort_fields: Optional[list[TransactionSortField]] = None
+    date_from: Optional[date] = None
+    date_to: Optional[date] = None
+    date_mode: Optional[TransactionDateMode] = None
+    show_executed_transactions: Optional[bool] = None
 
     def __post_init__(self) -> None:
         if self.paging.page_offset > _MAX_V2_PAGE_OFFSET:
@@ -219,4 +237,14 @@ def _build_v2_query_params(
         query["sortDirection"] = filters.sort_direction.value
     if filters.sort_fields is not None:
         query["sortFields"] = [field_name.value for field_name in filters.sort_fields]
+    if filters.date_from is not None:
+        query["dateFrom"] = filters.date_from.isoformat()
+    if filters.date_to is not None:
+        query["dateTo"] = filters.date_to.isoformat()
+    if filters.date_mode is not None:
+        query["dateMode"] = filters.date_mode.value
+    if filters.show_executed_transactions is not None:
+        query["showExecutedTransactions"] = str(
+            filters.show_executed_transactions
+        ).lower()
     return query

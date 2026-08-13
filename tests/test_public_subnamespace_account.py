@@ -30,6 +30,7 @@ EXPECTED_SYMBOLS = frozenset(
         "TransactionState",
         "CancellationType",
         "TransactionSortField",
+        "TransactionDateMode",
         "SortDirection",
         "TwoFactorAuthFailedError",
         "TwoFactorClient",

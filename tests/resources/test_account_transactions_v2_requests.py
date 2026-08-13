@@ -7,6 +7,7 @@ No httpx, no mockito — just assertions over the descriptor returned by
 # Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
 
 import dataclasses
+from datetime import date
 
 import pytest
 
@@ -14,6 +15,7 @@ from smartbroker_plus_sdk import (
     AccountTransactionV2ListFilters,
     Paging,
     SortDirection,
+    TransactionDateMode,
     TransactionSortField,
 )
 from smartbroker_plus_sdk._models._account_transactions_v2 import (
@@ -150,6 +152,109 @@ class TestBuildGetAccountTransactionsV2Request:
             "VALUE_DATE",
             "TRANSACTION_TYPE",
         ]
+
+    def test_serialises_the_date_window_as_iso_dates(self) -> None:
+        """``date`` objects, ISO-formatted — the convention the order filters set."""
+        filters = AccountTransactionV2ListFilters(
+            date_from=date(2026, 8, 1),
+            date_to=date(2026, 8, 13),
+        )
+
+        built = build_get_account_transactions_v2_request(
+            _PORTFOLIO, account_number=_ACCOUNT, filters=filters
+        )
+
+        assert built.query_params is not None
+        assert built.query_params["dateFrom"] == "2026-08-01"
+        assert built.query_params["dateTo"] == "2026-08-13"
+
+    def test_each_date_bound_serialises_without_the_other(self) -> None:
+        """The server filters on either bound alone, so neither may imply the other."""
+        from_only = build_get_account_transactions_v2_request(
+            _PORTFOLIO,
+            account_number=_ACCOUNT,
+            filters=AccountTransactionV2ListFilters(date_from=date(2026, 8, 1)),
+        )
+        to_only = build_get_account_transactions_v2_request(
+            _PORTFOLIO,
+            account_number=_ACCOUNT,
+            filters=AccountTransactionV2ListFilters(date_to=date(2026, 8, 1)),
+        )
+
+        assert from_only.query_params is not None
+        assert to_only.query_params is not None
+        assert from_only.query_params["dateFrom"] == "2026-08-01"
+        assert "dateTo" not in from_only.query_params
+        assert to_only.query_params["dateTo"] == "2026-08-01"
+        assert "dateFrom" not in to_only.query_params
+
+    def test_serialises_the_date_mode(self) -> None:
+        filters = AccountTransactionV2ListFilters(
+            date_mode=TransactionDateMode.VALUE_DATE
+        )
+
+        built = build_get_account_transactions_v2_request(
+            _PORTFOLIO, account_number=_ACCOUNT, filters=filters
+        )
+
+        assert built.query_params is not None
+        assert built.query_params["dateMode"] == "VALUE_DATE"
+
+    def test_serialises_the_executed_transactions_flag(self) -> None:
+        filters = AccountTransactionV2ListFilters(show_executed_transactions=True)
+
+        built = build_get_account_transactions_v2_request(
+            _PORTFOLIO, account_number=_ACCOUNT, filters=filters
+        )
+
+        assert built.query_params is not None
+        assert built.query_params["showExecutedTransactions"] == "true"
+
+    def test_a_false_executed_transactions_flag_is_still_sent(self) -> None:
+        """The server default is ``true``, so a dropped ``false`` inverts the filter.
+
+        A truthiness-based query builder omits it and the caller silently gets
+        every executed transaction back — the failure this pins.
+        """
+        filters = AccountTransactionV2ListFilters(show_executed_transactions=False)
+
+        built = build_get_account_transactions_v2_request(
+            _PORTFOLIO, account_number=_ACCOUNT, filters=filters
+        )
+
+        assert built.query_params is not None
+        assert built.query_params["showExecutedTransactions"] == "false"
+
+    def test_the_unconfirmed_open_transactions_flag_is_not_on_the_surface(self) -> None:
+        """The spike could only witness it accepted, so it is deliberately absent.
+
+        See the Parameter status table in
+        docs/api_official/documentation_issues.md.
+        """
+        assert not hasattr(AccountTransactionV2ListFilters(), "show_open_transactions")
+
+    def test_omitting_the_filters_leaves_the_server_defaults_standing(self) -> None:
+        """Every filter the caller does not set is absent from the query string.
+
+        ``dateMode`` and ``showExecutedTransactions`` both carry a server-side
+        default; sending the SDK's idea of it unasked would silently pin a
+        default the vendor is free to change.
+        """
+        built = build_get_account_transactions_v2_request(
+            _PORTFOLIO,
+            account_number=_ACCOUNT,
+            filters=AccountTransactionV2ListFilters(),
+        )
+
+        assert built.query_params is not None
+        omitted = {
+            "dateFrom",
+            "dateTo",
+            "dateMode",
+            "showExecutedTransactions",
+            "showOpenTransactions",
+        }
+        assert omitted.isdisjoint(built.query_params)
 
     def test_paging_is_emitted_as_a_pair(self) -> None:
         """The server rejects either paging parameter sent without the other."""

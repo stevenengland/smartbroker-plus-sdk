@@ -16,6 +16,7 @@ import json
 import os
 import subprocess
 from collections.abc import Callable
+from datetime import date
 
 from smartbroker_plus_sdk import (
     AccountTransactionsV2,
@@ -23,10 +24,15 @@ from smartbroker_plus_sdk import (
     Paging,
     SmartbrokerClient,
     SortDirection,
+    TransactionDateMode,
     TransactionSortField,
 )
 
 _PAGE_SIZE = 5
+# The window the spike measured the filters against; the counts it recorded
+# drift with the account, the narrowing does not.
+_WINDOW_FROM = date(2026, 8, 1)
+_WINDOW_TO = date(2026, 8, 13)
 
 
 def _v2_page(
@@ -181,6 +187,130 @@ def test_the_v1_method_still_answers_alongside_v2(
     assert v2.account_transaction_list is not None
 
 
+def _total_rows(
+    client: SmartbrokerClient,
+    portfolio_id: str,
+    account_number: str,
+    filters: AccountTransactionV2ListFilters | None = None,
+) -> int:
+    """Return the whole-result-set count for one filter combination."""
+    result = client.account_transactions.get_account_transactions_v2(
+        portfolio_id,
+        account_number=account_number,
+        filters=filters,
+    )
+    assert result.total_rows is not None
+    return result.total_rows
+
+
+def test_the_date_window_the_sdk_sends_narrows_the_result_set(
+    sandbox_client: SmartbrokerClient,
+    sandbox_portfolio_id: str,
+    sandbox_cash_account_id: str,
+) -> None:
+    """``date`` objects must arrive ISO-formatted, or the window is ignored."""
+    unbounded = _total_rows(
+        sandbox_client, sandbox_portfolio_id, sandbox_cash_account_id
+    )
+    windowed = _total_rows(
+        sandbox_client,
+        sandbox_portfolio_id,
+        sandbox_cash_account_id,
+        AccountTransactionV2ListFilters(date_from=_WINDOW_FROM, date_to=_WINDOW_TO),
+    )
+
+    assert unbounded > 0, "The sandbox account returned no transactions at all"
+    assert windowed < unbounded, (
+        "The date window did not narrow the result set, so the server did not "
+        "read what the SDK sent"
+    )
+
+
+def test_each_date_bound_narrows_the_result_set_on_its_own(
+    sandbox_client: SmartbrokerClient,
+    sandbox_portfolio_id: str,
+    sandbox_cash_account_id: str,
+) -> None:
+    """The SDK exposes the bounds separately, so each must work alone."""
+    unbounded = _total_rows(
+        sandbox_client, sandbox_portfolio_id, sandbox_cash_account_id
+    )
+    from_only = _total_rows(
+        sandbox_client,
+        sandbox_portfolio_id,
+        sandbox_cash_account_id,
+        AccountTransactionV2ListFilters(date_from=_WINDOW_FROM),
+    )
+    to_only = _total_rows(
+        sandbox_client,
+        sandbox_portfolio_id,
+        sandbox_cash_account_id,
+        AccountTransactionV2ListFilters(date_to=_WINDOW_FROM),
+    )
+
+    assert from_only < unbounded
+    assert to_only < unbounded
+
+
+def test_the_date_mode_the_sdk_sends_moves_the_window(
+    sandbox_client: SmartbrokerClient,
+    sandbox_portfolio_id: str,
+    sandbox_cash_account_id: str,
+) -> None:
+    """Booking and value dates diverge on this account, which is the evidence."""
+    by_booking = _total_rows(
+        sandbox_client,
+        sandbox_portfolio_id,
+        sandbox_cash_account_id,
+        AccountTransactionV2ListFilters(
+            date_from=_WINDOW_FROM,
+            date_to=_WINDOW_TO,
+            date_mode=TransactionDateMode.BOOKING_DATE,
+        ),
+    )
+    by_value = _total_rows(
+        sandbox_client,
+        sandbox_portfolio_id,
+        sandbox_cash_account_id,
+        AccountTransactionV2ListFilters(
+            date_from=_WINDOW_FROM,
+            date_to=_WINDOW_TO,
+            date_mode=TransactionDateMode.VALUE_DATE,
+        ),
+    )
+
+    assert by_booking != by_value, (
+        "The two date modes returned the same count, so the parameter was "
+        "either not sent or no longer distinguishable on this account"
+    )
+
+
+def test_excluding_executed_transactions_empties_the_result_set(
+    sandbox_client: SmartbrokerClient,
+    sandbox_portfolio_id: str,
+    sandbox_cash_account_id: str,
+) -> None:
+    """A ``False`` that never reached the wire would return every row instead."""
+    excluded = _total_rows(
+        sandbox_client,
+        sandbox_portfolio_id,
+        sandbox_cash_account_id,
+        AccountTransactionV2ListFilters(show_executed_transactions=False),
+    )
+    included = _total_rows(
+        sandbox_client,
+        sandbox_portfolio_id,
+        sandbox_cash_account_id,
+        AccountTransactionV2ListFilters(show_executed_transactions=True),
+    )
+
+    assert included > 0
+    assert excluded < included, (
+        "Excluding executed transactions returned as many rows as including "
+        "them, so the false-valued flag was dropped on the way out"
+    )
+
+
 CliRunner = Callable[..., "subprocess.CompletedProcess[str]"]
 
 
@@ -225,6 +355,60 @@ def test_the_v2_cli_json_output_carries_the_v2_record(
     rendered = json.loads(result.stdout)
     assert rendered, "expected at least one transaction row"
     assert "internalTransactionId" in rendered[0]
+
+
+def test_the_v2_cli_filter_options_narrow_the_live_result_set(
+    run_sandbox_cli: CliRunner,
+) -> None:
+    """The CLI path carries the filters as far as the SDK path does."""
+    portfolio_id = os.environ["SB_SANDBOX_PORTFOLIO_ID"]
+    account_id = os.environ["SB_SANDBOX_CASH_ACCOUNT_ID"]
+    common = (
+        "-o",
+        "json",
+        "account-transactions",
+        "list",
+        account_id,
+        "--portfolio",
+        portfolio_id,
+        "--api-version",
+        "v2",
+        "--page-size",
+        "999",
+    )
+
+    unfiltered = run_sandbox_cli(*common)
+    windowed = run_sandbox_cli(
+        *common,
+        "--from",
+        _WINDOW_FROM.isoformat(),
+        "--to",
+        _WINDOW_TO.isoformat(),
+    )
+
+    assert unfiltered.returncode == 0, unfiltered.stderr
+    assert windowed.returncode == 0, windowed.stderr
+    assert len(json.loads(windowed.stdout)) < len(json.loads(unfiltered.stdout))
+
+
+def test_a_v2_filter_option_is_refused_under_the_v1_default(
+    run_sandbox_cli: CliRunner,
+) -> None:
+    """V1 has no date window, so the CLI must refuse rather than answer unfiltered."""
+    portfolio_id = os.environ["SB_SANDBOX_PORTFOLIO_ID"]
+    account_id = os.environ["SB_SANDBOX_CASH_ACCOUNT_ID"]
+
+    result = run_sandbox_cli(
+        "account-transactions",
+        "list",
+        account_id,
+        "--portfolio",
+        portfolio_id,
+        "--from",
+        _WINDOW_FROM.isoformat(),
+    )
+
+    assert result.returncode != 0
 
 
 def test_the_cli_default_still_returns_the_v1_shape(

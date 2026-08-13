@@ -71,6 +71,7 @@ EXPECTED_SYMBOLS = frozenset(
         "TransactionState",
         "CancellationType",
         "TransactionSortField",
+        "TransactionDateMode",
         # Models — common
         "ProblemDetail",
         "PaginatedResponse",

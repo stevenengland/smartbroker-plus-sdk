@@ -207,13 +207,14 @@ class TestEnumsMirrorSwagger:
             "OFFSETTING_ENTRY",
         }
 
-    def test_the_date_mode_enum_is_deliberately_not_shipped_yet(self) -> None:
-        """It belongs to the filter surface, which lands with the date filters.
+    def test_transaction_date_mode_members(self) -> None:
+        """Shipped alongside the date filters that serialise it, not before."""
+        date_mode = smartbroker_plus_sdk.TransactionDateMode
 
-        Adding it here would put an enum on the public surface that nothing
-        serialises — a shape callers could import and pass nowhere.
-        """
-        assert not hasattr(smartbroker_plus_sdk, "TransactionDateMode")
+        assert {member.value for member in date_mode} == {
+            "BOOKING_DATE",
+            "VALUE_DATE",
+        }
 
     def test_transaction_sort_field_members(self) -> None:
         assert {member.value for member in TransactionSortField} == {

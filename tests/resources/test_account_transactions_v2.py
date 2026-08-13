@@ -7,6 +7,7 @@ drifted from its async source would fail here rather than in production.
 # Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
 
 import inspect
+from datetime import date
 from typing import cast
 
 import httpx
@@ -18,6 +19,7 @@ from smartbroker_plus_sdk import (
     AccountTransactionV2ListFilters,
     Paging,
     SortDirection,
+    TransactionDateMode,
     TransactionSortField,
     TransactionState,
 )
@@ -201,6 +203,36 @@ class TestAccountTransactionsV2:
                 "pageSize": "5",
                 "sortDirection": "ASC",
                 "sortFields": ["BOOKING_DATE"],
+            },
+        )
+
+    async def test_serialises_the_confirmed_filter_surface(
+        self,
+        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
+    ) -> None:
+        """Both twins reach the wire with the same date window and flag."""
+        adapter = make_adapter()
+        filters = AccountTransactionV2ListFilters(
+            date_from=date(2026, 8, 1),
+            date_to=date(2026, 8, 13),
+            date_mode=TransactionDateMode.VALUE_DATE,
+            show_executed_transactions=False,
+        )
+
+        await adapter.get_account_transactions_v2(_PORTFOLIO, _ACCOUNT, filters=filters)
+
+        verify(adapter.raw_client).request(
+            "GET",
+            _PATH,
+            headers=_default_headers(),
+            json=None,
+            params={
+                "pageOffset": "1",
+                "pageSize": "20",
+                "dateFrom": "2026-08-01",
+                "dateTo": "2026-08-13",
+                "dateMode": "VALUE_DATE",
+                "showExecutedTransactions": "false",
             },
         )
 

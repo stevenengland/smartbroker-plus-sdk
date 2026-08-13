@@ -1,6 +1,7 @@
 """Account Transactions CLI subcommand — list account transaction history."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime
 from typing import Optional, TypeVar
 
 import typer
@@ -17,7 +18,7 @@ from smartbroker_plus_sdk._cli._options import (
 from smartbroker_plus_sdk._cli._output import ColumnDef, ListView, render_list
 from smartbroker_plus_sdk._models._account_transactions import RestAccountTransaction
 from smartbroker_plus_sdk._models._account_transactions_v2 import AccountTransactionV2
-from smartbroker_plus_sdk._models._common import ApiVersion
+from smartbroker_plus_sdk._models._common import ApiVersion, TransactionDateMode
 from smartbroker_plus_sdk._models._paging import Paging
 from smartbroker_plus_sdk._resources._account_transactions_requests import (
     AccountTransactionListFilters,
@@ -48,6 +49,16 @@ _ACCOUNT_TRANSACTIONS_VIEW: ListView[RestAccountTransaction] = ListView(
 _API_VERSION_HELP = (
     "API version to read from. v1 is the default and its output is unchanged; "
     "v2 returns the richer nested record."
+)
+_ISO_DATE_HELP = "ISO date (YYYY-MM-DD)."
+_V2_ONLY_SUFFIX = "Requires --api-version v2."
+_DATE_MODE_HELP = (
+    "Date the --from/--to window applies to: BOOKING_DATE or VALUE_DATE. "
+    f"Left unset, the API applies its own default. {_V2_ONLY_SUFFIX}"
+)
+_SHOW_EXECUTED_HELP = (
+    "Include executed transactions. Left unset, the API applies its own "
+    f"default. {_V2_ONLY_SUFFIX}"
 )
 
 
@@ -107,6 +118,25 @@ _ACCOUNT_TRANSACTIONS_V2_VIEW: ListView[AccountTransactionV2] = ListView(
 )
 
 
+def _as_date(moment: Optional[datetime]) -> Optional[date]:
+    if moment is None:
+        return None
+    return moment.date()
+
+
+def _reject_v2_only_options(selected: Mapping[str, object]) -> None:
+    """Fail rather than accept a filter the V1 endpoint has no parameter for.
+
+    Silently dropping one would answer with an unfiltered result set that
+    looks exactly like a filtered one.
+    """
+    named = [option for option, given in selected.items() if given is not None]
+    if named:
+        raise typer.BadParameter(
+            f"{', '.join(named)} requires --api-version v2.",
+        )
+
+
 _Row = TypeVar("_Row")
 
 
@@ -136,16 +166,55 @@ def list_account_transactions(
         case_sensitive=False,
         help=_API_VERSION_HELP,
     ),
+    from_date: Optional[datetime] = typer.Option(
+        None,
+        "--from",
+        formats=["%Y-%m-%d"],
+        help=f"Earliest transaction date. {_ISO_DATE_HELP} {_V2_ONLY_SUFFIX}",
+    ),
+    to_date: Optional[datetime] = typer.Option(
+        None,
+        "--to",
+        formats=["%Y-%m-%d"],
+        help=f"Latest transaction date. {_ISO_DATE_HELP} {_V2_ONLY_SUFFIX}",
+    ),
+    date_mode: Optional[TransactionDateMode] = typer.Option(
+        None,
+        "--date-mode",
+        case_sensitive=False,
+        metavar="<MODE>",
+        help=_DATE_MODE_HELP,
+    ),
+    show_executed: Optional[bool] = typer.Option(
+        None,
+        "--executed/--no-executed",
+        help=_SHOW_EXECUTED_HELP,
+    ),
 ) -> None:
     """List account transactions for a given account."""
     cli_ctx: CliContext = ctx.obj
+    if api_version != ApiVersion.V2:
+        _reject_v2_only_options(
+            {
+                "--from": from_date,
+                "--to": to_date,
+                "--date-mode": date_mode,
+                "--executed/--no-executed": show_executed,
+            }
+        )
     client = make_client(cli_ctx)
     paging = Paging(page_offset=page_offset, page_size=page_size)
     if api_version == ApiVersion.V2:
         v2_response = client.account_transactions.get_account_transactions_v2(
             portfolio,
             account_number=account_id,
-            filters=AccountTransactionV2ListFilters(paging=paging),
+            filters=AccountTransactionV2ListFilters(
+                paging=paging,
+                date_from=_as_date(from_date),
+                date_to=_as_date(to_date),
+                date_mode=date_mode,
+                show_executed_transactions=show_executed,
+            ),
         )
         _render_page(
             cli_ctx,

@@ -359,6 +359,20 @@ class CancellationType(str, Enum):
     OFFSETTING_ENTRY = "OFFSETTING_ENTRY"
 
 
+class TransactionDateMode(str, Enum):
+    """Date field the V2 account-transaction date window applies to.
+
+    Carried by the ``dateMode`` query parameter. Swagger declares
+    ``BOOKING_DATE`` as the server-side default, so the SDK omits the
+    parameter rather than sending that member unasked; an unknown member
+    is rejected with a 400, which is how the sandbox probe establishes the
+    server parses it as this enum.
+    """
+
+    BOOKING_DATE = "BOOKING_DATE"
+    VALUE_DATE = "VALUE_DATE"
+
+
 class TransactionSortField(str, Enum):
     """Sortable column of the V2 account-transaction list.
 

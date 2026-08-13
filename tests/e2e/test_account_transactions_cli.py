@@ -9,12 +9,16 @@ Covers:
   against a 500 stub → non-zero exit via ``@cli_error_handler``
 - the same command with ``--api-version v2`` → the V2 path, the V2 query
   string, and the V2 record rendered
+- the V2 filter options → each one on the wire under its declared name, and
+  every filter the caller omitted absent from the query string
 
 The V2 stubs match on the query string as well as the path, so a command
 that sent the wrong paging keys — or swagger's ignored ``sortColumns`` —
 would find no mapping and fail rather than quietly pass. WireMock only
 constrains the parameters a mapping names, so ``sortColumns`` is pinned
-absent explicitly; without that it would be ignored rather than rejected.
+absent explicitly; without that it would be ignored rather than rejected. The
+same technique pins the filter parameters absent on the unfiltered mapping, so
+an SDK that sent a default the caller never asked for would find no mapping.
 """
 
 from __future__ import annotations
@@ -126,6 +130,7 @@ _V2_PATH = (
     f"/b2b/api/v2/portfolios/{_PORTFOLIO_ID}/account/{_ACCOUNT_NUMBER}/transactions"
 )
 _V2_TRANSACTION_ID = "1868042"
+_V2_FILTERED_TRANSACTION_ID = "1868099"
 _V2_ISIN = "DE0005557508"
 
 
@@ -138,6 +143,11 @@ def _stub_account_transactions_v2_ok(base_url: str) -> None:
                 "pageOffset": {"equalTo": "1"},
                 "pageSize": {"equalTo": "20"},
                 "sortColumns": {"absent": True},
+                "dateFrom": {"absent": True},
+                "dateTo": {"absent": True},
+                "dateMode": {"absent": True},
+                "showExecutedTransactions": {"absent": True},
+                "showOpenTransactions": {"absent": True},
             },
         },
         "response": {
@@ -231,6 +241,113 @@ def test_account_transactions_list_defaults_to_v1_when_only_v2_is_stubbed(
 
     assert result.returncode != 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     assert _V2_TRANSACTION_ID not in result.stdout
+
+
+def _stub_account_transactions_v2_filtered(base_url: str) -> None:
+    """Answer only the fully-filtered query, so a dropped parameter 404s."""
+    mapping = {
+        "request": {
+            "method": "GET",
+            "urlPath": _V2_PATH,
+            "queryParameters": {
+                "pageOffset": {"equalTo": "1"},
+                "pageSize": {"equalTo": "20"},
+                "dateFrom": {"equalTo": "2026-08-01"},
+                "dateTo": {"equalTo": "2026-08-13"},
+                "dateMode": {"equalTo": "VALUE_DATE"},
+                "showExecutedTransactions": {"equalTo": "false"},
+                "showOpenTransactions": {"absent": True},
+            },
+        },
+        "response": {
+            "status": 200,
+            "headers": {"Content-Type": "application/json"},
+            "jsonBody": {
+                "accountTransactionList": [
+                    {
+                        "internalTransactionId": _V2_FILTERED_TRANSACTION_ID,
+                        "valueDate": _VALUE_DATE,
+                        "bookingDate": _BOOKING_DATE,
+                        "transactionType": _TRANSACTION_TYPE,
+                        "transactionState": "CONFIRMED",
+                        "amount": 42.0,
+                    }
+                ],
+                "totalRows": 1,
+            },
+        },
+    }
+    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
+
+
+@pytest.mark.e2e
+def test_account_transactions_list_v2_filters_reach_the_query_string(
+    cli_runner: CliRunner, seeded_wiremock: str
+) -> None:
+    """Every filter option must arrive on the wire, spelled as the API declares it."""
+    _stub_account_transactions_v2_filtered(seeded_wiremock)
+
+    result = cli_runner(
+        "account-transactions",
+        "list",
+        _ACCOUNT_NUMBER,
+        "--portfolio",
+        _PORTFOLIO_ID,
+        "--api-version",
+        "v2",
+        "--from",
+        "2026-08-01",
+        "--to",
+        "2026-08-13",
+        "--date-mode",
+        "VALUE_DATE",
+        "--no-executed",
+    )
+
+    assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+    assert _V2_FILTERED_TRANSACTION_ID in result.stdout
+
+
+@pytest.mark.e2e
+def test_account_transactions_list_v2_omits_the_filters_it_was_not_given(
+    cli_runner: CliRunner, seeded_wiremock: str
+) -> None:
+    """The unfiltered stub pins every filter key absent, so a stray default 404s."""
+    _stub_account_transactions_v2_ok(seeded_wiremock)
+
+    result = cli_runner(
+        "account-transactions",
+        "list",
+        _ACCOUNT_NUMBER,
+        "--portfolio",
+        _PORTFOLIO_ID,
+        "--api-version",
+        "v2",
+    )
+
+    assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+    assert _V2_TRANSACTION_ID in result.stdout
+
+
+@pytest.mark.e2e
+def test_account_transactions_list_rejects_a_v2_filter_under_v1(
+    cli_runner: CliRunner, seeded_wiremock: str
+) -> None:
+    """V1 has no date window; accepting the option would return unfiltered rows."""
+    _stub_account_transactions_ok(seeded_wiremock)
+
+    result = cli_runner(
+        "account-transactions",
+        "list",
+        _ACCOUNT_NUMBER,
+        "--portfolio",
+        _PORTFOLIO_ID,
+        "--from",
+        "2026-08-01",
+    )
+
+    assert result.returncode != 0
+    assert _TRANSACTION_ID not in result.stdout
 
 
 @pytest.mark.e2e

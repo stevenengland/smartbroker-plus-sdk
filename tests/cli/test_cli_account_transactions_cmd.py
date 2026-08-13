@@ -2,6 +2,7 @@
 
 import json
 from collections.abc import Sequence
+from datetime import date
 from io import StringIO
 from typing import Any, Optional
 
@@ -20,6 +21,7 @@ from smartbroker_plus_sdk import (
     AccountTransactionsV2,
     AccountTransactionV2,
     RestAccountTransaction,
+    TransactionDateMode,
 )
 
 
@@ -568,6 +570,114 @@ class TestAccountTransactionsApiVersionSelector:
 
         assert result.exit_code == 0
         assert "--api-version" in result.output
+
+
+class TestAccountTransactionsV2FilterOptions:
+    """The confirmed V2 filters reach the request, and only in V2 mode."""
+
+    def test_the_date_window_reaches_the_v2_filters(self, runner: Any) -> None:
+        client = _VersionCapturingClient()
+        when(at_cmd_mod).make_client(...).thenReturn(client)
+
+        result = _invoke_list(
+            runner,
+            "--api-version",
+            "v2",
+            "--from",
+            "2026-08-01",
+            "--to",
+            "2026-08-13",
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        filters = client.account_transactions.filters
+        assert filters.date_from == date(2026, 8, 1)
+        assert filters.date_to == date(2026, 8, 13)
+
+    def test_the_date_mode_reaches_the_v2_filters(self, runner: Any) -> None:
+        client = _VersionCapturingClient()
+        when(at_cmd_mod).make_client(...).thenReturn(client)
+
+        result = _invoke_list(
+            runner, "--api-version", "v2", "--date-mode", "VALUE_DATE"
+        )
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert (
+            client.account_transactions.filters.date_mode
+            is TransactionDateMode.VALUE_DATE
+        )
+
+    def test_executed_transactions_can_be_excluded(self, runner: Any) -> None:
+        """The negated flag must survive as ``False``, not collapse to unset."""
+        client = _VersionCapturingClient()
+        when(at_cmd_mod).make_client(...).thenReturn(client)
+
+        result = _invoke_list(runner, "--api-version", "v2", "--no-executed")
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.account_transactions.filters.show_executed_transactions is False
+
+    def test_executed_transactions_can_be_asked_for_explicitly(
+        self, runner: Any
+    ) -> None:
+        client = _VersionCapturingClient()
+        when(at_cmd_mod).make_client(...).thenReturn(client)
+
+        _invoke_list(runner, "--api-version", "v2", "--executed")
+
+        assert client.account_transactions.filters.show_executed_transactions is True
+
+    def test_unasked_filters_stay_unset_so_the_server_defaults_stand(
+        self, runner: Any
+    ) -> None:
+        client = _VersionCapturingClient()
+        when(at_cmd_mod).make_client(...).thenReturn(client)
+
+        _invoke_list(runner, "--api-version", "v2")
+
+        filters = client.account_transactions.filters
+        assert filters.date_from is None
+        assert filters.date_to is None
+        assert filters.date_mode is None
+        assert filters.show_executed_transactions is None
+
+    def test_a_v2_filter_is_rejected_rather_than_ignored_under_v1(
+        self, runner: Any
+    ) -> None:
+        """V1 has no such parameter; accepting it would silently return unfiltered rows."""
+        client = _VersionCapturingClient()
+        when(at_cmd_mod).make_client(...).thenReturn(client)
+
+        result = _invoke_list(runner, "--from", "2026-08-01")
+
+        assert result.exit_code != 0
+        assert client.account_transactions.versions_called == []
+
+    def test_the_v1_invocation_is_untouched(self, runner: Any) -> None:
+        client = _VersionCapturingClient()
+        when(at_cmd_mod).make_client(...).thenReturn(client)
+
+        result = _invoke_list(runner)
+
+        assert result.exit_code == 0, result.output + result.stderr
+        assert client.account_transactions.versions_called == ["v1"]
+        assert not hasattr(client.account_transactions.filters, "date_from")
+
+    def test_the_help_names_the_v2_only_filters(self, runner: Any) -> None:
+        result = runner.invoke(app, ["account-transactions", "list", "--help"])
+
+        assert result.exit_code == 0
+        for option in ("--from", "--to", "--date-mode", "--executed"):
+            assert option in result.output, f"Missing option: {option!r}"
+
+    def test_the_unconfirmed_open_transactions_flag_is_not_offered(
+        self, runner: Any
+    ) -> None:
+        """Only behaviourally confirmed parameters reach the public surface."""
+        result = runner.invoke(app, ["account-transactions", "list", "--help"])
+
+        assert "show-open" not in result.output
 
 
 def _wide_v2_output(row: AccountTransactionV2) -> str:

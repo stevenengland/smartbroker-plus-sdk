@@ -381,6 +381,24 @@ parameters may be relied on by the implementing slices.
 | `showOpenTransactions` | inconclusive | The account holds no open transactions, so `true` and `false` are indistinguishable — both return 0 when executed transactions are excluded. |
 | `pageOffset` / `pageSize` | confirmed | See *Paging* below. |
 
+#### What the SDK ships from that table
+
+`AccountTransactionV2ListFilters` carries exactly the *confirmed* rows:
+`dateFrom`, `dateTo`, `dateMode`, `showExecutedTransactions`, the sort
+pair and the paging pair. Each has a readonly sandbox test asserting the
+live result set changes when the SDK sends it, so a parameter that stopped
+being honoured fails there rather than silently returning unfiltered rows.
+
+**`showOpenTransactions` is deliberately not on the SDK surface.** It is
+the one *inconclusive* row: the sandbox account holds no open transaction,
+so the two values cannot be told apart, and all that was observed is that
+the server accepts the parameter. Shipping it would publish a filter whose
+behaviour nobody has seen. The re-entry condition is an account holding at
+least one genuinely open transaction; the probe
+`test_show_open_transactions_cannot_be_told_apart_on_this_account` fails
+the moment that becomes true, which is the signal to reconsider. Recorded
+in the parent PRD's Out of Scope as well.
+
 ### Sorting — Bruno wins over Swagger
 
 Swagger names the V2 sort parameter `sortColumns`; the Bruno request
