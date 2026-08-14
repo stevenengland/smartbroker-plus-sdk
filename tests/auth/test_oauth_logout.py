@@ -3,6 +3,7 @@
 # Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
 
 import logging
+import time
 from typing import cast
 
 import httpx
@@ -37,6 +38,32 @@ class TestOAuthLogout:
 
         assert oauth.access_token is None
         assert oauth.refresh_token is None
+
+    def test_logout_leaves_the_session_reported_as_gone(self) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        when(time).monotonic().thenReturn(1000.0)
+        oauth = authenticated_sync_client(raw_client)
+        when(raw_client).post(...).thenReturn(httpx.Response(204))
+
+        oauth.logout()
+
+        assert oauth.is_token_expired is True
+        assert oauth.bearer_is_stale() is True
+
+    def test_fetching_a_token_after_logout_raises(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        when(time).monotonic().thenReturn(1000.0)
+        oauth = authenticated_sync_client(raw_client)
+        when(raw_client).post(...).thenReturn(httpx.Response(204))
+        oauth.logout()
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(AuthenticationError):
+                oauth.get_valid_access_token()
+
+        assert "Refresh attempted without refresh token" in caplog.text
 
     def test_logout_sends_correct_request(self) -> None:
         raw_client = cast(httpx.Client, mock(httpx.Client))
@@ -137,6 +164,34 @@ class TestAsyncOAuthLogout:
 
         assert oauth.access_token is None
         assert oauth.refresh_token is None
+
+    @pytest.mark.asyncio()
+    async def test_logout_leaves_the_session_reported_as_gone(self) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(time).monotonic().thenReturn(1000.0)
+        oauth = await authenticated_async_client(raw_client)
+        when(raw_client).post(...).thenReturn(httpx.Response(204))
+
+        await oauth.logout()
+
+        assert oauth.is_token_expired is True
+        assert oauth.bearer_is_stale() is True
+
+    @pytest.mark.asyncio()
+    async def test_fetching_a_token_after_logout_raises(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(time).monotonic().thenReturn(1000.0)
+        oauth = await authenticated_async_client(raw_client)
+        when(raw_client).post(...).thenReturn(httpx.Response(204))
+        await oauth.logout()
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(AuthenticationError):
+                await oauth.get_valid_access_token()
+
+        assert "Refresh attempted without refresh token" in caplog.text
 
     @pytest.mark.asyncio()
     async def test_logout_raises_without_tokens(

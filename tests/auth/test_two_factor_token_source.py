@@ -5,6 +5,7 @@ Safety-margin refresh — PATCH; 404 falls back to mint; 401 propagates.
 Mint fresh on no cached token; discard PENDING and mint fresh.
 """
 
+import dataclasses
 import logging
 import time
 
@@ -638,3 +639,125 @@ class TestMintLogging:
             for r in caplog.records
             if r.name == _MINT_LOGGER
         )
+
+
+class TestConcurrentBearerRefresh:
+    """A bearer refresh landing during approval survives the 2FA write-back."""
+
+    def test_mint_merges_onto_the_entry_read_after_approval(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        stale = _base_cached_token(two_factor=None)
+        refreshed = dataclasses.replace(
+            stale, access_token="rotated-at", refresh_token="rotated-rt"
+        )
+        pending = _pending_token("minted-id")
+        when(cache).load(_CACHE_KEY).thenReturn(stale).thenReturn(refreshed)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        result = _make_source(client, cache).get(_BEARER)
+
+        assert result == "minted-id"
+        verify(cache).save(
+            _CACHE_KEY,
+            dataclasses.replace(
+                refreshed,
+                two_factor=CachedTwoFactorToken(
+                    id="minted-id",
+                    status="APPROVED",
+                    iat=pending.iat,
+                    exp=pending.exp,
+                ),
+            ),
+        )
+
+    def test_refresh_merges_onto_the_entry_read_after_the_patch(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID,
+            status="APPROVED",
+            iat=int(_now()) - 60,
+            exp=int(_now()) + 60,
+        )
+        stale = _base_cached_token(two_factor)
+        refreshed = dataclasses.replace(
+            stale, access_token="rotated-at", refresh_token="rotated-rt"
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(stale).thenReturn(refreshed)
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenReturn(
+            _fresh_token("refreshed-id")
+        )
+        when(cache).save(...)
+
+        result = _make_source(client, cache).get(_BEARER)
+
+        assert result == "refreshed-id"
+        verify(cache).save(
+            _CACHE_KEY,
+            dataclasses.replace(
+                refreshed,
+                two_factor=CachedTwoFactorToken(
+                    id="refreshed-id",
+                    status="APPROVED",
+                    iat=_FRESH_IAT,
+                    exp=_FRESH_EXP,
+                ),
+            ),
+        )
+
+    def test_mint_does_not_resurrect_an_entry_deleted_during_approval(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        stale = _base_cached_token(two_factor=None)
+        pending = _pending_token("minted-id")
+        when(cache).load(_CACHE_KEY).thenReturn(stale).thenReturn(None)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+
+        result = _make_source(client, cache).get(_BEARER)
+
+        assert result == "minted-id"
+        verify(cache, times=0).save(...)
+
+    def test_refresh_does_not_resurrect_an_entry_deleted_during_the_patch(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID,
+            status="APPROVED",
+            iat=int(_now()) - 60,
+            exp=int(_now()) + 60,
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(
+            _base_cached_token(two_factor)
+        ).thenReturn(None)
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenReturn(
+            _fresh_token("refreshed-id")
+        )
+
+        result = _make_source(client, cache).get(_BEARER)
+
+        assert result == "refreshed-id"
+        verify(cache, times=0).save(...)
+
+    def test_a_missing_entry_still_fails_the_no_session_guard(self, unstub):
+        client = mock(TwoFactorClient)
+        cache = mock(TokenCache)
+        pending = _pending_token("minted-id")
+        when(cache).load(_CACHE_KEY).thenReturn(None)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+
+        result = _make_source(client, cache).get(_BEARER)
+
+        assert result == "minted-id"
+        verify(cache, times=0).save(...)

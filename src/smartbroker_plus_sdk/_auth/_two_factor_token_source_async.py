@@ -114,12 +114,32 @@ def persist_two_factor_into_cache(
 ) -> None:
     """Save ``two_factor`` nested on the bearer entry under ``cache_key``.
 
-    Does nothing when there is no cached bearer to attach to — the 2FA
-    token is meaningless without an associated session.
+    The entry is re-loaded here, immediately before the save, and the 2FA
+    token merged onto that fresh read: minting blocks for as long as the
+    user takes to approve on their device, and a bearer refresh that lands
+    inside that window would be overwritten if the caller's pre-wait
+    snapshot were used as the merge base.
+
+    An empty re-read means the session was cleared while the approval was
+    pending — a concurrent ``auth logout``, say.  Nothing is written in that
+    case: merging onto the caller's snapshot would restore the very access
+    token, refresh token and expiry the logout removed.  The approved 2FA
+    token is still returned to the caller that requested it; only the
+    deleted session stays deleted.
+
+    Args:
+        cache: Token cache holding the bearer entry.
+        cache_key: Cache key identifying the profile entry.
+        cached: Bearer entry the caller read earlier.  Serves the
+            no-session guard; it is not the merge base.
+        two_factor: Freshly obtained 2FA token to nest on the entry.
     """
     if cached is None:
         return
-    cache.save(cache_key, dataclasses.replace(cached, two_factor=two_factor))
+    current = cache.load(cache_key)
+    if current is None:
+        return
+    cache.save(cache_key, dataclasses.replace(current, two_factor=two_factor))
 
 
 def classify_create_result(create_result: "ApprovalRequiredError | Token") -> Token:

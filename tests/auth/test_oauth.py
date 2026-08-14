@@ -454,6 +454,23 @@ class TestOAuthAutoRefresh:
 
         assert "Refresh attempted without refresh token" in caplog.text
 
+    def test_get_valid_access_token_returns_a_seeded_unexpired_token(self) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        when(time).monotonic().thenReturn(1000.0)
+        oauth = make_oauth_client(raw_client)
+        oauth.seed_tokens("seeded_access", "seeded_refresh", 300)
+
+        assert oauth.get_valid_access_token() == "seeded_access"
+
+    def test_get_valid_access_token_raises_on_an_empty_seeded_token(self) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        when(time).monotonic().thenReturn(1000.0)
+        oauth = make_oauth_client(raw_client)
+        oauth.seed_tokens("", "seeded_refresh", 300)
+
+        with pytest.raises(AuthenticationError, match="No access token"):
+            oauth.get_valid_access_token()
+
 
 class TestOAuthCredentialsHook:
     """Sync: credentials that become current reach the subscribed owner."""
@@ -731,6 +748,29 @@ class TestAsyncOAuthAutoRefresh:
                 await oauth.get_valid_access_token()
 
         assert "Refresh attempted without refresh token" in caplog.text
+
+    @pytest.mark.asyncio()
+    async def test_get_valid_access_token_returns_a_seeded_unexpired_token(
+        self,
+    ) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(time).monotonic().thenReturn(1000.0)
+        oauth = make_async_oauth_client(raw_client)
+        oauth.seed_tokens("seeded_access", "seeded_refresh", 300)
+
+        assert await oauth.get_valid_access_token() == "seeded_access"
+
+    @pytest.mark.asyncio()
+    async def test_get_valid_access_token_raises_on_an_empty_seeded_token(
+        self,
+    ) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(time).monotonic().thenReturn(1000.0)
+        oauth = make_async_oauth_client(raw_client)
+        oauth.seed_tokens("", "seeded_refresh", 300)
+
+        with pytest.raises(AuthenticationError, match="No access token"):
+            await oauth.get_valid_access_token()
 
 
 class TestAsyncOAuthCredentialsHook:

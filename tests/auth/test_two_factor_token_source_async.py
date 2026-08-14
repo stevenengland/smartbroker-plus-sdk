@@ -3,6 +3,7 @@
 Mirrors test_two_factor_token_source.py; all conditions use the async variant.
 """
 
+import dataclasses
 import logging
 import time
 
@@ -24,6 +25,8 @@ from tests.auth.test_two_factor_token_source import (
     _BEARER,
     _CACHE_KEY,
     _CACHED_ID,
+    _FRESH_EXP,
+    _FRESH_IAT,
     _base_cached_token,
     _fresh_token,
     _pending_token,
@@ -554,3 +557,134 @@ class TestAsyncMintLogging:
             records
         ), "expected an INFO record from the async 2FA cascade on mint entry"
         assert any("waiting for 2FA approval" in r.getMessage() for r in records)
+
+
+class TestAsyncConcurrentBearerRefresh:
+    """Async: a bearer refresh landing during approval survives the write-back."""
+
+    @pytest.mark.asyncio
+    async def test_mint_merges_onto_the_entry_read_after_approval(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        stale = _base_cached_token(two_factor=None)
+        refreshed = dataclasses.replace(
+            stale, access_token="rotated-at", refresh_token="rotated-rt"
+        )
+        pending = _pending_token("minted-id")
+        when(cache).load(_CACHE_KEY).thenReturn(stale).thenReturn(refreshed)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        result = await _make_async_source(client, cache).get(_BEARER)
+
+        assert result == "minted-id"
+        verify(cache).save(
+            _CACHE_KEY,
+            dataclasses.replace(
+                refreshed,
+                two_factor=CachedTwoFactorToken(
+                    id="minted-id",
+                    status="APPROVED",
+                    iat=pending.iat,
+                    exp=pending.exp,
+                ),
+            ),
+        )
+
+    @pytest.mark.asyncio
+    async def test_refresh_merges_onto_the_entry_read_after_the_patch(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID,
+            status="APPROVED",
+            iat=int(time.time()) - 60,
+            exp=int(time.time()) + 60,
+        )
+        stale = _base_cached_token(two_factor)
+        refreshed = dataclasses.replace(
+            stale, access_token="rotated-at", refresh_token="rotated-rt"
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(stale).thenReturn(refreshed)
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenReturn(
+            _fresh_token("refreshed-id")
+        )
+        when(cache).save(...)
+
+        result = await _make_async_source(client, cache).get(_BEARER)
+
+        assert result == "refreshed-id"
+        verify(cache).save(
+            _CACHE_KEY,
+            dataclasses.replace(
+                refreshed,
+                two_factor=CachedTwoFactorToken(
+                    id="refreshed-id",
+                    status="APPROVED",
+                    iat=_FRESH_IAT,
+                    exp=_FRESH_EXP,
+                ),
+            ),
+        )
+
+    @pytest.mark.asyncio
+    async def test_mint_does_not_resurrect_an_entry_deleted_during_approval(
+        self, unstub
+    ):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        stale = _base_cached_token(two_factor=None)
+        pending = _pending_token("minted-id")
+        when(cache).load(_CACHE_KEY).thenReturn(stale).thenReturn(None)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+
+        result = await _make_async_source(client, cache).get(_BEARER)
+
+        assert result == "minted-id"
+        verify(cache, times=0).save(...)
+
+    @pytest.mark.asyncio
+    async def test_refresh_does_not_resurrect_an_entry_deleted_during_the_patch(
+        self, unstub
+    ):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID,
+            status="APPROVED",
+            iat=int(time.time()) - 60,
+            exp=int(time.time()) + 60,
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(
+            _base_cached_token(two_factor)
+        ).thenReturn(None)
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenReturn(
+            _fresh_token("refreshed-id")
+        )
+
+        result = await _make_async_source(client, cache).get(_BEARER)
+
+        assert result == "refreshed-id"
+        verify(cache, times=0).save(...)
+
+    @pytest.mark.asyncio
+    async def test_a_missing_entry_still_fails_the_no_session_guard(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        pending = _pending_token("minted-id")
+        when(cache).load(_CACHE_KEY).thenReturn(None)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+
+        result = await _make_async_source(client, cache).get(_BEARER)
+
+        assert result == "minted-id"
+        verify(cache, times=0).save(...)

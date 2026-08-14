@@ -255,7 +255,9 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
         """
         if self.is_token_expired:
             self.refresh_access_token()
-        return self._access_token or ""
+        if not self._access_token:
+            raise AuthenticationError("No access token available")
+        return self._access_token
 
     def exchange_authorization_code(
         self,
@@ -319,8 +321,7 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
         )
         if response.is_error:
             _raise_for_oauth_error(response)
-        self._access_token = None
-        self._refresh_token = None
+        self._clear_tokens()
         logger.info("session terminated")
 
     def seed_tokens(
@@ -370,6 +371,17 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
                 async client, so it must not block for long.
         """
         self._credentials_hook = hook
+
+    def _clear_tokens(self) -> None:
+        """Drop the whole token state, deadline included.
+
+        The expiry deadline is what the freshness predicates read, so
+        leaving it behind would have them report a session the client no
+        longer holds any credential for.
+        """
+        self._access_token = None
+        self._refresh_token = None
+        self._token_expires_at = None
 
     def _store_tokens(self, token: TokenResponse) -> TokenResponse:
         """Update internal token state, notify the subscriber, return the token."""
