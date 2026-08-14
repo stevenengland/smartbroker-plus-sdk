@@ -36,7 +36,7 @@ from typing import Callable, Literal, Mapping, Optional, Sequence, cast
 
 from pydantic import ValidationError
 
-from smartbroker_plus_sdk import Order, SmartbrokerClient
+from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk import NotFoundError
 from smartbroker_plus_sdk import (
     OrderDirectionFilter,
@@ -49,7 +49,11 @@ from smartbroker_plus_sdk.exceptions import (
     SmartbrokerApiError,
     StopLimitTooLowError,
 )
-from ._capture_manifest import CAPTURE_DESCRIPTORS, CaptureEntry
+from ._capture_manifest import (
+    CAPTURE_DESCRIPTORS,
+    CaptureEntry,
+    run_stamped_descriptors,
+)
 from ._guards import SpotResolutionError, resolve_spot
 from ._response_recorder import record_response
 from ._response_redactor import load_redaction_config, redact
@@ -57,6 +61,7 @@ from ._url_redactor import CompiledTemplate, load_url_templates, redact_urls
 from ._sandbox_client import build_mutating_client, install_two_factor_source
 from tests.sandbox.bootstrap_token import _load_env_file, check_sand_guard
 from .mutating._bracketing import RestingSellDescriptor, bracket_resting_sell
+from .mutating._round_trip import submit_with_retry
 from .mutating._cleanup_registry import CleanupRegistry
 from .mutating._descriptors import MarketDescriptor, OrderDescriptor, QuoteDescriptor
 
@@ -854,7 +859,7 @@ def _capture_all(env: dict[str, str]) -> int:
         _drive_descriptors(
             client,
             portfolio_id,
-            _CAPTURE_DESCRIPTORS,
+            run_stamped_descriptors(env),
             registry,
             session,
             capture_dir_factory=lambda key: raw_dirs.setdefault(
@@ -1177,7 +1182,7 @@ def _drive_model(
         _record_failure(session, descriptor.name, err)
         return
     assert order is not None  # err is None ⇒ order is set  # noqa: S101
-    order_obj = cast(Order, order)
+    order_obj = cast(trading.Order, order)
     order_id = str(order_obj.id)
     order_number = str(order_obj.number)
     registry.register(
@@ -1393,7 +1398,9 @@ def _calc_place_basic(
     except (SmartbrokerApiError, ValidationError) as exc:
         return None, ("calculate", exc)
     try:
-        order = client.orders.place(portfolio_id, calc.order_data)
+        order = submit_with_retry(
+            lambda: client.orders.place(portfolio_id, calc.order_data),
+        )
     except (SmartbrokerApiError, ValidationError) as exc:
         return None, ("place", exc)
     return order, None
@@ -1410,7 +1417,9 @@ def _calc_place_realtime(
     except (SmartbrokerApiError, ValidationError) as exc:
         return None, ("calculate", exc)
     try:
-        order = client.orders.place_realtime(portfolio_id, rt_calc.order_data)
+        order = submit_with_retry(
+            lambda: client.orders.place_realtime(portfolio_id, rt_calc.order_data),
+        )
     except (SmartbrokerApiError, ValidationError) as exc:
         return None, ("place", exc)
     return order, None

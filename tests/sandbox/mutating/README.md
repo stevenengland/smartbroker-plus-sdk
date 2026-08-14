@@ -57,12 +57,46 @@ one extra live cycle when you run both; each is individually net-zero.
   value MAY equal the readonly tier's portfolio id — sharing one
   portfolio across tiers is a valid configuration.
   `SB_SANDBOX_RUN_ID` (optional; auto-generated short uuid if absent
-  and logged at session start).
+  and logged at session start). Every payload carrying a resting price
+  varies with it, so the vendor's duplicate-order guard never sees two
+  runs as a repeat — pin it to replay a failing node with the exact
+  payload it submitted.
 - **Portfolio** — partner-team-provisioned, funded, with tradeable
   assets covering the descriptors below (Mercedes-Benz equity
   `DE0007100000` on `GETTEX`, and — for the MARKET crypto leg — Bitcoin
   `XC000A2YY6Q6` on `HYPHE` with a `DE_CRYPTO` custody account). A single
-  shared portfolio across tiers is acceptable.
+  shared portfolio across tiers is acceptable. Every descriptor trades
+  exactly the size it declares.
+
+### How duplicate payloads are avoided
+
+The vendor rejects an order whose details repeat one it has already
+seen, and the guard fires on `place` — an identical `calculate` is
+answered normally, so a repeat cannot be detected before submitting.
+
+Two mechanisms cover it, split by what a model can afford to vary:
+
+| Models | Mechanism |
+|---|---|
+| LIMIT, STOP_LOSS, STOP_LIMIT, OCO, TRAILING_STOP_LOSS | The resting price is moved by whole ticks derived from the run id. Free — the order rests far from spot either way. |
+| MARKET, QUOTE | Nothing is varied. Their duplicates are absorbed by `submit_with_retry`, which waits and resubmits. |
+
+MARKET and QUOTE carry no resting price, and order size — the only
+other field not under test — cannot serve. The vendor rejects a
+fractional equity size outright (measured: `1.0` and `2.0` calculate,
+`1.0001` and `1.5` return 400), and whole units cost real money for a
+range too small to discriminate across a run's placement sites.
+
+The guard clears quickly — measured at under four seconds against the
+sandbox — which the existing five-attempt, 2 s retry window covers
+several times over. Absorption has been observed end to end, not only
+inferred: two identical MARKET BUYs placed back to back drew a 400
+`Duplicate order` on the second, which `submit_with_retry` swallowed and
+resubmitted successfully 4.1 s later. The paired closing SELLs collided
+the same way and recovered the same way, so both directions are covered.
+Each absorb is logged at INFO — deliberately below the strict-log
+guard's WARNING threshold, since a warning would fail the very test the
+retry just rescued.
 - **2FA device** — push-notification capable; the test session prompts
   for approval on first mint and refreshes via
   `PATCH /token-service/api/v1/{id}` before expiry.

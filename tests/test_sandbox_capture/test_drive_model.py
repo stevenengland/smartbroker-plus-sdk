@@ -15,7 +15,7 @@ import logging
 import time
 from decimal import Decimal
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 
 import pytest
 from mockito import ANY, mock, unstub, verify, when
@@ -27,6 +27,9 @@ from smartbroker_plus_sdk.exceptions import (
     StopLimitTooLowError,
 )
 from tests.sandbox import capture_responses
+from tests.sandbox._capture_manifest import (  # private-import-allow: test-suite-internal helper
+    run_stamped_descriptors,
+)
 from tests.sandbox._guards import (  # private-import-allow: test-suite-internal helper
     BelowSpot,
 )
@@ -706,6 +709,78 @@ class TestRestingSellManifest:
                 "trailing_stop_loss",
             }
         assert seen == resting_names
+
+
+_NO_PRICE = object()
+
+
+def _carries_a_price(descriptor: object) -> bool:
+    return getattr(descriptor, "price_nudge_ticks", _NO_PRICE) is not _NO_PRICE
+
+
+def _committed_priceless() -> list[Any]:
+    """The manifest's own price-less descriptors, unstamped."""
+    return [
+        descriptor
+        for _model, _direction, descriptor in capture_responses._CAPTURE_DESCRIPTORS
+        if not _carries_a_price(descriptor)
+    ]
+
+
+def _discriminator(descriptor: Any) -> object:
+    """Return the one field this descriptor's model varies per run.
+
+    A model with a resting price moves it and keeps its declared size;
+    one without pays for its uniqueness in size instead.
+    """
+    if _carries_a_price(descriptor):
+        return ("ticks", descriptor.price_nudge_ticks)
+    return ("units", descriptor.units)
+
+
+class TestRunStampedManifest:
+    """The operator's payloads vary per run, like the tier's do."""
+
+    def test_two_runs_place_different_priced_payloads(self) -> None:
+        first = run_stamped_descriptors({"SB_SANDBOX_RUN_ID": "run-one"})
+        second = run_stamped_descriptors({"SB_SANDBOX_RUN_ID": "run-two"})
+        for (_m, _d, one), (_m2, _d2, two) in zip(first, second):
+            if _carries_a_price(one):
+                assert _discriminator(one) != _discriminator(two)
+
+    def test_a_priceless_slot_is_left_exactly_as_declared(self) -> None:
+        """MARKET and QUOTE payloads are not varied; their repeats are retried."""
+        stamped = run_stamped_descriptors({"SB_SANDBOX_RUN_ID": "run-one"})
+        priceless = [e[2] for e in stamped if not _carries_a_price(e[2])]
+        assert priceless
+        for descriptor, committed in zip(priceless, _committed_priceless()):
+            assert descriptor == committed
+
+    def test_a_priced_slot_keeps_the_size_it_declared(self) -> None:
+        stamped = run_stamped_descriptors({"SB_SANDBOX_RUN_ID": "run-one"})
+        priced = [entry[2] for entry in stamped if _carries_a_price(entry[2])]
+        assert priced
+        for descriptor in priced:
+            assert descriptor.units == pytest.approx(1.0)
+
+    def test_a_pinned_run_id_re_captures_the_same_payloads(self) -> None:
+        first = run_stamped_descriptors({"SB_SANDBOX_RUN_ID": "pinned"})
+        second = run_stamped_descriptors({"SB_SANDBOX_RUN_ID": "pinned"})
+        assert [entry[2] for entry in first] == [entry[2] for entry in second]
+
+    def test_two_priced_slots_sharing_a_model_do_not_collide(self) -> None:
+        stamped = run_stamped_descriptors({"SB_SANDBOX_RUN_ID": "run-one"})
+        marks = [
+            _discriminator(descriptor)
+            for _m, _d, descriptor in stamped
+            if _carries_a_price(descriptor)
+        ]
+        assert len(set(marks)) == len(marks)
+
+    def test_the_committed_manifest_is_left_unstamped(self) -> None:
+        run_stamped_descriptors({"SB_SANDBOX_RUN_ID": "run-one"})
+        for _model, _direction, descriptor in capture_responses._CAPTURE_DESCRIPTORS:
+            assert descriptor.units == pytest.approx(1.0)
 
 
 class TestDispatchRoutesRestingSellToBracket:

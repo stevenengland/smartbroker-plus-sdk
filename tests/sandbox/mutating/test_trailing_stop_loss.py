@@ -35,6 +35,7 @@ from ._assets import MERCEDES_BENZ_GETTEX
 from ._bracketing import bracket_resting_sell
 from ._cleanup_registry import CleanupRegistry
 from ._descriptors import OrderDescriptor, TrailingStopDescriptor
+from ._run_nudge import RunNudger
 from ._round_trip import place_market, poll_until_executed
 
 _TRAILING_STOP_LOSS_SELL_CORPUS = (
@@ -219,6 +220,7 @@ def test_trailing_stop_loss_sell_basic(
     sandbox_mutating_client: SmartbrokerClient,
     mutating_portfolio_id: str,
     cleanup_registry: CleanupRegistry,
+    run_nudge: RunNudger,
 ) -> None:
     """Bracketed-SELL tracer: MARKET-BUY inventory → resting TRAILING_STOP_LOSS SELL → cancel → flatten.
 
@@ -249,7 +251,7 @@ def test_trailing_stop_loss_sell_basic(
     failure = bracket_resting_sell(
         sandbox_mutating_client,
         mutating_portfolio_id,
-        TRAILING_STOP_LOSS_SELL_DESCRIPTOR,
+        run_nudge(TRAILING_STOP_LOSS_SELL_DESCRIPTOR),
         cleanup_registry,
         spot_resolver=_spot_resolver,
         account_lookup=_make_account_lookup(sandbox_mutating_client),
@@ -287,8 +289,10 @@ def test_modification_properties(
     mutating_portfolio_id: str,
     cleanup_registry: CleanupRegistry,
     descriptor: OrderDescriptor,
+    run_nudge: RunNudger,
 ) -> None:
     """Modification-properties response carries a well-formed list."""
+    descriptor = run_nudge(descriptor)
     account_lookup = _acquire_inventory(
         sandbox_mutating_client,
         mutating_portfolio_id,
@@ -378,9 +382,11 @@ def test_modify(
     mutating_portfolio_id: str,
     cleanup_registry: CleanupRegistry,
     descriptor_and_field: tuple[OrderDescriptor, str],
+    run_nudge: RunNudger,
 ) -> None:
     """Apply a discovered modification; zero cases when none reported."""
     descriptor, field = descriptor_and_field
+    descriptor = run_nudge(descriptor)
     order = _place_trailing_stop_loss_order(
         sandbox_mutating_client,
         mutating_portfolio_id,

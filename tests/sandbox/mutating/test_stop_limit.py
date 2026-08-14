@@ -35,6 +35,7 @@ from ._assets import MERCEDES_BENZ_GETTEX
 from ._bracketing import bracket_resting_sell
 from ._cleanup_registry import CleanupRegistry
 from ._descriptors import OrderDescriptor, StopLimitDescriptor
+from ._run_nudge import RunNudger
 
 _STOP_LIMIT_SELL_CORPUS = (
     Path(__file__).resolve().parents[3]
@@ -163,8 +164,10 @@ def test_create(
     mutating_portfolio_id: str,
     cleanup_registry: CleanupRegistry,
     descriptor: OrderDescriptor,
+    run_nudge: RunNudger,
 ) -> None:
     """Place the descriptor and register the resulting id for cleanup."""
+    descriptor = run_nudge(descriptor)
     order = _place_stop_limit_order(
         sandbox_mutating_client,
         mutating_portfolio_id,
@@ -178,6 +181,7 @@ def test_stop_limit_sell_basic(
     sandbox_mutating_client: SmartbrokerClient,
     mutating_portfolio_id: str,
     cleanup_registry: CleanupRegistry,
+    run_nudge: RunNudger,
 ) -> None:
     """Bracketed-SELL tracer: MARKET-BUY inventory → resting STOP_LIMIT SELL → cancel → flatten.
 
@@ -202,7 +206,7 @@ def test_stop_limit_sell_basic(
     failure = bracket_resting_sell(
         sandbox_mutating_client,
         mutating_portfolio_id,
-        STOP_LIMIT_SELL_DESCRIPTOR,
+        run_nudge(STOP_LIMIT_SELL_DESCRIPTOR),
         cleanup_registry,
         spot_resolver=_spot_resolver,
         account_lookup=_make_account_lookup(sandbox_mutating_client),
@@ -241,8 +245,10 @@ def test_modification_properties(
     mutating_portfolio_id: str,
     cleanup_registry: CleanupRegistry,
     descriptor: OrderDescriptor,
+    run_nudge: RunNudger,
 ) -> None:
     """Modification-properties response carries a well-formed list."""
+    descriptor = run_nudge(descriptor)
     order = _place_stop_limit_order(
         sandbox_mutating_client,
         mutating_portfolio_id,
@@ -318,9 +324,11 @@ def test_modify(
     mutating_portfolio_id: str,
     cleanup_registry: CleanupRegistry,
     descriptor_and_field: tuple[OrderDescriptor, str],
+    run_nudge: RunNudger,
 ) -> None:
     """Apply a discovered modification; zero cases when none reported."""
     descriptor, field = descriptor_and_field
+    descriptor = run_nudge(descriptor)
     order = _place_stop_limit_order(
         sandbox_mutating_client,
         mutating_portfolio_id,

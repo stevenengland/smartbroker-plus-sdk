@@ -13,7 +13,7 @@ assert:
 * a transient ``InsufficientBalanceError`` is retried and the place
   then succeeds and registers exactly once;
 * a balance error that never clears propagates after exactly
-  ``_PLACE_RETRY_MAX`` attempts, having registered nothing;
+  ``PLACE_RETRY_MAX`` attempts, having registered nothing;
 * a non-balance API error is not retried — it surfaces immediately.
 """
 
@@ -32,7 +32,7 @@ from smartbroker_plus_sdk.exceptions import (
 )
 from ._assets import MERCEDES_BENZ_GETTEX
 from ._cleanup_registry import CleanupRegistry
-from ._round_trip import _PLACE_RETRY_MAX, place_market
+from ._round_trip import PLACE_RETRY_MAX, place_market
 
 _PORTFOLIO_ID = "portfolio-id"
 
@@ -96,7 +96,7 @@ def test_place_retries_after_transient_insufficient_balance() -> None:
 
 def test_place_gives_up_after_max_retries() -> None:
     """A balance error that never clears propagates after exactly
-    ``_PLACE_RETRY_MAX`` attempts, with no order registered.
+    ``PLACE_RETRY_MAX`` attempts, with no order registered.
     """
     client = _client()
     persistent = InsufficientBalanceError("Kein ausreichender Bestand im Depot")
@@ -108,8 +108,8 @@ def test_place_gives_up_after_max_retries() -> None:
         _flatten(client, registry)
 
     assert exc_info.value is persistent
-    verify(client.orders, times=_PLACE_RETRY_MAX).place(_PORTFOLIO_ID, ANY)
-    verify(time, times=_PLACE_RETRY_MAX - 1).sleep(ANY)
+    verify(client.orders, times=PLACE_RETRY_MAX).place(_PORTFOLIO_ID, ANY)
+    verify(time, times=PLACE_RETRY_MAX - 1).sleep(ANY)
     verify(registry, times=0).register(order_id=ANY, order_number=ANY, cancellable=ANY)
 
 

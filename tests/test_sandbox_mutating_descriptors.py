@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from decimal import Decimal
+from typing import Any
 
 from smartbroker_plus_sdk.trading import OrderModel, RealtimeOrderRequest
 from tests.sandbox._guards import (  # private-import-allow: test-suite-internal helper
@@ -25,6 +26,11 @@ from tests.sandbox.mutating._descriptors import (  # private-import-allow: test-
     StopLimitDescriptor,
     StopLossDescriptor,
     TrailingStopDescriptor,
+)
+from tests.sandbox.mutating._run_nudge import (  # private-import-allow: test-suite-internal helper
+    PRICE_NUDGE_TICK_SPACE,
+    derive_price_nudge,
+    stamp_descriptor,
 )
 
 
@@ -414,3 +420,127 @@ def test_quote_descriptor_equity_sell_carries_custody_country() -> None:
     assert isinstance(payload, RealtimeOrderRequest)
     assert payload.direction == "SELL"
     assert payload.custody_country == "DE"
+
+
+# ---------------------------------------------------------------------------
+# Run-varying payloads
+#
+# The vendor rejects a repeat of a payload it has already seen, so two
+# runs of the tier must not submit byte-identical orders. These pin the
+# discriminator's derivation and its effect on a built payload; the
+# sandbox tier itself is opt-in and cannot carry the regression.
+# ---------------------------------------------------------------------------
+
+_SPOT = Decimal("100")
+
+
+def _spot_at(_isin: str, _exchange: str, _units: Decimal) -> Decimal:
+    return _SPOT
+
+
+def _limit_sell() -> LimitDescriptor:
+    return LimitDescriptor(
+        name="limit_sell_basic",
+        direction="SELL",
+        units=1.0,
+        asset=MERCEDES_BENZ_GETTEX,
+        limit=AboveSpot(pct=Decimal("0.20")),
+    )
+
+
+def _market_buy() -> MarketDescriptor:
+    return MarketDescriptor(
+        name="market_buy_equity",
+        direction="BUY",
+        units=1.0,
+        asset=MERCEDES_BENZ_GETTEX,
+    )
+
+
+def _build(descriptor: OrderDescriptor) -> Any:
+    return descriptor.build_order_data(
+        account_lookup=lambda _cls: None,
+        spot_resolver=_spot_at,
+    )
+
+
+def _nudged(descriptor: Any, run_id: str, site: str) -> Any:
+    return stamp_descriptor(descriptor, run_id=run_id, site=site)
+
+
+def test_a_priceless_payload_is_left_exactly_as_declared() -> None:
+    """MARKET and QUOTE have only size to vary, and it is not ours to spend.
+
+    The vendor rejects a fractional equity size and whole units cost
+    money, so these models carry no discriminator at all; their
+    duplicates are absorbed at submission instead.
+    """
+    plain = _build(_market_buy())
+    for run_id in ("run-one", "run-two", "run-three"):
+        assert _build(_nudged(_market_buy(), run_id, "tests/x.py::test_a")) == plain
+
+
+def test_priced_payload_differs_between_run_ids() -> None:
+    """A resting price is the free field, so it moves rather than the size."""
+    first = _build(_nudged(_limit_sell(), "run-one", "tests/x.py::test_a"))
+    second = _build(_nudged(_limit_sell(), "run-two", "tests/x.py::test_a"))
+    assert first.limit != second.limit
+
+
+def test_priced_payload_keeps_its_declared_size() -> None:
+    """Only the price moves; size is never spent as a discriminator."""
+    for run_id in ("run-one", "run-two", "run-three", "run-four"):
+        payload = _build(_nudged(_limit_sell(), run_id, "tests/x.py::test_a"))
+        assert payload.units == pytest.approx(1.0)
+
+
+def test_payload_is_reproducible_under_a_pinned_run_id() -> None:
+    """An explicit ``SB_SANDBOX_RUN_ID`` makes a rerun of a node repeatable."""
+    first = _build(_nudged(_limit_sell(), "pinned-run", "tests/x.py::test_a"))
+    second = _build(_nudged(_limit_sell(), "pinned-run", "tests/x.py::test_a"))
+    assert first == second
+
+
+def test_non_hexadecimal_run_id_yields_a_usable_discriminator() -> None:
+    """The env value is echoed unchecked, so it may be any string at all."""
+    ticks = derive_price_nudge(
+        "release/2026-08-14 QA rerun #3 — ünïcode",
+        descriptor_name="limit_sell_basic",
+        site="tests/x.py::test_a",
+    )
+    assert 0 <= ticks < PRICE_NUDGE_TICK_SPACE
+
+
+def test_two_tests_sharing_a_descriptor_do_not_collide() -> None:
+    """The same descriptor placed by two nodes must not repeat a payload."""
+    first = _build(_nudged(_limit_sell(), "run-one", "tests/x.py::test_create"))
+    second = _build(_nudged(_limit_sell(), "run-one", "tests/x.py::test_modify"))
+    assert first.limit != second.limit
+
+
+def test_nudged_price_stays_safe_and_tick_snapped() -> None:
+    """The guard framework's invariant survives the nudge."""
+    tick = Decimal("0.01")
+    for run_id in ("run-one", "run-two", "run-three", "run-four"):
+        payload = _build(_nudged(_limit_sell(), run_id, "tests/x.py::test_a"))
+        limit = Decimal(str(payload.limit))
+        assert limit > _SPOT
+        assert limit % tick == Decimal("0")
+
+
+def test_nudge_moves_the_resting_price_away_from_spot() -> None:
+    """A nudge of zero would leave the payload identical run over run."""
+    unnudged = Decimal(str(_build(_limit_sell()).limit))
+    nudged = {
+        Decimal(str(_build(_nudged(_limit_sell(), run_id, "s")).limit))
+        for run_id in ("a", "b", "c", "d", "e", "f", "g", "h")
+    }
+    assert any(limit > unnudged for limit in nudged)
+    assert all(limit >= unnudged for limit in nudged)
+
+
+def test_descriptor_without_a_nudge_is_left_untouched() -> None:
+    """Existing descriptors keep their payloads until a nudge is applied."""
+    payload = _build(_limit_sell())
+    assert payload.units == pytest.approx(1.0)
+    assert payload.limit == pytest.approx(120.0)

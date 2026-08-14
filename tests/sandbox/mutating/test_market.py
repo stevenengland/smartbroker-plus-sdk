@@ -28,7 +28,8 @@ from smartbroker_plus_sdk.trading import (
 from ._assets import BITCOIN_CRYPTO, MERCEDES_BENZ_GETTEX
 from ._cleanup_registry import CleanupRegistry
 from ._descriptors import MarketDescriptor, OrderDescriptor
-from ._round_trip import AccountLookup, place_market, poll_until_executed
+from ._run_nudge import RunNudger
+from ._round_trip import AccountLookup, close_filling_buy, submit_with_retry
 
 CREATE_DESCRIPTORS: list[OrderDescriptor] = [
     MarketDescriptor(
@@ -121,7 +122,7 @@ def _place_market_order(
 
     The order's id/number are registered for cancellation and its asset
     is registered as an open position, so a test that fails before
-    :func:`_close_filling_buy` runs still has its fill flattened by the
+    :func:`close_filling_buy` runs still has its fill flattened by the
     cleanup registry's teardown safety-net.
 
     Args:
@@ -139,8 +140,12 @@ def _place_market_order(
         OrderRequest,
         descriptor.build_order_data(account_lookup=account_lookup),
     )
-    calculated = client.orders.calculate(portfolio_id, payload)
-    order = client.orders.place(portfolio_id, calculated.order_data)
+
+    def _submit() -> Any:
+        calculated = client.orders.calculate(portfolio_id, payload)
+        return client.orders.place(portfolio_id, calculated.order_data)
+
+    order = submit_with_retry(_submit)
     registry.register(
         order_id=str(order.id),
         order_number=str(order.number),
@@ -148,32 +153,6 @@ def _place_market_order(
     )
     registry.register_open_position(asset=cast(MarketDescriptor, descriptor).asset)
     return order, account_lookup
-
-
-def _close_filling_buy(
-    client: SmartbrokerClient,
-    portfolio_id: str,
-    registry: CleanupRegistry,
-    descriptor: OrderDescriptor,
-    account_lookup: AccountLookup,
-    order: Any,
-) -> None:
-    """Settle a placed MARKET BUY and flatten the fill with a closing SELL.
-
-    MARKET orders fill synchronously on the sandbox; pairing each BUY
-    with a closing SELL keeps the tier's net cost at spread plus fees.
-    """
-    concrete = cast(MarketDescriptor, descriptor)
-    poll_until_executed(client, portfolio_id, str(order.number))
-    place_market(
-        client,
-        portfolio_id,
-        registry,
-        asset=concrete.asset,
-        direction="SELL",
-        units=concrete.units,
-        account_lookup=account_lookup,
-    )
 
 
 def _extract_modifiable_fields(props: ModificationProperties) -> list[str]:
@@ -206,8 +185,10 @@ def test_create(
     mutating_portfolio_id: str,
     cleanup_registry: CleanupRegistry,
     descriptor: OrderDescriptor,
+    run_nudge: RunNudger,
 ) -> None:
     """Place the descriptor, settle the fill, and flatten with a closing SELL."""
+    descriptor = run_nudge(descriptor)
     order, account_lookup = _place_market_order(
         sandbox_mutating_client,
         mutating_portfolio_id,
@@ -215,11 +196,11 @@ def test_create(
         descriptor,
     )
     assert order.id, f"missing order id in response: {order!r}"
-    _close_filling_buy(
+    close_filling_buy(
         sandbox_mutating_client,
         mutating_portfolio_id,
         cleanup_registry,
-        descriptor,
+        cast(MarketDescriptor, descriptor),
         account_lookup,
         order,
     )
@@ -231,8 +212,10 @@ def test_modification_properties(
     mutating_portfolio_id: str,
     cleanup_registry: CleanupRegistry,
     descriptor: OrderDescriptor,
+    run_nudge: RunNudger,
 ) -> None:
     """Modification-properties response carries a well-formed list."""
+    descriptor = run_nudge(descriptor)
     order, account_lookup = _place_market_order(
         sandbox_mutating_client,
         mutating_portfolio_id,
@@ -245,11 +228,11 @@ def test_modification_properties(
     )
     modifiable = _extract_modifiable_fields(props)
     assert isinstance(modifiable, list)
-    _close_filling_buy(
+    close_filling_buy(
         sandbox_mutating_client,
         mutating_portfolio_id,
         cleanup_registry,
-        descriptor,
+        cast(MarketDescriptor, descriptor),
         account_lookup,
         order,
     )
@@ -321,9 +304,11 @@ def test_modify(
     mutating_portfolio_id: str,
     cleanup_registry: CleanupRegistry,
     descriptor_and_field: tuple[OrderDescriptor, str],
+    run_nudge: RunNudger,
 ) -> None:
     """Apply a discovered modification; zero cases when none reported."""
     descriptor, field = descriptor_and_field
+    descriptor = run_nudge(descriptor)
     order, _account_lookup = _place_market_order(
         sandbox_mutating_client,
         mutating_portfolio_id,

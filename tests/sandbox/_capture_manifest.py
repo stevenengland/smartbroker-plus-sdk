@@ -23,9 +23,12 @@ Budget-safe ordering:
 from __future__ import annotations
 
 from decimal import Decimal
+from typing import Mapping
 
 from ._guards import AboveSpot, BelowSpot, SpotOffset
+from ._run_id import resolve_run_id
 from .mutating._assets import MERCEDES_BENZ_GETTEX
+from .mutating._run_nudge import stamp_descriptor
 from .mutating._descriptors import (
     LimitDescriptor,
     MarketDescriptor,
@@ -155,3 +158,31 @@ CAPTURE_DESCRIPTORS: list[CaptureEntry] = [
         ),
     ),
 ]
+
+
+def run_stamped_descriptors(env: Mapping[str, str]) -> list[CaptureEntry]:
+    """Return the manifest with this run's discriminator stamped on.
+
+    The capture operator drives the same placement path as the mutating
+    tier and meets the same duplicate-order guard, so its payloads have
+    to vary per run too. Each entry's corpus slot is its placement site,
+    which keeps the ten descriptors distinct from one another as well as
+    from the previous run.
+
+    Args:
+        env: Environment mapping, read for ``SB_SANDBOX_RUN_ID``. Pin it
+            to re-capture a slot with the payload a previous run
+            submitted.
+
+    Returns:
+        A new list of entries; :data:`CAPTURE_DESCRIPTORS` is unmodified.
+    """
+    run_id = resolve_run_id(env)
+    return [
+        (
+            model,
+            direction,
+            stamp_descriptor(descriptor, run_id=run_id, site=f"{model}/{direction}"),
+        )
+        for model, direction, descriptor in CAPTURE_DESCRIPTORS
+    ]

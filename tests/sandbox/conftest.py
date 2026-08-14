@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import subprocess
-import uuid
 from pathlib import Path
 import os
 from typing import Callable, Generator, Mapping
@@ -20,6 +19,9 @@ from tests.sandbox._sandbox_client import (  # private-import-allow: test-suite-
     build_mutating_client,
     install_two_factor_source,
     refresh_and_persist,
+)
+from tests.sandbox._run_id import (  # private-import-allow: test-suite-internal helper
+    resolve_run_id,
 )
 from tests.sandbox._raw_probe import (  # private-import-allow: test-suite-internal helper
     RawGet,
@@ -174,7 +176,6 @@ def _check_sandbox_credentials() -> tuple[str, str]:
 
 
 _MUTATING_PORTFOLIO_ID_ENV = "SB_SANDBOX_MUTATING_PORTFOLIO_ID"
-_RUN_ID_ENV = "SB_SANDBOX_RUN_ID"
 
 
 def _require_mutating_portfolio_id(env: Mapping[str, str]) -> str:
@@ -204,6 +205,10 @@ def _require_mutating_portfolio_id(env: Mapping[str, str]) -> str:
 def _resolve_run_id(env: Mapping[str, str]) -> str:
     """Return ``SB_SANDBOX_RUN_ID`` or a freshly minted 8-char hex uuid.
 
+    Delegates to :func:`tests.sandbox._run_id.resolve_run_id`, which the
+    capture operator reads too — the run id has to mean the same thing
+    to both consumers of the placement path.
+
     Args:
         env: Environment mapping to consult.
 
@@ -211,10 +216,7 @@ def _resolve_run_id(env: Mapping[str, str]) -> str:
         The env value verbatim when present and non-empty, else
         ``uuid.uuid4().hex[:8]``.
     """
-    value = env.get(_RUN_ID_ENV, "")
-    if value:
-        return value
-    return uuid.uuid4().hex[:8]
+    return resolve_run_id(env)
 
 
 def _log_run_id(value: str, log: logging.Logger) -> None:

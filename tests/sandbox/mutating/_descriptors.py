@@ -26,7 +26,7 @@ from smartbroker_plus_sdk.trading import (
     ValidityType,
 )
 
-from .._guards import PriceIntent, SpotOffset, resolve_intent
+from .._guards import PriceIntent, SpotOffset, nudged_price, resolve_intent
 from ._assets import _AssetRef
 
 if TYPE_CHECKING:
@@ -80,6 +80,36 @@ def _equity_custody(asset: _AssetRef, direction: OrderDirection) -> Optional[str
     return asset.custody_country if direction == OrderDirection.SELL else None
 
 
+def _resolve_price(
+    intent: PriceIntent,
+    *,
+    spot: Decimal,
+    direction: OrderDirection,
+    tick: Decimal,
+    nudge_ticks: int,
+) -> Decimal:
+    """Materialise a price intent and move it clear of this run's neighbours.
+
+    Args:
+        intent: The declarative price intent to resolve.
+        spot: Discovered spot price.
+        direction: The resolved order direction.
+        tick: Exchange tick size.
+        nudge_ticks: Whole ticks to move the resolved price away from
+            spot; zero leaves it exactly where the intent put it.
+
+    Returns:
+        The tick-snapped price, on the safe side of spot.
+    """
+    return nudged_price(
+        resolve_intent(intent, spot=spot, direction=direction, tick=tick),
+        intent,
+        direction=direction,
+        tick=tick,
+        ticks=nudge_ticks,
+    )
+
+
 def _trailing_stop_wire(intent: SpotOffset) -> tuple[Decimal, TrailingStopType]:
     """Map a ``SpotOffset`` onto the vendor's trailing-stop wire pair.
 
@@ -110,6 +140,11 @@ class OrderDescriptor(Protocol):
     @property
     def name(self) -> str:
         """Stable identifier used in test ids and logs."""
+        ...
+
+    @property
+    def units(self) -> float:
+        """Order size, shared by every leg of a round trip."""
         ...
 
     def build_order_data(
@@ -202,6 +237,9 @@ class LimitDescriptor:
             order queues rather than fills immediately.
         validity_type: Order validity period. Defaults to
             ``"GOOD_FOR_THE_DAY"``.
+        price_nudge_ticks: Whole ticks to move the resting price away
+            from spot, stamped per run so two runs never submit the
+            same payload. Zero until a run nudge is applied.
     """
 
     name: str
@@ -211,6 +249,7 @@ class LimitDescriptor:
     limit: PriceIntent
     validity_type: str = "GOOD_FOR_THE_DAY"
     tick: Decimal = Decimal("0.01")
+    price_nudge_ticks: int = 0
 
     def build_order_data(
         self,
@@ -242,11 +281,12 @@ class LimitDescriptor:
             self.asset.isin, self.asset.exchange, Decimal(str(self.units))
         )
         direction = OrderDirection(self.direction)
-        limit_price = resolve_intent(
+        limit_price = _resolve_price(
             self.limit,
             spot=spot,
             direction=direction,
             tick=self.tick,
+            nudge_ticks=self.price_nudge_ticks,
         )
         return OrderRequest(
             direction=direction,
@@ -326,6 +366,9 @@ class StopLossDescriptor:
             realtime spot via the supplied ``spot_resolver``.
         validity_type: Order validity period. Defaults to
             ``"GOOD_FOR_THE_DAY"``.
+        price_nudge_ticks: Whole ticks to move the resting price away
+            from spot, stamped per run so two runs never submit the
+            same payload. Zero until a run nudge is applied.
     """
 
     name: str
@@ -335,6 +378,7 @@ class StopLossDescriptor:
     stop_limit: PriceIntent
     validity_type: str = "GOOD_FOR_THE_DAY"
     tick: Decimal = Decimal("0.01")
+    price_nudge_ticks: int = 0
 
     def build_order_data(
         self,
@@ -365,11 +409,12 @@ class StopLossDescriptor:
             self.asset.isin, self.asset.exchange, Decimal(str(self.units))
         )
         direction = OrderDirection(self.direction)
-        stop_limit_price = resolve_intent(
+        stop_limit_price = _resolve_price(
             self.stop_limit,
             spot=spot,
             direction=direction,
             tick=self.tick,
+            nudge_ticks=self.price_nudge_ticks,
         )
         return OrderRequest(
             direction=direction,
@@ -445,6 +490,9 @@ class StopLimitDescriptor:
         limit: Limit price intent for the order triggered at stop.
         validity_type: Order validity period. Defaults to
             ``"GOOD_FOR_THE_DAY"``.
+        price_nudge_ticks: Whole ticks to move both resting prices away
+            from spot, stamped per run so two runs never submit the
+            same payload. Zero until a run nudge is applied.
     """
 
     name: str
@@ -455,6 +503,7 @@ class StopLimitDescriptor:
     limit: PriceIntent
     validity_type: str = "GOOD_FOR_THE_DAY"
     tick: Decimal = Decimal("0.01")
+    price_nudge_ticks: int = 0
 
     def build_order_data(
         self,
@@ -484,17 +533,19 @@ class StopLimitDescriptor:
             self.asset.isin, self.asset.exchange, Decimal(str(self.units))
         )
         direction = OrderDirection(self.direction)
-        stop_limit_price = resolve_intent(
+        stop_limit_price = _resolve_price(
             self.stop_limit,
             spot=spot,
             direction=direction,
             tick=self.tick,
+            nudge_ticks=self.price_nudge_ticks,
         )
-        limit_price = resolve_intent(
+        limit_price = _resolve_price(
             self.limit,
             spot=spot,
             direction=direction,
             tick=self.tick,
+            nudge_ticks=self.price_nudge_ticks,
         )
         return OrderRequest(
             direction=direction,
@@ -577,6 +628,9 @@ class OcoDescriptor:
             triggers immediately.
         validity_type: Order validity period. Defaults to
             ``"GOOD_FOR_THE_DAY"``.
+        price_nudge_ticks: Whole ticks to move both legs away from
+            spot, stamped per run so two runs never submit the same
+            payload. Zero until a run nudge is applied.
     """
 
     name: str
@@ -587,6 +641,7 @@ class OcoDescriptor:
     stop_limit: PriceIntent
     validity_type: str = "GOOD_FOR_THE_DAY"
     tick: Decimal = Decimal("0.01")
+    price_nudge_ticks: int = 0
 
     def build_order_data(
         self,
@@ -616,17 +671,19 @@ class OcoDescriptor:
             self.asset.isin, self.asset.exchange, Decimal(str(self.units))
         )
         direction = OrderDirection(self.direction)
-        limit_price = resolve_intent(
+        limit_price = _resolve_price(
             self.limit,
             spot=spot,
             direction=direction,
             tick=self.tick,
+            nudge_ticks=self.price_nudge_ticks,
         )
-        stop_limit_price = resolve_intent(
+        stop_limit_price = _resolve_price(
             self.stop_limit,
             spot=spot,
             direction=direction,
             tick=self.tick,
+            nudge_ticks=self.price_nudge_ticks,
         )
         return OrderRequest(
             direction=direction,
@@ -756,6 +813,11 @@ class TrailingStopDescriptor:
         stop_limit: Floor price intent for the trailing stop order.
         validity_type: Order validity period. Defaults to
             ``"GOOD_FOR_THE_DAY"``.
+        price_nudge_ticks: Whole ticks to move the floor away from
+            spot, stamped per run so two runs never submit the same
+            payload. The trailing distance is a vendor-side mode
+            parameter and is left alone. Zero until a run nudge is
+            applied.
     """
 
     name: str
@@ -766,6 +828,7 @@ class TrailingStopDescriptor:
     stop_limit: PriceIntent
     validity_type: str = "GOOD_FOR_THE_DAY"
     tick: Decimal = Decimal("0.01")
+    price_nudge_ticks: int = 0
 
     def build_order_data(
         self,
@@ -796,11 +859,12 @@ class TrailingStopDescriptor:
             self.asset.isin, self.asset.exchange, Decimal(str(self.units))
         )
         direction = OrderDirection(self.direction)
-        stop_limit_price = resolve_intent(
+        stop_limit_price = _resolve_price(
             self.stop_limit,
             spot=spot,
             direction=direction,
             tick=self.tick,
+            nudge_ticks=self.price_nudge_ticks,
         )
         trailing_distance, trailing_type = _trailing_stop_wire(self.trailing_stop)
         return OrderRequest(
