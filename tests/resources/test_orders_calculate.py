@@ -40,9 +40,12 @@ from smartbroker_plus_sdk.exceptions import (
     PennyStockLimitRequiredError,
     StopLimitTooLowError,
 )
+from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
+    API_KEY,
+    BEARER,
+    default_headers,
+)
 
-_API_KEY = "key"
-_BEARER = "tok"
 _PORTFOLIO = "P-1"
 _ISIN = "DE0007100000"
 _EXCHANGE = "GETTEX"
@@ -67,10 +70,6 @@ _DIRECTION_CASES = (
 )
 
 
-def _default_headers() -> dict[str, str]:
-    return {"Authorization": f"Bearer {_BEARER}", "X-API-KEY": _API_KEY}
-
-
 def _make_response(json_body: object) -> httpx.Response:
     return httpx.Response(
         200, json=json_body, request=httpx.Request("POST", "http://test/")
@@ -87,14 +86,14 @@ def _make_error_response(status_code: int, message_key: str) -> httpx.Response:
 
 def _sync_resource(raw: httpx.Client) -> OrdersResource:
     return OrdersResource(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)),
+        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
         http_guard=mock(TwoFactorGuardedHttpTransport),
     )
 
 
 def _async_resource(raw: httpx.AsyncClient) -> AsyncOrders:
     return AsyncOrders(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)),
+        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)),
         http_guard=mock(AsyncTwoFactorGuardedHttpTransport),
     )
 
@@ -170,7 +169,7 @@ class TestCalculateBasicSync:
             **custody_payload,
         }
         when(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
         result = _sync_resource(raw).calculate(
@@ -187,7 +186,7 @@ class TestCalculateBasicSync:
 
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         )
 
     @pytest.mark.parametrize(
@@ -210,7 +209,7 @@ class TestCalculateBasicSync:
             **custody_payload,
         }
         when(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
         result = _sync_resource(raw).calculate(
@@ -228,7 +227,7 @@ class TestCalculateBasicSync:
 
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         )
 
     @pytest.mark.parametrize(
@@ -251,7 +250,7 @@ class TestCalculateBasicSync:
             **custody_payload,
         }
         when(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
         result = _sync_resource(raw).calculate(
@@ -269,7 +268,7 @@ class TestCalculateBasicSync:
 
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         )
 
     def test_trailing_stop_loss_sell_dispatches_with_canonical_values(self) -> None:
@@ -286,7 +285,7 @@ class TestCalculateBasicSync:
             "custodyCountry": _CUSTODY_COUNTRY,
         }
         when(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
         result = _sync_resource(raw).calculate(
@@ -306,7 +305,7 @@ class TestCalculateBasicSync:
 
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         )
 
     def test_oco_dispatches_with_limit_and_stop_limit(self) -> None:
@@ -321,7 +320,7 @@ class TestCalculateBasicSync:
             "stopLimit": 160.0,
         }
         when(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
         result = _sync_resource(raw).calculate(
@@ -339,7 +338,7 @@ class TestCalculateBasicSync:
 
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         )
 
     def test_quote_dispatches(self) -> None:
@@ -352,7 +351,7 @@ class TestCalculateBasicSync:
             "units": _UNITS,
         }
         when(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
         result = _sync_resource(raw).calculate(
@@ -368,7 +367,7 @@ class TestCalculateBasicSync:
 
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         )
 
 
@@ -400,7 +399,7 @@ class TestCalculateBasicAsync:
             **custody_payload,
         }
         when(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
         result = await _async_resource(raw).calculate(
@@ -417,7 +416,7 @@ class TestCalculateBasicAsync:
 
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         )
 
     @pytest.mark.asyncio
@@ -441,7 +440,7 @@ class TestCalculateBasicAsync:
             **custody_payload,
         }
         when(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
         result = await _async_resource(raw).calculate(
@@ -459,7 +458,7 @@ class TestCalculateBasicAsync:
 
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         )
 
     @pytest.mark.asyncio
@@ -483,7 +482,7 @@ class TestCalculateBasicAsync:
             **custody_payload,
         }
         when(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
         result = await _async_resource(raw).calculate(
@@ -501,7 +500,7 @@ class TestCalculateBasicAsync:
 
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         )
 
     @pytest.mark.asyncio
@@ -519,7 +518,7 @@ class TestCalculateBasicAsync:
             "custodyCountry": _CUSTODY_COUNTRY,
         }
         when(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
         result = await _async_resource(raw).calculate(
@@ -539,7 +538,7 @@ class TestCalculateBasicAsync:
 
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         )
 
     @pytest.mark.asyncio
@@ -555,7 +554,7 @@ class TestCalculateBasicAsync:
             "stopLimit": 160.0,
         }
         when(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
         result = await _async_resource(raw).calculate(
@@ -573,7 +572,7 @@ class TestCalculateBasicAsync:
 
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         )
 
     @pytest.mark.asyncio
@@ -587,7 +586,7 @@ class TestCalculateBasicAsync:
             "units": _UNITS,
         }
         when(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
         result = await _async_resource(raw).calculate(
@@ -603,7 +602,7 @@ class TestCalculateBasicAsync:
 
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
-            "POST", _BASIC_PATH, headers=_default_headers(), json=payload, params=None
+            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         )
 
 
@@ -626,7 +625,7 @@ class TestCalculateRealtimeSync:
         when(raw).request(
             "POST",
             _REALTIME_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=payload,
             params=None,
         ).thenReturn(_make_response(_realtime_calc_response_json()))
@@ -645,7 +644,7 @@ class TestCalculateRealtimeSync:
         verify(raw).request(
             "POST",
             _REALTIME_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=payload,
             params=None,
         )
@@ -662,7 +661,7 @@ class TestCalculateRealtimeSync:
         when(raw).request(
             "POST",
             _REALTIME_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=payload,
             params=None,
         ).thenReturn(_make_response(_realtime_calc_response_json()))
@@ -682,7 +681,7 @@ class TestCalculateRealtimeSync:
         verify(raw).request(
             "POST",
             _REALTIME_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=payload,
             params=None,
         )
@@ -703,7 +702,7 @@ class TestCalculateRealtimeAsync:
         when(raw).request(
             "POST",
             _REALTIME_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=payload,
             params=None,
         ).thenReturn(_make_response(_realtime_calc_response_json()))
@@ -722,7 +721,7 @@ class TestCalculateRealtimeAsync:
         verify(raw).request(
             "POST",
             _REALTIME_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=payload,
             params=None,
         )
@@ -740,7 +739,7 @@ class TestCalculateRealtimeAsync:
         when(raw).request(
             "POST",
             _REALTIME_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=payload,
             params=None,
         ).thenReturn(_make_response(_realtime_calc_response_json()))
@@ -760,7 +759,7 @@ class TestCalculateRealtimeAsync:
         verify(raw).request(
             "POST",
             _REALTIME_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=payload,
             params=None,
         )

@@ -36,9 +36,12 @@ from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )
+from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
+    API_KEY,
+    BEARER,
+    default_headers,
+)
 
-_API_KEY = "key"
-_BEARER = "tok"
 _PORTFOLIO = "P-1"
 _ORDER_ID = "1234567"
 _ORDER_NUMBER = "ORD-001"
@@ -144,10 +147,6 @@ def _make_response(json_body: object) -> httpx.Response:
     )
 
 
-def _default_headers() -> dict[str, str]:
-    return {"Authorization": f"Bearer {_BEARER}", "X-API-KEY": _API_KEY}
-
-
 def _sync_resource(
     raw: httpx.Client,
     guard: TwoFactorGuardedHttpTransport | None = None,
@@ -156,7 +155,7 @@ def _sync_resource(
         guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
         when(guard).request(...).thenReturn(None)
     return OrderModifications(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)),
+        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
         http_guard=guard,
     )
 
@@ -172,7 +171,7 @@ def _async_resource(
         )
         when(guard).request(...).thenReturn(None)
     return AsyncOrderModifications(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)),
+        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)),
         http_guard=guard,
     )
 
@@ -204,7 +203,7 @@ class TestGetModificationProperties:
         when(raw).request(
             "GET",
             _MOD_PROPS_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         ).thenReturn(response)
@@ -230,7 +229,7 @@ class TestCalculateModification:
         when(raw).request(
             "POST",
             _CALC_MOD_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=request.model_dump(by_alias=True, exclude_none=True),
             params=None,
         ).thenReturn(response)
@@ -274,7 +273,7 @@ class TestGetModificationHistory:
         when(raw).request(
             "GET",
             _MOD_HISTORY_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         ).thenReturn(response)
@@ -323,7 +322,7 @@ class TestAsyncGetModificationProperties:
         when(raw).request(
             "GET",
             _MOD_PROPS_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         ).thenReturn(response)
@@ -346,7 +345,7 @@ class TestAsyncCalculateModification:
         when(raw).request(
             "POST",
             _CALC_MOD_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=request.model_dump(by_alias=True, exclude_none=True),
             params=None,
         ).thenReturn(response)
@@ -384,7 +383,7 @@ class TestAsyncGetModificationHistory:
         when(raw).request(
             "GET",
             _MOD_HISTORY_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         ).thenReturn(response)

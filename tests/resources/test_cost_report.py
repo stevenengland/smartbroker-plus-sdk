@@ -20,9 +20,12 @@ from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )
+from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
+    API_KEY,
+    BEARER,
+    default_headers,
+)
 
-_API_KEY = "key"
-_BEARER = "tok"
 _PORTFOLIO = "P-1"
 _EXANTE_ID = "exante-abc-123"
 _COST_REPORT_PATH = (
@@ -62,10 +65,6 @@ def _make_response(json_body: object) -> httpx.Response:
     )
 
 
-def _default_headers() -> dict[str, str]:
-    return {"Authorization": f"Bearer {_BEARER}", "X-API-KEY": _API_KEY}
-
-
 class _SyncAdapter:
     """Thin wrapper turning sync calls into awaitable results."""
 
@@ -73,7 +72,7 @@ class _SyncAdapter:
         raw = mock(httpx.Client)
         when(raw).request(...).thenReturn(_make_response(_cost_report_json()))
         self.resource = CostReports(
-            HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)),
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
         )
         self.raw_client = raw
 
@@ -93,7 +92,7 @@ class _AsyncAdapter:
         )
         self.resource = AsyncCostReports(
             AsyncHttpTransport(
-                client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)
+                client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)
             ),
         )
         self.raw_client = raw
@@ -123,7 +122,7 @@ class TestCostReportsResource:
         verify(adapter.raw_client).request(
             "GET",
             _COST_REPORT_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         )
@@ -150,6 +149,6 @@ class TestCostReportsResource:
 def test_get_cost_estimation_is_coroutine() -> None:
     raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
     resource = AsyncCostReports(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER))
+        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER))
     )
     assert inspect.iscoroutinefunction(resource.get_cost_estimation)

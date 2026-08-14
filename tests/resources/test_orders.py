@@ -53,9 +53,12 @@ from smartbroker_plus_sdk import (
     Paging,
     SmartbrokerClient,
 )
+from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
+    API_KEY,
+    BEARER,
+    default_headers,
+)
 
-_API_KEY = "key"
-_BEARER = "tok"
 _PORTFOLIO = "P-1"
 _BASE_URL = "https://api.example.com"
 _TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
@@ -79,7 +82,7 @@ def _sync_create_resource(
     guard: TwoFactorGuardedHttpTransport,
 ) -> OrdersResource:
     return OrdersResource(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)),
+        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
         http_guard=guard,
     )
 
@@ -89,7 +92,7 @@ def _async_create_resource(
     guard: AsyncTwoFactorGuardedHttpTransport,
 ) -> AsyncOrders:
     return AsyncOrders(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)),
+        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)),
         http_guard=guard,
     )
 
@@ -253,20 +256,16 @@ def _single_order_response_json() -> dict[str, object]:
     }
 
 
-def _default_headers() -> dict[str, str]:
-    return {"Authorization": "Bearer tok", "X-API-KEY": "key"}
-
-
 def _sync_resource(raw: httpx.Client) -> OrdersResource:
     return OrdersResource(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
+        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
         http_guard=mock(TwoFactorGuardedHttpTransport),
     )
 
 
 def _async_resource(raw: httpx.AsyncClient) -> AsyncOrders:
     return AsyncOrders(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")),
+        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)),
         http_guard=mock(AsyncTwoFactorGuardedHttpTransport),
     )
 
@@ -279,7 +278,7 @@ class TestOrdersGetFacade:
         when(raw).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         ).thenReturn(_make_response(_single_order_response_json()))
@@ -290,7 +289,7 @@ class TestOrdersGetFacade:
         verify(raw).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         )
@@ -301,7 +300,7 @@ class TestOrdersGetFacade:
         when(raw).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         ).thenReturn(_make_response(_single_order_response_json()))
@@ -314,7 +313,7 @@ class TestOrdersGetFacade:
         when(raw).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         ).thenReturn(_make_response(_single_order_response_json()))
@@ -324,7 +323,7 @@ class TestOrdersGetFacade:
         verify(raw, times=1).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         )
@@ -338,7 +337,7 @@ class TestOrdersGetFacade:
         when(raw).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         ).thenReturn(_make_response(_single_order_response_json()))
@@ -348,7 +347,7 @@ class TestOrdersGetFacade:
         verify(raw, times=1).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         )
@@ -363,7 +362,7 @@ class TestOrdersListFacade:
         when(raw).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/open",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         ).thenReturn(_make_response(_orders_response_json()))
@@ -378,7 +377,7 @@ class TestOrdersListFacade:
         verify(raw).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/open",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         )
@@ -388,7 +387,7 @@ class TestOrdersListFacade:
         when(raw).request(
             "GET",
             "/b2b/api/v2/portfolios/P-1/account/ACC-9/orders/all",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         ).thenReturn(_make_response(_orders_v2_response_json()))
@@ -406,7 +405,7 @@ class TestOrdersListFacade:
         verify(raw).request(
             "GET",
             "/b2b/api/v2/portfolios/P-1/account/ACC-9/orders/all",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         )
@@ -417,7 +416,7 @@ class TestOrdersListFacade:
         when(raw).request(
             "GET",
             "/b2b/api/v2/portfolios/P-1/account/ACC-9/orders/all",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         ).thenReturn(_make_response(_orders_v2_response_json()))
@@ -439,7 +438,7 @@ class TestOrdersListFacade:
         when(raw).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/open",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         ).thenReturn(_make_response(_orders_response_json()))
@@ -461,7 +460,7 @@ class TestOrdersCalculateFacade:
         when(raw).request(
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/basic",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=_order_request_payload(),
             params=None,
         ).thenReturn(_make_response(_calculation_response_json()))
@@ -472,7 +471,7 @@ class TestOrdersCalculateFacade:
         verify(raw).request(
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/basic",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=_order_request_payload(),
             params=None,
         )
@@ -482,7 +481,7 @@ class TestOrdersCalculateFacade:
         when(raw).request(
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=_realtime_request_payload(),
             params=None,
         ).thenReturn(_make_response(_calculation_realtime_response_json()))
@@ -498,7 +497,7 @@ class TestOrdersCalculateFacade:
         when(raw).request(
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/basic",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=_order_request_payload(),
             params=None,
         ).thenReturn(_make_response(_calculation_response_json()))
@@ -512,7 +511,7 @@ class TestOrdersCalculateFacade:
         when(raw).request(
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=_realtime_request_payload(),
             params=None,
         ).thenReturn(_make_response(_calculation_realtime_response_json()))
@@ -528,7 +527,7 @@ class TestOrdersCalculateFacade:
         when(raw).request(
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=expected_payload,
             params=None,
         ).thenReturn(_make_response(_calculation_realtime_response_json()))
@@ -546,7 +545,7 @@ class TestOrdersCalculateFacade:
         verify(raw).request(
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=expected_payload,
             params=None,
         )
@@ -558,7 +557,7 @@ class TestOrdersCalculateFacade:
         when(raw).request(
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=expected_payload,
             params=None,
         ).thenReturn(_make_response(_calculation_realtime_response_json()))
@@ -576,7 +575,7 @@ class TestOrdersCalculateFacade:
         verify(raw).request(
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=expected_payload,
             params=None,
         )
@@ -779,7 +778,7 @@ class TestOrdersIterAllWalksARowCursor:
             api_key=None,
             httpx_client=raw,
         )
-        client.set_credentials(_BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
+        client.set_credentials(BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
         return client
 
     def _async_client_answering(
@@ -794,7 +793,7 @@ class TestOrdersIterAllWalksARowCursor:
             api_key=None,
             httpx_client=raw,
         )
-        client.set_credentials(_BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
+        client.set_credentials(BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
         return client
 
     def test_emits_offsets_advancing_by_the_page_size(self) -> None:

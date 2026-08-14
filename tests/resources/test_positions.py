@@ -29,6 +29,11 @@ from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
 )
+from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
+    API_KEY,
+    BEARER,
+    default_headers,
+)
 
 _PORTFOLIO = "P-1"
 _BASE_URL = "https://api.example.com"
@@ -69,10 +74,6 @@ def _make_response(json_body: object) -> httpx.Response:
     )
 
 
-def _default_headers() -> dict[str, str]:
-    return {"Authorization": "Bearer tok", "X-API-KEY": "key"}
-
-
 class _SyncAdapter:
     """Thin wrapper turning sync calls into awaitable results."""
 
@@ -80,7 +81,7 @@ class _SyncAdapter:
         raw = mock(httpx.Client)
         when(raw).request(...).thenReturn(_make_response(_positions_json()))
         self.resource = Positions(
-            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
+            HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
         )
         self.raw_client = raw
 
@@ -113,7 +114,9 @@ class _AsyncAdapter:
             _make_response(_positions_json()),
         )
         self.resource = AsyncPositions(
-            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")),
+            AsyncHttpTransport(
+                client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)
+            ),
         )
         self.raw_client = raw
 
@@ -156,7 +159,7 @@ class TestPositionsResource:
         verify(adapter.raw_client).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/positions",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         )
@@ -189,7 +192,7 @@ class TestPositionsResource:
         verify(adapter.raw_client).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/positions",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params={
                 "pageOffset": "1",
@@ -209,7 +212,7 @@ class TestPositionsResource:
         verify(adapter.raw_client).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/account/ACC-99/positions",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         )
@@ -242,7 +245,7 @@ class TestPositionsResource:
         verify(adapter.raw_client).request(
             "GET",
             "/b2b/api/v1/portfolios/P-1/account/ACC-99/positions",
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params={
                 "pageOffset": "1",

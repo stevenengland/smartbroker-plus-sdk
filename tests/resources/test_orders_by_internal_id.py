@@ -25,9 +25,12 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
     AsyncTwoFactorGuardedHttpTransport,
     TwoFactorGuardedHttpTransport,
 )
+from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
+    API_KEY,
+    BEARER,
+    default_headers,
+)
 
-_API_KEY = "key"
-_BEARER = "tok"
 _PORTFOLIO = "P-1"
 _INTERNAL_ID = 12345
 _BY_INTERNAL_ID_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/byid/{_INTERNAL_ID}"
@@ -62,20 +65,16 @@ def _make_response(json_body: object) -> httpx.Response:
     )
 
 
-def _default_headers() -> dict[str, str]:
-    return {"Authorization": f"Bearer {_BEARER}", "X-API-KEY": _API_KEY}
-
-
 def _sync_resource(raw: httpx.Client) -> OrdersResource:
     return OrdersResource(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)),
+        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
         http_guard=mock(TwoFactorGuardedHttpTransport),
     )
 
 
 def _async_resource(raw: httpx.AsyncClient) -> AsyncOrders:
     return AsyncOrders(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)),
+        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)),
         http_guard=mock(AsyncTwoFactorGuardedHttpTransport),
     )
 
@@ -88,7 +87,7 @@ class TestOrdersGetByInternalIdFacade:
         when(raw).request(
             "GET",
             _BY_INTERNAL_ID_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         ).thenReturn(_make_response(_order_response_json()))
@@ -100,7 +99,7 @@ class TestOrdersGetByInternalIdFacade:
         verify(raw, times=1).request(
             "GET",
             _BY_INTERNAL_ID_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         )
@@ -111,7 +110,7 @@ class TestOrdersGetByInternalIdFacade:
         when(raw).request(
             "GET",
             _BY_INTERNAL_ID_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         ).thenReturn(_make_response(_order_response_json()))
@@ -123,7 +122,7 @@ class TestOrdersGetByInternalIdFacade:
         verify(raw, times=1).request(
             "GET",
             _BY_INTERNAL_ID_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         )

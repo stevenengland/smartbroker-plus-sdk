@@ -27,9 +27,10 @@ from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-
-_API_KEY = "key"  # pragma: allowlist secret
-_BEARER = "tok"  # pragma: allowlist secret
+from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
+    API_KEY,
+    BEARER,
+)
 
 
 class SyncStub(NamedTuple):
@@ -55,17 +56,12 @@ def _stubbed_response(json_body: object) -> httpx.Response:
     )
 
 
-def default_headers() -> dict[str, str]:
-    """The headers the stubbed auth policies put on every request."""
-    return {"Authorization": f"Bearer {_BEARER}", "X-API-KEY": _API_KEY}
-
-
 def sync_stub(json_body: object) -> SyncStub:
     """Build a sync resource whose transport always answers with ``json_body``."""
     raw = mock(httpx.Client)
     when(raw).request(...).thenReturn(_stubbed_response(json_body))
     resource = AccountTransactionsResource(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(_API_KEY, _BEARER)),
+        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
     )
     return SyncStub(resource, cast(httpx.Client, raw))
 
@@ -75,6 +71,6 @@ def async_stub(json_body: object) -> AsyncStub:
     raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
     when(raw).request(...).thenReturn(_stubbed_response(json_body))
     resource = AsyncAccountTransactionsResource(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER)),
+        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)),
     )
     return AsyncStub(resource, raw)

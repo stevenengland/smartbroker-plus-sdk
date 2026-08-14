@@ -19,8 +19,10 @@ from tests._v1_deprecation import (  # private-import-allow: test-suite-internal
 )
 from tests.resources._account_transactions_stubs import (  # private-import-allow: test-suite-internal helper
     async_stub,
-    default_headers,
     sync_stub,
+)
+from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
+    default_headers,
 )
 
 _PORTFOLIO = "P-1"
