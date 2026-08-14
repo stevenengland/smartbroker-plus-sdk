@@ -8,11 +8,9 @@ drifted from its async source would fail here rather than in production.
 
 import inspect
 from datetime import date
-from typing import cast
 
-import httpx
 import pytest
-from mockito import mock, verify, when
+from mockito import verify
 
 from smartbroker_plus_sdk import (
     AccountTransactionsV2,
@@ -23,19 +21,10 @@ from smartbroker_plus_sdk import (
     TransactionSortField,
     TransactionState,
 )
-from smartbroker_plus_sdk._resources._account_transactions import (
-    AccountTransactions as AccountTransactionsResource,
-)
-from smartbroker_plus_sdk._resources._account_transactions_async import (
-    AsyncAccountTransactions as AsyncAccountTransactionsResource,
-)
-from smartbroker_plus_sdk._transport._auth_policy import (
-    ApiKeyBearerPolicy,
-    AsyncApiKeyBearerPolicy,
-)
-from smartbroker_plus_sdk._transport._http_transport import (
-    AsyncHttpTransport,
-    HttpTransport,
+from tests.resources._account_transactions_stubs import (  # private-import-allow: test-suite-internal helper
+    async_stub,
+    default_headers,
+    sync_stub,
 )
 
 _PORTFOLIO = "P-1"
@@ -67,28 +56,11 @@ def _account_transactions_json() -> dict[str, object]:
     }
 
 
-def _make_response(json_body: object) -> httpx.Response:
-    return httpx.Response(
-        200,
-        json=json_body,
-        request=httpx.Request("GET", "http://test/"),
-    )
-
-
-def _default_headers() -> dict[str, str]:
-    return {"Authorization": "Bearer tok", "X-API-KEY": "key"}
-
-
 class _SyncAdapter:
     def __init__(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(...).thenReturn(
-            _make_response(_account_transactions_json()),
-        )
-        self.resource = AccountTransactionsResource(
-            HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok")),
-        )
-        self.raw_client = raw
+        stub = sync_stub(_account_transactions_json())
+        self.resource = stub.resource
+        self.raw_client = stub.raw_client
 
     async def get_account_transactions_v2(
         self,
@@ -103,14 +75,9 @@ class _SyncAdapter:
 
 class _AsyncAdapter:
     def __init__(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(
-            _make_response(_account_transactions_json()),
-        )
-        self.resource = AsyncAccountTransactionsResource(
-            AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok")),
-        )
-        self.raw_client = raw
+        stub = async_stub(_account_transactions_json())
+        self.resource = stub.resource
+        self.raw_client = stub.raw_client
 
     async def get_account_transactions_v2(
         self,
@@ -143,7 +110,7 @@ class TestAccountTransactionsV2:
         verify(adapter.raw_client).request(
             "GET",
             _PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         )
@@ -159,7 +126,7 @@ class TestAccountTransactionsV2:
         verify(adapter.raw_client, times=0).request(
             "GET",
             _V1_PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params=None,
         )
@@ -196,7 +163,7 @@ class TestAccountTransactionsV2:
         verify(adapter.raw_client).request(
             "GET",
             _PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params={
                 "pageOffset": "1",
@@ -224,7 +191,7 @@ class TestAccountTransactionsV2:
         verify(adapter.raw_client).request(
             "GET",
             _PATH,
-            headers=_default_headers(),
+            headers=default_headers(),
             json=None,
             params={
                 "pageOffset": "1",
@@ -238,18 +205,12 @@ class TestAccountTransactionsV2:
 
 
 def test_get_account_transactions_v2_is_coroutine() -> None:
-    raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-    resource = AsyncAccountTransactionsResource(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy("key", "tok"))
-    )
+    resource = async_stub(_account_transactions_json()).resource
 
     assert inspect.iscoroutinefunction(resource.get_account_transactions_v2)
 
 
 def test_the_sync_twin_is_not_a_coroutine() -> None:
-    raw = mock(httpx.Client)
-    resource = AccountTransactionsResource(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy("key", "tok"))
-    )
+    resource = sync_stub(_account_transactions_json()).resource
 
     assert not inspect.iscoroutinefunction(resource.get_account_transactions_v2)

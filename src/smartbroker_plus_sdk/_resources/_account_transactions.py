@@ -21,6 +21,7 @@ from smartbroker_plus_sdk._resources._account_transactions_requests import (
     iter_all_page_filters,
     prepare_get_account_transactions,
     prepare_get_account_transactions_v2,
+    warn_v1_deprecated,
 )
 from smartbroker_plus_sdk._transport._http_transport import HttpTransport
 
@@ -38,16 +39,24 @@ class AccountTransactions:
         *,
         filters: Optional[AccountTransactionListFilters] = None,
     ) -> AccountTransactionsModel:
-        """List all transactions for an account.
+        """List all transactions for an account through the V1 endpoint.
+
+        Deprecated: the vendor marks this endpoint ``deprecated: true``. Call
+        :meth:`get_account_transactions_v2` instead; this method emits a
+        ``DeprecationWarning`` and is otherwise unchanged.
 
         Args:
             portfolio_id: The portfolio identifier.
-            account_id: The cash settlement account ID (``Portfolio.accounts[].accountId``).
+            account_id: The cash settlement account number, surfaced identically
+                by ``Portfolio.accounts[].account_id`` and
+                ``CustomerProfileAccountNumbers.account_number``. The parameter
+                keeps its ``account_id`` name for source compatibility.
             filters: Optional pagination and sorting parameters.
 
         Returns:
             Account transactions response.
         """
+        warn_v1_deprecated()
         req, model = prepare_get_account_transactions(portfolio_id, account_id, filters)
         return self._http.request(
             req.method,

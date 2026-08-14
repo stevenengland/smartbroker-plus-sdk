@@ -1,12 +1,16 @@
 """Sync-pure request helpers for the Account Transactions resource.
 
-All functions are pure over inputs apart from a debug log: no I/O, no httpx, no await.
+All functions are pure over inputs apart from a debug log and the V1 deprecation
+warning: no I/O, no httpx, no await. The deprecation constant and its helper live
+here because both the sync and the async resource share this module, so the two
+twins raise one message rather than a copy each.
 
 See ``_portfolios_requests.py`` for the full pattern-setter conventions
 (issue #77 / PRD #65).
 """
 
 import logging
+import warnings
 from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Optional
@@ -39,6 +43,27 @@ _ACCOUNT_NUMBER_LABEL = "account_number"
 _MAX_V2_PAGE_OFFSET = 9999
 _MAX_V2_PAGE_SIZE = 999
 _MAX_V2_SORT_FIELDS = 3
+
+# The 05/2026 b2b swagger marks the V1 account-transactions endpoint the SDK
+# wraps as deprecated, while the vendor's bruno collection still ships it and
+# the server still answers it. The message therefore reports the marker and
+# points at the successor without claiming a sunset the vendor never announced.
+_V1_DEPRECATION = (
+    "get_account_transactions reads the V1 account-transactions endpoint, "
+    "which the vendor's API description marks 'deprecated: true'. Call "
+    "get_account_transactions_v2 instead: it reads the V2 endpoint and "
+    "returns the same transactions with the account, counterparty and "
+    "security detail the V1 record omits. The V1 endpoint still answers "
+    "today, and the vendor has announced no sunset date."
+)
+
+# warn_v1_deprecated (1) -> the resource method (2) -> the caller (3).
+_CALLER_STACKLEVEL = 3
+
+
+def warn_v1_deprecated() -> None:
+    """Emit the V1 account-transactions DeprecationWarning at the call site."""
+    warnings.warn(_V1_DEPRECATION, DeprecationWarning, stacklevel=_CALLER_STACKLEVEL)
 
 
 @dataclass(frozen=True)

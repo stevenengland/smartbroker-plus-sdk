@@ -16,6 +16,9 @@ from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._output import ListView, render_list
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
+from tests.cli._helptext import (  # private-import-allow: test-suite-internal helper
+    unwrapped,
+)
 from smartbroker_plus_sdk import (
     AccountTransactions,
     AccountTransactionsV2,
@@ -111,7 +114,7 @@ def test_account_transactions_list_rejects_legacy_portfolio_id_flag(
 def test_account_transactions_list_help_cites_model_source(runner: Any) -> None:
     result = runner.invoke(app, ["account-transactions", "list", "--help"])
     assert result.exit_code == 0
-    assert "Portfolio.accounts[].accountId" in result.output
+    assert "Portfolio.accounts[].account_id" in unwrapped(result.output)
 
 
 def test_account_transactions_list_renders_transaction_id(runner: Any) -> None:
@@ -479,7 +482,7 @@ class TestAccountTransactionsApiVersionSelector:
         result = _invoke_list(runner, output="json")
 
         assert result.exit_code == 0, result.output + result.stderr
-        assert json.loads(result.output) == [
+        assert json.loads(result.stdout) == [
             {
                 "transactionId": "txn-001",
                 "accountNumber": "DE0012345678",
@@ -560,7 +563,7 @@ class TestAccountTransactionsApiVersionSelector:
         result = _invoke_list(runner, "--api-version", "v2", output="json")
 
         assert result.exit_code == 0, result.output + result.stderr
-        rendered = json.loads(result.output)
+        rendered = json.loads(result.stdout)
         assert rendered[0]["internalTransactionId"] == "1868042"
         assert rendered[0]["securityDetails"]["isin"] == "DE0005557508"
         assert rendered[0]["transactionState"] == "CONFIRMED"

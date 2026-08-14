@@ -50,6 +50,16 @@ _API_VERSION_HELP = (
     "API version to read from. v1 is the default and its output is unchanged; "
     "v2 returns the richer nested record."
 )
+_V1_DEPRECATION_NOTICE = (
+    "Warning: --api-version v1 reads the account-transactions endpoint the "
+    "vendor's API description marks 'deprecated: true'. Pass --api-version v2 "
+    "for the richer nested record; the vendor has announced no sunset date."
+)
+_ACCOUNT_ARGUMENT_HELP = (
+    "Cash settlement account number, surfaced identically by "
+    "Portfolio.accounts[].account_id and "
+    "CustomerProfileAccountNumbers.account_number."
+)
 _ISO_DATE_HELP = "ISO date (YYYY-MM-DD)."
 _V2_ONLY_SUFFIX = "Requires --api-version v2."
 _DATE_MODE_HELP = (
@@ -154,9 +164,7 @@ def _render_page(
 @cli_error_handler
 def list_account_transactions(
     ctx: typer.Context,
-    account_id: str = typer.Argument(
-        ..., help="Cash settlement account ID (Portfolio.accounts[].accountId)."
-    ),
+    account_id: str = typer.Argument(..., help=_ACCOUNT_ARGUMENT_HELP),
     portfolio: str = portfolio_option(),
     page_offset: int = page_offset_option(),
     page_size: int = page_size_option(),
@@ -223,6 +231,7 @@ def list_account_transactions(
             _ACCOUNT_TRANSACTIONS_V2_VIEW,
         )
         return
+    typer.echo(_V1_DEPRECATION_NOTICE, err=True)
     v1_response = client.account_transactions.get_account_transactions(
         portfolio,
         account_id=account_id,

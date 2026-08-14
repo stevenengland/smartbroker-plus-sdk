@@ -17,6 +17,9 @@ from smartbroker_plus_sdk import (
     SmartbrokerClient,
     SortDirection,
 )
+from tests._v1_deprecation import (  # private-import-allow: test-suite-internal helper
+    v1_deprecation_muted,
+)
 from tests.sandbox._raw_probe import (  # private-import-allow: test-suite-internal helper
     RawGet,
 )
@@ -39,9 +42,10 @@ def test_account_transactions_list(
     sandbox_portfolio_id: str,
     sandbox_cash_account_id: str,
 ) -> None:
-    result = sandbox_client.account_transactions.get_account_transactions(
-        sandbox_portfolio_id, account_id=sandbox_cash_account_id
-    )
+    with v1_deprecation_muted():
+        result = sandbox_client.account_transactions.get_account_transactions(
+            sandbox_portfolio_id, account_id=sandbox_cash_account_id
+        )
 
     assert isinstance(result, AccountTransactions)
     assert result.account_transaction_list is not None
@@ -142,15 +146,16 @@ def _v1_page(
     *,
     page_offset: int,
 ) -> AccountTransactions:
-    return client.account_transactions.get_account_transactions(
-        portfolio_id,
-        account_id=account_number,
-        filters=AccountTransactionListFilters(
-            paging=Paging(page_offset=page_offset, page_size=2),
-            sort_columns=["BOOKING_DATE"],
-            sort_direction=SortDirection.ASC,
-        ),
-    )
+    with v1_deprecation_muted():
+        return client.account_transactions.get_account_transactions(
+            portfolio_id,
+            account_id=account_number,
+            filters=AccountTransactionListFilters(
+                paging=Paging(page_offset=page_offset, page_size=2),
+                sort_columns=["BOOKING_DATE"],
+                sort_direction=SortDirection.ASC,
+            ),
+        )
 
 
 def _v1_sorted(
@@ -160,12 +165,13 @@ def _v1_sorted(
     *,
     columns: list[str] | None,
 ) -> AccountTransactions:
-    return client.account_transactions.get_account_transactions(
-        portfolio_id,
-        account_id=account_number,
-        filters=AccountTransactionListFilters(
-            paging=Paging(page_offset=1, page_size=3),
-            sort_columns=columns,
-            sort_direction=SortDirection.ASC,
-        ),
-    )
+    with v1_deprecation_muted():
+        return client.account_transactions.get_account_transactions(
+            portfolio_id,
+            account_id=account_number,
+            filters=AccountTransactionListFilters(
+                paging=Paging(page_offset=1, page_size=3),
+                sort_columns=columns,
+                sort_direction=SortDirection.ASC,
+            ),
+        )

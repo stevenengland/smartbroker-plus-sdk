@@ -105,6 +105,28 @@ def test_account_transactions_list_ok(
 
 
 @pytest.mark.e2e
+def test_account_transactions_list_v1_warns_on_stderr_only(
+    cli_runner: CliRunner, seeded_wiremock: str
+) -> None:
+    """The V1 deprecation notice goes to stderr, leaving the JSON stdout parseable."""
+    _stub_account_transactions_ok(seeded_wiremock)
+
+    result = cli_runner(
+        "-o",
+        "json",
+        "account-transactions",
+        "list",
+        _ACCOUNT_NUMBER,
+        "--portfolio",
+        _PORTFOLIO_ID,
+    )
+
+    assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+    assert "deprecated" in result.stderr.lower()
+    assert json.loads(result.stdout)[0]["transactionId"] == _TRANSACTION_ID
+
+
+@pytest.mark.e2e
 def test_account_transactions_list_missing_portfolio_id_exits_nonzero(
     cli_runner: CliRunner, seeded_wiremock: str
 ) -> None:

@@ -77,7 +77,7 @@ class TestTtyAutodetect:
         result = runner.invoke(app, _LIST_ARGS)
 
         assert result.exit_code == 0
-        json.loads(result.output)
+        json.loads(result.stdout)
 
     def test_tty_without_output_flag_emits_table(self, runner: Any) -> None:
         """TTY stdout, no -o → table (not JSON)."""
@@ -88,7 +88,7 @@ class TestTtyAutodetect:
 
         assert result.exit_code == 0
         with pytest.raises(json.JSONDecodeError):
-            json.loads(result.output)
+            json.loads(result.stdout)
 
     def test_explicit_short_flag_table_overrides_non_tty(self, runner: Any) -> None:
         """Explicit -o table in non-TTY → table (autodetect does not override)."""
@@ -98,7 +98,7 @@ class TestTtyAutodetect:
 
         assert result.exit_code == 0
         with pytest.raises(json.JSONDecodeError):
-            json.loads(result.output)
+            json.loads(result.stdout)
 
     def test_long_form_equals_flag_treated_as_explicit(self, runner: Any) -> None:
         """--output=table (long form, = syntax) in non-TTY → table, same as -o table."""
@@ -108,7 +108,7 @@ class TestTtyAutodetect:
 
         assert result.exit_code == 0
         with pytest.raises(json.JSONDecodeError):
-            json.loads(result.output)
+            json.loads(result.stdout)
 
 
 class TestIsTty:

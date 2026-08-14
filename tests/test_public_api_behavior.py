@@ -14,6 +14,9 @@ from smartbroker_plus_sdk import (
     OrderStateScope,
     SmartbrokerClient,
 )
+from tests._v1_deprecation import (  # private-import-allow: test-suite-internal helper
+    v1_deprecation_muted,
+)
 
 _BASE_URL = "https://api.example.com"
 _TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
@@ -231,7 +234,8 @@ class TestSyncFacadeSmoke:
     ) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         client = _make_sync(raw, body_fn())
-        action(client)
+        with v1_deprecation_muted():
+            action(client)
         verify(raw).request(
             http_method,
             arg_that(_url_matches(url_path)),
@@ -253,9 +257,10 @@ class TestAsyncFacadeSmoke:
     ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         client = await _make_async(raw, body_fn())
-        coro_or_result = action(client)
-        if isinstance(coro_or_result, Awaitable):
-            await coro_or_result
+        with v1_deprecation_muted():
+            coro_or_result = action(client)
+            if isinstance(coro_or_result, Awaitable):
+                await coro_or_result
         verify(raw).request(
             http_method,
             arg_that(_url_matches(url_path)),
