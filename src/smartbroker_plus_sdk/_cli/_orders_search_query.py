@@ -107,15 +107,23 @@ def _parse_token(token: str) -> _Clause:
 
 
 def _split_token(token: str) -> tuple[str, str, str]:
-    for operator in _OPERATORS:
-        index = token.find(operator)
-        if index > 0:
-            key = token[:index]
-            raw_value = token[index + len(operator) :]
-            return key, operator, raw_value
-    raise typer.BadParameter(
-        f"Malformed search token {token!r}; expected key<op>value.",
-    )
+    found = ((token.find(operator), operator) for operator in _OPERATORS)
+    occurrences = [(index, operator) for index, operator in found if index > 0]
+    if not occurrences:
+        raise typer.BadParameter(
+            f"Malformed search token {token!r}; expected key<op>value.",
+        )
+    # Positional, so a value may contain an operator character without
+    # capturing the split -- which declaration-order selection did not.
+    index, operator = min(occurrences, key=_leftmost_then_longest)
+    value_at = index + len(operator)
+    return token[:index], operator, token[value_at:]
+
+
+def _leftmost_then_longest(occurrence: tuple[int, str]) -> tuple[int, int]:
+    """Rank an operator occurrence: earliest first, longest at a tie."""
+    index, operator = occurrence
+    return index, -len(operator)
 
 
 def _reject_repeated_keys(clauses: list[_Clause]) -> None:

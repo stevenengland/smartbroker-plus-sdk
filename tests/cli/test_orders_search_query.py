@@ -163,3 +163,34 @@ def test_invalid_date_value_raises_usage_error() -> None:
 def test_non_numeric_value_for_numeric_key_raises_usage_error() -> None:
     with pytest.raises(typer.BadParameter):
         parse_search_query(["units>=abc"])
+
+
+def test_substring_value_containing_equals_is_kept_whole() -> None:
+    plan = parse_search_query(["isin~A=B"])
+    assert plan.server_filters.isin == "A=B"
+
+
+def test_substring_predicate_matches_a_value_containing_equals() -> None:
+    plan = parse_search_query(["asset_name~A=B"])
+    assert _matches(plan, _order(assetName="xA=Bx"))
+    assert not _matches(plan, _order(assetName="xAB x"))
+
+
+@pytest.mark.parametrize(
+    ("token", "expected_isin", "expected_number", "expected_from"),
+    [
+        ("number=ABC", None, "ABC", None),
+        ("creation_date_time>=2024-01-01", None, None, date(2024, 1, 1)),
+        ("isin~DE000", "DE000", None, None),
+    ],
+)
+def test_existing_tokens_keep_their_key_operator_and_value(
+    token: str,
+    expected_isin: str | None,
+    expected_number: str | None,
+    expected_from: date | None,
+) -> None:
+    filters = parse_search_query([token]).server_filters
+    assert filters.isin == expected_isin
+    assert filters.number == expected_number
+    assert filters.from_date == expected_from

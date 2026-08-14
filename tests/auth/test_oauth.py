@@ -4,13 +4,16 @@
 
 import logging
 import re
+import secrets
 import time
 from typing import cast
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
 from mockito import mock, verify, when
 
+from smartbroker_plus_sdk._auth._oauth import build_authorize_url
 from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
     AuthorizationCodeRejectedError,
@@ -29,6 +32,7 @@ from .conftest import (
 TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
 CLIENT_ID = "test_client"
 CLIENT_SECRET = "test_secret"
+AUTH_BASE = "https://auth.example.com/realms/test"
 
 
 class TestOAuthExchangeAuthorizationCode:
@@ -806,3 +810,67 @@ class TestAsyncOAuthCredentialsHook:
 
 
 # ── Sync: Seed / Snapshot ──
+
+
+class TestBuildAuthorizeUrl:
+    """Query-component encoding of the authorize URL."""
+
+    def test_reserved_characters_in_values_do_not_become_query_structure(
+        self,
+    ) -> None:
+        url = build_authorize_url(
+            auth_base=AUTH_BASE,
+            client_id="test_client",
+            redirect_uri="https://app.example.com/cb?tenant=acme&next=/home",
+            code_challenge="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",  # pragma: allowlist secret
+            state="a&b c",
+        )
+
+        parts = urlsplit(url)
+        query = parse_qs(parts.query, strict_parsing=True)
+
+        assert parts.path.endswith("/protocol/openid-connect/auth")
+        assert set(query) == {
+            "response_type",
+            "client_id",
+            "redirect_uri",
+            "code_challenge",
+            "code_challenge_method",
+            "state",
+            "scope",
+        }
+        assert query["redirect_uri"] == [
+            "https://app.example.com/cb?tenant=acme&next=/home"
+        ]
+        assert query["state"] == ["a&b c"]
+        # parse_qs reads "+" and "%20" back as the same space, so the
+        # form-urlencoded spelling the authorization server expects has to be
+        # pinned on the raw query.
+        assert "state=a%26b+c" in parts.query
+
+    def test_url_safe_inputs_are_emitted_unchanged(self) -> None:
+        client_id = "sbplus-cli"
+        redirect_uri = "http://127.0.0.1:8765/callback"
+        code_challenge = (
+            "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"  # pragma: allowlist secret
+        )
+        state = secrets.token_urlsafe(32)
+
+        url = build_authorize_url(
+            auth_base=AUTH_BASE,
+            client_id=client_id,
+            redirect_uri=redirect_uri,
+            code_challenge=code_challenge,
+            state=state,
+        )
+
+        assert url == (
+            f"{AUTH_BASE}/protocol/openid-connect/auth"
+            f"?response_type=code"
+            f"&client_id={client_id}"
+            f"&redirect_uri={redirect_uri}"
+            f"&code_challenge={code_challenge}"
+            f"&code_challenge_method=S256"
+            f"&state={state}"
+            f"&scope=openid"
+        )

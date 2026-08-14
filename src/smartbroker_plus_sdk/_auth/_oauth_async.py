@@ -12,6 +12,7 @@ import secrets
 import time
 from types import MappingProxyType
 from typing import Callable, Optional
+from urllib.parse import urlencode
 
 import httpx
 
@@ -32,6 +33,13 @@ logger = logging.getLogger(__name__)
 
 _VERIFIER_BYTE_LENGTH = 32
 _BEARER_SAFETY_MARGIN_SECS = 60
+
+# Left literal in query values by the authorize-URL encoder.  RFC 3986 §3.4
+# admits both in a query component, and holding them back keeps the emitted
+# URL byte-identical to what the SDK's own loopback redirect URI produced
+# before the query was encoded at all.  Every character that carries query
+# structure -- ``?``, ``&``, ``=``, space -- is still encoded.
+_QUERY_SAFE_CHARS = ":/"
 
 # Subscriber notified when a credential pair issued by the authorization
 # server becomes current: ``(access_token, refresh_token, expires_in)``,
@@ -117,16 +125,19 @@ def build_authorize_url(
     Returns:
         Fully composed ``GET`` URL ready to open in a browser.
     """
-    return (
-        f"{auth_base}/protocol/openid-connect/auth"
-        f"?response_type=code"
-        f"&client_id={client_id}"
-        f"&redirect_uri={redirect_uri}"
-        f"&code_challenge={code_challenge}"
-        f"&code_challenge_method=S256"
-        f"&state={state}"
-        f"&scope=openid"
+    query = urlencode(
+        {
+            "response_type": "code",
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "code_challenge": code_challenge,
+            "code_challenge_method": "S256",
+            "state": state,
+            "scope": "openid",
+        },
+        safe=_QUERY_SAFE_CHARS,
     )
+    return f"{auth_base}/protocol/openid-connect/auth?{query}"
 
 
 def _read_oauth_error_body(response: httpx.Response) -> tuple[str, str]:
