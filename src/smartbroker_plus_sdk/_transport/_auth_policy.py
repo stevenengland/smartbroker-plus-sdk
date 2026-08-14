@@ -31,7 +31,13 @@ from smartbroker_plus_sdk._transport._auth_policy_impls_async import (
 
 
 class AuthPolicy(Protocol):
-    """Augments outbound request headers with authentication credentials."""
+    """Augments outbound request headers with authentication credentials.
+
+    A policy that sets ``Authorization`` must leave an already-present one
+    alone: a caller that supplied the header has credentials bound to it
+    that the policy cannot see. See ``_apply_bearer`` in
+    ``_auth_policy_impls_async.py`` for the pairing this protects.
+    """
 
     def apply(self, headers: MutableMapping[str, str]) -> None:
         """Inject auth headers into the given mapping.
@@ -42,7 +48,11 @@ class AuthPolicy(Protocol):
 
 
 class AsyncAuthPolicy(Protocol):
-    """Async variant of AuthPolicy for coroutine-based token sources."""
+    """Async variant of AuthPolicy for coroutine-based token sources.
+
+    Carries the same pre-set ``Authorization`` contract as
+    :class:`AuthPolicy`.
+    """
 
     async def apply(self, headers: MutableMapping[str, str]) -> None:
         """Inject auth headers asynchronously into the given mapping.

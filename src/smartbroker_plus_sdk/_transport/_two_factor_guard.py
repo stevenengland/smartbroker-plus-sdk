@@ -7,7 +7,10 @@ then injects both ``Authorization`` and ``X-2FA-TOKEN`` into the outgoing
 headers before delegating to the underlying transport.  Pre-setting
 ``Authorization`` ensures the same bearer token is used for both the 2FA
 acquisition step and the actual API request, even when the token source
-can rotate between calls.
+can rotate between calls. Both headers are the guard's to write, so any
+spelling of either arriving from the caller is dropped first — header
+names are case-insensitive on the wire, and a surviving variant would
+put two of the same header on the request.
 
 Sending a guarded request is one responsibility, so the guard also owns
 the 401 cascade: when a cascade bundle is wired in, a 401 is decided
@@ -45,6 +48,7 @@ from smartbroker_plus_sdk._transport._response import ModelT, QueryParams
 _DEFAULT_POLL_INTERVAL = 2.0
 _DEFAULT_TIMEOUT = 300.0
 _TWO_FA_TOKEN_HEADER = "X-2FA-TOKEN"
+_GUARD_OWNED_HEADERS = frozenset(("authorization", _TWO_FA_TOKEN_HEADER.lower()))
 SyncTwoFactorSource = Callable[[str], str]
 AsyncTwoFactorSource = Callable[[str], Awaitable[str]]
 
@@ -55,6 +59,28 @@ Refresher = Callable[[], object]
 AsyncRefresher = Callable[[], Awaitable[object]]
 
 _CascadeResult = TypeVar("_CascadeResult")
+
+
+def _without_guard_owned(extra: Optional[dict[str, str]]) -> dict[str, str]:
+    """Copy the caller's headers minus the two the guard owns.
+
+    The guard always writes ``Authorization`` and ``X-2FA-TOKEN`` itself,
+    and the pair has to stay coherent. Header names are case-insensitive
+    on the wire, so a caller spelling either one differently would
+    otherwise leave a second entry in the mapping and put two of the same
+    header on the request.
+
+    Args:
+        extra: Caller-supplied headers, or None.
+
+    Returns:
+        A new mapping carrying only the headers the guard does not own.
+    """
+    return {
+        name: header_value
+        for name, header_value in (extra or {}).items()
+        if name.lower() not in _GUARD_OWNED_HEADERS
+    }
 
 
 def _raise_two_factor_auth_failed(after_refresh: bool) -> None:
@@ -248,7 +274,9 @@ class TwoFactorGuardedHttpTransport:
             response_model: Pydantic model to deserialize the response into.
             json_body: Optional JSON-serializable request body.
             query_params: Optional query parameters.
-            headers: Extra headers; ``Authorization`` and ``X-2FA-TOKEN`` are always added/overwritten.
+            headers: Extra headers. ``Authorization`` and ``X-2FA-TOKEN``
+                are always the guard's own; any spelling of either that
+                the caller supplies is dropped.
 
         Returns:
             Deserialized response model instance.
@@ -276,7 +304,9 @@ class TwoFactorGuardedHttpTransport:
         Args:
             method: HTTP method (DELETE, etc.).
             path: URL path.
-            headers: Extra headers; ``Authorization`` and ``X-2FA-TOKEN`` are always added/overwritten.
+            headers: Extra headers. ``Authorization`` and ``X-2FA-TOKEN``
+                are always the guard's own; any spelling of either that
+                the caller supplies is dropped.
         """
         self._cascaded(lambda: self._send_void(method, path, headers))
 
@@ -326,7 +356,7 @@ class TwoFactorGuardedHttpTransport:
             )
         else:
             token_id = self._two_factor_source(bearer)
-        built: dict[str, str] = dict(extra or {})
+        built = _without_guard_owned(extra)
         built["Authorization"] = f"Bearer {bearer}"
         built[_TWO_FA_TOKEN_HEADER] = token_id
         return built
@@ -378,7 +408,9 @@ class AsyncTwoFactorGuardedHttpTransport:
             response_model: Pydantic model to deserialize the response into.
             json_body: Optional JSON-serializable request body.
             query_params: Optional query parameters.
-            headers: Extra headers; ``Authorization`` and ``X-2FA-TOKEN`` are always added/overwritten.
+            headers: Extra headers. ``Authorization`` and ``X-2FA-TOKEN``
+                are always the guard's own; any spelling of either that
+                the caller supplies is dropped.
 
         Returns:
             Deserialized response model instance.
@@ -406,7 +438,9 @@ class AsyncTwoFactorGuardedHttpTransport:
         Args:
             method: HTTP method (DELETE, etc.).
             path: URL path.
-            headers: Extra headers; ``Authorization`` and ``X-2FA-TOKEN`` are always added/overwritten.
+            headers: Extra headers. ``Authorization`` and ``X-2FA-TOKEN``
+                are always the guard's own; any spelling of either that
+                the caller supplies is dropped.
         """
         await self._cascaded(lambda: self._send_void(method, path, headers))
 
@@ -460,7 +494,7 @@ class AsyncTwoFactorGuardedHttpTransport:
             )
         else:
             token_id = await self._two_factor_source(bearer)
-        built: dict[str, str] = dict(extra or {})
+        built = _without_guard_owned(extra)
         built["Authorization"] = f"Bearer {bearer}"
         built[_TWO_FA_TOKEN_HEADER] = token_id
         return built

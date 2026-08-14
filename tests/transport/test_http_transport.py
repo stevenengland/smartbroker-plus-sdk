@@ -164,6 +164,76 @@ class TestAuthHeaders:
             params=None,
         )
 
+    def test_bearer_only_policy_respects_caller_auth_header(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_sync_ok())
+        _bearer_transport(raw).request(
+            "GET",
+            _URL,
+            response_model=SampleModel,
+            headers={"Authorization": "Bearer injected-by-caller"},
+        )
+        verify(raw).request(
+            "GET",
+            _URL,
+            headers={"Authorization": "Bearer injected-by-caller"},
+            json=None,
+            params=None,
+        )
+
+    @pytest.mark.asyncio()
+    async def test_async_bearer_only_policy_respects_caller_auth_header(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(_make_sync_ok())
+        await _async_bearer_transport(raw).request(
+            "GET",
+            _URL,
+            response_model=SampleModel,
+            headers={"Authorization": "Bearer injected-by-caller"},
+        )
+        verify(raw).request(
+            "GET",
+            _URL,
+            headers={"Authorization": "Bearer injected-by-caller"},
+            json=None,
+            params=None,
+        )
+
+    def test_policy_respects_a_lowercased_caller_auth_header(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_sync_ok())
+        _bearer_transport(raw).request(
+            "GET",
+            _URL,
+            response_model=SampleModel,
+            headers={"authorization": "Bearer injected-by-caller"},
+        )
+        verify(raw).request(
+            "GET",
+            _URL,
+            headers={"authorization": "Bearer injected-by-caller"},
+            json=None,
+            params=None,
+        )
+
+    @pytest.mark.asyncio()
+    async def test_async_policy_respects_a_lowercased_caller_auth_header(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(_make_sync_ok())
+        await _async_bearer_transport(raw).request(
+            "GET",
+            _URL,
+            response_model=SampleModel,
+            headers={"authorization": "Bearer injected-by-caller"},
+        )
+        verify(raw).request(
+            "GET",
+            _URL,
+            headers={"authorization": "Bearer injected-by-caller"},
+            json=None,
+            params=None,
+        )
+
     @pytest.mark.asyncio()
     async def test_async_b2b_policy_injects_both_headers(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))

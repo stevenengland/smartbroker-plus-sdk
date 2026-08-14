@@ -3,7 +3,9 @@
 # Exercises internal transport layer; retains internal imports per
 # public-surface exception rule (see issue #45).
 
-from typing import cast
+import itertools
+from collections.abc import Awaitable
+from typing import Callable, cast
 
 import httpx
 import pytest
@@ -13,6 +15,8 @@ from smartbroker_plus_sdk import AsyncTwoFactorClient, TwoFactorClient
 from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
     AsyncApiKeyBearerPolicy,
+    AsyncBearerOnlyPolicy,
+    BearerOnlyPolicy,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
@@ -37,6 +41,30 @@ _EXTRA_HEADER_VAL = "custom-value"
 _POLL = 1.0
 _TIMEOUT = 60.0
 _SAMPLE_DATA = {"name": "sample", "value": 42}
+_PAIRING_MISMATCH = (
+    "guarded request sent {0} but X-2FA-TOKEN was minted against bearer {1}"
+)
+
+
+def _rotating_bearer() -> Callable[[], str]:
+    """Build a bearer source that yields a fresh value on every resolution.
+
+    Standing in for an OAuth rotation inside the 2FA approval wait: the
+    guard's resolution and any later re-resolution disagree, which is what
+    lets a test tell a preserved pairing apart from a re-resolved one.
+    """
+    resolutions = itertools.count()
+    return lambda: "token-{0}".format(next(resolutions))
+
+
+def _async_rotating_bearer() -> Callable[[], Awaitable[str]]:
+    """Async counterpart to :func:`_rotating_bearer`."""
+    sync_source = _rotating_bearer()
+
+    async def resolve() -> str:
+        return sync_source()
+
+    return resolve
 
 
 def _make_guard(
@@ -113,6 +141,29 @@ class TestTwoFactorGuardedHttpTransport:
             query_params=None,
             headers={
                 _EXTRA_HEADER_KEY: _EXTRA_HEADER_VAL,
+                "Authorization": f"Bearer {_BEARER}",
+                _TWO_FA_TOKEN_HEADER: _TOKEN_ID,
+            },
+        )
+
+    def test_request_case_variant_extra_headers_do_not_survive(self, unstub):
+        http = mock(HttpTransport)
+        two_fa = mock(TwoFactorClient)
+        when(two_fa).acquire_approved_token(...).thenReturn(_TOKEN_ID)
+        when(http).request(...).thenReturn(SampleModel(name="x", value=1))
+        extra = {"authorization": "Bearer stale", "x-2fa-token": "stale"}
+
+        _make_guard(http, two_fa).request(
+            "POST", _PATH, response_model=SampleModel, headers=extra
+        )
+
+        verify(http).request(
+            "POST",
+            _PATH,
+            response_model=SampleModel,
+            json_body=None,
+            query_params=None,
+            headers={
                 "Authorization": f"Bearer {_BEARER}",
                 _TWO_FA_TOKEN_HEADER: _TOKEN_ID,
             },
@@ -232,6 +283,40 @@ class TestTwoFactorGuardedHttpTransport:
             params=None,
         )
 
+    def test_bearer_only_policy_keeps_the_guards_bearer(self, unstub):
+        """The shipping policy must not re-resolve the bearer over the guard's."""
+        minted_against: list[str] = []
+        sent_headers: dict[str, str] = {}
+        rotating_bearer = _rotating_bearer()
+
+        def record_mint(bearer: str, *_ignored: object) -> str:
+            minted_against.append(bearer)
+            return _TOKEN_ID
+
+        def record_request(*_args: object, **kwargs: object) -> httpx.Response:
+            sent_headers.update(cast(dict[str, str], kwargs["headers"]))
+            return httpx.Response(
+                200, json=_SAMPLE_DATA, request=httpx.Request("POST", _PATH)
+            )
+
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        when(raw_client).request(...).thenAnswer(record_request)
+        two_fa = mock(TwoFactorClient)
+        when(two_fa).acquire_approved_token(...).thenAnswer(record_mint)
+
+        guard = TwoFactorGuardedHttpTransport(
+            http=HttpTransport(
+                client=raw_client, auth=BearerOnlyPolicy(rotating_bearer)
+            ),
+            two_factor=two_fa,
+            bearer_source=rotating_bearer,
+        )
+        guard.request("POST", _PATH, response_model=SampleModel, json_body=_BODY)
+
+        assert (
+            sent_headers["Authorization"] == f"Bearer {minted_against[0]}"
+        ), _PAIRING_MISMATCH.format(sent_headers["Authorization"], minted_against[0])
+
 
 class TestAsyncTwoFactorGuardedHttpTransport:
     """Tests for the async guarded transport."""
@@ -254,6 +339,30 @@ class TestAsyncTwoFactorGuardedHttpTransport:
             _PATH,
             response_model=SampleModel,
             json_body=_BODY,
+            query_params=None,
+            headers={
+                "Authorization": f"Bearer {_BEARER}",
+                _TWO_FA_TOKEN_HEADER: _TOKEN_ID,
+            },
+        )
+
+    @pytest.mark.asyncio
+    async def test_request_case_variant_extra_headers_do_not_survive(self, unstub):
+        http = mock(AsyncHttpTransport)
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(...).thenReturn(_TOKEN_ID)
+        when(http).request(...).thenReturn(SampleModel(name="x", value=1))
+        extra = {"authorization": "Bearer stale", "x-2fa-token": "stale"}
+
+        await _make_async_guard(http, two_fa).request(
+            "POST", _PATH, response_model=SampleModel, headers=extra
+        )
+
+        verify(http).request(
+            "POST",
+            _PATH,
+            response_model=SampleModel,
+            json_body=None,
             query_params=None,
             headers={
                 "Authorization": f"Bearer {_BEARER}",
@@ -409,3 +518,38 @@ class TestAsyncTwoFactorGuardedHttpTransport:
             json=_BODY,
             params=None,
         )
+
+    @pytest.mark.asyncio
+    async def test_bearer_only_policy_keeps_the_guards_bearer(self, unstub):
+        """The shipping async policy must not re-resolve over the guard's bearer."""
+        minted_against: list[str] = []
+        sent_headers: dict[str, str] = {}
+        rotating_bearer = _async_rotating_bearer()
+
+        async def record_mint(bearer: str, *_ignored: object) -> str:
+            minted_against.append(bearer)
+            return _TOKEN_ID
+
+        async def record_request(*_args: object, **kwargs: object) -> httpx.Response:
+            sent_headers.update(cast(dict[str, str], kwargs["headers"]))
+            return httpx.Response(
+                200, json=_SAMPLE_DATA, request=httpx.Request("POST", _PATH)
+            )
+
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw_client).request(...).thenAnswer(record_request)
+        two_fa = mock(AsyncTwoFactorClient)
+        when(two_fa).acquire_approved_token(...).thenAnswer(record_mint)
+
+        guard = AsyncTwoFactorGuardedHttpTransport(
+            http=AsyncHttpTransport(
+                client=raw_client, auth=AsyncBearerOnlyPolicy(rotating_bearer)
+            ),
+            two_factor=two_fa,
+            bearer_source=rotating_bearer,
+        )
+        await guard.request("POST", _PATH, response_model=SampleModel, json_body=_BODY)
+
+        assert (
+            sent_headers["Authorization"] == f"Bearer {minted_against[0]}"
+        ), _PAIRING_MISMATCH.format(sent_headers["Authorization"], minted_against[0])
