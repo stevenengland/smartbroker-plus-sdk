@@ -7,7 +7,7 @@ See ``_portfolios_requests.py`` for the full pattern-setter conventions
 """
 
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Optional
 
@@ -107,6 +107,39 @@ class AccountTransactionV2ListFilters:
                 f"sort_fields accepts at most {_MAX_V2_SORT_FIELDS} entries, "
                 f"got {len(self.sort_fields)}",
             )
+
+
+def check_iter_all_paging(filters: AccountTransactionV2ListFilters) -> None:
+    """Reject caller-preset paging — ``iter_all_v2`` manages pagination itself.
+
+    Raises:
+        ValueError: When ``filters.paging`` differs from the default ``Paging()``.
+    """
+    if filters.paging != Paging():
+        raise ValueError(
+            "iter_all_v2 manages pagination; filters.paging must be the "
+            + "default Paging()",
+        )
+
+
+def iter_all_page_filters(
+    filters: AccountTransactionV2ListFilters,
+    *,
+    page_ordinal: int,
+    page_size: int,
+) -> AccountTransactionV2ListFilters:
+    """Compute the per-page filters for the ``page_ordinal``-th walked page.
+
+    Ordinals count pages from 1; the vendor's ``pageOffset`` counts rows, so
+    the emitted sequence advances by ``page_size``. :meth:`Paging.for_page`
+    owns that conversion, and the V2 ceilings declared on
+    :class:`AccountTransactionV2ListFilters` reject an out-of-range page here,
+    before it reaches the wire.
+
+    Raises:
+        ValueError: When the page would exceed the declared V2 paging ceilings.
+    """
+    return replace(filters, paging=Paging.for_page(page_ordinal, page_size))
 
 
 def account_transactions_path(portfolio_id: str, account_id: str) -> str:

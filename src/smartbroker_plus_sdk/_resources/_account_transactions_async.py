@@ -1,5 +1,8 @@
 """Account Transactions resource — list account transaction history."""
 
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
 from typing import Optional
 
 from smartbroker_plus_sdk._models._account_transactions import (
@@ -7,10 +10,13 @@ from smartbroker_plus_sdk._models._account_transactions import (
 )
 from smartbroker_plus_sdk._models._account_transactions_v2 import (
     AccountTransactionsV2 as AccountTransactionsV2Model,
+    AccountTransactionV2,
 )
 from smartbroker_plus_sdk._resources._account_transactions_requests import (
     AccountTransactionListFilters,
     AccountTransactionV2ListFilters,
+    check_iter_all_paging,
+    iter_all_page_filters,
     prepare_get_account_transactions,
     prepare_get_account_transactions_v2,
 )
@@ -80,3 +86,53 @@ class AsyncAccountTransactions:
             response_model=model,
             query_params=req.query_params,
         )
+
+    async def iter_all_v2(
+        self,
+        portfolio_id: str,
+        account_number: str,
+        *,
+        filters: Optional[AccountTransactionV2ListFilters] = None,
+        page_size: int = 100,
+    ) -> AsyncIterator[AccountTransactionV2]:
+        """Yield every V2 account transaction across all pages.
+
+        One ``GET`` is issued per page, walking the vendor's row cursor until
+        the result set is exhausted. Exhaustion is driven by ``total_rows``;
+        an empty page ends the walk as well, which is what carries a server
+        that leaves the count unset.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            account_number: The cash settlement account number.
+            filters: Base query filters; must not preset paging.
+            page_size: Number of transactions to fetch per page.
+
+        Yields:
+            Each transaction of the result set, in server order.
+
+        Raises:
+            ValueError: When ``filters`` presets paging, or when the page size
+                or a generated page offset exceeds the declared V2 ceilings.
+        """
+        base = filters or AccountTransactionV2ListFilters()
+        check_iter_all_paging(base)
+        page_ordinal = 1
+        rows_seen = 0
+        while True:
+            page = await self.get_account_transactions_v2(
+                portfolio_id,
+                account_number,
+                filters=iter_all_page_filters(
+                    base, page_ordinal=page_ordinal, page_size=page_size
+                ),
+            )
+            rows = page.account_transaction_list
+            for row in rows:
+                yield row
+            if not rows:
+                return
+            rows_seen += len(rows)
+            if page.total_rows is not None and rows_seen >= page.total_rows:
+                return
+            page_ordinal += 1

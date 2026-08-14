@@ -29,6 +29,7 @@ from smartbroker_plus_sdk import (
 )
 
 _PAGE_SIZE = 5
+_WALK_PAGE_SIZE = 100
 # The window the spike measured the filters against; the counts it recorded
 # drift with the account, the narrowing does not.
 _WINDOW_FROM = date(2026, 8, 1)
@@ -433,3 +434,34 @@ def test_the_cli_default_still_returns_the_v1_shape(
     assert rendered, "expected at least one transaction row"
     assert "transactionId" in rendered[0]
     assert "internalTransactionId" not in rendered[0]
+
+
+def test_a_full_walk_yields_every_transaction_the_account_reports(
+    sandbox_client: SmartbrokerClient,
+    sandbox_portfolio_id: str,
+    sandbox_cash_account_id: str,
+) -> None:
+    """``iter_all_v2`` covers the whole set the endpoint counts, without repeats.
+
+    The distinct count is what matters: a walk that mistakes the row cursor
+    for a page index re-reads overlapping rows, so it can yield ``total_rows``
+    transactions while having seen only a fraction of them.
+    """
+    counted = sandbox_client.account_transactions.get_account_transactions_v2(
+        sandbox_portfolio_id,
+        account_number=sandbox_cash_account_id,
+        filters=AccountTransactionV2ListFilters(paging=Paging(page_size=1)),
+    )
+    assert counted.total_rows is not None
+
+    walked = list(
+        sandbox_client.account_transactions.iter_all_v2(
+            sandbox_portfolio_id,
+            sandbox_cash_account_id,
+            page_size=_WALK_PAGE_SIZE,
+        ),
+    )
+
+    walked_ids = [row.internal_transaction_id for row in walked]
+    assert all(walked_id is not None for walked_id in walked_ids)
+    assert len(set(walked_ids)) == counted.total_rows

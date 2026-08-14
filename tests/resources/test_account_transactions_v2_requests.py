@@ -25,6 +25,8 @@ from smartbroker_plus_sdk._resources._account_transactions_requests import (
     AccountTransactionListFilters,
     account_transactions_v2_path,
     build_get_account_transactions_v2_request,
+    check_iter_all_paging,
+    iter_all_page_filters,
     prepare_get_account_transactions_v2,
 )
 from smartbroker_plus_sdk._resources._request import ResourceRequest
@@ -339,6 +341,63 @@ class TestAccountTransactionV2ListFiltersBounds:
         """Each version keeps its own sort field: V1 ``sort_columns``, V2 ``sort_fields``."""
         assert not hasattr(AccountTransactionV2ListFilters(), "sort_columns")
         assert not hasattr(AccountTransactionListFilters(), "sort_fields")
+
+
+class TestIterAllV2PagingHelpers:
+    """The guard and the per-page helper that drive the complete-pagination walk."""
+
+    def test_default_paging_passes_the_guard(self) -> None:
+        check_iter_all_paging(AccountTransactionV2ListFilters())
+
+    def test_preset_paging_is_rejected(self) -> None:
+        filters = AccountTransactionV2ListFilters(paging=Paging(page_offset=5))
+
+        with pytest.raises(ValueError, match="iter_all_v2 manages pagination"):
+            check_iter_all_paging(filters)
+
+    def test_a_preset_page_size_alone_is_rejected(self) -> None:
+        filters = AccountTransactionV2ListFilters(paging=Paging(page_size=5))
+
+        with pytest.raises(ValueError, match="iter_all_v2 manages pagination"):
+            check_iter_all_paging(filters)
+
+    def test_page_ordinals_map_onto_a_row_cursor(self) -> None:
+        base = AccountTransactionV2ListFilters()
+
+        offsets = [
+            iter_all_page_filters(
+                base, page_ordinal=ordinal, page_size=50
+            ).paging.page_offset
+            for ordinal in (1, 2, 3)
+        ]
+
+        assert offsets == [1, 51, 101]
+
+    def test_the_other_filters_carry_over_to_every_page(self) -> None:
+        base = AccountTransactionV2ListFilters(
+            sort_direction=SortDirection.DESC,
+            sort_fields=[TransactionSortField.BOOKING_DATE],
+            date_from=date(2026, 8, 1),
+        )
+
+        page = iter_all_page_filters(base, page_ordinal=2, page_size=10)
+
+        assert page.sort_direction is SortDirection.DESC
+        assert page.sort_fields == [TransactionSortField.BOOKING_DATE]
+        assert page.date_from == date(2026, 8, 1)
+
+    def test_a_generated_offset_beyond_the_declared_ceiling_raises(self) -> None:
+        """The walk cannot page past the ceiling swagger declares for V2."""
+        base = AccountTransactionV2ListFilters()
+
+        with pytest.raises(ValueError, match="page_offset"):
+            iter_all_page_filters(base, page_ordinal=12, page_size=999)
+
+    def test_a_page_size_beyond_the_declared_ceiling_raises(self) -> None:
+        base = AccountTransactionV2ListFilters()
+
+        with pytest.raises(ValueError, match="page_size"):
+            iter_all_page_filters(base, page_ordinal=1, page_size=1000)
 
 
 def test_prepare_returns_request_and_the_v2_model() -> None:
