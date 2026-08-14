@@ -3,15 +3,19 @@ from __future__ import annotations
 from importlib import util as importlib_util
 import os
 from pathlib import Path
+import subprocess
 from types import ModuleType
 from typing import Iterator
 
 import pytest
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+E2E_TARGET = "tests/e2e/test_account_transactions_cli.py"
+SANDBOX_TARGET = "tests/sandbox/reachability/test_harness_smoke.py"
+
 
 def _load_tests_runner() -> ModuleType:
-    repo_root = Path(__file__).resolve().parent.parent
-    module_path = repo_root / "tools" / "tests.py"
+    module_path = REPO_ROOT / "tools" / "tests.py"
     spec = importlib_util.spec_from_file_location("_tools_tests_runner", module_path)
     assert spec is not None and spec.loader is not None
     module = importlib_util.module_from_spec(spec)
@@ -137,11 +141,17 @@ def test_has_explicit_targets(argv, expected):
 @pytest.mark.parametrize(
     "argv,has_targets,expected_extra,expected_env",
     [
-        pytest.param([], True, ["--no-cov"], "1", id="targets-drop-default-marker"),
+        pytest.param(
+            [],
+            True,
+            ["-m", "e2e or not e2e", "--no-cov"],
+            "1",
+            id="targets-override-default-marker-with-every-marker",
+        ),
         pytest.param(
             ["--no-cov"],
             True,
-            ["--no-cov"],
+            ["-m", "e2e or not e2e", "--no-cov"],
             "1",
             id="targets-preserve-no-cov",
         ),
@@ -161,6 +171,103 @@ def test_build_marker_args_with_targets(
 
     assert extra == expected_extra
     assert os.environ.get("E2E_COLLECT") == expected_env
+
+
+def _collect_only_through_wrapper(target: str) -> tuple[int, list[str]]:
+    """Collect ``target`` using the command the wrapper composes for it.
+
+    Asserting the argument list ``_build_marker_args`` returns says nothing
+    about what pytest ends up selecting, because ``addopts`` in ``setup.cfg``
+    contributes a marker filter of its own. This drives a real pytest in
+    collect-only mode so the *effective* selection is what gets pinned.
+
+    Composing the command is also what sets ``E2E_COLLECT`` and
+    ``SANDBOX_COLLECT`` on this process, and the child inherits them from the
+    ambient environment — that is what lets it look inside ``tests/e2e/`` and
+    ``tests/sandbox/`` at all, so passing an explicit ``env=`` here would break
+    collection for reasons invisible at the call site. They are cleared once
+    the child has them, to keep the side effect from outliving the call.
+    """
+    argv = [target, "--collect-only", "-q"]
+    cmd = tests_runner._compose_cmd(argv, has_targets=True)
+    try:
+        collected = subprocess.run(
+            cmd, cwd=REPO_ROOT, capture_output=True, text=True, check=False
+        )
+    finally:
+        os.environ.pop("E2E_COLLECT", None)
+        os.environ.pop("SANDBOX_COLLECT", None)
+    node_ids = [line for line in collected.stdout.splitlines() if "::" in line]
+    return collected.returncode, node_ids
+
+
+# Each collect spawns a pytest that imports the whole SDK, which the 5 s
+# project-wide default does not budget for. Sharing the file-target collect
+# across both selection tests keeps one spawn out of the unit tier.
+@pytest.fixture(scope="module")
+def e2e_file_collection() -> tuple[int, list[str]]:
+    assert (
+        REPO_ROOT / E2E_TARGET
+    ).exists(), f"{E2E_TARGET} is gone; the selection tests need a real e2e file"
+    return _collect_only_through_wrapper(E2E_TARGET)
+
+
+@pytest.mark.timeout(30)
+def test_explicit_e2e_file_target_is_selected_without_the_e2e_flag(
+    e2e_file_collection,
+):
+    returncode, node_ids = e2e_file_collection
+
+    assert returncode == 0
+    assert node_ids
+
+
+@pytest.mark.timeout(30)
+def test_explicit_e2e_nodeid_target_is_selected_without_the_e2e_flag(
+    e2e_file_collection,
+):
+    _, node_ids = e2e_file_collection
+    assert node_ids, f"{E2E_TARGET} selected nothing, so there is no nodeid to try"
+
+    returncode, selected = _collect_only_through_wrapper(node_ids[0])
+
+    assert returncode == 0
+    assert selected == [node_ids[0]]
+
+
+@pytest.mark.timeout(30)
+def test_explicit_sandbox_target_is_still_selected():
+    """Sandbox targets used to be selected by the *absence* of a ``-m``.
+
+    They are now selected by a tautological marker expression instead, and an
+    argument-list assertion cannot tell those two apart.
+    """
+    assert (REPO_ROOT / SANDBOX_TARGET).exists()
+
+    returncode, node_ids = _collect_only_through_wrapper(SANDBOX_TARGET)
+
+    assert returncode == 0
+    assert node_ids
+
+
+@pytest.mark.timeout(30)
+def test_short_mode_reports_a_run_that_selected_nothing():
+    """A classifier returning True is not evidence that the line is printed.
+
+    ``--short`` keeps only the lines the classifier accepts, so a run that
+    selects nothing has to survive that filter or it exits non-zero with an
+    empty terminal — the silence that let the marker defect go unnoticed.
+    """
+    output = tests_runner.call_pytest_short(
+        [
+            str(REPO_ROOT / "tests" / "tools" / "test_tests_filter.py"),
+            "-k",
+            "no_such_test",
+        ]
+    )
+
+    assert output["status"] == "failed"
+    assert output["summary"].strip()
 
 
 def test_compose_cmd_drops_root_when_targets_present():

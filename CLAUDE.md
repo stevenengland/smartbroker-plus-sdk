@@ -44,7 +44,7 @@ python ./tools/checks.py --short src/smartbroker_plus_sdk/exceptions.py
 # single test by nodeid (coverage auto-disabled when targets given)
 python ./tools/tests.py --short tests/test_foo.py::TestX::test_y
 
-# explicit e2e file — marker auto-dropped, no need for --e2e
+# explicit e2e file — default marker overridden, no need for --e2e
 python ./tools/tests.py --short tests/e2e/test_foo.py
 ```
 

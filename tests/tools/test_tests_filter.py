@@ -70,3 +70,46 @@ def test_failure_detail_line_relevant() -> None:
 
 def test_summary_counts_line_relevant() -> None:
     assert classify("1 failed, 12 passed in 3.21s") is True
+
+
+# ── A run that selected nothing must not disappear (returns True) ────────────
+
+
+def test_pure_deselection_summary_is_relevant() -> None:
+    line = "=========== 3 deselected in 0.11s ==========="
+    assert classify(line) is True
+
+
+def test_unpadded_pure_deselection_summary_is_relevant() -> None:
+    assert classify("3 deselected in 0.11s") is True
+
+
+def test_pure_deselection_summary_with_a_warning_is_relevant() -> None:
+    """pytest folds other counts into the summary, pushing ``in`` off the
+    deselection count; the line still reports an empty run."""
+    line = "======= 1 deselected, 1 warning in 0.01s ======="
+    assert classify(line) is True
+
+
+def test_zero_selected_collection_line_is_relevant() -> None:
+    assert classify("collected 3 items / 3 deselected / 0 selected") is True
+
+
+def test_no_tests_ran_summary_is_relevant() -> None:
+    assert classify("========== no tests ran in 0.01s ==========") is True
+
+
+def test_no_tests_collected_summary_is_relevant() -> None:
+    assert classify("no tests collected (7 deselected) in 0.05s") is True
+
+
+# ── Runs that did select tests gain no new noise (returns False) ─────────────
+
+
+def test_plain_collection_line_stays_filtered() -> None:
+    assert classify("collected 2681 items") is False
+
+
+def test_partial_deselection_collection_line_stays_filtered() -> None:
+    line = "collected 2700 items / 2681 deselected / 19 selected"
+    assert classify(line) is False
