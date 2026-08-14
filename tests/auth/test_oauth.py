@@ -455,6 +455,74 @@ class TestOAuthAutoRefresh:
         assert "Refresh attempted without refresh token" in caplog.text
 
 
+class TestOAuthCredentialsHook:
+    """Sync: credentials that become current reach the subscribed owner."""
+
+    def test_implicit_refresh_notifies_the_subscriber(self) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        when(time).monotonic().thenReturn(1000.0)
+        oauth = authenticated_sync_client(raw_client)
+        rotations: list[tuple[str, str, float]] = []
+        oauth.register_credentials_hook(
+            lambda access, refresh, expires_in: rotations.append(
+                (access, refresh, expires_in),
+            ),
+        )
+
+        when(time).monotonic().thenReturn(1301.0)
+        when(raw_client).post(...).thenReturn(
+            httpx.Response(
+                200,
+                json={
+                    "access_token": "refreshed_access",
+                    "refresh_token": "refreshed_refresh",
+                    "expires_in": 600,
+                    "token_type": "Bearer",
+                },
+            ),
+        )
+        oauth.get_valid_access_token()
+
+        assert rotations == [("refreshed_access", "refreshed_refresh", 600)]
+
+    def test_a_failing_subscriber_does_not_fail_the_refresh(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw_client)
+
+        def _explode(access: str, refresh: str, expires_in: float) -> None:
+            raise OSError("disk full writing the token cache")
+
+        oauth.register_credentials_hook(_explode)
+
+        with caplog.at_level(logging.WARNING):
+            result = oauth.refresh_access_token()
+
+        assert result.access_token == "new_access"
+        assert oauth.access_token == "new_access"
+
+    def test_a_failing_subscriber_is_reported_without_credential_material(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw_client)
+
+        def _explode(access: str, refresh: str, expires_in: float) -> None:
+            raise OSError(f"cannot write {access} / {refresh}")
+
+        oauth.register_credentials_hook(_explode)
+
+        with caplog.at_level(logging.WARNING):
+            oauth.refresh_access_token()
+
+        warnings = [rec for rec in caplog.records if rec.levelno == logging.WARNING]
+        assert len(warnings) == 1
+        assert "OSError" in warnings[0].getMessage()
+        assert "new_access" not in caplog.text
+        assert "new_refresh" not in caplog.text
+
+
 # ── Sync: Logout ──
 
 
@@ -663,6 +731,38 @@ class TestAsyncOAuthAutoRefresh:
                 await oauth.get_valid_access_token()
 
         assert "Refresh attempted without refresh token" in caplog.text
+
+
+class TestAsyncOAuthCredentialsHook:
+    """Async: the hook is proven on the async client, not inferred from the twin."""
+
+    @pytest.mark.asyncio()
+    async def test_implicit_refresh_notifies_the_subscriber(self) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(time).monotonic().thenReturn(1000.0)
+        oauth = await authenticated_async_client(raw_client)
+        rotations: list[tuple[str, str, float]] = []
+        oauth.register_credentials_hook(
+            lambda access, refresh, expires_in: rotations.append(
+                (access, refresh, expires_in),
+            ),
+        )
+
+        when(time).monotonic().thenReturn(1301.0)
+        when(raw_client).post(...).thenReturn(
+            httpx.Response(
+                200,
+                json={
+                    "access_token": "refreshed_access",
+                    "refresh_token": "refreshed_refresh",
+                    "expires_in": 600,
+                    "token_type": "Bearer",
+                },
+            ),
+        )
+        await oauth.get_valid_access_token()
+
+        assert rotations == [("refreshed_access", "refreshed_refresh", 600)]
 
 
 # ── Sync: Seed / Snapshot ──

@@ -10,8 +10,8 @@ from smartbroker_plus_sdk._client_mixins import (
 from smartbroker_plus_sdk._client_mixins_async import (
     ClientResourcesMixin as _AsyncClientResourcesMixin,
 )
-from smartbroker_plus_sdk._auth._oauth import OAuthClient
-from smartbroker_plus_sdk._auth._oauth_async import AsyncOAuthClient
+from smartbroker_plus_sdk._auth import _oauth as oauth
+from smartbroker_plus_sdk._auth import _oauth_async as oauth_async
 from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
 from smartbroker_plus_sdk._auth._two_factor_async import AsyncTwoFactorClient
 from smartbroker_plus_sdk._logging import auto_configure_from_env
@@ -145,7 +145,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
             transport=LoggingTransport(httpx.HTTPTransport()),
             timeout=httpx.Timeout(timeout),
         )
-        self._oauth = OAuthClient(
+        self._oauth = oauth.OAuthClient(
             client=self._httpx,
             token_url=token_url,
             client_id=client_id,
@@ -263,6 +263,25 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
             expires_in=expires_in,
         )
 
+    def register_credentials_hook(self, hook: oauth.CredentialsHook) -> None:
+        """Subscribe to credentials issued by the authorization server.
+
+        The hook is called with ``(access_token, refresh_token, expires_in)``
+        whenever an authorization-code exchange or a refresh — including one
+        the client performs implicitly on an expired access token — makes a
+        new pair current. It is not called by :meth:`set_credentials`, which
+        reads credentials in from a store rather than receiving new ones.
+
+        Whoever owns the store the credentials came from should subscribe:
+        a refresh rotates the refresh token, and a store that keeps serving
+        the spent one leaves the next session unable to authenticate.
+
+        Args:
+            hook: Callable invoked with the credentials that just became
+                current. Exceptions it raises are logged, not propagated.
+        """
+        self._oauth.register_credentials_hook(hook)
+
     def set_two_factor_source(self, source: SyncTwoFactorSource) -> None:
         """Install a cache-first 2FA token source on the guarded transport.
 
@@ -322,7 +341,7 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             transport=AsyncLoggingTransport(httpx.AsyncHTTPTransport()),
             timeout=httpx.Timeout(timeout),
         )
-        self._oauth = AsyncOAuthClient(
+        self._oauth = oauth_async.AsyncOAuthClient(
             client=self._httpx,
             token_url=token_url,
             client_id=client_id,
@@ -438,6 +457,21 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             refresh_token=refresh_token,
             expires_in=expires_in,
         )
+
+    def register_credentials_hook(self, hook: oauth_async.CredentialsHook) -> None:
+        """Subscribe to credentials issued by the authorization server.
+
+        Async counterpart to
+        :meth:`SmartbrokerClient.register_credentials_hook`. The hook itself
+        is an ordinary callable in both flavors — persisting credentials is
+        the subscriber's business, and an awaitable hook would have no sync
+        twin.
+
+        Args:
+            hook: Callable invoked with the credentials that just became
+                current. Exceptions it raises are logged, not propagated.
+        """
+        self._oauth.register_credentials_hook(hook)
 
     def set_two_factor_source(self, source: AsyncTwoFactorSource) -> None:
         """Install an async cache-first 2FA token source on the guarded transport.

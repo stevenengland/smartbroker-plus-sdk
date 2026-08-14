@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import time
+from functools import partial
 from typing import Any, Callable, Mapping, NoReturn, Optional
 
 import httpx
@@ -133,6 +134,7 @@ def _build_seeded_client(
         refresh_token=source.cached.refresh_token,
         expires_in=expires_in,
     )
+    client.register_credentials_hook(partial(persist_refreshed, source))
     return client, httpx_client
 
 

@@ -13,7 +13,7 @@ import logging
 import secrets
 import time
 from types import MappingProxyType
-from typing import Optional
+from typing import Callable, Optional
 
 import httpx
 
@@ -34,6 +34,17 @@ logger = logging.getLogger(__name__)
 
 _VERIFIER_BYTE_LENGTH = 32
 _BEARER_SAFETY_MARGIN_SECS = 60
+
+# Subscriber notified when a credential pair issued by the authorization
+# server becomes current: ``(access_token, refresh_token, expires_in)``,
+# mirroring the arguments ``seed_tokens`` takes in the other direction.
+#
+# Deliberately a plain callable in both flavors rather than an awaitable one:
+# ``tools/unasync.py`` cannot unwrap ``Callable[..., Awaitable[...]]``, so an
+# awaitable hook would generate a sync twin annotated to return an awaitable
+# it never produces (the same constraint that keeps ``_two_factor_guard``
+# hand-written).
+CredentialsHook = Callable[[str, str, float], None]
 
 _INVALID_GRANT = "invalid_grant"
 _AUTHORIZATION_CODE_GRANT = "authorization_code"
@@ -210,6 +221,7 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
         self._access_token: Optional[str] = None
         self._refresh_token: Optional[str] = None
         self._token_expires_at: Optional[float] = None
+        self._credentials_hook: Optional[CredentialsHook] = None
 
     @property
     def access_token(self) -> Optional[str]:
@@ -338,9 +350,55 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
         """
         return (self._access_token, self._refresh_token, self._token_expires_at)
 
+    def register_credentials_hook(self, hook: CredentialsHook) -> None:
+        """Subscribe to credential pairs issued by the authorization server.
+
+        The hook fires whenever an exchange or a refresh makes a new pair
+        current — including a refresh the client performs implicitly from
+        :meth:`get_valid_access_token` in the middle of an unrelated
+        request.  It is the seam through which whoever owns the credential
+        store keeps that store in step with the server's refresh-token
+        rotation, so a rotation is never spent in memory and lost on exit.
+
+        Seeding does not fire it: :meth:`seed_tokens` reads credentials in
+        from a store rather than receiving new ones, and firing there would
+        echo every load straight back to its origin.
+
+        Args:
+            hook: Callable taking ``(access_token, refresh_token,
+                expires_in)``.  Runs synchronously in both the sync and the
+                async client, so it must not block for long.
+        """
+        self._credentials_hook = hook
+
     def _store_tokens(self, token: TokenResponse) -> TokenResponse:
-        """Update internal token state and return the token."""
+        """Update internal token state, notify the subscriber, return the token."""
         self._access_token = token.access_token
         self._refresh_token = token.refresh_token
         self._token_expires_at = time.monotonic() + token.expires_in
+        self._notify_credentials_hook(token)
         return token
+
+    def _notify_credentials_hook(self, token: TokenResponse) -> None:
+        """Hand the new credentials to the subscriber, absorbing its failures.
+
+        A store the subscriber cannot write is a real problem, but not one
+        worth failing an otherwise-successful request over — and letting it
+        through would put an arbitrary exception on a public API's way out.
+        Only the exception's type is reported: its message is the
+        subscriber's, and a subscriber handed credentials can put them in
+        there.
+        """
+        if self._credentials_hook is None:
+            return
+        try:
+            self._credentials_hook(
+                token.access_token,
+                token.refresh_token,
+                token.expires_in,
+            )
+        except Exception as exc:
+            logger.warning(
+                "credentials hook failed (%s); the store may now be stale",
+                type(exc).__name__,
+            )

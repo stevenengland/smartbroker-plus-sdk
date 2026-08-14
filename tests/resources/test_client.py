@@ -297,6 +297,30 @@ class TestSmartbrokerClientAuth:
         client.exchange_authorization_code("code", "https://r.co", "v")
         client.logout()
 
+    def test_register_credentials_hook_receives_new_credentials(self) -> None:
+        raw_httpx = cast(httpx.Client, mock(httpx.Client))
+        when(raw_httpx).post(...).thenReturn(
+            httpx.Response(200, json=_token_json()),
+        )
+        received: list[tuple[str, str, float]] = []
+
+        client = SmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=None,
+            client_id=CLIENT_ID,
+            client_secret=CLIENT_SECRET,
+            httpx_client=raw_httpx,
+        )
+        client.register_credentials_hook(
+            lambda access, refresh, expires: received.append(
+                (access, refresh, expires)
+            ),
+        )
+        client.exchange_authorization_code("code", "https://r.co", "v")
+
+        assert received == [("access_abc", "refresh_xyz", 300)]
+
 
 @pytest.mark.asyncio
 class TestAsyncSmartbrokerClientAuth:
@@ -392,6 +416,30 @@ class TestAsyncSmartbrokerClientAuth:
         )
         await client.exchange_authorization_code("code", "https://r.co", "v")
         await client.logout()
+
+    async def test_register_credentials_hook_receives_new_credentials(self) -> None:
+        raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw_httpx).post(...).thenReturn(
+            httpx.Response(200, json=_token_json()),
+        )
+        received: list[tuple[str, str, float]] = []
+
+        client = AsyncSmartbrokerClient(
+            base_url=BASE_URL,
+            token_url=TOKEN_URL,
+            api_key=None,
+            client_id=CLIENT_ID,
+            client_secret=CLIENT_SECRET,
+            httpx_client=raw_httpx,
+        )
+        client.register_credentials_hook(
+            lambda access, refresh, expires: received.append(
+                (access, refresh, expires)
+            ),
+        )
+        await client.exchange_authorization_code("code", "https://r.co", "v")
+
+        assert received == [("access_abc", "refresh_xyz", 300)]
 
 
 _PORTFOLIOS_PATH = "/b2b/api/v1/portfolios"

@@ -3,6 +3,7 @@
 import time
 from pathlib import Path
 
+import httpx
 import pytest
 from mockito import when
 
@@ -349,3 +350,86 @@ class TestMakeClientWiresTwoFactorSource:
         source = client._http_guard._two_factor_source
         assert source is not None
         assert source("any-bearer") == "cached-2fa-id"
+
+
+class TestMakeClientPersistsImplicitRotation:
+    """The CLI subscribes as credential owner, so a mid-command rotation lands.
+
+    The exit-time persist in ``cli_error_handler`` covers a decorated
+    command that returns normally. This covers the rest: the cache is
+    already consistent by the time the rotation returns, without the
+    ``finally`` block running at all.
+    """
+
+    def _seed_expired_cache(self, tmp_path: Path) -> None:
+        cache = FileTokenCache(tmp_path)
+        cache.save(
+            f"{_BASE}|{_CLIENT_ID}",
+            CachedToken(
+                access_token="spent-access",
+                refresh_token="spent-refresh",
+                expires_at=time.time() - 1,
+            ),
+        )
+        when(client_factory_mod).require_active_credential(...).thenReturn(cache)
+        when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
+            _SENTINEL_ENDPOINTS,
+        )
+        when(client_factory_mod).resolve_credential(...).thenReturn(_make_account())
+
+    def _rotated_response(self) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "access_token": "rotated-access",
+                "refresh_token": "rotated-refresh",
+                "expires_in": 300,
+                "token_type": "Bearer",
+            },
+        )
+
+    def test_implicit_refresh_writes_the_rotated_pair_to_the_cache(
+        self, tmp_path: Path
+    ) -> None:
+        self._seed_expired_cache(tmp_path)
+        ctx = CliContext(
+            base_url=_BASE,
+            environment="sand",
+            client_id=_CLIENT_ID,
+            cache_dir=str(tmp_path),
+        )
+        client = client_factory_mod.make_client(ctx)
+        when(client._httpx).post(...).thenReturn(self._rotated_response())
+
+        client.get_valid_access_token()
+
+        stored = FileTokenCache(tmp_path).load(f"{_BASE}|{_CLIENT_ID}")
+        assert stored is not None
+        assert stored.access_token == "rotated-access"
+        assert stored.refresh_token == "rotated-refresh"
+
+    def test_the_next_client_presents_the_live_token_not_the_spent_one(
+        self, tmp_path: Path
+    ) -> None:
+        self._seed_expired_cache(tmp_path)
+        ctx = CliContext(
+            base_url=_BASE,
+            environment="sand",
+            client_id=_CLIENT_ID,
+            cache_dir=str(tmp_path),
+        )
+        first = client_factory_mod.make_client(ctx)
+        when(first._httpx).post(...).thenReturn(self._rotated_response())
+        first.get_valid_access_token()
+
+        presented: list[str] = []
+        second = client_factory_mod.make_client(ctx)
+
+        def _capture(_url: str, data: dict[str, str]) -> httpx.Response:
+            presented.append(data["refresh_token"])
+            return self._rotated_response()
+
+        when(second._httpx).post(...).thenAnswer(_capture)
+        second.refresh_access_token()
+
+        assert presented == ["rotated-refresh"]

@@ -2,6 +2,7 @@
 
 import time
 from contextvars import ContextVar
+from functools import partial
 from typing import Callable, Optional
 
 import httpx
@@ -42,7 +43,8 @@ def _build_cli_httpx_client(base_url: str, timeout: float) -> httpx.Client:
     )
 
 
-_ActiveSession = Optional[tuple[SmartbrokerClient, CliContext, Credential]]
+_Session = tuple[SmartbrokerClient, CliContext, Credential]
+_ActiveSession = Optional[_Session]
 _active_session: ContextVar[_ActiveSession] = ContextVar(
     "_active_session", default=None
 )
@@ -139,7 +141,9 @@ def make_client(
     else:
         tfs = TwoFactorTokenSource(client.two_factor, cache, key)
         client.set_two_factor_source(tfs.get)
-    _active_session.set((client, ctx, credential))
+    session = (client, ctx, credential)
+    _active_session.set(session)
+    client.register_credentials_hook(partial(_persist_rotation, session))
     return client
 
 
@@ -232,3 +236,31 @@ def persist_tokens(
         client_secret=client._oauth._client_secret or None,
     )
     cache.save(key, token)
+
+
+def _persist_rotation(
+    session: _Session,
+    access_token: str,
+    refresh_token: str,
+    expires_in: float,
+) -> None:
+    """Write credentials the client just rotated into back to their cache row.
+
+    Bound to one session by ``functools.partial`` and subscribed on that
+    session's client, so a refresh the client performs implicitly in the
+    middle of a command reaches the cache immediately, rather than waiting
+    for the exit-time persist that a crash or an undecorated command never
+    reaches.
+
+    The rotated pair is already current on the client by the time the hook
+    fires, and ``persist_tokens`` snapshots the client, so the notified
+    values are not read here: taking that one route to the cache is what
+    keeps the client secret and the nested 2FA snapshot intact.
+
+    Args:
+        session: The client, CLI context and credential to persist for.
+        access_token: The access token that just became current.
+        refresh_token: The refresh token that just became current.
+        expires_in: Seconds until ``access_token`` expires.
+    """
+    persist_tokens(*session)
