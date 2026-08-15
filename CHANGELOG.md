@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.9.0 - 2026-08-15
+
+### 0.9.0
+
+#### Features
+
+- feat(models): accept the undefined order validity type @stevenengland (old#645)
+- feat: report OAuth failures truthfully and complete a login on split loopback @stevenengland (old#627)
+
+#### Bug Fixes
+
+- fix(auth): persist refresh-token rotations to the credential store @stevenengland (old#698)
+- fix(models): reject a sell order request without a custody country (#<!---->607) @stevenengland (old#642)
+- fix(auth): migrate legacy aliases before the login singleton and alias decisions @stevenengland (old#635)
+- fix(tests): the mutating sandbox tier's timeouts, 2FA interactivity and teardown @stevenengland (old#628)
+
+#### Maintenance
+
+<details>
+<summary>13 changes</summary>
+- refactor(tests): state the stub credentials once for the resource tests @stevenengland (old#678)
+- test(sandbox): probe v2 transactions and order-by-id in the sandbox (#<!---->602) @stevenengland (old#661)
+- ci: add slice to the shared label taxonomy @stevenengland (old#663)
+- ci: adopt the shared label taxonomy @stevenengland (old#662)
+- ci: grant the labeler read access to the repository @stevenengland (old#660)
+- ci: declare the workflow labels and regroup label colours by family @stevenengland (old#659)
+- ci(security): pin third-party actions to commit shas and guard the invariant (#<!---->640) @stevenengland (old#643)
+- test(sandbox): pin the marketstate crypto-only scope in the readonly tier and the docstrings (#<!---->638) @stevenengland (old#641)
+- refactor(transport): collapse the 2FA-guarded request into the guard (#<!---->577) @stevenengland (old#636)
+- ci: scan for credentials at commit time and in the security workflow @stevenengland (old#634)
+- ci(deps): make renovate own the compiled lock and gate it in ci (#<!---->619, #<!---->620) @stevenengland (old#629)
+- test: stop the harness writing stale and real credentials to the token cache @stevenengland (old#625)
+- test(sandbox): send validityType on the cost-report calculate probe @stevenengland (old#624)
+
+</details>
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.8.0...0.9.0
+
 ## 0.8.0 - 2026-06-23
 
 ### 0.8.0
@@ -71,7 +108,6 @@
 ## 0.5.1 - 2026-06-16
 ### 0.5.1
 #### Bug Fixes
-
 - fix(PRD): #<!---->443 cleanup — capstone findings @stevenengland (old#510)
 
 #### Maintenance
@@ -142,7 +178,6 @@
 - feat(sdk): cache-first TwoFactorTokenSource with guard callback (#<!---->211) @stevenengland (old#224)
 - feat(auth): sbplus auth 2fa status and refresh CLI commands @stevenengland (old#223)
 - feat(auth): 2FA 401 cascade with TwoFactorAuthFailedError @stevenengland (old#222)
-
 #### Bug Fixes
 
 - fix(orders): require stop_limit for STOP_MARKET orders @stevenengland (old#491)
@@ -228,7 +263,6 @@
 - feat(auth): login picker, sand/prod redirect, and alias support @stevenengland (old#170)
 - feat(auth): account prefs alias field + sand/prod singleton guard (#<!---->166) @stevenengland (old#169)
 #### Bug Fixes
-
 - fix(cli): preserve nested two_factor when persisting bearer tokens @stevenengland (old#218)
 
 #### Documentation
@@ -285,7 +319,6 @@
 - fix(deps): bump actions/setup-python from 5 to 6 @[dependabot[bot]](https://github.com/apps/dependabot) (old#73)
 - fix(deps): bump peter-evans/create-pull-request from 7 to 8 @[dependabot[bot]](https://github.com/apps/dependabot) (old#70)
 - fix(deps): bump actions/upload-artifact from 4 to 7 @[dependabot[bot]](https://github.com/apps/dependabot) (old#39)
-
 #### Documentation
 
 - docs(sandbox): add mutating tier design-doc placeholder (#<!---->108) @stevenengland (old#120)
