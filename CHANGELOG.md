@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.10.0 - 2026-08-15
+
+### 0.10.0
+
+#### Features
+
+- feat(resources): page-level iteration across the paged resources @stevenengland (old#716)
+
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.9.0...0.10.0
+
 ## 0.9.0 - 2026-08-15
 
 ### 0.9.0
@@ -33,10 +43,8 @@
 - ci(deps): make renovate own the compiled lock and gate it in ci (#<!---->619, #<!---->620) @stevenengland (old#629)
 - test: stop the harness writing stale and real credentials to the token cache @stevenengland (old#625)
 - test(sandbox): send validityType on the cost-report calculate probe @stevenengland (old#624)
-
 </details>
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.8.0...0.9.0
-
 ## 0.8.0 - 2026-06-23
 
 ### 0.8.0
@@ -109,7 +117,6 @@
 ### 0.5.1
 #### Bug Fixes
 - fix(PRD): #<!---->443 cleanup — capstone findings @stevenengland (old#510)
-
 #### Maintenance
 
 <details>
@@ -179,7 +186,6 @@
 - feat(auth): sbplus auth 2fa status and refresh CLI commands @stevenengland (old#223)
 - feat(auth): 2FA 401 cascade with TwoFactorAuthFailedError @stevenengland (old#222)
 #### Bug Fixes
-
 - fix(orders): require stop_limit for STOP_MARKET orders @stevenengland (old#491)
 - fix(PRD): #<!---->480 cleanup — capstone findings @stevenengland (old#489)
 - fix(sandbox): STOP_LOSS stop_loss_sell_basic build_modification + tracer (#<!---->428) @stevenengland (old#433)
@@ -264,7 +270,6 @@
 - feat(auth): account prefs alias field + sand/prod singleton guard (#<!---->166) @stevenengland (old#169)
 #### Bug Fixes
 - fix(cli): preserve nested two_factor when persisting bearer tokens @stevenengland (old#218)
-
 #### Documentation
 
 - docs(api): record swagger pagination gaps @stevenengland (old#203)
@@ -320,7 +325,6 @@
 - fix(deps): bump peter-evans/create-pull-request from 7 to 8 @[dependabot[bot]](https://github.com/apps/dependabot) (old#70)
 - fix(deps): bump actions/upload-artifact from 4 to 7 @[dependabot[bot]](https://github.com/apps/dependabot) (old#39)
 #### Documentation
-
 - docs(sandbox): add mutating tier design-doc placeholder (#<!---->108) @stevenengland (old#120)
 
 #### Maintenance
