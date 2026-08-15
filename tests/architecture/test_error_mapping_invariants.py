@@ -30,8 +30,12 @@ _LEGACY_SYMBOLS = frozenset(
     }
 )
 
+# `_transport/_translation.py` is the shared translation boundary: it maps
+# a response-bearing client error by status on behalf of both egress points,
+# so it holds the import rather than each of them holding it separately.
 _PERMITTED_CALLERS = frozenset(
     {
+        "_transport/_translation.py",
         "_transport/_http_transport.py",
         "_auth/_two_factor.py",
         "_auth/_two_factor_async.py",

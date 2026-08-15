@@ -25,6 +25,7 @@ from smartbroker_plus_sdk._cli._credential_resolver import build_file_cache
 from smartbroker_plus_sdk._exceptions import AuthenticationError, AuthorizationError
 from smartbroker_plus_sdk._exceptions import AuthorizationCodeRejectedError
 from smartbroker_plus_sdk._exceptions import NotFoundError, SessionInvalidError
+from smartbroker_plus_sdk._exceptions import NetworkError, ResponseParseError
 from smartbroker_plus_sdk._exceptions import RetryExhaustedError, ServerError
 from smartbroker_plus_sdk._exceptions import (
     SmartbrokerApiError,
@@ -49,6 +50,8 @@ _EXIT_CODES: dict[type, int] = {
     ServerError: 5,
     TwoFactorError: 6,
     RetryExhaustedError: 7,
+    NetworkError: 8,
+    ResponseParseError: 9,
 }
 
 _LABELS: dict[type, str] = {
@@ -62,6 +65,8 @@ _LABELS: dict[type, str] = {
     ServerError: "Server Error",
     TwoFactorError: "2FA Error",
     RetryExhaustedError: "Retry Exhausted",
+    NetworkError: "Network Error",
+    ResponseParseError: "Response Parse Error",
 }
 
 _SESSION_EXPIRED_MESSAGE = (

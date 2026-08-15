@@ -12,11 +12,17 @@ from ._exceptions import (
     MinimumInvestmentExceedsBuyingPowerError as MinimumInvestmentExceedsBuyingPowerError,
     MinimumInvestmentNotReachedError as MinimumInvestmentNotReachedError,
 )
-from ._exceptions import NotFoundError as NotFoundError
+from ._exceptions import (
+    NetworkError as NetworkError,
+    NotFoundError as NotFoundError,
+)
 from ._exceptions import NumbersNotAllowedError as NumbersNotAllowedError
 from ._exceptions import OrderRejectedError as OrderRejectedError
 from ._exceptions import PennyStockLimitRequiredError as PennyStockLimitRequiredError
-from ._exceptions import RetryExhaustedError as RetryExhaustedError
+from ._exceptions import (
+    ResponseParseError as ResponseParseError,
+    RetryExhaustedError as RetryExhaustedError,
+)
 from ._exceptions import ServerError as ServerError
 from ._exceptions import (
     SessionInvalidCause as SessionInvalidCause,
@@ -62,4 +68,6 @@ __all__ = [
     "TwoFactorAuthFailedError",
     "InteractiveApprovalRequired",
     "RetryExhaustedError",
+    "NetworkError",
+    "ResponseParseError",
 ]

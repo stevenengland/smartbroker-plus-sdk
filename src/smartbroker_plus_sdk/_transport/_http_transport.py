@@ -8,7 +8,11 @@ from typing import Optional, TypeVar
 
 import httpx
 
-from smartbroker_plus_sdk._exceptions import RetryExhaustedError, ServerError
+from smartbroker_plus_sdk._exceptions import (
+    NetworkError,
+    RetryExhaustedError,
+    ServerError,
+)
 from smartbroker_plus_sdk._error_mapping import exception_for_response
 from smartbroker_plus_sdk._transport._auth_policy import AsyncAuthPolicy, AuthPolicy
 from smartbroker_plus_sdk._transport._response import (
@@ -18,6 +22,7 @@ from smartbroker_plus_sdk._transport._response import (
     deserialize_list,
 )
 from smartbroker_plus_sdk._transport._retry import RetryPolicy
+from smartbroker_plus_sdk._transport._translation import translating
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +31,7 @@ _LOG_RESPONSE = "HTTP %s %s -> %d (%d ms)"
 _LOG_RETRY = "retry %d/%d after %d ms (%s)"
 _LOG_RETRY_EXHAUSTED = "retry exhausted for %s %s after %d attempts"
 
-_RETRYABLE_EXCEPTIONS = (ServerError, httpx.ConnectError, httpx.TimeoutException)
+_RETRYABLE_EXCEPTIONS = (ServerError, NetworkError)
 _SAFE_METHODS = frozenset(("GET", "HEAD", "OPTIONS"))
 _Ret = TypeVar("_Ret")
 
@@ -34,6 +39,71 @@ _Ret = TypeVar("_Ret")
 def _backoff_delay(policy: RetryPolicy, attempt: int) -> float:
     """Calculate the exponential backoff delay for the given attempt number."""
     return min(policy.base_delay * (2**attempt), policy.max_delay)
+
+
+def _should_retry(exc: Exception) -> bool:
+    """Whether a caught retryable-class exception is worth replaying.
+
+    Args:
+        exc: The exception the retry wrapper caught.
+
+    Returns:
+        False only for a transport failure classified as deterministic.
+    """
+    return exc.retryable if isinstance(exc, NetworkError) else True
+
+
+def _log_retry(policy: RetryPolicy, attempt: int, delay: float, exc: Exception) -> None:
+    """Announce the pause before the next attempt."""
+    logger.warning(
+        _LOG_RETRY,
+        attempt + 1,
+        policy.max_retries,
+        round(delay * 1000),
+        type(exc).__name__,
+    )
+
+
+def _pause_before_retry(policy: RetryPolicy, attempt: int, exc: Exception) -> None:
+    """Back off before the next attempt, or give up on this failure.
+
+    Args:
+        policy: The retry policy in force.
+        attempt: Zero-based index of the attempt that just failed.
+        exc: The failure that attempt raised.
+
+    Raises:
+        Exception: ``exc`` itself, when replaying it cannot help.
+    """
+    if not _should_retry(exc):
+        raise exc
+    if attempt >= policy.max_retries:
+        return
+    delay = _backoff_delay(policy, attempt)
+    _log_retry(policy, attempt, delay, exc)
+    time.sleep(delay)
+
+
+async def _apause_before_retry(
+    policy: RetryPolicy, attempt: int, exc: Exception
+) -> None:
+    """Await the backoff before the next attempt, or give up on this failure.
+
+    Args:
+        policy: The retry policy in force.
+        attempt: Zero-based index of the attempt that just failed.
+        exc: The failure that attempt raised.
+
+    Raises:
+        Exception: ``exc`` itself, when replaying it cannot help.
+    """
+    if not _should_retry(exc):
+        raise exc
+    if attempt >= policy.max_retries:
+        return
+    delay = _backoff_delay(policy, attempt)
+    _log_retry(policy, attempt, delay, exc)
+    await asyncio.sleep(delay)
 
 
 class HttpTransport:
@@ -187,6 +257,12 @@ class HttpTransport:
         responsible for inspecting the status code and raising exceptions.
         No retry logic is applied.
 
+        A response the caller's own client refuses is the one exception
+        to that: a client configured to raise for an error status — a
+        response hook calling ``raise_for_status`` — leaves no response
+        to hand back, so the failure is raised, mapped by status like
+        any other error response.
+
         Args:
             method: HTTP method (GET, POST, etc.).
             path: URL path relative to the base URL.
@@ -195,6 +271,10 @@ class HttpTransport:
 
         Returns:
             The raw ``httpx.Response``.
+
+        Raises:
+            SmartbrokerApiError: On a transport failure, or when the
+                caller's client raised for the response status.
         """
         return self._dispatch(method, path, headers, json_body=json_body)
 
@@ -207,12 +287,13 @@ class HttpTransport:
         query_params: QueryParams = None,
     ) -> httpx.Response:
         built: dict[str, str] = dict(extra_headers or {})
-        self._auth.apply(built)
         logger.debug(_LOG_REQUEST, method, path)
-        start = time.perf_counter()
-        response = self._client.request(
-            method, path, headers=built, json=json_body, params=query_params
-        )
+        with translating(method, path):
+            self._auth.apply(built)
+            start = time.perf_counter()
+            response = self._client.request(
+                method, path, headers=built, json=json_body, params=query_params
+            )
         elapsed_ms = round((time.perf_counter() - start) * 1000)
         logger.debug(
             _LOG_RESPONSE,
@@ -272,16 +353,7 @@ class HttpTransport:
                 return fn()
             except _RETRYABLE_EXCEPTIONS as exc:
                 last_exc = exc
-                if attempt < self._retry_policy.max_retries:
-                    delay = _backoff_delay(self._retry_policy, attempt)
-                    logger.warning(
-                        _LOG_RETRY,
-                        attempt + 1,
-                        self._retry_policy.max_retries,
-                        round(delay * 1000),
-                        type(exc).__name__,
-                    )
-                    time.sleep(delay)
+                _pause_before_retry(self._retry_policy, attempt, exc)
         logger.warning(
             _LOG_RETRY_EXHAUSTED,
             method,
@@ -445,6 +517,12 @@ class AsyncHttpTransport:
         responsible for inspecting the status code and raising exceptions.
         No retry logic is applied.
 
+        A response the caller's own client refuses is the one exception
+        to that: a client configured to raise for an error status — a
+        response hook calling ``raise_for_status`` — leaves no response
+        to hand back, so the failure is raised, mapped by status like
+        any other error response.
+
         Args:
             method: HTTP method (GET, POST, etc.).
             path: URL path relative to the base URL.
@@ -453,6 +531,10 @@ class AsyncHttpTransport:
 
         Returns:
             The raw ``httpx.Response``.
+
+        Raises:
+            SmartbrokerApiError: On a transport failure, or when the
+                caller's client raised for the response status.
         """
         return await self._dispatch(method, path, headers, json_body=json_body)
 
@@ -465,12 +547,13 @@ class AsyncHttpTransport:
         query_params: QueryParams = None,
     ) -> httpx.Response:
         built: dict[str, str] = dict(extra_headers or {})
-        await self._auth.apply(built)
         logger.debug(_LOG_REQUEST, method, path)
-        start = time.perf_counter()
-        response = await self._client.request(
-            method, path, headers=built, json=json_body, params=query_params
-        )
+        with translating(method, path):
+            await self._auth.apply(built)
+            start = time.perf_counter()
+            response = await self._client.request(
+                method, path, headers=built, json=json_body, params=query_params
+            )
         elapsed_ms = round((time.perf_counter() - start) * 1000)
         logger.debug(
             _LOG_RESPONSE,
@@ -534,16 +617,9 @@ class AsyncHttpTransport:
                 return await fn()  # noqa: WPS476
             except _RETRYABLE_EXCEPTIONS as exc:
                 last_exc = exc
-                if attempt < self._retry_policy.max_retries:
-                    delay = _backoff_delay(self._retry_policy, attempt)
-                    logger.warning(
-                        _LOG_RETRY,
-                        attempt + 1,
-                        self._retry_policy.max_retries,
-                        round(delay * 1000),
-                        type(exc).__name__,
-                    )
-                    await asyncio.sleep(delay)  # noqa: WPS476
+                await _apause_before_retry(  # noqa: WPS476
+                    self._retry_policy, attempt, exc
+                )
         logger.warning(
             _LOG_RETRY_EXHAUSTED,
             method,

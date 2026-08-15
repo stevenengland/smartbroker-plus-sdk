@@ -29,6 +29,21 @@ class TokenStatus(str, Enum):
     GRACE_PERIOD = "GRACE_PERIOD"
 
 
+class TokenStatusEnvelope(BaseModel):
+    """The status-poll body, so the field is validated rather than indexed.
+
+    Reading ``body["status"]`` and calling ``TokenStatus`` on the result
+    leaks a ``KeyError`` for a missing field and a ``ValueError`` for an
+    unrecognised one. Naming the shape lets the existing deserializer
+    answer both, with no error-handling path of its own to read.
+
+    Deliberately unexported: it describes a wire shape callers never
+    hold.
+    """
+
+    status: TokenStatus
+
+
 class Token(BaseModel):
     """2FA token from the token-service API.
 

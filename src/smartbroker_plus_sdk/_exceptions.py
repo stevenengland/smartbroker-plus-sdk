@@ -194,6 +194,60 @@ class RetryExhaustedError(SmartbrokerApiError):
     """Raised when all retry attempts have been exhausted."""
 
 
+class NetworkError(SmartbrokerApiError):
+    """Raised when a request never reached a response.
+
+    Covers the connect, timeout, protocol and proxy failures that the
+    underlying HTTP client raises before any status code exists. The
+    originating client exception is preserved as ``__cause__``.
+
+    Distinct from :class:`RetryExhaustedError`, which reports that a
+    safe method's retries were spent. A non-safe method is never
+    retried, so its transport failure surfaces here on the first
+    attempt.
+
+    Attributes:
+        retryable: Whether replaying the request could succeed. False
+            for a failure a replay cannot fix — an unusable base URL,
+            a request the client rejected before sending, a redirect
+            loop — which a safe method reports at once rather than
+            retrying.
+    """
+
+    def __init__(
+        self,
+        message: str = "",
+        problem_detail: Optional[ProblemDetail] = None,
+        *,
+        retryable: bool = True,
+    ) -> None:
+        super().__init__(message, problem_detail)
+        self.retryable = retryable
+
+
+class ResponseParseError(SmartbrokerApiError):
+    """Raised when a successful response carries an unusable body.
+
+    Covers both a body that is not valid JSON — a proxy error page in
+    place of the API's answer — and a body whose JSON does not satisfy
+    the expected model. The originating parser exception is preserved
+    as ``__cause__``.
+
+    Attributes:
+        status_code: The HTTP status the unusable body arrived with.
+    """
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        status_code: int,
+        problem_detail: Optional[ProblemDetail] = None,
+    ) -> None:
+        super().__init__(message, problem_detail=problem_detail)
+        self.status_code = status_code
+
+
 _MESSAGE_KEY_MAP = MappingProxyType(
     {
         "ORDER_REJECTED": OrderRejectedError,

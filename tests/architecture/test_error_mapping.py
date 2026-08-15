@@ -134,6 +134,16 @@ class TestExceptionForResponse:
 
         assert exc.__class__ is expected_class
 
+    def test_unread_body_maps_by_status_alone(self) -> None:
+        request = httpx.Request("GET", "https://api.test/resource")
+        resp = httpx.Response(404, content=iter([b'{"status": 404}']), request=request)
+        resp.close()
+
+        exc = exception_for_response(resp)
+
+        assert exc.__class__ is NotFoundError
+        assert exc.problem_detail is None
+
     def test_known_message_key_attaches_problem_detail(self) -> None:
         resp = _resp(
             400,

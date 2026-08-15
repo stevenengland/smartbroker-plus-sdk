@@ -24,6 +24,8 @@ from smartbroker_plus_sdk.exceptions import (
     TurboCertificateNotAllowedError,
 )
 from smartbroker_plus_sdk.exceptions import (
+    NetworkError,
+    ResponseParseError,
     SmartbrokerApiError,
     TwoFactorError,
     ValidationError,
@@ -47,6 +49,8 @@ _ALL_EXCEPTION_SUBCLASSES = (
     ServerError,
     TwoFactorError,
     RetryExhaustedError,
+    NetworkError,
+    ResponseParseError,
 )
 
 
@@ -91,6 +95,47 @@ class TestExceptionInheritance:
 
     def test_base_is_exception(self) -> None:
         assert issubclass(SmartbrokerApiError, Exception)
+
+
+class TestTransportAndParseMembers:
+    """The two members that keep foreign exceptions off the public surface.
+
+    Both sit directly under the base rather than under an existing
+    member: nesting the parse member under ``ServerError`` would make a
+    corrupt body retryable, and nesting the transport member under
+    ``RetryExhaustedError`` would claim retries that were never spent.
+    """
+
+    @pytest.mark.parametrize(
+        "exc_class",
+        [NetworkError, ResponseParseError, RetryExhaustedError],
+        ids=["NetworkError", "ResponseParseError", "RetryExhaustedError"],
+    )
+    def test_sits_directly_under_the_base(
+        self, exc_class: type[SmartbrokerApiError]
+    ) -> None:
+        assert exc_class.__bases__ == (SmartbrokerApiError,)
+
+    def test_parse_error_carries_the_status(self) -> None:
+        error = ResponseParseError("unparseable body", status_code=200)
+
+        assert error.status_code == 200
+        assert str(error) == "unparseable body"
+
+    def test_network_error_is_retryable_by_default(self) -> None:
+        assert NetworkError("connect failed").retryable is True
+
+    def test_network_error_carries_a_deterministic_classification(self) -> None:
+        error = NetworkError("unsupported protocol", retryable=False)
+
+        assert error.retryable is False
+        assert str(error) == "unsupported protocol"
+
+    def test_parse_error_accepts_a_problem_detail(self) -> None:
+        problem = ProblemDetail(status=200, title="Gateway page")
+        error = ResponseParseError(status_code=200, problem_detail=problem)
+
+        assert error.problem_detail is problem
 
 
 class TestBaseExceptionCarriesProblemDetail:

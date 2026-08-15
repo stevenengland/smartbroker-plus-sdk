@@ -51,6 +51,10 @@ def exception_class_for_status(status_code: int) -> type[SmartbrokerApiError]:
 def parse_problem_detail(response: httpx.Response) -> Optional[ProblemDetail]:
     """Attempt to parse a ProblemDetail from the response body.
 
+    A body that was never read counts as absent, not as an error: when a
+    response hook raises, the client closes the response on its way out,
+    and the body is unrecoverable by the time the failure is translated.
+
     Args:
         response: The HTTP response to parse.
 
@@ -59,7 +63,7 @@ def parse_problem_detail(response: httpx.Response) -> Optional[ProblemDetail]:
     """
     try:
         body = response.json()
-    except ValueError:
+    except (ValueError, httpx.StreamError):
         return None
     if not isinstance(body, dict) or "status" not in body:
         return None

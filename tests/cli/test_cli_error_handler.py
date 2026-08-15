@@ -48,8 +48,18 @@ _EXIT_CODE_CASES = [
     (sdk_exc.ServerError("server error"), 5),
     (sdk_exc.TwoFactorError("2fa failed"), 6),
     (sdk_exc.RetryExhaustedError("retries"), 7),
+    (sdk_exc.NetworkError("connect failed"), 8),
+    (sdk_exc.ResponseParseError("unusable body", status_code=200), 9),
     (sdk_exc.SmartbrokerApiError("generic"), 1),
     (KeyboardInterrupt(), 130),
+]
+
+_LABEL_CASES = [
+    (sdk_exc.NetworkError("connect failed"), "Network Error"),
+    (
+        sdk_exc.ResponseParseError("unusable body", status_code=200),
+        "Response Parse Error",
+    ),
 ]
 
 
@@ -69,6 +79,14 @@ def test_exit_code_for_exception(
 ) -> None:
     result = runner.invoke(_make_app_raising(exc), [])
     assert result.exit_code == expected_code
+
+
+@pytest.mark.parametrize("exc,expected_label", _LABEL_CASES)
+def test_transport_failure_renders_its_own_label(
+    runner: Any, exc: BaseException, expected_label: str
+) -> None:
+    result = runner.invoke(_make_app_raising(exc), [])
+    assert expected_label in result.output
 
 
 class TestViolationsRendering:

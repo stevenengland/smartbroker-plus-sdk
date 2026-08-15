@@ -49,6 +49,8 @@ EXPECTED_SYMBOLS = frozenset(
         "TwoFactorAuthFailedError",
         "InteractiveApprovalRequired",
         "RetryExhaustedError",
+        "NetworkError",
+        "ResponseParseError",
         # Enums — common
         "OrderDirection",
         "OrderDirectionInput",
@@ -207,6 +209,8 @@ def test_named_logger() -> None:
         "TurboCertificateNotAllowedError",
         "MinimumInvestmentExceedsBuyingPowerError",
         "AuthorizationCodeRejectedError",
+        "NetworkError",
+        "ResponseParseError",
     ],
 )
 def test_exception_importable_from_public_module(exc_name: str) -> None:
@@ -247,6 +251,8 @@ def test_exceptions_module_all_matches_expected() -> None:
             "NumbersNotAllowedError",
             "TurboCertificateNotAllowedError",
             "MinimumInvestmentExceedsBuyingPowerError",
+            "NetworkError",
+            "ResponseParseError",
         ]
     )
     assert frozenset(mod.__all__) == expected

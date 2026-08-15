@@ -33,9 +33,15 @@ from smartbroker_plus_sdk._exceptions import (
     TwoFactorError,
     TwoFactorTokenExpiredError,
 )
-from smartbroker_plus_sdk._models._auth import ApprovalRequiredError, Token, TokenStatus
+from smartbroker_plus_sdk._models._auth import (
+    ApprovalRequiredError,
+    Token,
+    TokenStatus,
+    TokenStatusEnvelope,
+)
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._transport._http_transport import HttpTransport
+from smartbroker_plus_sdk._transport._response import deserialize
 
 logger = logging.getLogger(__name__)
 
@@ -89,10 +95,10 @@ class TwoFactorClient:
         req, _ = prepare_create_token(self._base, bearer_token, device_id)
         resp = self._araw(req)
         if resp.status_code == _APPROVAL_REQUIRED_STATUS:
-            return ApprovalRequiredError.model_validate(resp.json())
+            return deserialize(resp, ApprovalRequiredError)
         if resp.is_error:
             raise exception_for_response(resp)
-        return Token.model_validate(resp.json())
+        return deserialize(resp, Token)
 
     def get_token_status(
         self,
@@ -117,7 +123,7 @@ class TwoFactorClient:
             raise TwoFactorTokenExpiredError("2FA token expired (401 on status poll)")
         if resp.is_error:
             raise exception_for_response(resp)
-        return TokenStatus(resp.json()["status"])
+        return deserialize(resp, TokenStatusEnvelope).status
 
     def refresh_token(
         self,
@@ -142,7 +148,7 @@ class TwoFactorClient:
         resp = self._araw(req)
         if resp.is_error:
             raise exception_for_response(resp)
-        return Token.model_validate(resp.json())
+        return deserialize(resp, Token)
 
     def invalidate_token(
         self,

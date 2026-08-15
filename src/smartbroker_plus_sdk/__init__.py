@@ -28,10 +28,12 @@ from ._exceptions import InvalidLimitStepError as InvalidLimitStepError
 from ._exceptions import (
     MinimumInvestmentNotReachedError as MinimumInvestmentNotReachedError,
 )
+from ._exceptions import NetworkError as NetworkError
 from ._exceptions import NotFoundError as NotFoundError
 from ._exceptions import NumbersNotAllowedError as NumbersNotAllowedError
 from ._exceptions import OrderRejectedError as OrderRejectedError
 from ._exceptions import PennyStockLimitRequiredError as PennyStockLimitRequiredError
+from ._exceptions import ResponseParseError as ResponseParseError
 from ._exceptions import RetryExhaustedError as RetryExhaustedError
 from ._exceptions import ServerError as ServerError
 from ._exceptions import (
@@ -210,6 +212,8 @@ __all__ = [
     "TwoFactorAuthFailedError",
     "InteractiveApprovalRequired",
     "RetryExhaustedError",
+    "NetworkError",
+    "ResponseParseError",
     # Enums — common
     "OrderDirection",
     "OrderDirectionInput",

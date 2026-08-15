@@ -97,8 +97,16 @@ SmartbrokerApiError
 │   └── BuyingPowerExceededError   # messageKey: BUYINGPOWER_EXCEEDED
 ├── ServerError               # HTTP 5xx — vendor server-side failure
 ├── TwoFactorError            # 2FA token flow failed (timeout, rejection)
-└── RetryExhaustedError       # all retry attempts exhausted
+├── RetryExhaustedError       # all retry attempts exhausted
+├── NetworkError              # request never reached a response
+└── ResponseParseError        # 2xx body was not JSON, or not the expected shape
 ```
+
+A failure the underlying HTTP client raises never reaches you as its own
+type: connect, timeout, protocol and proxy failures arrive as
+`NetworkError`, and a success body that cannot be parsed or validated
+arrives as `ResponseParseError`. Both keep the originating exception as
+`__cause__`.
 
 ```python
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError, ValidationError
@@ -222,6 +230,8 @@ in the place/modify flow.
 | `5` | Server error |
 | `6` | 2FA required |
 | `7` | Retry limit exhausted |
+| `8` | Network failure — the request never reached a response |
+| `9` | Response body could not be parsed or validated |
 | `130` | Interrupted (Ctrl-C) |
 
 ## Troubleshooting
