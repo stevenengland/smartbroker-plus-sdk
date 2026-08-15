@@ -1,6 +1,13 @@
 """Tests for _environments — Environment enum, AuthEndpoints, resolve()."""
 
+from urllib.parse import urlsplit
+
+import pytest
+
 from smartbroker_plus_sdk._auth._environments import AuthEndpoints, Environment, resolve
+from smartbroker_plus_sdk._auth._environments import resolve_custom
+from smartbroker_plus_sdk._auth._oauth import build_authorize_url
+from smartbroker_plus_sdk._cli._credential import ReservedCredential
 
 _SAND_API = "https://api.sand.paas.winning.wocio.de"
 _SAND_AUTH = "https://auth.sand.paas.winning.wocio.de/realms/smartbroker"
@@ -13,14 +20,14 @@ _SAND_LOGOUT = (
     "/protocol/openid-connect/logout"
 )
 
-_PROD_API = "https://api.prod.paas.winning.wocio.de"
-_PROD_AUTH = "https://auth.prod.paas.winning.wocio.de/realms/smartbroker"
+_PROD_API = "https://api.smartbrokerplus.de"
+_PROD_AUTH = "https://secure.smartbrokerplus.de/realms/smartbroker"
 _PROD_TOKEN = (
-    "https://auth.prod.paas.winning.wocio.de/realms/smartbroker"
+    "https://secure.smartbrokerplus.de/realms/smartbroker"
     "/protocol/openid-connect/token"
 )
 _PROD_LOGOUT = (
-    "https://auth.prod.paas.winning.wocio.de/realms/smartbroker"
+    "https://secure.smartbrokerplus.de/realms/smartbroker"
     "/protocol/openid-connect/logout"
 )
 
@@ -92,3 +99,64 @@ class TestResolveOverride:
         endpoints = resolve(Environment.PROD, override_auth_base=_OVERRIDE_AUTH_BASE)
         assert endpoints.api_base_url == _PROD_API
         assert endpoints.auth_url == _OVERRIDE_AUTH_BASE
+
+    def test_override_displaces_the_environment_loopback(self) -> None:
+        # Given an environment whose own loopback differs from the custom one
+        overridden = resolve(Environment.PROD, override_auth_base=_OVERRIDE_AUTH_BASE)
+
+        # Then the redirect URI is the one a custom authority resolves to
+        assert (
+            overridden.default_redirect_uri
+            == resolve_custom(_OVERRIDE_AUTH_BASE).default_redirect_uri
+        )
+
+
+class TestProductionAuthorizeUrl:
+    def test_the_authorization_url_targets_the_production_authority(self) -> None:
+        # Given the endpoints production resolves to
+        endpoints = resolve(Environment.PROD)
+
+        # When a login builds its authorization URL
+        url = build_authorize_url(
+            auth_base=endpoints.auth_url,
+            client_id="sbplus-cli",
+            redirect_uri=endpoints.default_redirect_uri,
+            code_challenge="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",  # pragma: allowlist secret
+            state="the-state",
+        )
+
+        # Then the browser is sent to the authority production actually runs
+        assert urlsplit(url).netloc == "secure.smartbrokerplus.de"
+
+    def test_the_production_default_redirect_uri_is_the_registered_loopback(
+        self,
+    ) -> None:
+        assert (
+            resolve(Environment.PROD).default_redirect_uri
+            == "http://127.0.0.1:9442/reachme"
+        )
+
+    def test_the_sandbox_default_redirect_uri_is_unchanged(self) -> None:
+        assert (
+            resolve(Environment.SAND).default_redirect_uri
+            == "http://127.0.0.1:8765/callback"
+        )
+
+
+class TestEveryEnvironmentIsDeclared:
+    """The endpoint table is stated per environment, so nothing keeps it whole.
+
+    A member added to ``Environment`` without its own row fails at the first
+    call that needs it, and a reserved alias that names no environment fails
+    while the credential module is still importing. Both are pinned here so
+    the omission is named where it is made.
+    """
+
+    @pytest.mark.parametrize("env", list(Environment))
+    def test_the_environment_resolves_to_endpoints(self, env: Environment) -> None:
+        assert isinstance(resolve(env), AuthEndpoints)
+
+    def test_every_reserved_alias_names_an_environment(self) -> None:
+        reserved = {alias.value for alias in ReservedCredential}
+
+        assert reserved <= {env.value for env in Environment}

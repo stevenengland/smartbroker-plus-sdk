@@ -25,7 +25,7 @@ from smartbroker_plus_sdk._auth._credential_prefs import (
 )
 
 _SAND_BASE = "https://api.sand.paas.winning.wocio.de"
-_PROD_BASE = "https://api.prod.paas.winning.wocio.de"
+_PROD_BASE = "https://api.smartbrokerplus.de"
 _SAND_KEY = f"{_SAND_BASE}|cid-1"
 _PROD_KEY_A = f"{_PROD_BASE}|cid-a"
 _PROD_KEY_B = f"{_PROD_BASE}|cid-b"

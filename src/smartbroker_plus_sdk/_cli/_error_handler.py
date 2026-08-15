@@ -17,6 +17,7 @@ from smartbroker_plus_sdk._auth._oauth import (
 )
 from smartbroker_plus_sdk._cli import _client_factory as _factory
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
+from smartbroker_plus_sdk._cli._environments import resolve_redirect_uri
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSource
@@ -206,10 +207,11 @@ def _reauth_oauth() -> None:
     state = generate_code_verifier()
 
     endpoints = _factory._resolve_endpoints_or_raise(cli_ctx, credential=credential)
+    redirect_uri = resolve_redirect_uri(cli_ctx.redirect_uri, endpoints)
     auth_url = build_authorize_url(
         auth_base=endpoints.auth_url,
         client_id=credential.client_id,
-        redirect_uri=cli_ctx.redirect_uri,
+        redirect_uri=redirect_uri,
         code_challenge=challenge,
         state=state,
     )
@@ -217,14 +219,14 @@ def _reauth_oauth() -> None:
     logger.info("auto-relogin: refresh token expired, re-running browser flow")
     _err.print("[dim]Session expired — re-authenticating...[/dim]")
     code = wait_for_authorization_code(
-        redirect_uri=cli_ctx.redirect_uri,
+        redirect_uri=redirect_uri,
         state=state,
         auth_url=auth_url,
         interactive=not cli_ctx.non_interactive and _stdin_is_tty(),
     )
     token_response = client.exchange_authorization_code(
         code=code,
-        redirect_uri=cli_ctx.redirect_uri,
+        redirect_uri=redirect_uri,
         code_verifier=verifier,
     )
     client.set_credentials(

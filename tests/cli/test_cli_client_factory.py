@@ -31,6 +31,7 @@ _SENTINEL_ENDPOINTS = AuthEndpoints(
     auth_url="https://sentinel.example/auth",
     logout_url="https://sentinel.example/logout",
     api_base_url="https://sentinel.example",
+    default_redirect_uri="http://127.0.0.1:8765/callback",
 )
 
 
@@ -150,7 +151,10 @@ class TestResolveEndpointsPrefFallback:
         endpoints = client_factory_mod._resolve_endpoints_or_raise(
             ctx, credential=credential
         )
-        assert "prod" in endpoints.token_url
+        assert endpoints.token_url == (
+            "https://secure.smartbrokerplus.de/realms/smartbroker"
+            "/protocol/openid-connect/token"
+        )
 
 
 class TestPersistTokens:

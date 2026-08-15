@@ -26,3 +26,11 @@ class TestResolveCustom:
     def test_auth_url_equals_auth_base(self) -> None:
         endpoints = resolve_custom(_AUTH_BASE)
         assert endpoints.auth_url == _AUTH_BASE
+
+    def test_default_redirect_uri_is_the_loopback_the_cli_has_always_used(
+        self,
+    ) -> None:
+        # A custom auth server registers no loopback URI this SDK knows of,
+        # so a custom login keeps the address it has always been given.
+        endpoints = resolve_custom(_AUTH_BASE)
+        assert endpoints.default_redirect_uri == "http://127.0.0.1:8765/callback"

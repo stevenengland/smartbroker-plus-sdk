@@ -10,12 +10,14 @@ downstream slice depends on; the five helpers (``key_for``,
 import re
 from dataclasses import dataclass
 from enum import Enum
-from typing import Iterable, Optional, Protocol
+from types import MappingProxyType
+from typing import Iterable, Mapping, Optional, Protocol
 from urllib.parse import urlparse
 
 from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferences,
 )
+from smartbroker_plus_sdk._auth._environments import Environment, resolve
 
 
 @dataclass(frozen=True)
@@ -58,10 +60,12 @@ class ReservedCredential(str, Enum):
     PROD = "prod"
 
 
-RESERVED_BASE_URLS: dict[ReservedCredential, str] = {
-    ReservedCredential.SAND: "https://api.sand.paas.winning.wocio.de",
-    ReservedCredential.PROD: "https://api.prod.paas.winning.wocio.de",
-}
+RESERVED_BASE_URLS: Mapping[ReservedCredential, str] = MappingProxyType(
+    {
+        reserved: resolve(Environment(reserved.value)).api_base_url
+        for reserved in ReservedCredential
+    }
+)
 
 _ALIAS_PATTERN = re.compile(r"^[a-z0-9._\-]{1,32}$")
 

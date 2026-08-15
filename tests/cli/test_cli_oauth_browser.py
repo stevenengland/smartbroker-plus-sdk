@@ -17,6 +17,7 @@ from mockito import mock, verify, when
 import smartbroker_plus_sdk._cli._oauth_browser as browser_mod
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk import AuthenticationError
+from smartbroker_plus_sdk._auth._environments import Environment, resolve
 
 _SHORT_DELAY = 0.4
 
@@ -438,6 +439,90 @@ class TestStrayRequests:
         # When the browser delivers the real callback afterwards
         with urlopen(
             f"http://127.0.0.1:{port}/callback?code=the-code&state=the-state",
+            timeout=5.0,
+        ) as response:
+            response.read()
+
+        # Then the authorization code is returned
+        worker.join(timeout=5.0)
+        assert received["code"] == "the-code"
+
+
+class TestListenerFollowsTheRedirectUri:
+    """The listener's address comes from the redirect URI it will be sent."""
+
+    def _address_bound_for(self, redirect_uri: str) -> tuple[str, int]:
+        captured: list[tuple[str, int]] = []
+
+        def capture(address: tuple[str, int], handler: object) -> object:
+            captured.append(address)
+            return mock()
+
+        when(webbrowser).open(...).thenReturn(True)
+        when(browser_mod).OAuthCallbackServer(..., ...).thenAnswer(capture)
+        with pytest.raises(AuthenticationError, match="timed out"):
+            wait_for_authorization_code(
+                redirect_uri=redirect_uri,
+                state="some-state",
+                auth_url="http://example.com/auth",
+                timeout=0.1,
+            )
+        return captured[0]
+
+    def test_the_production_redirect_uri_is_served_on_its_own_port(self) -> None:
+        # Given the redirect URI production has registered
+        redirect_uri = resolve(Environment.PROD).default_redirect_uri
+
+        # When the browser flow starts the listener
+        host, port = self._address_bound_for(redirect_uri)
+
+        # Then it binds the port that URI names
+        assert (host, port) == ("127.0.0.1", 9442)
+
+    def test_the_sandbox_redirect_uri_is_served_on_its_own_port(self) -> None:
+        # Given the redirect URI the sandbox has registered
+        redirect_uri = resolve(Environment.SAND).default_redirect_uri
+
+        # When the browser flow starts the listener
+        host, port = self._address_bound_for(redirect_uri)
+
+        # Then it binds the port that URI names
+        assert (host, port) == ("127.0.0.1", 8765)
+
+    def test_a_redirect_uri_naming_no_port_is_refused(self) -> None:
+        # Given a loopback redirect URI that states no port
+        # When the browser flow tries to serve it
+        # Then it refuses rather than substituting a port of its own
+        with pytest.raises(AuthenticationError, match="no port"):
+            wait_for_authorization_code(
+                redirect_uri="http://127.0.0.1/callback",
+                state="some-state",
+                auth_url="http://example.com/auth",
+            )
+
+
+class TestProductionCallbackPath:
+    def test_a_callback_on_the_production_path_yields_the_code(self) -> None:
+        # Given a flow whose redirect URI names production's callback path
+        when(webbrowser).open(...).thenReturn(True)
+        port = _reserve_port()
+        received: dict[str, Optional[str]] = {"code": None}
+
+        def _await_callback() -> None:
+            received["code"] = wait_for_authorization_code(
+                redirect_uri=f"http://127.0.0.1:{port}/reachme",
+                state="the-state",
+                auth_url="http://example.com/auth",
+                timeout=5.0,
+            )
+
+        worker = threading.Thread(target=_await_callback, daemon=True)
+        worker.start()
+        _probe_until_listening(port)
+
+        # When the browser delivers the callback to that path
+        with urlopen(
+            f"http://127.0.0.1:{port}/reachme?code=the-code&state=the-state",
             timeout=5.0,
         ) as response:
             response.read()

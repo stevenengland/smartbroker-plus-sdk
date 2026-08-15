@@ -28,6 +28,7 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._auth._environments import AuthEndpoints, Environment, resolve
+from smartbroker_plus_sdk._auth._environments import resolve_custom
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk import TokenResponse
@@ -238,6 +239,95 @@ class TestAutoReloginRetry:
         assert result.exit_code == 0
         mv(error_handler_mod, times=1).wait_for_authorization_code(
             redirect_uri=_reauth_redirect,
+            state=_reauth_state,
+            auth_url=...,
+            interactive=...,
+        )
+
+    def test_relogin_without_an_explicit_redirect_uri_uses_the_environment_default(
+        self,
+        runner: Any,
+    ) -> None:
+        # Given an expired session whose context states no redirect URI
+        client, cli_ctx, credential = _make_reauth_session()
+        cli_ctx = dataclasses.replace(cli_ctx, environment="prod", redirect_uri="")
+        expected = resolve(Environment.PROD).default_redirect_uri
+        mwhen(client_factory_mod).get_active_session().thenReturn(
+            (client, cli_ctx, credential),
+        )
+        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+        _patch_pkce()
+        mwhen(error_handler_mod).wait_for_authorization_code(
+            redirect_uri=expected,
+            state=_reauth_state,
+            auth_url=...,
+            interactive=...,
+        ).thenReturn(_reauth_code)
+        mwhen(client).exchange_authorization_code(
+            code=_reauth_code,
+            redirect_uri=expected,
+            code_verifier=_reauth_verifier,
+        ).thenReturn(_make_token_response())
+        mwhen(client).set_credentials(...).thenReturn(None)
+
+        # When the auto-relogin runs
+        app = self._make_retry_app(
+            SessionInvalidError("expired", cause=SessionInvalidCause.UNKNOWN),
+        )
+        with _fake_tty(True):
+            result = runner.invoke(app, [])
+
+        # Then production's own loopback is what the browser flow is given
+        assert result.exit_code == 0
+        mv(error_handler_mod, times=1).wait_for_authorization_code(
+            redirect_uri=expected,
+            state=_reauth_state,
+            auth_url=...,
+            interactive=...,
+        )
+
+    def test_relogin_against_an_overridden_authority_keeps_the_login_loopback(
+        self,
+        runner: Any,
+    ) -> None:
+        # Given a session pointed at a custom authority alongside an environment
+        client, cli_ctx, credential = _make_reauth_session()
+        cli_ctx = dataclasses.replace(
+            cli_ctx,
+            environment="prod",
+            auth_base_override=_OVERRIDE_AUTH_BASE,
+            redirect_uri="",
+        )
+        expected = resolve_custom(_OVERRIDE_AUTH_BASE).default_redirect_uri
+        mwhen(client_factory_mod).get_active_session().thenReturn(
+            (client, cli_ctx, credential),
+        )
+        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+        _patch_pkce()
+        mwhen(error_handler_mod).wait_for_authorization_code(
+            redirect_uri=expected,
+            state=_reauth_state,
+            auth_url=...,
+            interactive=...,
+        ).thenReturn(_reauth_code)
+        mwhen(client).exchange_authorization_code(
+            code=_reauth_code,
+            redirect_uri=expected,
+            code_verifier=_reauth_verifier,
+        ).thenReturn(_make_token_response())
+        mwhen(client).set_credentials(...).thenReturn(None)
+
+        # When the auto-relogin runs
+        app = self._make_retry_app(
+            SessionInvalidError("expired", cause=SessionInvalidCause.UNKNOWN),
+        )
+        with _fake_tty(True):
+            result = runner.invoke(app, [])
+
+        # Then it advertises the loopback the original login registered
+        assert result.exit_code == 0
+        mv(error_handler_mod, times=1).wait_for_authorization_code(
+            redirect_uri=expected,
             state=_reauth_state,
             auth_url=...,
             interactive=...,
@@ -590,11 +680,13 @@ _reauth_verifier = "verifier_fixed_value"
 _reauth_state = "state_fixed_value"
 _reauth_challenge = "challenge_fixed_value"
 _reauth_code = "auth_code_returned"
+_OVERRIDE_AUTH_BASE = "https://sso.example.test/realms/custom"
 _sentinel_endpoints = AuthEndpoints(
     token_url="https://sentinel.example/token",
     auth_url="https://sentinel.example/auth",
     logout_url="https://sentinel.example/logout",
     api_base_url="https://sentinel.example",
+    default_redirect_uri="http://127.0.0.1:8765/callback",
 )
 
 

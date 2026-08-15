@@ -188,7 +188,7 @@ sbplus orders calculate ... --output json \
 | `SMARTBROKER_API_KEY` | `--api-key` | API key |
 | `SMARTBROKER_CLIENT_ID` | `--client-id` | OAuth2 client ID |
 | `SMARTBROKER_CLIENT_SECRET` | `--client-secret` | OAuth2 client secret |
-| `SMARTBROKER_REDIRECT_URI` | `--redirect-uri` | OAuth2 redirect URI (default: `http://127.0.0.1:8765/callback`) |
+| `SMARTBROKER_REDIRECT_URI` | `--redirect-uri` | OAuth2 redirect URI (defaults to the loopback URI registered for the environment: `http://127.0.0.1:8765/callback` for `sand`, `http://127.0.0.1:9442/reachme` for `prod`) |
 | `SMARTBROKER_CACHE_DIR` | `--cache-dir` | Token cache directory |
 | `SMARTBROKER_OUTPUT` | `--output` / `-o` | Default output format (`table`, `wide`, `detail`, `json`) |
 | `SMARTBROKER_TIMEOUT` | `--timeout` | HTTP request timeout in seconds (default: 30) |

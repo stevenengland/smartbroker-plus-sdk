@@ -21,7 +21,7 @@ from smartbroker_plus_sdk._cli._app import app
 
 _CLIENT_ID = "test-client"
 _SAND_URL = "https://api.sand.paas.winning.wocio.de"
-_PROD_URL = "https://api.prod.paas.winning.wocio.de"
+_PROD_URL = "https://api.smartbrokerplus.de"
 _CUSTOM_API = "https://api.example.com"
 _CUSTOM_AUTH = "https://auth.example.com"
 

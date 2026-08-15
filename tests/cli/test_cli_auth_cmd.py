@@ -416,7 +416,10 @@ class TestAuthLogin:
 
         assert result.exit_code == 0
         assert len(captured) == 1
-        assert "prod" in captured[0]
+        assert captured[0].startswith(
+            "https://secure.smartbrokerplus.de/realms/smartbroker"
+            "/protocol/openid-connect/auth?"
+        )
 
     def test_standard_mode_prompts_for_env_and_defaults_to_prod(
         self,
@@ -1243,3 +1246,100 @@ class TestResolveEntryEndpointsRaisesCliConfigurationError:
         with pytest.raises(CliConfigurationError) as excinfo:
             auth_cmd_mod._resolve_entry_endpoints(self._entry_without_config())
         assert "No environment configured for this credential" in str(excinfo.value)
+
+
+class TestLoginRedirectUriDefaults:
+    """The redirect URI a login advertises comes from the resolved environment,
+    unless the caller states one explicitly."""
+
+    def _args(self, tmp_path: Path, environment: str) -> list[str]:
+        return [
+            "--cache-dir",
+            str(tmp_path),
+            "--base-url",
+            _BASE_URL,
+            "--client-id",
+            _CLIENT_ID,
+            "--client-secret",
+            _CLIENT_SECRET,
+            "auth",
+            "login",
+            "--env",
+            environment,
+        ]
+
+    def _advertised_redirect_uri(self, runner: Any, args: list[str]) -> str:
+        fake_client = mock(SmartbrokerClient)
+        captured: dict[str, object] = {}
+
+        def capture(**kwargs: object) -> str:
+            captured.update(kwargs)
+            return "test-code"
+
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).wait_for_authorization_code(...).thenAnswer(capture)
+        when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
+
+        result = runner.invoke(app, args, input="y\n\n")
+
+        assert result.exit_code == 0
+        return str(captured["redirect_uri"])
+
+    def test_a_production_login_defaults_to_the_registered_production_loopback(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        # Given a production login with no redirect URI stated
+        args = self._args(tmp_path, "prod")
+
+        # When the browser flow is reached
+        advertised = self._advertised_redirect_uri(runner, args)
+
+        # Then production's own loopback is advertised
+        assert advertised == "http://127.0.0.1:9442/reachme"
+
+    def test_a_sandbox_login_still_defaults_to_the_sandbox_loopback(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        # Given a sandbox login with no redirect URI stated
+        args = self._args(tmp_path, "sand")
+
+        # When the browser flow is reached
+        advertised = self._advertised_redirect_uri(runner, args)
+
+        # Then the sandbox loopback is unchanged
+        assert advertised == "http://127.0.0.1:8765/callback"
+
+    def test_an_explicit_redirect_uri_outranks_the_environment_default(
+        self,
+        runner: Any,
+        tmp_path: Path,
+    ) -> None:
+        # Given a production login that states its own redirect URI
+        args = ["--redirect-uri", "http://127.0.0.1:5555/elsewhere"]
+        args.extend(self._args(tmp_path, "prod"))
+
+        # When the browser flow is reached
+        advertised = self._advertised_redirect_uri(runner, args)
+
+        # Then the stated URI wins over production's default
+        assert advertised == "http://127.0.0.1:5555/elsewhere"
+
+    def test_the_redirect_uri_environment_variable_outranks_the_default(
+        self,
+        runner: Any,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Given a production login with the redirect URI set in the environment
+        args = self._args(tmp_path, "prod")
+        monkeypatch.setenv("SMARTBROKER_REDIRECT_URI", "http://127.0.0.1:6666/from-env")
+
+        # When the browser flow is reached
+        advertised = self._advertised_redirect_uri(runner, args)
+
+        # Then the environment-supplied URI wins over production's default
+        assert advertised == "http://127.0.0.1:6666/from-env"

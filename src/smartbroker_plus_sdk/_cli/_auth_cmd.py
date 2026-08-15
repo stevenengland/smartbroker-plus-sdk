@@ -57,6 +57,7 @@ from smartbroker_plus_sdk._cli._environments import (
     Environment,
     resolve,
     resolve_custom,
+    resolve_redirect_uri,
 )
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
@@ -430,18 +431,19 @@ def _run_pkce(
     verifier = generate_code_verifier()
     challenge = generate_code_challenge(verifier)
     state = generate_code_verifier()
+    redirect_uri = resolve_redirect_uri(cli_ctx.redirect_uri, endpoints)
 
     auth_url = build_authorize_url(
         auth_base=endpoints.auth_url,
         client_id=credential.client_id,
-        redirect_uri=cli_ctx.redirect_uri,
+        redirect_uri=redirect_uri,
         code_challenge=challenge,
         state=state,
     )
 
     _err.print("[dim]Opening browser for authentication...[/dim]")
     code = wait_for_authorization_code(
-        redirect_uri=cli_ctx.redirect_uri,
+        redirect_uri=redirect_uri,
         state=state,
         auth_url=auth_url,
         manual=manual,
@@ -450,7 +452,7 @@ def _run_pkce(
 
     token_response = client.exchange_authorization_code(
         code=code,
-        redirect_uri=cli_ctx.redirect_uri,
+        redirect_uri=redirect_uri,
         code_verifier=verifier,
     )
 

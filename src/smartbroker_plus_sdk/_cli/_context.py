@@ -16,7 +16,7 @@ class CliContext:
     api_key: str = ""
     client_id: str = ""
     client_secret: str = ""
-    redirect_uri: str = "http://127.0.0.1:8765/callback"
+    redirect_uri: str = ""
     cache_dir: Optional[str] = None
     output_format: OutputFormat = OutputFormat.TABLE
     timeout: float = 30.0

@@ -29,7 +29,7 @@ from smartbroker_plus_sdk import TokenResponse
 
 _CLIENT_ID = "test-client"
 _SAND_URL = "https://api.sand.paas.winning.wocio.de"
-_PROD_URL = "https://api.prod.paas.winning.wocio.de"
+_PROD_URL = "https://api.smartbrokerplus.de"
 
 
 def _expired_token() -> CachedToken:

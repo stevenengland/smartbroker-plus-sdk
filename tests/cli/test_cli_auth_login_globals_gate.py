@@ -24,7 +24,7 @@ from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk._cli._credential_gate import reject_login_globals
 from smartbroker_plus_sdk.trading import Positions
 
-_PROD_URL = "https://api.prod.paas.winning.wocio.de"
+_PROD_URL = "https://api.smartbrokerplus.de"
 _CLIENT = "test-client"
 
 _SHARED_MSG = (

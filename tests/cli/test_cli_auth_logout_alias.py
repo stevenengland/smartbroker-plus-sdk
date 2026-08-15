@@ -24,7 +24,7 @@ from smartbroker_plus_sdk._cli._app import app
 _CLIENT_ID = "test-client"
 _PROD_CLIENT = "prod-client"
 _SAND_URL = "https://api.sand.paas.winning.wocio.de"
-_PROD_URL = "https://api.prod.paas.winning.wocio.de"
+_PROD_URL = "https://api.smartbrokerplus.de"
 
 
 def _fresh_token() -> CachedToken:

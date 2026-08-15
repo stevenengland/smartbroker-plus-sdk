@@ -113,7 +113,7 @@ class TestDeriveAliasFromBaseUrl:
 
     def test_prod_canonical_returns_prod(self) -> None:
         result = credential_mod.derive_alias_from_base_url(
-            "https://api.prod.paas.winning.wocio.de"
+            "https://api.smartbrokerplus.de"
         )
         assert result == "prod"
 
@@ -216,7 +216,7 @@ class TestReservedCredential:
         )
         assert (
             RESERVED_BASE_URLS[ReservedCredential.PROD]
-            == "https://api.prod.paas.winning.wocio.de"
+            == "https://api.smartbrokerplus.de"
         )
 
 
@@ -277,7 +277,7 @@ def _prefs_row(
 
 
 _SAND_URL = "https://api.sand.paas.winning.wocio.de"
-_PROD_URL = "https://api.prod.paas.winning.wocio.de"
+_PROD_URL = "https://api.smartbrokerplus.de"
 
 
 class TestResolveAliasReserved:

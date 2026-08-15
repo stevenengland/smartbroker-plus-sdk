@@ -150,9 +150,12 @@ def main(
         envvar="SMARTBROKER_CLIENT_SECRET",
     ),
     redirect_uri: str = typer.Option(
-        "http://127.0.0.1:8765/callback",
+        "",
         "--redirect-uri",
-        help="OAuth2 redirect URI.",
+        help=(
+            "OAuth2 redirect URI. Defaults to the loopback URI registered for"
+            " the resolved environment."
+        ),
         envvar="SMARTBROKER_REDIRECT_URI",
     ),
     timeout: float = typer.Option(

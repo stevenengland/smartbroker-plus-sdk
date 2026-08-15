@@ -18,7 +18,6 @@ _SERVE_SLICE = 0.25
 _LOOPBACK_HOSTS = frozenset(("127.0.0.1", "localhost", "::1"))
 _OAUTH_CALLBACK_PARAMS = frozenset(("code", "error", "state"))
 _NOT_FOUND = 404
-_DEFAULT_CALLBACK_PORT = 8765
 
 _SUCCESS_PAGE = "Authentication successful! You can close this window."
 _FAILURE_PAGE = "Authentication failed. You can close this window."
@@ -197,8 +196,13 @@ def _serve_until_resolved(
 def _resolve_loopback_target(redirect_uri: str) -> tuple[str, int, str]:
     """Split *redirect_uri* into the host, port and authority to serve on.
 
+    The port is never substituted: each environment registers its own
+    loopback URI with its authorization server, so serving on a port the
+    URI does not name would answer a callback that never arrives.
+
     Raises:
-        AuthenticationError: If the redirect URI is not a loopback address.
+        AuthenticationError: If the redirect URI is not a loopback address,
+            or names no port.
     """
     parsed = urlparse(redirect_uri)
     host = parsed.hostname or "127.0.0.1"
@@ -207,7 +211,12 @@ def _resolve_loopback_target(redirect_uri: str) -> tuple[str, int, str]:
             f"redirect_uri host '{host}' is not a loopback address; "
             "expected 127.0.0.1, localhost, or ::1"
         )
-    return host, parsed.port or _DEFAULT_CALLBACK_PORT, parsed.netloc
+    if parsed.port is None:
+        raise AuthenticationError(
+            f"redirect_uri '{redirect_uri}' names no port; "
+            "the callback server has no port of its own to fall back on"
+        )
+    return host, parsed.port, parsed.netloc
 
 
 def wait_for_authorization_code(

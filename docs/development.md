@@ -12,9 +12,20 @@
 Any command that needs a browser login — `sbplus auth login`, or a command
 like `sbplus auth 2fa create` whose bearer has expired and triggers the
 auto-relogin path — spans two machines. The browser opens on your **host**;
-the callback server listens on `127.0.0.1:8765` **inside the container**.
-Those are different loopback interfaces, and only VS Code's port forwarding
-bridges them.
+the callback server listens **inside the container**. Those are different
+loopback interfaces, and only VS Code's port forwarding bridges them.
+
+The port and path are not fixed — the callback server listens on whatever
+the resolved environment registers with its authorization server, unless
+`--redirect-uri` / `SMARTBROKER_REDIRECT_URI` overrides it:
+
+| Environment | Loopback the flow uses |
+|---|---|
+| `sand`, and a custom `--auth-base-url` | `http://127.0.0.1:8765/callback` |
+| `prod` | `http://127.0.0.1:9442/reachme` |
+
+The rest of this section is written around the sandbox pair; for a
+production login substitute `9442` and `/reachme` throughout.
 
 Nothing in `devcontainer.json` declares that port. VS Code forwards it
 automatically once it notices the listener, and it picks the next free
@@ -253,7 +264,7 @@ sbplus auth 2fa refresh          # PATCH the cached token, persist new expiry
 | Exit code 6, no prompt | `--non-interactive` set; 2FA token stale/invalid | `sbplus auth 2fa create` |
 | Exit code 6 after `create` | Bearer also expired | `sbplus auth login` then `sbplus auth 2fa create` |
 | `No cached 2FA token. Run 'sbplus auth 2fa create' first.` | `refresh` called before `create` | `sbplus auth 2fa create` |
-| Browser hangs on `127.0.0.1:8765/callback`, then `Authorization timed out` | Bearer expired, auto-relogin opened a browser, and the callback port is forwarded to a different local port | Paste the callback URL at the prompt; see [OAuth Callback in the Dev Container](#oauth-callback-in-the-dev-container) |
+| Browser hangs on the environment's loopback (`127.0.0.1:8765/callback` on sand, `127.0.0.1:9442/reachme` on prod), then `Authorization timed out` | Bearer expired, auto-relogin opened a browser, and the callback port is forwarded to a different local port | Paste the callback URL at the prompt; see [OAuth Callback in the Dev Container](#oauth-callback-in-the-dev-container) |
 | `Authorization Code Rejected: … (invalid_grant: Incorrect redirect_uri)` | The port was edited on the *authorize* URL, so the server recorded a redirect URI the exchange does not send | Re-run the login and use `--manual` instead of editing the address bar |
 
 ## Logging
