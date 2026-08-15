@@ -13,6 +13,7 @@ from smartbroker_plus_sdk._models._positions import (
 )
 from smartbroker_plus_sdk._resources._page_iteration import (
     check_iter_all_paging,
+    is_final_page,
     iter_all_page_filters,
 )
 from smartbroker_plus_sdk._resources._positions_requests import (
@@ -95,8 +96,8 @@ class Positions:
 
         Pages containing no items are never yielded; a listing whose last page
         is exactly full therefore ends without a trailing empty page. The walk
-        stops once the reported total has been seen, or on an empty page when
-        the total outruns what the server actually serves.
+        stops on the first page that comes back short of the requested size —
+        ``total`` is advisory metadata and never ends it.
 
         Args:
             portfolio_id: The portfolio identifier.
@@ -113,7 +114,6 @@ class Positions:
         base = filters or PositionListFilters()
         check_iter_all_paging(base)
         page_ordinal = 1
-        total_seen = 0
         while True:
             page = self._fetch_page(
                 portfolio_id,
@@ -122,11 +122,9 @@ class Positions:
                     base, page_ordinal=page_ordinal, page_size=page_size
                 ),
             )
-            if not page.items:
-                return
-            yield page
-            total_seen += len(page.items)
-            if total_seen >= page.total:
+            if page.items:
+                yield page
+            if is_final_page(len(page.items), page_size=page_size):
                 return
             page_ordinal += 1
 

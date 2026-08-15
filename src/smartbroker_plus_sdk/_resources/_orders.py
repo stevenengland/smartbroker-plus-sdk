@@ -21,6 +21,7 @@ from smartbroker_plus_sdk._models._orders import (
 from smartbroker_plus_sdk._models._common import OrderStateScope
 from smartbroker_plus_sdk._resources._page_iteration import (
     check_iter_all_paging,
+    is_final_page,
     iter_all_page_filters,
 )
 from smartbroker_plus_sdk._resources._orders_requests import (
@@ -170,8 +171,8 @@ class Orders:  # noqa: WPS214
 
         Pages containing no items are never yielded; a listing whose last page
         is exactly full therefore ends without a trailing empty page. The walk
-        stops on the reported total, or on an empty page when the response
-        leaves the total unset.
+        stops on the first page that comes back short of the requested size —
+        ``total`` is advisory metadata and never ends it.
 
         Args:
             portfolio_id: The portfolio identifier.
@@ -197,7 +198,6 @@ class Orders:  # noqa: WPS214
         """
         check_iter_all_paging(filters)
         page_ordinal = 1
-        items_seen = 0
         while True:
             page_filters = iter_all_page_filters(
                 filters, page_ordinal=page_ordinal, page_size=page_size
@@ -217,11 +217,9 @@ class Orders:  # noqa: WPS214
                     filters=page_filters,
                     account_number=account_number,
                 )
-            if not page.items:
-                return
-            yield page
-            items_seen += len(page.items)
-            if page.total is not None and items_seen >= page.total:
+            if page.items:
+                yield page
+            if is_final_page(len(page.items), page_size=page_size):
                 return
             page_ordinal += 1
 

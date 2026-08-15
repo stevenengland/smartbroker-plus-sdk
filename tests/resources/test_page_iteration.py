@@ -23,6 +23,7 @@ from smartbroker_plus_sdk import (
 from smartbroker_plus_sdk._resources._page_iteration import (
     PagedFilters,
     check_iter_all_paging,
+    is_final_page,
     iter_all_page_filters,
 )
 
@@ -135,3 +136,31 @@ class TestPresetPagingGuard:
     @_factory
     def test_accepts_default_paging(self, make_filters: _FiltersFactory) -> None:
         check_iter_all_paging(make_filters(Paging()))
+
+
+class TestFinalPageRule:
+    """The termination rule reads the page's shape and nothing else."""
+
+    def test_a_page_holding_what_was_asked_for_is_not_the_last(self) -> None:
+        assert is_final_page(20, page_size=20) is False
+
+    def test_a_page_holding_less_than_was_asked_for_is_the_last(self) -> None:
+        assert is_final_page(19, page_size=20) is True
+
+    def test_an_empty_page_is_the_last(self) -> None:
+        assert is_final_page(0, page_size=20) is True
+
+    def test_a_collection_ending_on_a_page_boundary_ends_on_the_empty_page(
+        self,
+    ) -> None:
+        page_size = 20
+        full_pages = [20, 20]
+
+        assert [is_final_page(held, page_size=page_size) for held in full_pages] == [
+            False,
+            False,
+        ]
+        assert is_final_page(0, page_size=page_size) is True
+
+    def test_a_page_holding_more_than_was_asked_for_is_not_the_last(self) -> None:
+        assert is_final_page(21, page_size=20) is False

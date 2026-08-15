@@ -94,7 +94,37 @@ class _RowCursorTransactionPages:
         return _make_response(body)
 
 
-def _sync_client_answering(pages: _RowCursorTransactionPages) -> SmartbrokerClient:
+class _PageLengthTotalTransactionPages:
+    """Serve a row-cursor result set whose every ``totalRows`` is the page length.
+
+    The shape the vendor's order listing serves in production, applied to the
+    count this listing carries: a walk reading it as a result-set size believes
+    the first page exhausted the listing.
+    """
+
+    def __init__(self, transaction_ids: list[str]) -> None:
+        self._transaction_ids = transaction_ids
+        self.offsets: list[int] = []
+
+    def __call__(self, *args: object, **kwargs: object) -> httpx.Response:
+        params = cast(dict[str, str], kwargs["params"])
+        offset = int(params["pageOffset"])
+        page_size = int(params["pageSize"])
+        self.offsets.append(offset)
+        if len(self.offsets) > _REQUEST_CAP:
+            raise AssertionError(f"iteration did not terminate: {self.offsets}")
+        window = self._transaction_ids[offset - 1 : offset - 1 + page_size]
+        return _make_response(
+            {
+                "accountTransactionList": [
+                    _transaction_json(transaction_id) for transaction_id in window
+                ],
+                "totalRows": len(window),
+            },
+        )
+
+
+def _sync_client_answering(pages: object) -> SmartbrokerClient:
     raw = cast(httpx.Client, mock(httpx.Client))
     when(raw).request(...).thenAnswer(pages)
     client = SmartbrokerClient(
@@ -108,7 +138,7 @@ def _sync_client_answering(pages: _RowCursorTransactionPages) -> SmartbrokerClie
 
 
 def _async_client_answering(
-    pages: _RowCursorTransactionPages,
+    pages: object,
 ) -> AsyncSmartbrokerClient:
     raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
     when(raw).request(...).thenAnswer(pages)
@@ -123,7 +153,7 @@ def _async_client_answering(
 
 
 def _walk_sync(
-    pages: _RowCursorTransactionPages,
+    pages: object,
     *,
     page_size: int = _PAGE_SIZE,
     filters: Optional[AccountTransactionV2ListFilters] = None,
@@ -138,7 +168,7 @@ def _walk_sync(
 
 
 def _walk_async(
-    pages: _RowCursorTransactionPages,
+    pages: object,
     *,
     page_size: int = _PAGE_SIZE,
     filters: Optional[AccountTransactionV2ListFilters] = None,
@@ -203,13 +233,13 @@ _FULL_LAST_PAGE_IDS = ["T1", "T2", "T3", "T4", "T5", "T6"]
 
 
 class TestIterAllV2Exhaustion:
-    """Either termination signal ends the walk, including on a full last page.
+    """The trailing empty page ends the walk, whether or not a count is served.
 
-    The fixture list is an exact multiple of the page size, the case where a
-    walk that trusts only a short page keeps asking past the end of the set.
+    The fixture list is an exact multiple of the page size, the case where the
+    walk asks once past the end of the set and is answered with nothing.
     """
 
-    def test_stops_on_the_reported_total_without_asking_again(self) -> None:
+    def test_a_full_last_page_costs_one_more_request_yielding_nothing(self) -> None:
         pages = _RowCursorTransactionPages(_FULL_LAST_PAGE_IDS)
 
         collected = list(_walk_sync(pages))
@@ -217,7 +247,7 @@ class TestIterAllV2Exhaustion:
         assert [row.internal_transaction_id for row in collected] == (
             _FULL_LAST_PAGE_IDS
         )
-        assert pages.offsets == [1, 4]
+        assert pages.offsets == [1, 4, 7]
 
     def test_an_empty_page_ends_a_walk_the_server_leaves_uncounted(self) -> None:
         pages = _RowCursorTransactionPages(_FULL_LAST_PAGE_IDS, report_total=False)
@@ -230,7 +260,7 @@ class TestIterAllV2Exhaustion:
         assert pages.offsets == [1, 4, 7]
 
     @pytest.mark.asyncio
-    async def test_async_stops_on_the_reported_total_without_asking_again(
+    async def test_async_full_last_page_costs_one_more_request_yielding_nothing(
         self,
     ) -> None:
         pages = _RowCursorTransactionPages(_FULL_LAST_PAGE_IDS)
@@ -238,7 +268,7 @@ class TestIterAllV2Exhaustion:
         collected = await _drain_ids(_walk_async(pages))
 
         assert collected == _FULL_LAST_PAGE_IDS
-        assert pages.offsets == [1, 4]
+        assert pages.offsets == [1, 4, 7]
 
     @pytest.mark.asyncio
     async def test_async_empty_page_ends_a_walk_the_server_leaves_uncounted(
@@ -295,7 +325,7 @@ class TestIterAllV2RefusesAnUnwalkableRequest:
 
 
 def _pages_sync(
-    pages: _RowCursorTransactionPages,
+    pages: object,
     *,
     page_size: int = _PAGE_SIZE,
     filters: Optional[AccountTransactionV2ListFilters] = None,
@@ -310,7 +340,7 @@ def _pages_sync(
 
 
 def _pages_async(
-    pages: _RowCursorTransactionPages,
+    pages: object,
     *,
     page_size: int = _PAGE_SIZE,
     filters: Optional[AccountTransactionV2ListFilters] = None,
@@ -373,16 +403,36 @@ class TestIterPagesV2WalksARowCursor:
 
 
 class TestIterPagesV2Exhaustion:
-    """Either termination signal ends the page walk, and no empty page is yielded."""
+    """A short or empty page ends the page walk, and no empty page is yielded."""
 
     @pytest.mark.asyncio
-    async def test_stops_on_the_reported_total_without_asking_again(self) -> None:
+    async def test_a_full_last_page_costs_one_more_request_yielding_nothing(
+        self,
+    ) -> None:
         pages = _RowCursorTransactionPages(_FULL_LAST_PAGE_IDS)
 
         walked = await _drain_response_pages(_pages_sync(pages))
 
-        assert pages.offsets == [1, 4]
+        assert pages.offsets == [1, 4, 7]
         assert _ids_of(walked) == [["T1", "T2", "T3"], ["T4", "T5", "T6"]]
+
+    @pytest.mark.asyncio
+    async def test_walks_past_a_total_reporting_the_page_length(self) -> None:
+        pages = _PageLengthTotalTransactionPages(_TRANSACTION_IDS)
+
+        walked = await _drain_response_pages(_pages_sync(pages))
+
+        assert pages.offsets == _ROW_CURSOR_OFFSETS
+        assert _ids_of(walked) == [["T1", "T2", "T3"], ["T4", "T5", "T6"], ["T7"]]
+
+    @pytest.mark.asyncio
+    async def test_async_walks_past_a_total_reporting_the_page_length(self) -> None:
+        pages = _PageLengthTotalTransactionPages(_TRANSACTION_IDS)
+
+        walked = await _drain_response_pages(_pages_async(pages))
+
+        assert pages.offsets == _ROW_CURSOR_OFFSETS
+        assert _ids_of(walked) == [["T1", "T2", "T3"], ["T4", "T5", "T6"], ["T7"]]
 
     @pytest.mark.asyncio
     async def test_an_empty_page_ends_an_uncounted_walk_and_is_not_yielded(

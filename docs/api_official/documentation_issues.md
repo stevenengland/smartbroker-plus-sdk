@@ -106,6 +106,52 @@ fixed in #666), and `Paging` documents the unit; this entry records only
 the vendor behaviour behind the defect, which
 `tests/sandbox/readonly/test_orders_list.py` re-establishes.
 
+## The order list's `total` counts the returned page, not the collection
+
+Measured against production and the sandbox on 2026-08-15, both behaving
+identically. Tracked upstream as #729.
+
+`GET /b2b/api/v2/portfolios/{id}/orders/{scope}` populates `total` with the
+number of items in the answer it just returned, making it a duplicate of
+`size`. Swagger describes neither field, and types `total` as `int64` against
+`size`'s `int32` — 64 bits for a page length is evidence the field was meant to
+carry a collection count and is filled with the wrong number, rather than the
+name meaning something unexpected.
+
+One portfolio holding 356 orders:
+
+| Request | `items` | `size` | `total` |
+|---|---|---|---|
+| `pageSize=20` | 20 | 20 | 20 |
+| `pageSize=100` | 100 | 100 | 100 |
+| `pageOffset=301&pageSize=100` | 56 | 56 | 56 |
+
+Paging itself is sound: walking `pageOffset` returned 200 distinct orders over
+40 pages with no repeats, and the collection ended on a short page
+(100 + 100 + 100 + 56).
+
+**The same API counts honestly elsewhere**, which is what makes this a defect
+rather than a house convention. `GET /v1/portfolios/{id}/positions` answers a
+`pageSize=1` request with `size: 1` and `total: 2`; the V2 transactions
+endpoint answers one with a single row and `totalRows: 358`. Only the order
+list disagrees with itself. Note this is a measurement of the *count* field
+alone — it says nothing about the `pageOffset` unit, which for positions
+remains unmeasured.
+
+**SDK stance.** No page walk consults a server-reported count. `iter_pages`,
+`iter_all` and `iter_pages_v2` continue while pages come back full and stop on
+the first short or empty page, a rule defined once in the shared
+page-iteration module. `total` and `total_rows` stay on every page model,
+carrying whatever the server sent, as advisory metadata a caller may read and
+must not trust. The cost is one extra request when a collection is an exact
+multiple of the page size (#728).
+
+Until #725, the SDK terminated on this field, so against production a listing
+returned its first page and reported success — 20 of 356 orders at the default
+page size. Neither the unit suite nor the sandbox probes caught it: the shape
+is not environment-specific, but no test walked a multi-page collection with a
+page size smaller than the collection.
+
 ## `QUOTE` missing from the basic-flow swagger enum; `RealtimeOrderRequest.model` absent from schema
 
 **Divergence.** The b2b swagger defines the basic-flow `OrderModel` enum
@@ -524,10 +570,17 @@ list, and `pageOffset=0` returns the same rows as offset 1.
 Swagger declares `AccountTransactionsV2.totalRows` without saying what
 it counts. **The server populates it with the full result-set size, not
 the returned page**: a five-row page against this account reports
-`totalRows: 669`, unchanged across offsets. The exhaustion loop planned
-for #630 can therefore terminate on it directly. The number does respond
+`totalRows: 669`, unchanged across offsets. The number does respond
 to filters — a narrowed date window reports 167 — so it is the size of
-the *filtered* set, which is what an exhaustion loop wants.
+the *filtered* set. Re-measured against production on 2026-08-15 and
+still true: a one-row page reports `totalRows: 358`.
+
+**The exhaustion loop does not terminate on it anyway.** This endpoint
+counts honestly, but the order list fills the same kind of field with the
+returned page's length (see *The order list's `total` counts the returned
+page* above), and one rule that trusts no count is worth more than three
+loops each trusting a different field. `iter_pages_v2` therefore walks by
+page shape like the rest (#728), and `totalRows` is advisory metadata.
 
 ### The path segment is the cash account
 

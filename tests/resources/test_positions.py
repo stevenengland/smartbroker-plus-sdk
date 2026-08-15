@@ -451,13 +451,16 @@ class TestPositionsIterAllFacade:
         page = PositionsResponseModel.model_validate(
             {"items": [_pos_json("ISIN1")], "total": 1, "size": 1},
         )
-        resource, transport = self._resource(flavor, [page])
+        exhausted = PositionsResponseModel.model_validate(
+            {"items": [], "total": 1, "size": 0},
+        )
+        resource, transport = self._resource(flavor, [page, exhausted])
 
         await self._drain(
             resource.iter_all(_PORTFOLIO, account_number="ACC-99", page_size=1)
         )
 
-        verify(transport).request(
+        verify(transport, atleast=1).request(
             "GET",
             f"/b2b/api/v1/portfolios/{_PORTFOLIO}/account/ACC-99/positions",
             ...,
@@ -490,6 +493,35 @@ class _OverstatedTotalPositionPages:
             {
                 "items": [_pos_json(isin) for isin in window],
                 "total": self._claimed_total,
+                "size": len(window),
+            },
+        )
+
+
+class _PageLengthTotalPositionPages:
+    """Serve pages whose every ``total`` is the length of that page.
+
+    The shape the orders listing serves in production, applied to the required
+    ``int`` count the positions listing carries: a walk reading the count as a
+    collection size believes the first page exhausted the listing.
+    """
+
+    def __init__(self, isins: list[str]) -> None:
+        self._isins = isins
+        self.offsets: list[int] = []
+
+    def __call__(self, *args: object, **kwargs: object) -> httpx.Response:
+        params = cast(dict[str, str], kwargs["params"])
+        offset = int(params["pageOffset"])
+        page_size = int(params["pageSize"])
+        self.offsets.append(offset)
+        if len(self.offsets) > _request_cap:
+            raise AssertionError(f"iteration did not terminate: {self.offsets}")
+        window = self._isins[offset - 1 : offset - 1 + page_size]
+        return _make_response(
+            {
+                "items": [_pos_json(isin) for isin in window],
+                "total": len(window),
                 "size": len(window),
             },
         )
@@ -535,6 +567,26 @@ class TestPositionsIterPages:
         flavor: str,
     ) -> None:
         pages = _RowCursorPositionPages(_row_cursor_isins)
+
+        walked = await _drain_any(
+            _positions_of(flavor, pages).iter_pages(
+                _PORTFOLIO,
+                page_size=_row_cursor_page_size,
+            ),
+        )
+
+        assert pages.offsets == _row_cursor_offsets
+        assert [[position.isin for position in page.items] for page in walked] == [
+            ["ISIN1", "ISIN2", "ISIN3"],
+            ["ISIN4", "ISIN5", "ISIN6"],
+            ["ISIN7"],
+        ]
+
+    async def test_walks_past_a_total_reporting_the_page_length(
+        self,
+        flavor: str,
+    ) -> None:
+        pages = _PageLengthTotalPositionPages(_row_cursor_isins)
 
         walked = await _drain_any(
             _positions_of(flavor, pages).iter_pages(
@@ -644,6 +696,5 @@ class TestPositionsIterPages:
             ),
         )
 
-        assert pages.paths == [
-            f"/b2b/api/v1/portfolios/{_PORTFOLIO}/account/ACC-99/positions",
-        ]
+        account_path = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/account/ACC-99/positions"
+        assert set(pages.paths) == {account_path}

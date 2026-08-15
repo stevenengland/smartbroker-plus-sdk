@@ -230,34 +230,29 @@ def test_order_list_page_offset_counts_rows_not_pages(
 def test_iter_all_yields_every_order_in_the_portfolio_exactly_once(
     sandbox_client: SmartbrokerClient, sandbox_portfolio_id: str
 ) -> None:
-    """Drain the whole portfolio and compare against the server's own count.
+    """Drain the whole portfolio and check the walk against reachable pages.
 
     This is the check that would have caught #664. The unit tier pins the
     offset sequence against a stub that was written from this endpoint's
     measured behaviour; only a live drain can say the measurement still
     holds.
 
-    The three failure modes are deliberately not collapsed into one
-    assertion, because they are not the same news:
+    The endpoint's own count is deliberately not the oracle. It reports the
+    length of the page it just returned rather than the size of the
+    collection, on production and on the sandbox alike, so reconciling a
+    drain against it asserts the defect that made a walk stop after one
+    page. What a live drain can establish without trusting any count is:
 
     * A duplicate emission is the defect's own signature — 594 of them
       against 667 orders. It cannot be produced by anything happening in
       the portfolio while the walk runs, so it is asserted outright.
-    * A total that is absent is a vendor contract change. ``iter_all``
-      terminates on it, so losing it silently costs the walk its stopping
-      condition — worth a failure, not a skip.
-    * A total that moves between the two reads means the portfolio changed
-      under the walk. The readonly and mutating tiers may share a
-      portfolio, so a second operator can cause this. A skip says that;
-      an assertion would report it as a paging defect.
+    * A walk that returns no more orders than its first page holds, while a
+      further page is demonstrably reachable, has stopped early. Fetching
+      that further page by hand is the only evidence the truncation is the
+      walk's and not the portfolio's.
+    * A portfolio holding a single page cannot show either failure, so the
+      probe skips rather than passing vacuously.
     """
-    reported_before = _reported_total(sandbox_client, sandbox_portfolio_id)
-    if reported_before is None:
-        pytest.fail(
-            "The order list reported no total, so iter_all has no stopping "
-            "condition and this probe has nothing to compare against"
-        )
-
     walked = list(
         sandbox_client.orders.iter_all(
             sandbox_portfolio_id,
@@ -274,17 +269,16 @@ def test_iter_all_yields_every_order_in_the_portfolio_exactly_once(
         "so the walk is re-reading rows it has already yielded"
     )
 
-    if _reported_total(sandbox_client, sandbox_portfolio_id) != reported_before:
-        pytest.skip("The portfolio's order count changed during the walk")
-    assert distinct == reported_before, (
-        f"iter_all yielded {distinct} orders but the endpoint reports "
-        f"{reported_before}, so the walk covered a prefix of the result set"
+    first_page = len(_page(sandbox_client, sandbox_portfolio_id, page_offset=1).items)
+    beyond_first_page = _page(
+        sandbox_client, sandbox_portfolio_id, page_offset=1 + _PAGE_SIZE
+    ).items
+    if not beyond_first_page:
+        pytest.skip("The portfolio holds one page of orders, so truncation cannot show")
+    assert distinct > first_page, (
+        f"iter_all yielded {distinct} orders while a page past the first "
+        "is reachable by hand, so the walk covered a prefix of the listing"
     )
-
-
-def _reported_total(client: SmartbrokerClient, portfolio_id: str) -> int | None:
-    """Return the endpoint's own count of the portfolio's orders."""
-    return _page(client, portfolio_id, page_offset=1).total
 
 
 def _page(

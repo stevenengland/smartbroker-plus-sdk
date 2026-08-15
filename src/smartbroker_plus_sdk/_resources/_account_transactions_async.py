@@ -21,6 +21,7 @@ from smartbroker_plus_sdk._resources._account_transactions_requests import (
 )
 from smartbroker_plus_sdk._resources._page_iteration import (
     check_iter_all_paging,
+    is_final_page,
     iter_all_page_filters,
 )
 from smartbroker_plus_sdk._transport._http_transport import AsyncHttpTransport
@@ -118,8 +119,11 @@ class AsyncAccountTransactions:
 
         Pages containing no transactions are never yielded; a listing whose
         last page is exactly full therefore ends without a trailing empty page.
-        Exhaustion is driven by ``total_rows``, with the empty page carrying a
-        server that leaves the count unset.
+        The walk stops on the first page that comes back short of the requested
+        size — ``total_rows`` is advisory metadata and never ends it. A listing
+        that fills the endpoint's last pageable offset never reaches such a
+        page: the walk raises rather than report a completeness the vendor's
+        paging ceiling leaves unknowable.
 
         Args:
             portfolio_id: The portfolio identifier.
@@ -137,7 +141,6 @@ class AsyncAccountTransactions:
         base = filters or AccountTransactionV2ListFilters()
         check_iter_all_paging(base)
         page_ordinal = 1
-        rows_seen = 0
         while True:
             page = await self.get_account_transactions_v2(
                 portfolio_id,
@@ -147,11 +150,9 @@ class AsyncAccountTransactions:
                 ),
             )
             rows = page.account_transaction_list
-            if not rows:
-                return
-            yield page
-            rows_seen += len(rows)
-            if page.total_rows is not None and rows_seen >= page.total_rows:
+            if rows:
+                yield page
+            if is_final_page(len(rows), page_size=page_size):
                 return
             page_ordinal += 1
 

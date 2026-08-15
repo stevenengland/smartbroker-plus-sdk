@@ -60,6 +60,34 @@ def check_iter_all_paging(filters: PagedFilters) -> None:
         raise ValueError(_PRESET_PAGING_MESSAGE)
 
 
+def is_final_page(item_count: int, *, page_size: int) -> bool:
+    """Decide whether the page just read is the last one of the walk.
+
+    Termination is a property of the page's *shape*: a server serving a
+    collection larger than one page fills every page it sends, so the first
+    page that comes back short — or empty — is the end of the collection.
+
+    The count a page reports about the collection is deliberately not consulted.
+    The vendor's orders listing sets it to the length of the page it just
+    returned rather than to the size of the collection, so a walk gated on it
+    stops after the first page and reports success. The other paged endpoints
+    report a true count today, but a rule that trusts none of them cannot be
+    broken by the next one that stops doing so.
+
+    The price is one extra request when the collection is an exact multiple of
+    the page size: the walk asks once more and receives the empty page that
+    ends it.
+
+    Args:
+        item_count: Number of items the page carried.
+        page_size: Number of items the page was asked for.
+
+    Returns:
+        True when the walk ends here, False when a further page may follow.
+    """
+    return item_count < page_size
+
+
 def iter_all_page_filters(
     filters: FiltersT,
     *,

@@ -112,7 +112,11 @@ class AccountTransactionV2(BaseModel):
 class AccountTransactionsV2(BaseModel):
     """Response wrapper for the V2 account transaction list endpoint.
 
-    ``total_rows`` counts the whole result set, not the returned page.
+    ``total_rows`` carries the count the server reported, unchanged and
+    advisory. What it counts is the server's business: this endpoint reports
+    the whole result set today, while the orders listing reports the length of
+    the page it just returned. Page walks therefore terminate on page shape
+    rather than on this number, and no caller should read it as a guarantee.
     """
 
     account_transaction_list: list[AccountTransactionV2] = Field(

@@ -992,6 +992,36 @@ class _PathRecordingOrderPages:
         return _make_response(body)
 
 
+class _PageLengthTotalOrderPages:
+    """Serve a row-cursor listing whose every page reports its own length as ``total``.
+
+    The production shape of the orders listing: ``total`` tracks the number of
+    items in the answer rather than the size of the collection, so a walk that
+    reads it as a collection count believes the first page exhausted the
+    listing.
+    """
+
+    def __init__(self, order_ids: list[int]) -> None:
+        self._order_ids = order_ids
+        self.offsets: list[int] = []
+
+    def __call__(self, *args: object, **kwargs: object) -> httpx.Response:
+        params = cast(dict[str, str], kwargs["params"])
+        offset = int(params["pageOffset"])
+        page_size = int(params["pageSize"])
+        self.offsets.append(offset)
+        if len(self.offsets) > _request_cap:
+            raise AssertionError(f"iteration did not terminate: {self.offsets}")
+        window = self._order_ids[offset - 1 : offset - 1 + page_size]
+        return _make_response(
+            {
+                "items": [_order_json(order_id) for order_id in window],
+                "total": len(window),
+                "size": len(window),
+            },
+        )
+
+
 class _TotallessOrderPages:
     """Serve pages that omit ``total``, so only an empty page ends the walk."""
 
@@ -1264,6 +1294,68 @@ class TestOrdersIterAllIsAFlattenedIterPages:
         )
 
         assert flattened == [order.id for order in walked]
+
+
+class TestOrdersWalkPastAPageLengthTotal:
+    """A total equal to the page's own length does not end the walk."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    async def test_iter_pages_yields_every_page(self, flavor: str) -> None:
+        pages = _PageLengthTotalOrderPages(_row_cursor_order_ids)
+        orders = _orders_of(flavor, pages)
+
+        walked = await _drain_pages(
+            orders.iter_pages(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=_all_orders_filters(),
+                page_size=_row_cursor_page_size,
+            ),
+        )
+
+        assert [[order.id for order in page.items] for page in walked] == [
+            [1, 2, 3],
+            [4, 5, 6],
+            [7],
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    async def test_every_page_carries_the_total_the_server_sent(
+        self,
+        flavor: str,
+    ) -> None:
+        orders = _orders_of(flavor, _PageLengthTotalOrderPages(_row_cursor_order_ids))
+
+        walked = await _drain_pages(
+            orders.iter_pages(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=_all_orders_filters(),
+                page_size=_row_cursor_page_size,
+            ),
+        )
+
+        assert [page.total for page in walked] == [3, 3, 1]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    async def test_iter_all_yields_every_order(self, flavor: str) -> None:
+        pages = _PageLengthTotalOrderPages(_row_cursor_order_ids)
+        orders = _orders_of(flavor, pages)
+
+        walked = await _drain_pages(
+            orders.iter_all(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=_all_orders_filters(),
+                page_size=_row_cursor_page_size,
+            ),
+        )
+
+        assert [order.id for order in walked] == _row_cursor_order_ids
+        assert pages.offsets == _row_cursor_offsets
 
 
 class TestOrdersPageIterationEdges:
