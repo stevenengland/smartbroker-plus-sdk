@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.11.0 - 2026-08-15
+
+### 0.11.0
+
+#### Bug Fixes
+
+- fix(auth): resolve production endpoints and redirect URI per environment @stevenengland (old#722)
+
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.10.0...0.11.0
+
 ## 0.10.0 - 2026-08-15
 
 ### 0.10.0
@@ -46,7 +56,6 @@
 </details>
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.8.0...0.9.0
 ## 0.8.0 - 2026-06-23
-
 ### 0.8.0
 
 #### Features
@@ -118,7 +127,6 @@
 #### Bug Fixes
 - fix(PRD): #<!---->443 cleanup — capstone findings @stevenengland (old#510)
 #### Maintenance
-
 <details>
 <summary>8 changes</summary>
 - refactor(auth): extract prepare_* helpers for the 2FA token-service @stevenengland (old#511)
@@ -220,7 +228,6 @@
 - fix(cli): PRD #<!---->232 cleanup — gate, stderr, two_factor property @stevenengland (old#238)
 - fix(auth): guard eviction message and refreshed flag behind account check @stevenengland (old#231)
 - fix(2fa): wire cache-first source and dedupe related scaffolding @stevenengland (old#227)
-
 #### Documentation
 
 - docs(README): document changes for portfolio identifier in CLI commands @stevenengland (old#395)
@@ -271,7 +278,6 @@
 #### Bug Fixes
 - fix(cli): preserve nested two_factor when persisting bearer tokens @stevenengland (old#218)
 #### Documentation
-
 - docs(api): record swagger pagination gaps @stevenengland (old#203)
 
 #### Maintenance
@@ -326,7 +332,6 @@
 - fix(deps): bump actions/upload-artifact from 4 to 7 @[dependabot[bot]](https://github.com/apps/dependabot) (old#39)
 #### Documentation
 - docs(sandbox): add mutating tier design-doc placeholder (#<!---->108) @stevenengland (old#120)
-
 #### Maintenance
 
 <details>
