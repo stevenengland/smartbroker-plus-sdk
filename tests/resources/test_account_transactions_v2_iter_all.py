@@ -20,6 +20,7 @@ from mockito import mock, when
 from smartbroker_plus_sdk import (
     AccountTransactionV2,
     AccountTransactionV2ListFilters,
+    AccountTransactionsV2,
     AsyncSmartbrokerClient,
     Paging,
     SmartbrokerClient,
@@ -258,7 +259,7 @@ class TestIterAllV2RefusesAnUnwalkableRequest:
         pages = _RowCursorTransactionPages(_TRANSACTION_IDS)
         filters = AccountTransactionV2ListFilters(paging=Paging(page_offset=5))
 
-        with pytest.raises(ValueError, match="iter_all_v2 manages pagination"):
+        with pytest.raises(ValueError, match="iter_all manages pagination"):
             list(_walk_sync(pages, filters=filters))
 
         assert pages.offsets == []
@@ -276,7 +277,7 @@ class TestIterAllV2RefusesAnUnwalkableRequest:
         pages = _RowCursorTransactionPages(_TRANSACTION_IDS)
         filters = AccountTransactionV2ListFilters(paging=Paging(page_offset=5))
 
-        with pytest.raises(ValueError, match="iter_all_v2 manages pagination"):
+        with pytest.raises(ValueError, match="iter_all manages pagination"):
             await _drain_ids(_walk_async(pages, filters=filters))
 
         assert pages.offsets == []
@@ -291,3 +292,166 @@ class TestIterAllV2RefusesAnUnwalkableRequest:
             await _drain_ids(_walk_async(pages, page_size=1000))
 
         assert pages.offsets == []
+
+
+def _pages_sync(
+    pages: _RowCursorTransactionPages,
+    *,
+    page_size: int = _PAGE_SIZE,
+    filters: Optional[AccountTransactionV2ListFilters] = None,
+) -> Iterator[AccountTransactionsV2]:
+    client = _sync_client_answering(pages)
+    return client.account_transactions.iter_pages_v2(
+        _PORTFOLIO,
+        _ACCOUNT,
+        filters=filters,
+        page_size=page_size,
+    )
+
+
+def _pages_async(
+    pages: _RowCursorTransactionPages,
+    *,
+    page_size: int = _PAGE_SIZE,
+    filters: Optional[AccountTransactionV2ListFilters] = None,
+) -> AsyncIterator[AccountTransactionsV2]:
+    client = _async_client_answering(pages)
+    return client.account_transactions.iter_pages_v2(
+        _PORTFOLIO,
+        _ACCOUNT,
+        filters=filters,
+        page_size=page_size,
+    )
+
+
+async def _drain_response_pages(
+    iterator: Iterator[AccountTransactionsV2] | AsyncIterator[AccountTransactionsV2],
+) -> list[AccountTransactionsV2]:
+    if isinstance(iterator, AsyncIterator):
+        return [page async for page in iterator]
+    return list(iterator)
+
+
+_PageIds = list[Optional[str]]
+
+
+def _ids_of(pages: list[AccountTransactionsV2]) -> list[_PageIds]:
+    return [
+        [row.internal_transaction_id for row in page.account_transaction_list]
+        for page in pages
+    ]
+
+
+class TestIterPagesV2WalksARowCursor:
+    """The page-level walk advances ``pageOffset`` by the page size."""
+
+    @pytest.mark.asyncio
+    async def test_yields_each_page_in_server_order(self) -> None:
+        pages = _RowCursorTransactionPages(_TRANSACTION_IDS)
+
+        walked = await _drain_response_pages(_pages_sync(pages))
+
+        assert pages.offsets == _ROW_CURSOR_OFFSETS
+        assert _ids_of(walked) == [["T1", "T2", "T3"], ["T4", "T5", "T6"], ["T7"]]
+
+    @pytest.mark.asyncio
+    async def test_each_page_carries_its_own_reported_total(self) -> None:
+        walked = await _drain_response_pages(
+            _pages_sync(_RowCursorTransactionPages(_TRANSACTION_IDS)),
+        )
+
+        assert [page.total_rows for page in walked] == [7, 7, 7]
+
+    @pytest.mark.asyncio
+    async def test_async_yields_each_page_in_server_order(self) -> None:
+        pages = _RowCursorTransactionPages(_TRANSACTION_IDS)
+
+        walked = await _drain_response_pages(_pages_async(pages))
+
+        assert pages.offsets == _ROW_CURSOR_OFFSETS
+        assert _ids_of(walked) == [["T1", "T2", "T3"], ["T4", "T5", "T6"], ["T7"]]
+
+
+class TestIterPagesV2Exhaustion:
+    """Either termination signal ends the page walk, and no empty page is yielded."""
+
+    @pytest.mark.asyncio
+    async def test_stops_on_the_reported_total_without_asking_again(self) -> None:
+        pages = _RowCursorTransactionPages(_FULL_LAST_PAGE_IDS)
+
+        walked = await _drain_response_pages(_pages_sync(pages))
+
+        assert pages.offsets == [1, 4]
+        assert _ids_of(walked) == [["T1", "T2", "T3"], ["T4", "T5", "T6"]]
+
+    @pytest.mark.asyncio
+    async def test_an_empty_page_ends_an_uncounted_walk_and_is_not_yielded(
+        self,
+    ) -> None:
+        pages = _RowCursorTransactionPages(_FULL_LAST_PAGE_IDS, report_total=False)
+
+        walked = await _drain_response_pages(_pages_sync(pages))
+
+        assert pages.offsets == [1, 4, 7]
+        assert _ids_of(walked) == [["T1", "T2", "T3"], ["T4", "T5", "T6"]]
+
+    @pytest.mark.asyncio
+    async def test_async_an_empty_page_ends_an_uncounted_walk(self) -> None:
+        pages = _RowCursorTransactionPages(_FULL_LAST_PAGE_IDS, report_total=False)
+
+        walked = await _drain_response_pages(_pages_async(pages))
+
+        assert pages.offsets == [1, 4, 7]
+        assert _ids_of(walked) == [["T1", "T2", "T3"], ["T4", "T5", "T6"]]
+
+
+class TestIterPagesV2RefusesAnUnwalkableRequest:
+    """Nothing reaches the wire when the caller's paging cannot be walked."""
+
+    @pytest.mark.asyncio
+    async def test_preset_paging_raises_with_the_unified_message(self) -> None:
+        pages = _RowCursorTransactionPages(_TRANSACTION_IDS)
+        filters = AccountTransactionV2ListFilters(paging=Paging(page_offset=5))
+
+        with pytest.raises(ValueError, match="iter_all manages pagination"):
+            await _drain_response_pages(_pages_sync(pages, filters=filters))
+
+        assert pages.offsets == []
+
+    @pytest.mark.asyncio
+    async def test_async_preset_paging_raises_with_the_unified_message(self) -> None:
+        pages = _RowCursorTransactionPages(_TRANSACTION_IDS)
+        filters = AccountTransactionV2ListFilters(paging=Paging(page_offset=5))
+
+        with pytest.raises(ValueError, match="iter_all manages pagination"):
+            await _drain_response_pages(_pages_async(pages, filters=filters))
+
+        assert pages.offsets == []
+
+
+class TestIterAllV2IsAFlattenedIterPagesV2:
+    """Flattening the page walk yields exactly what the item walk yields."""
+
+    @pytest.mark.asyncio
+    async def test_the_two_surfaces_agree(self) -> None:
+        pages = await _drain_response_pages(
+            _pages_sync(_RowCursorTransactionPages(_TRANSACTION_IDS)),
+        )
+        flattened = [row for page in _ids_of(pages) for row in page]
+
+        walked = list(_walk_sync(_RowCursorTransactionPages(_TRANSACTION_IDS)))
+
+        assert flattened == [row.internal_transaction_id for row in walked]
+
+    @pytest.mark.asyncio
+    async def test_async_the_two_surfaces_agree(self) -> None:
+        pages = await _drain_response_pages(
+            _pages_async(_RowCursorTransactionPages(_TRANSACTION_IDS)),
+        )
+        flattened = [row for page in _ids_of(pages) for row in page]
+
+        walked = await _drain_ids(
+            _walk_async(_RowCursorTransactionPages(_TRANSACTION_IDS)),
+        )
+
+        assert flattened == walked

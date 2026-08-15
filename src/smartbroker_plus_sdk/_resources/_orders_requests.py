@@ -7,7 +7,7 @@ See ``_portfolios_requests.py`` for the full pattern-setter conventions
 """
 
 import logging
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Optional
 
@@ -406,29 +406,3 @@ def prepare_cancel(
     """
     logger.debug("Cancelling order %s in portfolio %s", order_number, portfolio_id)
     return build_cancel_request(portfolio_id, order_number), None
-
-
-def check_iter_all_paging(filters: OrderListFilters) -> None:
-    """Reject caller-preset paging — ``iter_all`` manages pagination itself.
-
-    Raises:
-        ValueError: When ``filters.paging`` differs from the default ``Paging()``.
-    """
-    if filters.paging != Paging():
-        raise ValueError(
-            "iter_all manages pagination; filters.paging must be the default Paging()",
-        )
-
-
-def iter_all_page_filters(
-    filters: OrderListFilters,
-    *,
-    page_ordinal: int,
-    page_size: int,
-) -> OrderListFilters:
-    """Compute the per-page filters for the ``page_ordinal``-th ``iter_all`` page.
-
-    ``page_ordinal`` counts pages from 1; the vendor's ``pageOffset`` counts
-    rows. :meth:`Paging.for_page` owns that conversion.
-    """
-    return replace(filters, paging=Paging.for_page(page_ordinal, page_size))

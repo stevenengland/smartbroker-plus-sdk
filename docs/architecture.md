@@ -30,6 +30,7 @@ notice — do not import from tests outside their own module, examples, or docs.
 | `_client.py` | `SmartbrokerClient` + `AsyncSmartbrokerClient` entry-point clients. |
 | `_models/` | Pydantic v2 response/request models per domain (one file per domain). |
 | `_resources/` | Per-endpoint resource classes (sync + async, one file per domain). |
+| `_resources/_page_iteration.py` | Shared page-iteration helpers: the `PagedFilters` protocol, the preset-paging guard, and the per-page filter computation the orders, positions and account-transactions iterators all drive. |
 | `_transport/` | `httpx` transport: auth policy, retries, TLS, response handling, URL builders. |
 | `_error_mapping.py` | Maps vendor HTTP errors to `SmartbrokerApiError` subclasses. |
 | `_exceptions.py` | `SmartbrokerApiError` error hierarchy. |

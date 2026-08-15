@@ -7,7 +7,7 @@ See ``_portfolios_requests.py`` for the full pattern-setter conventions
 """
 
 import logging
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Optional
 
 from smartbroker_plus_sdk._models._common import SortDirection
@@ -108,33 +108,3 @@ def prepare_get_positions_for_account(
         portfolio_id, account_number, filters
     )
     return request, PositionsModel
-
-
-def check_iter_all_paging(filters: PositionListFilters) -> None:
-    """Reject caller-preset paging — ``iter_all`` manages pagination itself.
-
-    Raises:
-        ValueError: When ``filters.paging`` differs from the default ``Paging()``.
-    """
-    if filters.paging != Paging():
-        raise ValueError(
-            "iter_all manages pagination; filters must not preset paging "
-            "(page_offset/page_size are managed automatically)",
-        )
-
-
-def iter_all_page_filters(
-    filters: PositionListFilters,
-    *,
-    page_ordinal: int,
-    page_size: int,
-) -> PositionListFilters:
-    """Compute the per-page filters for the ``page_ordinal``-th ``iter_all`` page.
-
-    Drives the ``for``/``async for`` loop in the resource bodies: callers
-    invoke this once per page with an incrementing ``page_ordinal``. Ordinals
-    count pages from 1; the vendor's ``pageOffset`` counts rows, so the emitted
-    sequence advances by ``page_size``. :meth:`Paging.for_page` owns that
-    conversion.
-    """
-    return replace(filters, paging=Paging.for_page(page_ordinal, page_size))

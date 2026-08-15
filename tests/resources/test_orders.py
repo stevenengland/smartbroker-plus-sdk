@@ -2,7 +2,7 @@
 
 # Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
 
-from typing import AsyncIterator, Optional, cast
+from typing import AsyncIterator, Iterator, Optional, TypeVar, cast
 
 import httpx
 import pytest
@@ -937,3 +937,434 @@ class TestOrdersIterAllFacade:
             collected.append(order)
 
         assert [o.id for o in collected] == [1, 2, 3]
+
+
+_V1_LIST_PATH = (
+    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{OrderStateScope.ALL.value}"
+)
+_V2_LIST_PATH = (
+    f"/b2b/api/v2/portfolios/{_PORTFOLIO}/orders/{OrderStateScope.ALL.value}"
+)
+
+
+def _summaries_json(order_ids: list[int]) -> dict[str, object]:
+    """Build a summaries map the way swagger declares it.
+
+    The vendor types ``partialExecutionSummaries`` as an object whose
+    additional properties are order items, keyed by order number — the shape
+    :class:`OrdersV2` already models. The fixture keys by the order numbers on
+    the page it accompanies, so a merge across pages is observable.
+    """
+    return {f"ORD{order_id:04d}": _order_json(order_id) for order_id in order_ids}
+
+
+class _PathRecordingOrderPages:
+    """Serve a row-cursor listing, recording the path each page was read from.
+
+    Answering at the HTTP boundary is what makes the recorded paths evidence:
+    the request path is the only place the V1/V2 routing decision becomes
+    visible, and it has to be re-made for every page rather than for the first
+    one alone.
+    """
+
+    def __init__(self, order_ids: list[int], *, with_summaries: bool = False) -> None:
+        self._order_ids = order_ids
+        self._with_summaries = with_summaries
+        self.paths: list[str] = []
+        self.offsets: list[int] = []
+
+    def __call__(self, *args: object, **kwargs: object) -> httpx.Response:
+        params = cast(dict[str, str], kwargs["params"])
+        offset = int(params["pageOffset"])
+        page_size = int(params["pageSize"])
+        self.paths.append(str(args[1]))
+        self.offsets.append(offset)
+        if len(self.offsets) > _request_cap:
+            raise AssertionError(f"iteration did not terminate: {self.offsets}")
+        window = self._order_ids[offset - 1 : offset - 1 + page_size]
+        body: dict[str, object] = {
+            "items": [_order_json(order_id) for order_id in window],
+            "total": len(self._order_ids),
+            "size": len(window),
+        }
+        if self._with_summaries:
+            body["partialExecutionSummaries"] = _summaries_json(window)
+        return _make_response(body)
+
+
+class _TotallessOrderPages:
+    """Serve pages that omit ``total``, so only an empty page ends the walk."""
+
+    def __init__(self, pages: list[list[int]]) -> None:
+        self._pages = pages
+        self.offsets: list[int] = []
+
+    def __call__(self, *args: object, **kwargs: object) -> httpx.Response:
+        params = cast(dict[str, str], kwargs["params"])
+        self.offsets.append(int(params["pageOffset"]))
+        if len(self.offsets) > _request_cap:
+            raise AssertionError(f"iteration did not terminate: {self.offsets}")
+        index = len(self.offsets) - 1
+        window = self._pages[index] if index < len(self._pages) else []
+        return _make_response(
+            {
+                "items": [_order_json(order_id) for order_id in window],
+                "size": len(window),
+            },
+        )
+
+
+def _sync_client_answering(pages: object) -> SmartbrokerClient:
+    raw = cast(httpx.Client, mock(httpx.Client))
+    when(raw).request(...).thenAnswer(pages)
+    client = SmartbrokerClient(
+        base_url=_BASE_URL,
+        token_url=_TOKEN_URL,
+        api_key=None,
+        httpx_client=raw,
+    )
+    client.set_credentials(BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
+    return client
+
+
+def _async_client_answering(pages: object) -> AsyncSmartbrokerClient:
+    raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+    when(raw).request(...).thenAnswer(pages)
+    client = AsyncSmartbrokerClient(
+        base_url=_BASE_URL,
+        token_url=_TOKEN_URL,
+        api_key=None,
+        httpx_client=raw,
+    )
+    client.set_credentials(BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
+    return client
+
+
+_PageT = TypeVar("_PageT")
+
+_OrderPage = OrdersModel | OrdersV2
+_AnyOrderPages = Iterator[_OrderPage] | AsyncIterator[_OrderPage]
+
+
+def _orders_of(flavor: str, pages: object) -> "OrdersResource | AsyncOrders":
+    if flavor == "sync":
+        return _sync_client_answering(pages).orders
+    return _async_client_answering(pages).orders
+
+
+def _all_orders_filters() -> OrderListFilters:
+    return OrderListFilters(order_direction=OrderDirectionFilter.ALL)
+
+
+async def _drain_pages(
+    iterator: Iterator[_PageT] | AsyncIterator[_PageT],
+) -> list[_PageT]:
+    if isinstance(iterator, AsyncIterator):
+        return [page async for page in iterator]
+    return list(iterator)
+
+
+class TestOrdersIterPagesWithPartialExecutions:
+    """The flag drives the V2 path for every page, not merely the first."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    async def test_reads_every_page_from_the_v2_path(self, flavor: str) -> None:
+        pages = _PathRecordingOrderPages(_row_cursor_order_ids, with_summaries=True)
+        orders = _orders_of(flavor, pages)
+
+        await _drain_pages(
+            orders.iter_pages(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=_all_orders_filters(),
+                page_size=_row_cursor_page_size,
+                include_partial_executions=True,
+            ),
+        )
+
+        assert pages.paths == [_V2_LIST_PATH for _ in _row_cursor_offsets]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    async def test_every_yielded_page_exposes_its_own_summaries(
+        self,
+        flavor: str,
+    ) -> None:
+        pages = _PathRecordingOrderPages(_row_cursor_order_ids, with_summaries=True)
+        orders = _orders_of(flavor, pages)
+
+        walked = await _drain_pages(
+            orders.iter_pages(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=_all_orders_filters(),
+                page_size=_row_cursor_page_size,
+                include_partial_executions=True,
+            ),
+        )
+
+        assert [sorted(page.partial_execution_summaries or {}) for page in walked] == [
+            ["ORD0001", "ORD0002", "ORD0003"],
+            ["ORD0004", "ORD0005", "ORD0006"],
+            ["ORD0007"],
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    async def test_the_summaries_merge_across_pages_by_order_number(
+        self,
+        flavor: str,
+    ) -> None:
+        pages = _PathRecordingOrderPages(_row_cursor_order_ids, with_summaries=True)
+        orders = _orders_of(flavor, pages)
+
+        walked = await _drain_pages(
+            orders.iter_pages(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=_all_orders_filters(),
+                page_size=_row_cursor_page_size,
+                include_partial_executions=True,
+            ),
+        )
+
+        merged: dict[str, Order] = {}
+        for page in walked:
+            merged |= page.partial_execution_summaries or {}
+        assert sorted(merged) == [f"ORD{n:04d}" for n in _row_cursor_order_ids]
+
+
+class TestOrdersIterPagesDefaultPath:
+    """Without the flag the page iterator walks the V1 listing as it always did."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    async def test_reads_every_page_from_the_v1_path(self, flavor: str) -> None:
+        pages = _PathRecordingOrderPages(_row_cursor_order_ids)
+        orders = _orders_of(flavor, pages)
+
+        await _drain_pages(
+            orders.iter_pages(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=_all_orders_filters(),
+                page_size=_row_cursor_page_size,
+            ),
+        )
+
+        assert pages.paths == [_V1_LIST_PATH for _ in _row_cursor_offsets]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    async def test_advances_the_row_offset_and_stops_on_the_reported_total(
+        self,
+        flavor: str,
+    ) -> None:
+        pages = _PathRecordingOrderPages(_row_cursor_order_ids)
+        orders = _orders_of(flavor, pages)
+
+        walked = await _drain_pages(
+            orders.iter_pages(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=_all_orders_filters(),
+                page_size=_row_cursor_page_size,
+            ),
+        )
+
+        assert pages.offsets == _row_cursor_offsets
+        assert [[order.id for order in page.items] for page in walked] == [
+            [1, 2, 3],
+            [4, 5, 6],
+            [7],
+        ]
+
+
+class TestOrdersIterAllFlagged:
+    """iter_all takes the flag as a plain boolean and keeps yielding order items."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    async def test_sources_its_items_from_the_v2_path_when_set(
+        self,
+        flavor: str,
+    ) -> None:
+        pages = _PathRecordingOrderPages(_row_cursor_order_ids, with_summaries=True)
+        orders = _orders_of(flavor, pages)
+
+        collected = await _drain_pages(
+            orders.iter_all(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=_all_orders_filters(),
+                page_size=_row_cursor_page_size,
+                include_partial_executions=True,
+            ),
+        )
+
+        assert pages.paths == [_V2_LIST_PATH for _ in _row_cursor_offsets]
+        assert [order.id for order in collected] == _row_cursor_order_ids
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    async def test_reads_the_v1_path_at_the_default_setting(self, flavor: str) -> None:
+        pages = _PathRecordingOrderPages(_row_cursor_order_ids)
+        orders = _orders_of(flavor, pages)
+
+        collected = await _drain_pages(
+            orders.iter_all(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=_all_orders_filters(),
+                page_size=_row_cursor_page_size,
+            ),
+        )
+
+        assert pages.paths == [_V1_LIST_PATH for _ in _row_cursor_offsets]
+        assert [order.id for order in collected] == _row_cursor_order_ids
+
+
+class TestOrdersIterAllIsAFlattenedIterPages:
+    """Flattening the page iterator yields exactly what iter_all yields."""
+
+    def _pages_of(self, flavor: str, flagged: bool) -> _AnyOrderPages:
+        """Forward a runtime bool, the shape a caller threading a setting uses."""
+        orders = _orders_of(
+            flavor,
+            _PathRecordingOrderPages(_row_cursor_order_ids, with_summaries=flagged),
+        )
+        return orders.iter_pages(
+            _PORTFOLIO,
+            scope=OrderStateScope.ALL,
+            filters=_all_orders_filters(),
+            page_size=_row_cursor_page_size,
+            include_partial_executions=flagged,
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    @pytest.mark.parametrize("flagged", [False, True], ids=["v1", "v2"])
+    async def test_the_two_surfaces_agree(self, flavor: str, flagged: bool) -> None:
+        pages = await _drain_pages(self._pages_of(flavor, flagged))
+        flattened = [order.id for page in pages for order in page.items]
+
+        orders = _orders_of(
+            flavor,
+            _PathRecordingOrderPages(_row_cursor_order_ids, with_summaries=flagged),
+        )
+        walked = await _drain_pages(
+            orders.iter_all(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=_all_orders_filters(),
+                page_size=_row_cursor_page_size,
+                include_partial_executions=flagged,
+            ),
+        )
+
+        assert flattened == [order.id for order in walked]
+
+
+class TestOrdersPageIterationEdges:
+    """Guard rejection, absent totals, and the trailing empty page."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    @pytest.mark.parametrize(
+        "preset",
+        [Paging(page_offset=5), Paging(page_size=5)],
+        ids=["offset", "size"],
+    )
+    async def test_iter_pages_rejects_caller_preset_paging(
+        self,
+        flavor: str,
+        preset: Paging,
+    ) -> None:
+        orders = _orders_of(flavor, _PathRecordingOrderPages(_row_cursor_order_ids))
+        filters = OrderListFilters(
+            order_direction=OrderDirectionFilter.ALL,
+            paging=preset,
+        )
+
+        with pytest.raises(ValueError, match="iter_all manages pagination"):
+            await _drain_pages(
+                orders.iter_pages(
+                    _PORTFOLIO,
+                    scope=OrderStateScope.ALL,
+                    filters=filters,
+                ),
+            )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    @pytest.mark.parametrize(
+        "preset",
+        [Paging(page_offset=5), Paging(page_size=5)],
+        ids=["offset", "size"],
+    )
+    async def test_iter_all_rejects_caller_preset_paging(
+        self,
+        flavor: str,
+        preset: Paging,
+    ) -> None:
+        orders = _orders_of(flavor, _PathRecordingOrderPages(_row_cursor_order_ids))
+        filters = OrderListFilters(
+            order_direction=OrderDirectionFilter.ALL,
+            paging=preset,
+        )
+
+        with pytest.raises(ValueError, match="iter_all manages pagination"):
+            await _drain_pages(
+                orders.iter_all(
+                    _PORTFOLIO,
+                    scope=OrderStateScope.ALL,
+                    filters=filters,
+                ),
+            )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    async def test_an_empty_page_ends_the_walk_when_the_total_is_absent(
+        self,
+        flavor: str,
+    ) -> None:
+        pages = _TotallessOrderPages([[1, 2], [3, 4]])
+        orders = _orders_of(flavor, pages)
+
+        walked = await _drain_pages(
+            orders.iter_pages(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=_all_orders_filters(),
+                page_size=2,
+            ),
+        )
+
+        assert pages.offsets == [1, 3, 5]
+        assert [[order.id for order in page.items] for page in walked] == [
+            [1, 2],
+            [3, 4],
+        ]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("flavor", ["sync", "async"])
+    async def test_a_listing_ending_on_a_page_boundary_yields_no_empty_page(
+        self,
+        flavor: str,
+    ) -> None:
+        orders = _orders_of(flavor, _PathRecordingOrderPages([1, 2, 3, 4]))
+
+        walked = await _drain_pages(
+            orders.iter_pages(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=_all_orders_filters(),
+                page_size=2,
+            ),
+        )
+
+        assert [[order.id for order in page.items] for page in walked] == [
+            [1, 2],
+            [3, 4],
+        ]

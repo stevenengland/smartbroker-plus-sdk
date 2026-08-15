@@ -19,10 +19,12 @@ from smartbroker_plus_sdk._models._orders import (
     OrdersV2 as OrdersV2Model,
 )
 from smartbroker_plus_sdk._models._common import OrderStateScope
-from smartbroker_plus_sdk._resources._orders_requests import (
-    OrderListFilters,
+from smartbroker_plus_sdk._resources._page_iteration import (
     check_iter_all_paging,
     iter_all_page_filters,
+)
+from smartbroker_plus_sdk._resources._orders_requests import (
+    OrderListFilters,
     prepare_calculate,
     prepare_calculate_realtime,
     prepare_cancel,
@@ -38,7 +40,7 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
 )
 
 
-class Orders:
+class Orders:  # noqa: WPS214
     """Resource for the Orders API endpoints."""
 
     def __init__(
@@ -106,7 +108,43 @@ class Orders:
             query_params=req.query_params,
         )
 
-    def iter_all(
+    @overload
+    def iter_pages(
+        self,
+        portfolio_id: str,
+        *,
+        scope: OrderStateScope,
+        filters: OrderListFilters,
+        account_number: Optional[str] = ...,
+        page_size: int = ...,
+        include_partial_executions: Literal[False] = ...,
+    ) -> Iterator[OrdersModel]: ...
+
+    @overload
+    def iter_pages(
+        self,
+        portfolio_id: str,
+        *,
+        scope: OrderStateScope,
+        filters: OrderListFilters,
+        account_number: Optional[str] = ...,
+        page_size: int = ...,
+        include_partial_executions: Literal[True],
+    ) -> Iterator[OrdersV2Model]: ...
+
+    @overload
+    def iter_pages(  # noqa: WPS211
+        self,
+        portfolio_id: str,
+        *,
+        scope: OrderStateScope,
+        filters: OrderListFilters,
+        account_number: Optional[str] = ...,
+        page_size: int = ...,
+        include_partial_executions: bool,
+    ) -> Iterator[OrdersModel | OrdersV2Model]: ...
+
+    def iter_pages(  # noqa: WPS211
         self,
         portfolio_id: str,
         *,
@@ -114,8 +152,26 @@ class Orders:
         filters: OrderListFilters,
         account_number: Optional[str] = None,
         page_size: int = 100,
-    ) -> Iterator[Order]:
-        """Yield every Order across all pages, fetching page by page.
+        include_partial_executions: bool = False,
+    ) -> Iterator[OrdersModel | OrdersV2Model]:
+        """Yield each response page of the listing, one request per page.
+
+        Where :meth:`iter_all` flattens the listing to bare orders, this keeps
+        the response objects, so per-page metadata survives iteration. With
+        ``include_partial_executions`` set, that metadata includes the V2
+        summaries map, which is per-response and therefore unreachable from a
+        flat walk.
+
+        The summaries map is not merged across pages: each yielded page carries
+        its own. The vendor keys it by order number, so a caller wanting one map
+        for the whole listing takes the dictionary union of the pages in
+        iteration order — later pages win on a repeated order number, which is
+        the same order the vendor served them in.
+
+        Pages containing no items are never yielded; a listing whose last page
+        is exactly full therefore ends without a trailing empty page. The walk
+        stops on the reported total, or on an empty page when the response
+        leaves the total unset.
 
         Args:
             portfolio_id: The portfolio identifier.
@@ -123,6 +179,18 @@ class Orders:
             filters: Base query filters; must not have page_offset/page_size set.
             account_number: Optional account number for account-scoped listing.
             page_size: Number of items to fetch per page.
+            include_partial_executions: When True, every page is read from the
+                v2 path and carries the partial-execution summaries.
+
+        A literal ``True``/``False`` narrows the yielded page type to
+        ``OrdersV2``/``Orders``. A caller forwarding a runtime ``bool`` — a
+        configuration setting threaded through, say — matches the fallback
+        overload and gets the union, which is what the flag can produce when
+        its value is not known statically.
+
+        Yields:
+            Each non-empty page of the listing: ``OrdersV2`` when
+            ``include_partial_executions`` is True, else ``Orders``.
 
         Raises:
             ValueError: When filters.paging differs from the default Paging().
@@ -134,18 +202,82 @@ class Orders:
             page_filters = iter_all_page_filters(
                 filters, page_ordinal=page_ordinal, page_size=page_size
             )
-            page = self.list(
+            if include_partial_executions:
+                page: OrdersModel | OrdersV2Model = self.list(
+                    portfolio_id,
+                    scope=scope,
+                    filters=page_filters,
+                    account_number=account_number,
+                    include_partial_executions=True,
+                )
+            else:
+                page = self.list(
+                    portfolio_id,
+                    scope=scope,
+                    filters=page_filters,
+                    account_number=account_number,
+                )
+            if not page.items:
+                return
+            yield page
+            items_seen += len(page.items)
+            if page.total is not None and items_seen >= page.total:
+                return
+            page_ordinal += 1
+
+    def iter_all(  # noqa: WPS211
+        self,
+        portfolio_id: str,
+        *,
+        scope: OrderStateScope,
+        filters: OrderListFilters,
+        account_number: Optional[str] = None,
+        page_size: int = 100,
+        include_partial_executions: bool = False,
+    ) -> Iterator[Order]:
+        """Yield every Order across all pages, fetching page by page.
+
+        A flattening of :meth:`iter_pages`, so the two surfaces cannot drift.
+        The flag selects the request path; the enriched per-item fields ride on
+        the order model itself, which is why the yielded type does not vary
+        with it. Callers needing the per-response summaries map iterate pages
+        instead.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            scope: Filter for open, executed, or all orders.
+            filters: Base query filters; must not have page_offset/page_size set.
+            account_number: Optional account number for account-scoped listing.
+            page_size: Number of items to fetch per page.
+            include_partial_executions: When True, every page is read from the
+                v2 path, enriching the yielded orders.
+
+        Yields:
+            Each order of the listing, in server order.
+
+        Raises:
+            ValueError: When filters.paging differs from the default Paging().
+        """
+        if include_partial_executions:
+            pages: Iterator[OrdersModel | OrdersV2Model] = self.iter_pages(
                 portfolio_id,
                 scope=scope,
-                filters=page_filters,
+                filters=filters,
                 account_number=account_number,
+                page_size=page_size,
+                include_partial_executions=True,
             )
+        else:
+            pages = self.iter_pages(
+                portfolio_id,
+                scope=scope,
+                filters=filters,
+                account_number=account_number,
+                page_size=page_size,
+            )
+        for page in pages:
             for order in page.items:
                 yield order
-            items_seen += len(page.items)
-            page_ordinal += 1
-            if (page.total is not None and items_seen >= page.total) or not page.items:
-                return
 
     def get(
         self,

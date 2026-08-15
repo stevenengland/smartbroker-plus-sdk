@@ -11,10 +11,12 @@ from smartbroker_plus_sdk._models._positions import (
     Position,
     Positions as PositionsModel,
 )
-from smartbroker_plus_sdk._resources._positions_requests import (
-    PositionListFilters,
+from smartbroker_plus_sdk._resources._page_iteration import (
     check_iter_all_paging,
     iter_all_page_filters,
+)
+from smartbroker_plus_sdk._resources._positions_requests import (
+    PositionListFilters,
     prepare_get_positions,
     prepare_get_positions_for_account,
 )
@@ -77,21 +79,33 @@ class Positions:
             query_params=req.query_params,
         )
 
-    def iter_all(
+    def iter_pages(
         self,
         portfolio_id: str,
         *,
         filters: Optional[PositionListFilters] = None,
         account_number: Optional[str] = None,
         page_size: int = 100,
-    ) -> Iterator[Position]:
-        """Yield every Position across all pages.
+    ) -> Iterator[PositionsModel]:
+        """Yield each response page of the listing, one request per page.
+
+        Where :meth:`iter_all` flattens the listing to bare positions, this
+        keeps the response objects, so the per-page ``size`` and ``total`` a
+        flat walk discards stay readable.
+
+        Pages containing no items are never yielded; a listing whose last page
+        is exactly full therefore ends without a trailing empty page. The walk
+        stops once the reported total has been seen, or on an empty page when
+        the total outruns what the server actually serves.
 
         Args:
             portfolio_id: The portfolio identifier.
             filters: Base query filters; must not have page_offset/page_size set.
             account_number: Optional account number for account-scoped listing.
             page_size: Number of items to fetch per page.
+
+        Yields:
+            Each non-empty page of the listing, in server order.
 
         Raises:
             ValueError: When filters.page_offset or filters.page_size is set.
@@ -108,12 +122,47 @@ class Positions:
                     base, page_ordinal=page_ordinal, page_size=page_size
                 ),
             )
+            if not page.items:
+                return
+            yield page
+            total_seen += len(page.items)
+            if total_seen >= page.total:
+                return
+            page_ordinal += 1
+
+    def iter_all(
+        self,
+        portfolio_id: str,
+        *,
+        filters: Optional[PositionListFilters] = None,
+        account_number: Optional[str] = None,
+        page_size: int = 100,
+    ) -> Iterator[Position]:
+        """Yield every Position across all pages.
+
+        A flattening of :meth:`iter_pages`, so the two surfaces cannot drift.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            filters: Base query filters; must not have page_offset/page_size set.
+            account_number: Optional account number for account-scoped listing.
+            page_size: Number of items to fetch per page.
+
+        Yields:
+            Each position of the listing, in server order.
+
+        Raises:
+            ValueError: When filters.page_offset or filters.page_size is set.
+        """
+        pages = self.iter_pages(
+            portfolio_id,
+            filters=filters,
+            account_number=account_number,
+            page_size=page_size,
+        )
+        for page in pages:
             for position in page.items:
                 yield position
-            total_seen += len(page.items)
-            page_ordinal += 1
-            if total_seen >= page.total or not page.items:
-                return
 
     def _fetch_page(
         self,

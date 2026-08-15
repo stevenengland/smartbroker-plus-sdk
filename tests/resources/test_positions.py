@@ -288,12 +288,14 @@ class _RowCursorPositionPages:
     def __init__(self, isins: list[str]) -> None:
         self._isins = isins
         self.offsets: list[int] = []
+        self.paths: list[str] = []
 
     def __call__(self, *args: object, **kwargs: object) -> httpx.Response:
         params = cast(dict[str, str], kwargs["params"])
         offset = int(params["pageOffset"])
         page_size = int(params["pageSize"])
         self.offsets.append(offset)
+        self.paths.append(str(args[1]))
         if len(self.offsets) > _request_cap:
             raise AssertionError(f"iter_all did not terminate: {self.offsets}")
         window = self._isins[offset - 1 : offset - 1 + page_size]
@@ -460,3 +462,188 @@ class TestPositionsIterAllFacade:
             f"/b2b/api/v1/portfolios/{_PORTFOLIO}/account/ACC-99/positions",
             ...,
         )
+
+
+class _OverstatedTotalPositionPages:
+    """Serve pages whose reported total outruns the set the server actually has.
+
+    ``Positions.total`` is required, so the count is never absent here the way
+    it can be on the account-transaction listing. Overstating it is the same
+    situation from the walk's side: the total alone never ends the walk, and
+    only the empty page does.
+    """
+
+    def __init__(self, isins: list[str], *, claimed_total: int) -> None:
+        self._isins = isins
+        self._claimed_total = claimed_total
+        self.offsets: list[int] = []
+
+    def __call__(self, *args: object, **kwargs: object) -> httpx.Response:
+        params = cast(dict[str, str], kwargs["params"])
+        offset = int(params["pageOffset"])
+        page_size = int(params["pageSize"])
+        self.offsets.append(offset)
+        if len(self.offsets) > _request_cap:
+            raise AssertionError(f"iteration did not terminate: {self.offsets}")
+        window = self._isins[offset - 1 : offset - 1 + page_size]
+        return _make_response(
+            {
+                "items": [_pos_json(isin) for isin in window],
+                "total": self._claimed_total,
+                "size": len(window),
+            },
+        )
+
+
+def _positions_of(flavor: str, pages: object) -> Positions | AsyncPositions:
+    raw_sync = cast(httpx.Client, mock(httpx.Client))
+    raw_async = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+    if flavor == "sync":
+        when(raw_sync).request(...).thenAnswer(pages)
+        client = SmartbrokerClient(
+            base_url=_BASE_URL,
+            token_url=_TOKEN_URL,
+            api_key=None,
+            httpx_client=raw_sync,
+        )
+        client.set_credentials("tok", "refresh", _CREDENTIAL_LIFETIME_S)
+        return client.positions
+    when(raw_async).request(...).thenAnswer(pages)
+    async_client = AsyncSmartbrokerClient(
+        base_url=_BASE_URL,
+        token_url=_TOKEN_URL,
+        api_key=None,
+        httpx_client=raw_async,
+    )
+    async_client.set_credentials("tok", "refresh", _CREDENTIAL_LIFETIME_S)
+    return async_client.positions
+
+
+async def _drain_any(iterator: Iterator[_T] | AsyncIterator[_T]) -> list[_T]:
+    if isinstance(iterator, AsyncIterator):
+        return [item async for item in iterator]
+    return list(iterator)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavor", ["sync", "async"])
+class TestPositionsIterPages:
+    """iter_pages yields each response page, keeping the per-page metadata."""
+
+    async def test_advances_the_row_offset_and_stops_on_the_reported_total(
+        self,
+        flavor: str,
+    ) -> None:
+        pages = _RowCursorPositionPages(_row_cursor_isins)
+
+        walked = await _drain_any(
+            _positions_of(flavor, pages).iter_pages(
+                _PORTFOLIO,
+                page_size=_row_cursor_page_size,
+            ),
+        )
+
+        assert pages.offsets == _row_cursor_offsets
+        assert [[position.isin for position in page.items] for page in walked] == [
+            ["ISIN1", "ISIN2", "ISIN3"],
+            ["ISIN4", "ISIN5", "ISIN6"],
+            ["ISIN7"],
+        ]
+
+    async def test_each_page_carries_its_own_size_and_total(
+        self,
+        flavor: str,
+    ) -> None:
+        walked = await _drain_any(
+            _positions_of(
+                flavor, _RowCursorPositionPages(_row_cursor_isins)
+            ).iter_pages(
+                _PORTFOLIO,
+                page_size=_row_cursor_page_size,
+            ),
+        )
+
+        assert [(page.size, page.total) for page in walked] == [(3, 7), (3, 7), (1, 7)]
+
+    async def test_flattening_the_pages_matches_the_item_level_walk(
+        self,
+        flavor: str,
+    ) -> None:
+        pages = await _drain_any(
+            _positions_of(
+                flavor, _RowCursorPositionPages(_row_cursor_isins)
+            ).iter_pages(
+                _PORTFOLIO,
+                page_size=_row_cursor_page_size,
+            ),
+        )
+        flattened = [position.isin for page in pages for position in page.items]
+
+        walked = await _drain_any(
+            _positions_of(flavor, _RowCursorPositionPages(_row_cursor_isins)).iter_all(
+                _PORTFOLIO,
+                page_size=_row_cursor_page_size,
+            ),
+        )
+
+        assert flattened == [position.isin for position in walked]
+
+    async def test_rejects_caller_preset_paging(self, flavor: str) -> None:
+        positions = _positions_of(flavor, _RowCursorPositionPages(_row_cursor_isins))
+
+        with pytest.raises(ValueError, match="iter_all manages pagination"):
+            await _drain_any(
+                positions.iter_pages(
+                    _PORTFOLIO,
+                    filters=PositionListFilters(paging=Paging(page_offset=5)),
+                ),
+            )
+
+    async def test_an_empty_page_ends_a_walk_the_total_never_ends(
+        self,
+        flavor: str,
+    ) -> None:
+        pages = _OverstatedTotalPositionPages(["ISIN1", "ISIN2"], claimed_total=99)
+
+        walked = await _drain_any(
+            _positions_of(flavor, pages).iter_pages(_PORTFOLIO, page_size=2),
+        )
+
+        assert pages.offsets == [1, 3]
+        assert [[position.isin for position in page.items] for page in walked] == [
+            ["ISIN1", "ISIN2"],
+        ]
+
+    async def test_a_listing_ending_on_a_page_boundary_yields_no_empty_page(
+        self,
+        flavor: str,
+    ) -> None:
+        positions = _positions_of(
+            flavor,
+            _RowCursorPositionPages(["ISIN1", "ISIN2", "ISIN3", "ISIN4"]),
+        )
+
+        walked = await _drain_any(positions.iter_pages(_PORTFOLIO, page_size=2))
+
+        assert [[position.isin for position in page.items] for page in walked] == [
+            ["ISIN1", "ISIN2"],
+            ["ISIN3", "ISIN4"],
+        ]
+
+    async def test_account_scoped_iteration_reads_the_account_path(
+        self,
+        flavor: str,
+    ) -> None:
+        pages = _RowCursorPositionPages(["ISIN1"])
+
+        await _drain_any(
+            _positions_of(flavor, pages).iter_pages(
+                _PORTFOLIO,
+                account_number="ACC-99",
+                page_size=1,
+            ),
+        )
+
+        assert pages.paths == [
+            f"/b2b/api/v1/portfolios/{_PORTFOLIO}/account/ACC-99/positions",
+        ]

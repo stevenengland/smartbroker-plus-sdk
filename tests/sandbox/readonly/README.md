@@ -95,7 +95,42 @@ only on a real run, so treat a green live run as a done-criterion.
 | Test ID | CLI Equivalent | Expected Outcome | Notes |
 | --- | --- | --- | --- |
 | `test_positions_list.py::test_positions_list` | `sbplus positions list --portfolio $PID` | `Positions` page rendered (zero rows is acceptable) | SDK-level. Uses the session-resolved portfolio id. |
+| `test_positions_list.py::test_iter_all_yields_every_position_in_the_portfolio_exactly_once` | — | Distinct positions walked == the endpoint's reported `total` | No CLI equivalent: the CLI renders a single page. Skips below two positions — see Known absences. |
+| `test_positions_list.py::test_iter_pages_covers_the_same_positions_as_a_flat_walk` | — | Every page non-empty and within `pageSize`; flattening reproduces `iter_all` | No CLI equivalent. Skips below two positions — see Known absences. |
 | `test_positions_for_account_cli.py::test_positions_for_account_cli` | `sbplus positions for-account $ACCT --portfolio $PID` | Exit 0; non-empty stdout | CLI subprocess. `$ACCT` from `Portfolio.security_accounts[].accountNumber` or `crypto_accounts[].accountNumber`. |
+
+## Known absences
+
+A live drain of the positions walk has **not been observed yet**. On the
+one run taken so far (2026-08-15) the portfolio reported `total: 0`
+positions, so both paging tests took their data-dependent skip and the
+tier proved nothing about the positions row cursor.
+
+That observation is **not yet conclusive**, and the reason is worth
+recording rather than assuming away. It was taken on a Saturday, when a
+good deal of this tier skips anyway. Holdings should not depend on the
+day — they are settled balances, not live quotes, and the same run read
+850 orders from the same portfolio, so the account is neither empty nor
+unreachable. But a single weekend reading is thin evidence for a
+standing provisioning gap, and it has not been repeated on a trading
+day. **Re-run this tier on a weekday before treating the absence as
+settled.**
+
+The tests are kept rather than deferred either way: the skip guard is
+honest about what it did not observe, and they engage the moment the
+portfolio reports two or more positions. Until then the row-cursor
+convention for this endpoint rests on the sibling evidence in
+`test_orders_list.py` and `test_account_transactions_v2_sdk.py`, where
+it *is* measured live.
+
+If the absence does hold on a weekday, provisioning holdings is a
+vendor/partner action rather than something the suite can arrange:
+positions arrive from settled trades, the readonly tier never places an
+order, and the mutating tier's resting-SELL descriptors are chosen
+precisely so they do **not** fill. Note that
+`SB_SANDBOX_MUTATING_PORTFOLIO_ID` currently resolves to the same
+portfolio as the readonly id, so moving these tests to the mutating tier
+would not reach different data.
 
 ## CLI parity table — orders
 

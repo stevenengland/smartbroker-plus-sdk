@@ -17,8 +17,6 @@ from smartbroker_plus_sdk import PositionListFilters
 from smartbroker_plus_sdk._resources._positions_requests import (
     build_list_positions_for_account_request,
     build_list_positions_request,
-    check_iter_all_paging,
-    iter_all_page_filters,
     positions_path,
     prepare_get_positions,
     prepare_get_positions_for_account,
@@ -210,38 +208,3 @@ class TestPrepareGetPositionsForAccount:
         descriptor, model = prepare_get_positions_for_account(_PORTFOLIO, _ACCOUNT)
         assert model is Positions
         assert descriptor == ResourceRequest(method="GET", path=_ACCOUNT_PATH)
-
-
-# ---------------------------------------------------------------------------
-# iter_all pagination helpers
-# ---------------------------------------------------------------------------
-
-
-class TestIterAllPaging:
-    def test_rejects_caller_preset_paging(self) -> None:
-        filters = PositionListFilters(paging=Paging(page_offset=3, page_size=50))
-        with pytest.raises(ValueError, match="iter_all manages pagination"):
-            check_iter_all_paging(filters)
-
-    def test_accepts_default_paging(self) -> None:
-        check_iter_all_paging(PositionListFilters())
-
-    def test_page_filters_set_offset_and_size(self) -> None:
-        page = iter_all_page_filters(
-            PositionListFilters(), page_ordinal=2, page_size=100
-        )
-        assert page.paging == Paging(page_offset=101, page_size=100)
-
-    def test_page_filters_preserve_other_fields(self) -> None:
-        base = PositionListFilters(sort_direction=SortDirection.ASC)
-        page = iter_all_page_filters(base, page_ordinal=1, page_size=20)
-        assert page.sort_direction is SortDirection.ASC
-        assert page.paging == Paging(page_offset=1, page_size=20)
-
-    def test_page_offset_sequence_advances_by_the_page_size(self) -> None:
-        base = PositionListFilters()
-        offsets = [
-            iter_all_page_filters(base, page_ordinal=n, page_size=25).paging.page_offset
-            for n in range(1, 4)
-        ]
-        assert offsets == [1, 26, 51]

@@ -17,11 +17,13 @@ from smartbroker_plus_sdk._models._account_transactions_v2 import (
 from smartbroker_plus_sdk._resources._account_transactions_requests import (
     AccountTransactionListFilters,
     AccountTransactionV2ListFilters,
-    check_iter_all_paging,
-    iter_all_page_filters,
     prepare_get_account_transactions,
     prepare_get_account_transactions_v2,
     warn_v1_deprecated,
+)
+from smartbroker_plus_sdk._resources._page_iteration import (
+    check_iter_all_paging,
+    iter_all_page_filters,
 )
 from smartbroker_plus_sdk._transport._http_transport import HttpTransport
 
@@ -98,20 +100,28 @@ class AccountTransactions:
             query_params=req.query_params,
         )
 
-    def iter_all_v2(
+    def iter_pages_v2(
         self,
         portfolio_id: str,
         account_number: str,
         *,
         filters: Optional[AccountTransactionV2ListFilters] = None,
         page_size: int = 100,
-    ) -> Iterator[AccountTransactionV2]:
-        """Yield every V2 account transaction across all pages.
+    ) -> Iterator[AccountTransactionsV2Model]:
+        """Yield each V2 response page of the listing, one ``GET`` per page.
 
-        One ``GET`` is issued per page, walking the vendor's row cursor until
-        the result set is exhausted. Exhaustion is driven by ``total_rows``;
-        an empty page ends the walk as well, which is what carries a server
-        that leaves the count unset.
+        Where :meth:`iter_all_v2` flattens the listing to bare transactions,
+        this keeps the response objects, so the per-page ``total_rows`` a flat
+        walk discards stays readable.
+
+        The name carries the version suffix its item-level counterpart does:
+        it names the vendor path the walk drives, and an unsuffixed name would
+        imply a V1 page iterator that does not exist.
+
+        Pages containing no transactions are never yielded; a listing whose
+        last page is exactly full therefore ends without a trailing empty page.
+        Exhaustion is driven by ``total_rows``, with the empty page carrying a
+        server that leaves the count unset.
 
         Args:
             portfolio_id: The portfolio identifier.
@@ -120,7 +130,7 @@ class AccountTransactions:
             page_size: Number of transactions to fetch per page.
 
         Yields:
-            Each transaction of the result set, in server order.
+            Each non-empty page of the result set, in server order.
 
         Raises:
             ValueError: When ``filters`` presets paging, or when the page size
@@ -139,11 +149,46 @@ class AccountTransactions:
                 ),
             )
             rows = page.account_transaction_list
-            for row in rows:
-                yield row
             if not rows:
                 return
+            yield page
             rows_seen += len(rows)
             if page.total_rows is not None and rows_seen >= page.total_rows:
                 return
             page_ordinal += 1
+
+    def iter_all_v2(
+        self,
+        portfolio_id: str,
+        account_number: str,
+        *,
+        filters: Optional[AccountTransactionV2ListFilters] = None,
+        page_size: int = 100,
+    ) -> Iterator[AccountTransactionV2]:
+        """Yield every V2 account transaction across all pages.
+
+        A flattening of :meth:`iter_pages_v2`, so the two surfaces cannot
+        drift.
+
+        Args:
+            portfolio_id: The portfolio identifier.
+            account_number: The cash settlement account number.
+            filters: Base query filters; must not preset paging.
+            page_size: Number of transactions to fetch per page.
+
+        Yields:
+            Each transaction of the result set, in server order.
+
+        Raises:
+            ValueError: When ``filters`` presets paging, or when the page size
+                or a generated page offset exceeds the declared V2 ceilings.
+        """
+        pages = self.iter_pages_v2(
+            portfolio_id,
+            account_number,
+            filters=filters,
+            page_size=page_size,
+        )
+        for page in pages:
+            for row in page.account_transaction_list:
+                yield row

@@ -6,6 +6,7 @@ import pytest
 
 from smartbroker_plus_sdk import OrderDirectionFilter, OrderStateScope
 from smartbroker_plus_sdk._resources import _orders_requests as req
+from smartbroker_plus_sdk._resources._page_iteration import iter_all_page_filters
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 
 
@@ -595,29 +596,8 @@ class TestPrepareCancel:
             req.prepare_cancel("P-1", "../evil")
 
 
-class TestIterAllPaging:
-    def test_rejects_caller_preset_paging(self) -> None:
-        filters = req.OrderListFilters(
-            order_direction=OrderDirectionFilter.ALL,
-            paging=Paging(page_offset=3, page_size=50),
-        )
-        with pytest.raises(ValueError, match="filters.paging must be the default"):
-            req.check_iter_all_paging(filters)
-
-    def test_accepts_default_paging(self) -> None:
-        req.check_iter_all_paging(_all_filters())
-
-    def test_page_filters_set_offset_and_size(self) -> None:
-        page = req.iter_all_page_filters(_all_filters(), page_ordinal=2, page_size=100)
-        assert page.paging == Paging(page_offset=101, page_size=100)
-        assert page.order_direction == OrderDirectionFilter.ALL
-
-    def test_page_filters_preserve_other_fields(self) -> None:
-        base = req.OrderListFilters(
-            order_direction=OrderDirectionFilter.ALL, isin="US67066G1040"
-        )
-        page = req.iter_all_page_filters(base, page_ordinal=1, page_size=20)
-        assert page.isin == "US67066G1040"
+class TestPerPageRequests:
+    """The shared per-page filters reach the wire as an advancing row cursor."""
 
     def test_per_page_request_sequence_advances_by_page_size(self) -> None:
         offsets = []
@@ -625,7 +605,7 @@ class TestIterAllPaging:
             page = req.build_list_orders_request(
                 "P-1",
                 scope=OrderStateScope.OPEN,
-                filters=req.iter_all_page_filters(
+                filters=iter_all_page_filters(
                     _all_filters(), page_ordinal=n, page_size=100
                 ),
             )
