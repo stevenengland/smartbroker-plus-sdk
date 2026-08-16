@@ -53,6 +53,9 @@ from smartbroker_plus_sdk import (
     Paging,
     SmartbrokerClient,
 )
+from tests._order_fixtures import (  # private-import-allow: test-suite-internal helper
+    depot_booking_json,
+)
 from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
     API_KEY,
     BEARER,
@@ -237,6 +240,14 @@ def _orders_response_json() -> dict[str, object]:
         "items": [_order_response_json()],
         "size": 1,
         "total": 1,
+    }
+
+
+def _mixed_page_response_json() -> dict[str, object]:
+    return {
+        "items": [_order_response_json(), depot_booking_json()],
+        "size": 2,
+        "total": 2,
     }
 
 
@@ -450,6 +461,49 @@ class TestOrdersListFacade:
         )
 
         assert isinstance(result, Orders)
+
+
+class TestOrdersListPageHoldingADepotBooking:
+    """A page mixing a trade and a depot booking survives deserialization."""
+
+    def test_list_returns_every_order_on_the_page(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            "/b2b/api/v1/portfolios/P-1/orders/all",
+            headers=default_headers(),
+            json=None,
+            params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
+        ).thenReturn(_make_response(_mixed_page_response_json()))
+
+        result = _sync_resource(raw).list(
+            "P-1",
+            scope=OrderStateScope.ALL,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+
+        assert [item.number for item in result.items] == ["ORD-001", "BOOK-001"]
+        assert result.items[1].exchange is None
+
+    @pytest.mark.asyncio
+    async def test_list_returns_every_order_on_the_page_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            "/b2b/api/v1/portfolios/P-1/orders/all",
+            headers=default_headers(),
+            json=None,
+            params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
+        ).thenReturn(_make_response(_mixed_page_response_json()))
+
+        result = await _async_resource(raw).list(
+            "P-1",
+            scope=OrderStateScope.ALL,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+        )
+
+        assert [item.number for item in result.items] == ["ORD-001", "BOOK-001"]
+        assert result.items[1].exchange is None
 
 
 class TestOrdersCalculateFacade:

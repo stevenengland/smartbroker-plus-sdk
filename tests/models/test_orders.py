@@ -28,6 +28,9 @@ from smartbroker_plus_sdk import TrailingStopType, ValidityType
 
 # StatusDetail has no public counterpart; retained as internal import per public-surface exception rule (see issue #45).
 from smartbroker_plus_sdk._models._common import StatusDetail
+from tests._order_fixtures import (  # private-import-allow: test-suite-internal helper
+    depot_booking_json,
+)
 
 # ---------------------------------------------------------------------------
 # JSON builders — shared by multiple test classes
@@ -114,6 +117,15 @@ def _order_json() -> dict[str, object]:
         "isModifiable": False,
         "creationDateTime": "2026-04-01T10:00:00Z",
         "tradeCurrency": "EUR",
+    }
+
+
+def _mixed_page_json() -> dict[str, object]:
+    """Return an orders page carrying a trade followed by a depot booking."""
+    return {
+        "items": [_order_json(), depot_booking_json()],
+        "size": 2,
+        "total": 2,
     }
 
 
@@ -505,6 +517,79 @@ class TestOrders:
         raw = {"items": [], "size": 0, "total": 0}
         orders = Orders.model_validate(raw)
         assert orders.items == []
+
+
+class TestOrdersContainingADepotBooking:
+    """A page mixing a trade and a depot booking parses in full."""
+
+    def test_page_yields_every_record_in_wire_order(self) -> None:
+        # given
+        raw = _mixed_page_json()
+
+        # when
+        orders = Orders.model_validate(raw)
+
+        # then
+        assert [item.number for item in orders.items] == ["ORD-001", "BOOK-001"]
+
+    def test_booking_exposes_no_exchange(self) -> None:
+        # given
+        raw = _mixed_page_json()
+
+        # when
+        orders = Orders.model_validate(raw)
+
+        # then
+        assert orders.items[1].exchange is None
+
+    def test_order_beside_it_keeps_its_exchange(self) -> None:
+        # given
+        raw = _mixed_page_json()
+
+        # when
+        orders = Orders.model_validate(raw)
+
+        # then
+        assert orders.items[0].exchange == "NAD"
+
+    def test_partial_execution_variant_yields_the_same_page(self) -> None:
+        # given
+        from smartbroker_plus_sdk import OrdersV2
+
+        raw = _mixed_page_json()
+        raw["partialExecutionSummaries"] = {}
+
+        # when
+        orders = OrdersV2.model_validate(raw)
+
+        # then
+        assert [item.number for item in orders.items] == ["ORD-001", "BOOK-001"]
+
+    def test_booking_among_the_partial_execution_summaries_parses(self) -> None:
+        # given
+        from smartbroker_plus_sdk import OrdersV2
+
+        raw = {
+            "items": [_order_json()],
+            "size": 1,
+            "total": 1,
+            "partialExecutionSummaries": {"BOOK-001": depot_booking_json()},
+        }
+
+        # when
+        orders = OrdersV2.model_validate(raw)
+
+        # then
+        summaries = orders.partial_execution_summaries or {}
+        assert summaries["BOOK-001"].exchange is None
+
+    def test_bare_booking_response_parses(self) -> None:
+        # when
+        order = Order.model_validate(depot_booking_json())
+
+        # then
+        assert order.number == "BOOK-001"
+        assert order.exchange is None
 
 
 def test_orders_v1_has_no_summaries_field() -> None:

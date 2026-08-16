@@ -57,7 +57,7 @@ ORDER_VIEW: ListView[Order] = ListView(
         ),
     ),
     wide=(
-        ColumnDef("Exchange", lambda row: row.exchange),
+        ColumnDef("Exchange", lambda row: row.exchange or _EMPTY_MARKER),
         ColumnDef("Limit", lambda row: row.limit or _EMPTY_MARKER),
         ColumnDef("Created", lambda row: row.creation_date_time),
         ColumnDef("Currency", lambda row: row.trade_currency),

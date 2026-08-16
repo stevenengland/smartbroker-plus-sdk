@@ -25,6 +25,9 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
     AsyncTwoFactorGuardedHttpTransport,
     TwoFactorGuardedHttpTransport,
 )
+from tests._order_fixtures import (  # private-import-allow: test-suite-internal helper
+    depot_booking_json,
+)
 from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
     API_KEY,
     BEARER,
@@ -138,3 +141,38 @@ class TestOrdersGetByInternalIdFacade:
 
         with pytest.raises(ValueError, match="invalid characters"):
             _sync_resource(raw).get_by_internal_id("", _INTERNAL_ID)
+
+
+class TestOrdersGetByInternalIdOnADepotBooking:
+    """A depot booking is retrievable by its internal id like any order."""
+
+    def test_get_by_internal_id_returns_the_booking(self) -> None:
+        raw = mock(httpx.Client)
+        when(raw).request(
+            "GET",
+            _BY_INTERNAL_ID_PATH,
+            headers=default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(_make_response(depot_booking_json(id=_INTERNAL_ID)))
+
+        result = _sync_resource(raw).get_by_internal_id(_PORTFOLIO, _INTERNAL_ID)
+
+        assert result.number == "BOOK-001"
+        assert result.exchange is None
+
+    @pytest.mark.asyncio
+    async def test_get_by_internal_id_returns_the_booking_async(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(
+            "GET",
+            _BY_INTERNAL_ID_PATH,
+            headers=default_headers(),
+            json=None,
+            params=None,
+        ).thenReturn(_make_response(depot_booking_json(id=_INTERNAL_ID)))
+
+        result = await _async_resource(raw).get_by_internal_id(_PORTFOLIO, _INTERNAL_ID)
+
+        assert result.number == "BOOK-001"
+        assert result.exchange is None

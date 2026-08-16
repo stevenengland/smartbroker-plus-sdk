@@ -246,6 +246,21 @@ already carry, and the model-specific fields (`limit`, `stopLimit`,
 declares them optional — so the absent open-order body is a state
 variation, not a shape variation.
 
+A **depot booking** — an order-collection record carrying `direction:
+ENTERINTOSECACCOUNT` and no `exchange` key — is intentionally absent from
+every order fixture (`orders/`, `orders_v2/`, `orders_byid/`). The vendor
+files custody movements into the order collection, and a booking that
+never reached a venue omits the field entirely; production returns such a
+record, but the sandbox depot has never received a transfer in, so no
+sequence of API calls produces one. The shape is therefore carried by
+synthetic fixtures — `tests/models/test_orders.py`,
+`tests/resources/`, and the `_depot_booking_order()` body in
+`tests/e2e/_stubs.py` — built from the redacted production record on
+#732 rather than lifted from this corpus, which stays sandbox-only. The
+specification-versus-production divergence is analysed in
+[`../documentation_issues.md`](../documentation_issues.md); the vendor
+question is tracked under #733.
+
 ### CLI parity
 
 The `sbplus orders list` command (`_cli/_orders_cmd.py`) exposes no

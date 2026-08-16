@@ -11,11 +11,20 @@ in ``tests/e2e/conftest.py``; helpers do not need to clean up.
 
 from __future__ import annotations
 
+from typing import Optional
+
 import httpx
+
+from tests._order_fixtures import (  # private-import-allow: test-suite-internal helper
+    depot_booking_json,
+)
+
+OrderPage = list[dict[str, object]]
 
 _PORTFOLIO_ID = "8904485001"
 _POSITION_ISIN = "US67066G1040"
 _ORDER_ID = 7588880
+_DEPOT_BOOKING_ORDER_ID = 7588881
 _EXANTE_REQUEST_ID = "req-e2e-001"
 _TRADEABILITY_ISIN = "DE0007100000"
 _TRANSACTION_ID = "txn-e2e-001"
@@ -46,6 +55,16 @@ def _fake_order() -> dict[str, object]:
         "creationDateTime": "2024-01-01T10:00:00",
         "tradeCurrency": "EUR",
     }
+
+
+def _depot_booking_order() -> dict[str, object]:
+    """Return a depot-booking record as production files it."""
+    return depot_booking_json(id=_DEPOT_BOOKING_ORDER_ID, isin=_POSITION_ISIN)
+
+
+def orders_page_with_depot_booking() -> OrderPage:
+    """Return an order page mixing the fake trade with a depot booking."""
+    return [_fake_order(), _depot_booking_order()]
 
 
 def stub_portfolios(base_url: str) -> None:
@@ -165,9 +184,21 @@ def stub_calculate_basic_order(base_url: str) -> None:
     httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
 
 
-def stub_orders_list_all(base_url: str, portfolio_id: str) -> None:
-    """Register GET /b2b/api/v1/portfolios/{id}/orders/all with a single fake order."""
+def stub_orders_list_all(
+    base_url: str,
+    portfolio_id: str,
+    items: Optional[OrderPage] = None,
+) -> None:
+    """Register GET /b2b/api/v1/portfolios/{id}/orders/all with a page of orders.
+
+    Defaults to the single fake order every existing scenario expects; pass
+    ``items`` to answer a different page, such as one mixing a trade with a
+    depot booking.
+    """
     # Bruno collection entry: Get All Open Orders.bru
+    records = items
+    if records is None:
+        records = [_fake_order()]
     mapping = {
         "request": {
             "method": "GET",
@@ -177,9 +208,9 @@ def stub_orders_list_all(base_url: str, portfolio_id: str) -> None:
             "status": 200,
             "headers": {"Content-Type": "application/json"},
             "jsonBody": {
-                "items": [_fake_order()],
-                "size": 1,
-                "total": 1,
+                "items": records,
+                "size": len(records),
+                "total": len(records),
             },
         },
     }

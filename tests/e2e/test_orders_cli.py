@@ -18,9 +18,11 @@ from pathlib import Path
 import pytest
 
 from ._stubs import (
+    _DEPOT_BOOKING_ORDER_ID,
     _ORDER_ID,
     _PORTFOLIO_ID,
     _POSITION_ISIN,
+    orders_page_with_depot_booking,
     stub_order_get,
     stub_order_get_by_internal_id,
     stub_orders_list_all,
@@ -39,6 +41,36 @@ def test_orders_list_json(cli_runner: CliRunner, seeded_wiremock: str) -> None:
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
     data = json.loads(result.stdout)
     assert data[0]["id"] == _ORDER_ID
+
+
+@pytest.mark.e2e
+def test_orders_list_wide_with_depot_booking(
+    cli_runner: CliRunner, seeded_wiremock: str
+) -> None:
+    """A page holding a depot booking lists every order it carries.
+
+    The vendor files custody movements into the order collection without an
+    ``exchange``. Requiring the field cost the caller the whole page, which
+    reached the user as exit code 9.
+    """
+    stub_orders_list_all(
+        seeded_wiremock, _PORTFOLIO_ID, items=orders_page_with_depot_booking()
+    )
+    result = cli_runner(
+        "-o",
+        "wide",
+        "orders",
+        "list",
+        "--portfolio",
+        _PORTFOLIO_ID,
+        "--state",
+        "all",
+        extra_env={"COLUMNS": "400"},
+    )
+    assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"
+    assert str(_ORDER_ID) in result.stdout
+    assert str(_DEPOT_BOOKING_ORDER_ID) in result.stdout
+    assert "None" not in result.stdout
 
 
 @pytest.mark.e2e

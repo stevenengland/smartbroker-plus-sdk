@@ -24,6 +24,10 @@ from smartbroker_plus_sdk import (
 from smartbroker_plus_sdk._models._common import StatusDetail
 from smartbroker_plus_sdk import CalculationResponse, Order, OrderRequest, Orders
 from smartbroker_plus_sdk import OrderListFilters
+from tests._order_fixtures import (  # private-import-allow: test-suite-internal helper
+    BOOKING_NUMBER,
+    make_depot_booking,
+)
 from tests.cli._help_assertions import (  # private-import-allow: test-suite-internal helper
     assert_help_documents,
     assert_help_omits,
@@ -556,7 +560,7 @@ def _make_order_wide() -> Order:
     )
 
 
-def test_orders_list_wide_columns() -> None:
+def _render_orders(rows: list[Order], output_format: OutputFormat) -> str:
     import smartbroker_plus_sdk._cli._output as _output_mod
     from io import StringIO
 
@@ -566,11 +570,37 @@ def test_orders_list_wide_columns() -> None:
     orig = _output_mod._console
     _output_mod._console = Console(file=buf, width=300, no_color=True)
     try:
-        cli_ctx = CliContext(output_format=OutputFormat.WIDE)
-        render_list(cli_ctx, [_make_order_wide()], total=1, view=ORDER_VIEW)
-        output = buf.getvalue()
+        cli_ctx = CliContext(output_format=output_format)
+        render_list(cli_ctx, rows, total=len(rows), view=ORDER_VIEW)
+        return buf.getvalue()
     finally:
         _output_mod._console = orig
+
+
+def _cell_under(output: str, header: str, row_marker: str) -> str:
+    """Return the cell of *header*'s column on the row carrying *row_marker*.
+
+    The console is built with ``no_color=True``, so Rich separates the table's
+    cells with a vertical rule — heavy on the header row, light on the body —
+    and the column can be located by index rather than by searching the whole
+    rendering for a substring.
+    """
+
+    def cells(line: str) -> list[str]:
+        return [cell.strip() for cell in line.replace("┃", "│").split("│")]
+
+    lines = output.splitlines()
+    header_line = next((line for line in lines if header in line), None)
+    assert header_line is not None, f"no header row carrying {header!r}"
+    header_cells = cells(header_line)
+    assert header in header_cells, f"{header!r} is not a column of its own"
+    row_line = next((line for line in lines if row_marker in line), None)
+    assert row_line is not None, f"no row carrying {row_marker!r}"
+    return cells(row_line)[header_cells.index(header)]
+
+
+def test_orders_list_wide_columns() -> None:
+    output = _render_orders([_make_order_wide()], OutputFormat.WIDE)
 
     for header in (
         "Asset Short Code",
@@ -583,25 +613,8 @@ def test_orders_list_wide_columns() -> None:
         assert header in output, f"Missing wide column header: {header!r}"
 
 
-def _render_order_list(output_format: OutputFormat) -> str:
-    import smartbroker_plus_sdk._cli._output as _output_mod
-    from io import StringIO
-
-    from rich.console import Console
-
-    buf = StringIO()
-    orig = _output_mod._console
-    _output_mod._console = Console(file=buf, width=300, no_color=True)
-    try:
-        cli_ctx = CliContext(output_format=output_format)
-        render_list(cli_ctx, [_make_order_wide()], total=1, view=ORDER_VIEW)
-        return buf.getvalue()
-    finally:
-        _output_mod._console = orig
-
-
 def test_orders_list_standard_shows_number_after_id() -> None:
-    output = _render_order_list(OutputFormat.TABLE)
+    output = _render_orders([_make_order_wide()], OutputFormat.TABLE)
 
     assert "Number" in output, "Missing Number column header"
     assert "ORD0099" in output, "Missing order number value"
@@ -609,11 +622,44 @@ def test_orders_list_standard_shows_number_after_id() -> None:
 
 
 def test_orders_list_wide_shows_number_after_id() -> None:
-    output = _render_order_list(OutputFormat.WIDE)
+    output = _render_orders([_make_order_wide()], OutputFormat.WIDE)
 
     assert "Number" in output, "Missing Number column header"
     assert "ORD0099" in output, "Missing order number value"
     assert output.index("ID") < output.index("Number") < output.index("ISIN")
+
+
+class TestRenderingAnOrderWithoutAnExchange:
+    """An absent exchange reaches the user as the empty marker, never None."""
+
+    def test_wide_output_never_prints_none(self) -> None:
+        output = _render_orders([make_depot_booking()], OutputFormat.WIDE)
+
+        assert BOOKING_NUMBER in output, "Missing the booking's order number"
+        assert "None" not in output
+
+    def test_wide_output_marks_the_absent_exchange(self) -> None:
+        output = _render_orders([make_depot_booking()], OutputFormat.WIDE)
+
+        assert _cell_under(output, "Exchange", BOOKING_NUMBER) == "-"
+
+    def test_detail_output_omits_the_exchange_entirely(self) -> None:
+        """The detail view carries no ``Exchange`` line, by decision D4.
+
+        Adding one would give every order's detail output a line it did not
+        have before, which the slice's own criterion forbids. No absent
+        exchange can therefore reach the user through this view, and this
+        test is what pins that — not the wide-column guard beside it.
+        """
+        output = _render_orders([make_depot_booking()], OutputFormat.DETAIL)
+
+        assert "Exchange" not in output
+        assert "None" not in output
+
+    def test_wide_output_keeps_a_present_exchange(self) -> None:
+        output = _render_orders([_make_order_wide()], OutputFormat.WIDE)
+
+        assert _cell_under(output, "Exchange", "ORD0099") == "XETRA"
 
 
 # ---------------------------------------------------------------------------

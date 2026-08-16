@@ -291,6 +291,15 @@ class Order(BaseModel):
     while ``list``/``get``/``place`` carry them. The captured-responses
     corpus (``quote/buy/POST_place.json``) is the observed-reality
     record of that shape.
+
+    ``exchange`` is optional against the vendor's swagger, which lists it
+    in this schema's ``required`` block. Production omits the key entirely
+    on depot bookings — custody movements the vendor files into the order
+    collection, which never reached a venue and so have no exchange to
+    report. Requiring it cost the caller every order sharing the page. The
+    divergence is tracked with the vendor in #733 and recorded in
+    ``docs/api_official/documentation_issues.md``; do not restore the
+    requirement from the specification alone.
     """
 
     id: int
@@ -300,7 +309,7 @@ class Order(BaseModel):
     asset_quotation: Optional[AssetQuotation] = Field(None, alias="assetQuotation")
     instrument_type: Optional[InstrumentType] = Field(None, alias="instrumentType")
     direction: OrderDirection
-    exchange: str
+    exchange: Optional[str] = None
     units: float
     model: OrderModel
     status: Optional[OrderState] = None
