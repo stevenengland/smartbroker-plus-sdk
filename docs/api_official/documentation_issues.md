@@ -152,6 +152,68 @@ page size. Neither the unit suite nor the sandbox probes caught it: the shape
 is not environment-specific, but no test walked a multi-page collection with a
 page size smaller than the collection.
 
+## `Order.exchange` is declared required but omitted on depot bookings
+
+Measured against production on 2026-08-16 with read-only `GET`s. Tracked
+upstream as #733; the SDK-side fix is #732, from the report in #726.
+
+Swagger lists `exchange` in the `Order` schema's `required` block, and that
+one schema backs every order-returning endpoint. Production nonetheless
+omits the key on records the vendor files into the order collection that
+never went to a venue. Across one account's entire order history — 365
+records over all portfolios — exactly one omitted it:
+
+| Records | `exchange` |
+|---|---|
+| 364 | present, populated |
+| 1 | key absent |
+| 0 | present as `null` |
+
+The distinction in the last row is the load-bearing one. The field is
+absent from the JSON object rather than sent empty, so tolerating `null`
+would not have been enough; the field has to be optional by omission.
+
+The omitting record is not a trade. It carries `direction:
+ENTERINTOSECACCOUNT`, `model: MARKET`, `status: EXECUTED`, `fee: 0.0`, no
+`limit` and no `validityDateTime`, and its `executionDateTime` precedes its
+`creationDateTime` by eight days — a custody movement booked into the order
+collection after the fact. On that reading the omission is deliberate:
+a booking that never reached an exchange has no exchange to report, and it
+will recur for any depot that has ever received a transfer in.
+
+**No vendor source warns of it.** The Bruno collection carries request
+bodies only and has no order-list response example, so the usual
+Bruno-wins-over-swagger tiebreak has nothing to say; every order example in
+the portal documentation shows the field populated. Observed reality is the
+sole contradicting pillar here, which is exactly the case the
+captured-responses rule exists to arbitrate.
+
+**SDK stance.** `Order.exchange` is `Optional[str]`. The relaxation is
+confined to `Order`, the model carrying vendor-returned records: the
+request and pre-trade calculation schemas (`OrderRequest`,
+`RealtimeOrderRequest`, `CalculatedOrder`, `CalculatedRealtimeOrder`) keep
+it required, because there the exchange is chosen by the caller and its
+absence would be a client error rather than vendor data. Command-line
+output renders the absent value with the same placeholder every other
+optional column uses.
+
+**Why this is not the declared-vs-observed rule.** That rule (below,
+under `UNDEFINED` on `OrderValidityType`) arbitrates *enum members* — a
+wire value the vendor either declares or does not, where an undeclared
+sentinel is coerced at the model boundary rather than admitted into a
+public value object. This is a different axis: the value is not surprising,
+its *presence* is. There is no sentinel to coerce and nothing to keep
+vendor-shaped, so the requirement is simply dropped to match observation.
+The two rules do not compete.
+
+**Consequence for the whole record class.** `ENTERINTOSECACCOUNT` and its
+counterpart `TAKEOFFSECACCOUNT` are the directions this affects, and only
+one field has been proven absent so far because only one record has been
+observed. Other fields the `required` block promises may likewise not apply
+to non-venue bookings; #733 asks the vendor for the list. Until it answers,
+the SDK relaxes what has been witnessed rather than pre-emptively loosening
+the schema on speculation.
+
 ## `QUOTE` missing from the basic-flow swagger enum; `RealtimeOrderRequest.model` absent from schema
 
 **Divergence.** The b2b swagger defines the basic-flow `OrderModel` enum
