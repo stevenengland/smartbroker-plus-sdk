@@ -10,6 +10,10 @@ ALWAYS read @AGENTS_PRIVATE_INSTRUCTIONS.md if exists.
 ## Security
 Never expose IDs like `accountNumber`, `portfolioId`. Never expose tokens. Redact.
 
+Driving `sbplus` against a live sandbox or production environment: read
+@skills/sbplus/SKILL.md first and pipe every invocation through
+`skills/sbplus/redact.py`. That skill is also what external agents install.
+
 ## Environment
 
 Devcontainer. Deps preinstalled in system Python. Use `pip`. No

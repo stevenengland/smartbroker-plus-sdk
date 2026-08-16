@@ -234,6 +234,31 @@ in the place/modify flow.
 | `9` | Response body could not be parsed or validated |
 | `130` | Interrupted (Ctrl-C) |
 
+### Driving the CLI from an AI agent
+
+`skills/sbplus/` is an [Agent Skill](https://code.claude.com/docs/en/skills)
+that orients a coding agent around `sbplus` and keeps account numbers,
+IBANs, portfolio ids and holder names out of its conversation transcript.
+Install it into an agent's configuration directory with
+[`vercel-labs/skills`](https://github.com/vercel-labs/skills):
+
+```bash
+npx skills add stevenengland/smartbroker-plus-sdk
+```
+
+The skill ships `redact.py`, a stdlib-only filter the agent pipes every
+invocation through:
+
+```bash
+sbplus -o json portfolios list 2>/tmp/sbplus.err | python3 redact.py
+```
+
+It is guidance, not a sandbox — the CLI itself is unchanged, and an agent
+that ignores the skill can still print whatever the API returns. Give
+agents the portfolio and account via `SMARTBROKER_PORTFOLIO` and
+`SMARTBROKER_ACCOUNT` so they never need to read an identifier out of a
+response. See [`skills/sbplus/SKILL.md`](skills/sbplus/SKILL.md).
+
 ## Troubleshooting
 
 See [docs/troubleshooting.md](docs/troubleshooting.md) for common gotchas.
