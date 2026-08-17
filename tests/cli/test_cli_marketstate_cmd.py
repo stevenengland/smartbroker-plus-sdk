@@ -118,7 +118,9 @@ def _wide_marketstate_output() -> str:
 
     buf = StringIO()
     orig = _output_mod._console
-    _output_mod._console = Console(file=buf, width=300, no_color=True)
+    _output_mod._console = Console(
+        file=buf, width=300, no_color=True, force_terminal=False, legacy_windows=False
+    )
     try:
         cli_ctx = CliContext(output_format=OutputFormat.WIDE)
         render_detail(cli_ctx, _make_marketstate_wide(), view=_MARKETSTATE_VIEW)

@@ -47,7 +47,9 @@ def _wide_tradeability_output() -> str:
 
     buf = StringIO()
     orig = _output_mod._console
-    _output_mod._console = Console(file=buf, width=300, no_color=True)
+    _output_mod._console = Console(
+        file=buf, width=300, no_color=True, force_terminal=False, legacy_windows=False
+    )
     try:
         cli_ctx = CliContext(output_format=OutputFormat.WIDE)
         render_list(cli_ctx, [_make_tradeability()], total=1, view=TRADEABILITY_VIEW)

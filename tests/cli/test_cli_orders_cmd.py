@@ -568,7 +568,9 @@ def _render_orders(rows: list[Order], output_format: OutputFormat) -> str:
 
     buf = StringIO()
     orig = _output_mod._console
-    _output_mod._console = Console(file=buf, width=300, no_color=True)
+    _output_mod._console = Console(
+        file=buf, width=300, no_color=True, force_terminal=False, legacy_windows=False
+    )
     try:
         cli_ctx = CliContext(output_format=output_format)
         render_list(cli_ctx, rows, total=len(rows), view=ORDER_VIEW)
@@ -580,10 +582,13 @@ def _render_orders(rows: list[Order], output_format: OutputFormat) -> str:
 def _cell_under(output: str, header: str, row_marker: str) -> str:
     """Return the cell of *header*'s column on the row carrying *row_marker*.
 
-    The console is built with ``no_color=True``, so Rich separates the table's
-    cells with a vertical rule — heavy on the header row, light on the body —
-    and the column can be located by index rather than by searching the whole
-    rendering for a substring.
+    The console pins everything Rich would otherwise sense from the
+    environment: ``no_color`` and ``force_terminal`` keep the cells free of
+    styling even under ``FORCE_COLOR``, and ``legacy_windows`` keeps the box
+    characters the same on every operating system. Rich therefore separates
+    the cells with a vertical rule — heavy on the header row, light on the
+    body — and the column can be located by index rather than by searching
+    the whole rendering for a substring.
     """
 
     def cells(line: str) -> list[str]:

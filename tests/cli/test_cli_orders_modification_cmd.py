@@ -226,7 +226,9 @@ def test_orders_modification_history_renders_via_render_list(runner: Any) -> Non
 def _render_wide(view: Any, rows: list[Any]) -> str:
     buf = StringIO()
     orig = _output_mod._console
-    _output_mod._console = Console(file=buf, width=300, no_color=True)
+    _output_mod._console = Console(
+        file=buf, width=300, no_color=True, force_terminal=False, legacy_windows=False
+    )
     try:
         cli_ctx = CliContext(output_format=OutputFormat.WIDE)
         render_list(cli_ctx, rows, total=len(rows), view=view)

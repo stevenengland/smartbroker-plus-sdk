@@ -80,7 +80,9 @@ def _calculate_argv() -> list[str]:
 def _capture(callable_fn: Any) -> str:
     buf = StringIO()
     orig = output_mod._console
-    output_mod._console = Console(file=buf, width=300, no_color=True)
+    output_mod._console = Console(
+        file=buf, width=300, no_color=True, force_terminal=False, legacy_windows=False
+    )
     try:
         callable_fn()
         return buf.getvalue()
