@@ -36,6 +36,26 @@ MERCEDES_BENZ_GETTEX = _AssetRef(
 )
 
 
+DEUTSCHE_TELEKOM_GETTEX = _AssetRef(
+    isin="DE0005557508",
+    exchange="GETTEX",
+    asset_class="EQUITY",
+    custody_country="DE",
+)
+"""A second equity on the same venue as :data:`MERCEDES_BENZ_GETTEX`.
+
+Exists for the scenarios that need the depot to hold more than one
+instrument at once, which one curated asset cannot express.
+
+Chosen on observed evidence rather than on a capability flag: the
+captured account-transactions corpus records a settled BUY booking for
+this ISIN on this account, in the same state as the Mercedes bookings
+beside it. Sharing GETTEX with the reference equity is the other half of
+the choice — a second venue would keep its own hours, and the venue
+probe reads one exchange.
+"""
+
+
 BITCOIN_CRYPTO = _AssetRef(
     isin="XC000A2YY6Q6",
     exchange="HYPHE",

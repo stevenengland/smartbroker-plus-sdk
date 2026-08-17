@@ -58,7 +58,7 @@ Cross-ref: `smartbroker_plus_sdk.market`, `smartbroker_plus_sdk.trading`.
 | **Instrument type** | `SHARE`, `BOND`, `STOCKRIGHT`, `PARTICIPATIONCERTIFICATE`, `INVESTMENTFUND`, `WARRANT`, `CERTIFICATE`, `CRYPTO`.   |
 | **Asset quotation** | How a price is expressed: `UNIT`, `PERCENTAGE`, `BASE_POINT`.                                                     |
 | **Exchange**        | Trading venue identified by short code (e.g. `NAD`); B2B uses `coperitusNaming` codes.                            |
-| **Tradeability**    | Whether a customer may buy/sell a given instrument on a given exchange now, with reasons and risk hints.          |
+| **Tradeability**    | Whether a customer is *permitted* to buy/sell a given instrument on a given exchange, with reasons and risk hints. A permission answer, not a market-state one — see *Flagged ambiguities*. |
 | **Market state**    | Live and previous-close pricing snapshot (bid, ask, close).                                                       |
 
 **Trade currency** is the instrument's quote currency; **payment currency**
@@ -192,6 +192,30 @@ heartbeat**.
 - **`OrderDirection` carries non-trade postings.** The enum lists
   `INTEREST`, `SEPADEBITENTRY`, etc. On a real **Order**, only `BUY`/`SELL`
   apply.
+- **"Tradeable" is overloaded — permission is not fillability.**
+  **Tradeability**'s `tradeable` / `authorized` flags answer *may this
+  customer trade this instrument here*. They do not answer *would an order
+  placed right now execute*, and they report `true` in at least two
+  situations where it would not: while the venue is shut, and for an
+  instrument the environment carries no live price for. In both cases a
+  `MARKET` order is **accepted and then never fills** — it rests, and is
+  cancelled later.
+
+  The two questions have different sources. Permission comes from
+  `tradeability`. Whether an order will execute is a market-state question,
+  and the signal for it is a **realtime quote** (`orders.calculate_realtime`):
+  it refuses with `Kursabfrage fehlgeschlagen` when no live price exists,
+  whatever the cause. Note that the *basic*
+  calculation keeps answering in both situations and reports a last price,
+  so a last-price fallback resolves a number precisely where execution is
+  impossible — which is why anything deciding fillability must keep that
+  fallback off.
+
+  In prose, say **tradeable** only for the permission sense. For the other,
+  say the instrument is *quoted* or *priceable*, or that the venue is
+  *trading*. Both observations behind this are recorded under
+  [Observed venue state](api_official/captured_responses/README.md#observed-venue-state)
+  and [Observed instrument fillability](api_official/captured_responses/README.md#observed-instrument-fillability--the-sandbox-settles-one-instrument).
 
 ## Sandbox tiers
 

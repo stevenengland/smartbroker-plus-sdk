@@ -101,36 +101,66 @@ only on a real run, so treat a green live run as a done-criterion.
 
 ## Known absences
 
-A live drain of the positions walk has **not been observed yet**. On the
-one run taken so far (2026-08-15) the portfolio reported `total: 0`
-positions, so both paging tests took their data-dependent skip and the
-tier proved nothing about the positions row cursor.
+This tier still takes no live drain of the positions walk, and the
+absence is now **settled rather than provisional**. The portfolio
+reported `total: 0` positions on 2026-08-15 (Saturday) and reported
+`total: 0` again on 2026-08-17 (Monday, GETTEX trading), so both paging
+tests take their data-dependent skip and this tier proves nothing about
+the positions row cursor.
 
-That observation is **not yet conclusive**, and the reason is worth
-recording rather than assuming away. It was taken on a Saturday, when a
-good deal of this tier skips anyway. Holdings should not depend on the
-day — they are settled balances, not live quotes, and the same run read
-850 orders from the same portfolio, so the account is neither empty nor
-unreachable. But a single weekend reading is thin evidence for a
-standing provisioning gap, and it has not been repeated on a trading
-day. **Re-run this tier on a weekday before treating the absence as
-settled.**
+The weekday reading is what closes the question the earlier note left
+open. A weekend reading alone could not distinguish a standing
+provisioning gap from a day effect; the repeat on a trading day rules
+the day effect out. Holdings are settled balances rather than live
+quotes, and both runs read hundreds of orders from the same portfolio,
+so the account is neither empty nor unreachable — it simply holds
+nothing.
 
-The tests are kept rather than deferred either way: the skip guard is
-honest about what it did not observe, and they engage the moment the
-portfolio reports two or more positions. Until then the row-cursor
-convention for this endpoint rests on the sibling evidence in
-`test_orders_list.py` and `test_account_transactions_v2_sdk.py`, where
-it *is* measured live.
+The tests are kept rather than deferred: the skip guard is honest about
+what it did not observe, and they engage the moment the portfolio
+reports two or more positions.
 
-If the absence does hold on a weekday, provisioning holdings is a
-vendor/partner action rather than something the suite can arrange:
-positions arrive from settled trades, the readonly tier never places an
-order, and the mutating tier's resting-SELL descriptors are chosen
-precisely so they do **not** fill. Note that
-`SB_SANDBOX_MUTATING_PORTFOLIO_ID` currently resolves to the same
-portfolio as the readonly id, so moving these tests to the mutating tier
-would not reach different data.
+The row cursor for this endpoint is no longer carried by sibling evidence
+alone. It could not be measured *here*, so it was measured read-only
+against a production portfolio holding three positions — both at the
+vendor level, where raw `pageOffset` requests show a 1-based row cursor
+rather than a page index, and through `iter_pages` / `iter_all`
+themselves at four page sizes. Both branches of the page-shape stop are
+observed, no empty page is yielded, the flat walk reproduces the paged
+one in server order at every page size, and this endpoint's `total` is a
+true collection count on every page rather than the page length the
+orders listing reports. The measurement, and why it names no
+instruments, is
+[Observed positions paging](../../../docs/api_official/captured_responses/README.md#observed-positions-paging--measured-on-production).
+`test_orders_list.py` and `test_account_transactions_v2_sdk.py` remain
+the sibling live measurements of the same vendor-wide convention.
+
+What is still absent is an *automated* witness. The measurement above was
+taken by hand, against an environment no test tier may point at.
+
+The obvious way to close that gap does not work either, and it is worth
+recording why rather than leaving it as an open suggestion. This tier
+cannot create a holding, but the mutating tier can, and
+`tests/sandbox/mutating/test_positions_paging.py` is written to do
+exactly that — settle two equity holdings, walk the listing at
+`pageSize=1`, flatten both. It skips, because **the sandbox settles
+exactly one instrument**: Mercedes-Benz fills in about a second while
+five other German blue chips rest `OPEN` and never fill, so a second
+holding is unobtainable whatever pair is chosen. The measurement is
+[Observed instrument fillability](../../../docs/api_official/captured_responses/README.md#observed-instrument-fillability--the-sandbox-settles-one-instrument).
+
+So the absence has one cause with two faces: this tier holds nothing
+because nothing was ever settled into it, and nothing can be settled
+into it because only one instrument in the sandbox is fillable at all.
+Both are vendor/partner provisioning, not something the suite can
+arrange. Either a second priced instrument or a pre-provisioned holding
+would close it, and the tests on both tiers engage by themselves when
+one arrives.
+
+Note that `SB_SANDBOX_MUTATING_PORTFOLIO_ID` currently resolves to the
+same portfolio as the readonly id, so a readonly run taken while a
+mutating scenario holds a position would see it — data-dependent timing,
+not something either tier relies on.
 
 ## CLI parity table — orders
 

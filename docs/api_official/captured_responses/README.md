@@ -320,6 +320,206 @@ The readonly portfolio reported **0 positions** on the trading day, the
 same total measured on 2026-08-15. The positions page walk therefore
 still has no live witness and does not acquire one by the venue opening.
 
+## Observed instrument fillability — the sandbox settles one instrument
+
+The venue being open is necessary for a MARKET order to fill, and it is
+not sufficient. Measured on 2026-08-17 between 08:52 and 09:25 CEST,
+with GETTEX trading and the venue probe reading `open`, the sandbox
+filled **exactly one** instrument. Every other equity tried was accepted
+and then never settled.
+
+| Instrument | `tradeability` | `orders.calculate_realtime` | MARKET BUY, 1 unit |
+|---|---|---|---|
+| Mercedes-Benz `DE0007100000` | `tradeable: true` | answers | **`EXECUTED` after 1 s** |
+| Deutsche Telekom `DE0005557508` | `tradeable: true`, `buy.authorized: true` | refused, `Kursabfrage fehlgeschlagen` | `OPEN` past 60 s, later `CANCELLED`, never filled |
+| SAP `DE0007164600` | `tradeable: true`, `buy.authorized: true` | refused, `Kursabfrage fehlgeschlagen` | `OPEN` past 60 s, never filled |
+| Siemens `DE0007236101` | `tradeable: true`, `buy.authorized: true` | — | `OPEN` past 60 s, never filled |
+| Allianz `DE0008404005` | `tradeable: true`, `buy.authorized: true` | — | `OPEN` past 60 s, never filled |
+| BASF `DE000BASF111` | — | — | `OPEN` past 60 s, never filled |
+
+Three readings worth separating, because they disagree with each other:
+
+**`tradeability` does not answer "will this fill".** It reported
+`tradeable: true` and `buy.authorized: true` for all five instruments
+that never filled, and listed `MARKET` among the models offered on
+`GETTEX` for them. It answers whether the portfolio may trade the
+instrument. This is the second condition it is silent about — the first
+being a closed venue, where it also reports `tradeable: true` (see
+[Observed venue state](#observed-venue-state)).
+
+**The realtime quote does answer it.** `calculate_realtime` refuses an
+unquoted instrument with the same `Kursabfrage fehlgeschlagen` a closed
+venue produces, while answering for Mercedes in the same minute. So the
+error does not mean "venue shut" — it means "no live price for this
+instrument right now", of which a shut venue is one cause. A MARKET order
+needs a live price to fill against, which is why the quote tracks
+fillability and tradeability does not.
+
+**The basic calculation answers for all of them** and reports a last
+price. Anything deciding fillability must therefore keep the last-price
+fallback off, or it resolves a number for precisely the instruments that
+cannot fill.
+
+The consequence for the tiers: the sandbox cannot hold two settled
+positions at once, in any pair of instruments, because only one of them
+can be acquired. Two rows are what a paged listing needs to page, so
+`tests/sandbox/mutating/test_positions_paging.py` skips here by
+provisioning rather than by choice, and names the unquoted instrument
+when it does. The crypto vertical is a separate and independent gap: no
+sandbox portfolio carries a `cryptoAccounts` entry, so the crypto leg
+cannot settle either.
+
+Both are provisioning gaps on the vendor's side rather than anything the
+suite can arrange.
+
+## Observed positions paging — measured on production
+
+The sandbox cannot witness the positions row cursor, per the section
+above. It was therefore measured **read-only against a production
+portfolio** on 2026-08-17, which held three positions. No order was
+placed and nothing was written; only `GET .../positions` was called, at
+two page sizes.
+
+This is a behavioural reading, not a corpus entry: **no response files
+are committed for it, and the instruments are deliberately not named
+here.** They are a real person's holdings, and the paging claims do not
+depend on which instruments they are — only on there being three rows.
+They are written below as `row 1`, `row 2`, `row 3` in server order.
+
+The offsets are the sequence the SDK itself walks
+(`Paging.for_page`: ordinal *n* → `pageOffset = (n−1)·size + 1`).
+
+| `pageSize` | `pageOffset` | Rows returned | Yielded? | `is_final_page` |
+|---|---|---|---|---|
+| 1 | 1 | 1 — row 1 | yes | no |
+| 1 | 2 | 1 — row 2 | yes | no |
+| 1 | 3 | 1 — row 3 | yes | no |
+| 1 | 4 | 0 | no | **yes** |
+| 2 | 1 | 2 — rows 1, 2 | yes | no |
+| 2 | 3 | 1 — row 3 | yes | **yes** |
+
+Four readings, and the `pageSize=2` rows are what carry three of them.
+
+**`pageOffset` is a 1-based row cursor on this endpoint, not a page
+index.** At `pageSize=2`, offset 3 returned row 3. A page index would
+have addressed rows 5–6 and returned nothing. This is the discriminating
+observation, and `pageSize=1` cannot make it — there a row cursor and a
+page index coincide, which is worth knowing before designing such a
+measurement.
+
+**The walk terminates on page shape, and the shape rule saves a
+request.** The `pageSize=2` walk ends on a page that is short but *not*
+empty, so it stops after two requests. The `pageSize=1` walk has no
+short page — the collection is an exact multiple of the page size — so it
+pays the extra request and receives the empty page that ends it. Both
+branches of `is_final_page` are therefore observed, on one collection.
+
+**No empty page is ever yielded.** The `pageSize=1` walk requested one
+and dropped it.
+
+**Positions' `total` is a true collection count.** A request serving one
+row reported `total: 3`. That distinguishes this endpoint from the orders
+listing, whose `total` is the length of the page just returned — the
+behaviour `is_final_page` refuses to trust for any endpoint. Here the
+count and the shape agree, so the walk's independence from `total` is
+belt-and-braces rather than a workaround.
+
+**The walk is page-size invariant.** Flattening the `pageSize=1` pages
+and the `pageSize=2` pages yields the same three rows in the same order,
+which is what a flat walk over either has to reproduce.
+
+### The SDK's own iterators, on the same portfolio
+
+The table above is a *vendor-level* reading: raw `pageOffset` / `pageSize`
+requests, which is what discriminates a row cursor from a page index. It
+says nothing about the code that consumes them, so `positions.iter_pages`
+and `positions.iter_all` were then driven directly against the same three
+rows, still read-only, at four page sizes.
+
+| `page_size` | Pages yielded | Page shapes | `iter_all` == flattening? | Empty page yielded? | Rows walked vs `total` |
+|---|---|---|---|---|---|
+| 1 | 3 | 1, 1, 1 | yes | no | 3 == 3 |
+| 2 | 2 | 2, 1 | yes | no | 3 == 3 |
+| 3 | 1 | 3 | yes | no | 3 == 3 |
+| 100 | 1 | 3 | yes | no | 3 == 3 |
+
+The server order is identical at every page size, no row is served
+twice, and no page ever exceeds the size requested. `page_size=1` and
+`page_size=3` are the two that request a page the walk then drops: at 1
+the collection is an exact multiple, at 3 it fills the only page
+exactly, so both ask once more and discard the empty answer rather than
+yielding it.
+
+Two response fields worth recording while the walk is in view. Each
+page's `size` reports the rows *that page* carried, not the size asked
+for — the `page_size=2` walk reports `size: 2` then `size: 1`. And each
+page's `total` reports **3**, the whole collection, on every page of
+every walk. So this endpoint's `total` is a genuine collection count at
+page level too, not merely on the single-row request in the table above.
+
+The sandbox scenario in `tests/sandbox/mutating/test_positions_paging.py`
+remains the *automated* form of all this, and remains skipped there. What
+is recorded here is the measurement it cannot take — taken by hand,
+against an environment no test tier may point at.
+
+### The request sequence, read off the wire
+
+Page counts and contents still leave the walk's *mechanism* inferred from
+the source. So the requests themselves were recorded, on the same three
+rows, by hooking the HTTP client.
+
+| `page_size` | `pageOffset` values emitted | Requests | Pages yielded | Shapes |
+|---|---|---|---|---|
+| 1 | 1, 2, 3, **4** | 4 | 3 | 1, 1, 1 |
+| 2 | 1, **3** | 2 | 2 | 2, 1 |
+| 3 | 1, **4** | 2 | 1 | 3 |
+
+This is the measurement that pins two design decisions the earlier tables
+could only be consistent with.
+
+**The offsets are row arithmetic, on the wire.** The second request is
+`pageOffset=3` at `pageSize=2` and `pageOffset=4` at `pageSize=3` — the
+`(n−1)·size+1` sequence `Paging.for_page` computes. An implementation
+reading the parameter as a page index would have emitted `2` in both
+cases, re-serving rows it had already seen. That is the defect class
+#664 found on the orders listing and #666 fixed; it is now observed
+absent here rather than assumed absent.
+
+**The stop is driven by page shape, and the request count proves it.**
+At `pageSize=1` and `pageSize=3` the walk issues one request *beyond* the
+pages it yields, receives the empty answer, and drops it. A walk gated on
+`total` would not have made that request at all — it had already seen
+three of three rows. So request count, and only request count,
+distinguishes the two rules on this collection, and it comes out on the
+side of `is_final_page`. The `pageSize=2` walk shows the other branch:
+its second page is short but not empty, so it stops there with no extra
+request.
+
+**No empty page reaches the caller** even though it was fetched. The drop
+happens inside the iterator.
+
+### The async twin, live
+
+`iter_pages` and `iter_all` on `AsyncPositions` — the unasync-generated
+twin — were driven over the same three rows at `page_size` 1, 2 and 3.
+They returned the same rows in the same order with the same page shapes
+as the sync originals at every size. The twin's parity is guaranteed
+structurally by `tools/unasync.py` and checked in CI; this is that parity
+observed against the live vendor rather than derived from the generator.
+
+One claim of that scenario is deliberately **not** covered here and
+cannot be: that both holdings are flattened afterwards and the depot
+read back to prove it. This reading acquires nothing, so there is
+nothing to flatten. That assertion has never been exercised anywhere.
+
+Two other limits worth stating, so this is not read as more than it is.
+The collection is three rows and the longest walk is four requests, so
+the cursor arithmetic is confirmed for its first steps rather than across
+a long walk — the orders drain covers that shape for the same shared
+helper. And only the portfolio-level listing was walked; the
+account-scoped path that `iter_pages` reaches through `account_number`
+was not.
+
 ## Redaction contract
 
 The corpus is **committed-redacted** — never committed raw, never only

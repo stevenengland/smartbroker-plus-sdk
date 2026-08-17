@@ -30,7 +30,7 @@ not by fixtures:
 | Role | Behavioral test **+ corpus guard** | Corpus **producer** |
 | On error | Hard-fail (pytest) | Best-effort — records the error body as observed reality |
 | Writes the corpus? | No — asserts the committed files exist and are redacted | Yes — drives the SDK, redacts, writes `docs/api_official/captured_responses/` |
-| Asset | `MERCEDES_BENZ_GETTEX` (+ Bitcoin/`HYPHE` for the crypto MARKET path) | `MERCEDES_BENZ_GETTEX` |
+| Asset | `MERCEDES_BENZ_GETTEX` (+ Bitcoin/`HYPHE` for the crypto MARKET path, + `DEUTSCHE_TELEKOM_GETTEX` for the two-holding positions scenario) | `MERCEDES_BENZ_GETTEX` |
 
 Concretely, a per-model SELL tracer such as `test_stop_loss_sell_basic`
 drives the same live `bracket_resting_sell` cycle the operator uses, then
@@ -63,10 +63,11 @@ one extra live cycle when you run both; each is individually net-zero.
   payload it submitted.
 - **Portfolio** — partner-team-provisioned, funded, with tradeable
   assets covering the descriptors below (Mercedes-Benz equity
-  `DE0007100000` on `GETTEX`, and — for the MARKET crypto leg — Bitcoin
-  `XC000A2YY6Q6` on `HYPHE` with a `DE_CRYPTO` custody account). A single
-  shared portfolio across tiers is acceptable. Every descriptor trades
-  exactly the size it declares.
+  `DE0007100000` on `GETTEX`; Deutsche Telekom equity `DE0005557508` on
+  `GETTEX` for the two-holding positions scenario; and — for the MARKET
+  crypto leg — Bitcoin `XC000A2YY6Q6` on `HYPHE` with a `DE_CRYPTO`
+  custody account). A single shared portfolio across tiers is
+  acceptable. Every descriptor trades exactly the size it declares.
 
 ### How duplicate payloads are avoided
 
@@ -193,6 +194,70 @@ parametrizes one real case per pair. `_example_value_for_field` already
 maps the known fields (`limit`, `validity_type`, `validity_date_time`) to
 new values; extend its whitelist as the matrix grows.
 
+### Scenario tests, which are not model-shaped
+
+One file in this tier is not a model tracer. `test_positions_paging.py`
+exists because a paged listing cannot be witnessed without enough rows to
+page, and this is the only tier that can create them.
+
+- **`test_the_page_walk_advances_across_two_live_holdings`** — settles a
+  MARKET BUY in **two** equities (`MERCEDES_BENZ_GETTEX` and
+  `DEUTSCHE_TELEKOM_GETTEX`), walks `positions.iter_pages` at
+  `pageSize=1`, then flattens both with closing MARKET SELLs and reads
+  the depot back to prove it. Requires an open venue — both legs must
+  actually fill.
+
+Two rows is the minimum that proves anything: it advances the row cursor
+off its first row and takes the walk's stopping condition on a page the
+server served, neither of which a single holding can do. The readonly
+tier's own walk tests cannot supply this — they never place an order, and
+the portfolio reports no positions on a trading day or a closed one (see
+[the readonly tier's Known absences](../readonly/README.md#known-absences)).
+
+**This scenario does not run against the sandbox today, and the reason is
+measured.** The sandbox settles exactly one instrument: Mercedes-Benz
+fills in about a second, while five other German blue chips — Deutsche
+Telekom, SAP, Siemens, Allianz and BASF — were each accepted and then
+rested `OPEN` without ever filling. Two settled holdings are therefore
+unobtainable here whatever pair is chosen, so the scenario takes its
+quote guard and skips, naming the instrument. The full measurement is
+[Observed instrument fillability](../../../docs/api_official/captured_responses/README.md#observed-instrument-fillability--the-sandbox-settles-one-instrument).
+It engages by itself once a second instrument gets a price feed.
+
+Meanwhile the claims it makes have been checked by hand, read-only,
+against a production portfolio holding three positions — the row cursor,
+both branches of the page-shape stop, the absence of a yielded empty
+page, and a trustworthy `total`. See
+[Observed positions paging](../../../docs/api_official/captured_responses/README.md#observed-positions-paging--measured-on-production).
+That measurement is what this scenario would automate; it is not a
+substitute for it, because no test tier may point at that environment.
+
+The second holding is a **second equity, not the crypto leg**. No sandbox
+portfolio carries a crypto account, so a crypto BUY cannot settle and the
+walk would be left with one row. `DEUTSCHE_TELEKOM_GETTEX` was chosen on
+observed evidence — the captured account-transactions corpus records a
+settled BUY booking for that ISIN on this account — and it shares GETTEX
+with the reference equity, so one venue probe governs both legs.
+
+The scenario **skips rather than asserts** on two preconditions, because
+each is a portfolio configuration rather than a paging defect: either
+instrument not being quotable, and a depot that already holds a position
+this scenario did not place. A single-page pass must never be reported as
+a walk.
+
+The quotable check is a **realtime-quote probe, not a `tradeability`
+check**, and that distinction is measured rather than assumed. On
+2026-08-17, with GETTEX trading, `tradeability` reported
+`tradeable: true` and `buy.authorized: true` for Deutsche Telekom while
+`orders.calculate_realtime` refused it with `Kursabfrage fehlgeschlagen`
+— and a MARKET BUY placed on that reading was accepted and then
+**cancelled unfilled**. A live quote is what a MARKET order fills
+against, so it is the only signal that answers "will this leg settle".
+The probe deliberately runs with the last-price fallback **off**: the
+basic calculation answers for an unquoted instrument and reports a last
+price, so leaving the fallback on would resolve a number for exactly the
+instruments the guard exists to reject.
+
 Cleanup: the session-scoped `cleanup_registry` cancels every registered
 order and flattens every registered open position on teardown — cancel is
 idempotent (404 tolerated), errors are logged and never mask the original
@@ -256,3 +321,9 @@ descriptor's spot-relative intent (pass a concrete value on the CLI):
 | TRAILING_STOP_LOSS | `TRAILING_STOP_LOSS` | SELL tracer (trailing 10%, stop ≈20% below spot) | `--trailing-stop 10.0 --trailing-stop-type PERCENTAGE --stop-limit` | No BUY `test_create`. SELL tracer is `xfail(strict=False)` — vendor returns HTTP 400 on calculate-modification (`canChangeTrailingStop: false`); see #446. |
 | OCO | `ONE_CANCELS_THE_OTHER` | BUY create (limit ≈10% below / stop ≈80% above spot); SELL tracer (limit ≈20% above / stop ≈20% below spot) | `--limit --stop-limit` | SELL tracer is `xfail(strict=False)` — vendor returns HTTP 400 on calculate-modification at the gateway; see #432. |
 | QUOTE | `QUOTE` | BUY (realtime) | — | Uses the realtime endpoints — `sbplus orders realtime calculate …` then `sbplus orders realtime place … --yes`. Fills synchronously; flattened by a closing SELL. Exposes zero modifiable fields, so `test_modify` collects no cases. |
+
+### Scenario parity
+
+| Test ID | CLI Equivalent | Expected Outcome | Notes |
+| --- | --- | --- | --- |
+| `test_positions_paging.py::test_the_page_walk_advances_across_two_live_holdings` | Partial — the four order legs are `MARKET` rows above (BUY then SELL, once per equity, `--units 1.0`, `--custody-country DE` on the SELLs); the walk itself has none | Two non-empty pages at `pageSize=1` carrying distinct rows; `iter_all` reproduces their flattening in order; the rows walked equal the reported `total`; the depot holds neither instrument afterwards | No CLI equivalent for the walk: `sbplus positions list` renders a single page and exposes no page iterator. `DE0005557508` on `GETTEX` is the second equity. Skips on a closed venue, on either instrument not being MARKET-buyable, or on a depot that already holds a foreign position. |
