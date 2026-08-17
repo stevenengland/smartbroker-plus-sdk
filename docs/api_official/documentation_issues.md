@@ -62,6 +62,7 @@ than renaming either type.
 ## Pagination query parameters: `pageOffset` and `pageSize`
 
 Discovered while implementing the positions list endpoint (PR #200).
+Tracked upstream as #737.
 
 **Gap 1 — no `minimum` declared for `pageOffset`.** The Swagger schema
 does not declare a `minimum` constraint for `pageOffset`, but the API
@@ -216,6 +217,8 @@ the schema on speculation.
 
 ## `QUOTE` missing from the basic-flow swagger enum; `RealtimeOrderRequest.model` absent from schema
 
+Tracked upstream as #740.
+
 **Divergence.** The b2b swagger defines the basic-flow `OrderModel` enum
 without a `QUOTE` value. The same swagger schema for `RealtimeOrderRequest` omits the `model`
 field entirely, implying that realtime calculate requests carry no order-model discriminator.
@@ -237,6 +240,8 @@ constraint.
 
 ## `trailingStopType: "UNDEFINED"` sentinel for non-trailing orders
 
+Tracked upstream as #741.
+
 Swagger's `CalculatedOrder.trailingStopType` is typed against the
 enum with two members, `PERCENTAGE` and `ABSOLUTE`. The sandbox,
 however, returns the string `"UNDEFINED"` for every order model
@@ -257,7 +262,57 @@ values still validate strictly and any unknown value still raises
 `ValidationError`, so future vendor drift is not silently masked.
 
 The opposite treatment of the same wire string on `validityType` is
-deliberate; the rule that separates them is in the next section.
+deliberate; the rule that separates them is in the next section but one.
+
+## `TRAILING_STOP_LOSS` orders are not modifiable, and the endpoint says so with a 400
+
+Measured against the sandbox with `DE0007100000` on `GETTEX`. Tracked
+upstream as #446, still open.
+
+`POST .../portfolios/{id}/orders/{orderId}/calculate-modification`
+answers **400 "Bad request from downstream service"** for every
+freshly-placed `TRAILING_STOP_LOSS` order, with no `messageKey` in the
+body to narrow it down. The same call with the same body shape succeeds
+for `LIMIT`, `STOP_MARKET` and `STOP_LIMIT` orders on the same portfolio,
+so this is a per-model rejection rather than a broken endpoint.
+
+**Not the identifier trap.** Passing `Order.number` where the path wants
+`Order.id` returns `400 TRANSACTION_NOT_FOUND` for *every* order model.
+That was an SDK-side defect, diagnosed separately and fixed in #433; the
+400 recorded here is what remains once the correct identifier is sent.
+
+**The vendor's own payloads corroborate it, and contradict each other.**
+Thirty seconds after placement — long after a `STOP_MARKET` order has
+flipped — the modification-properties response reports:
+
+| Field | Value |
+|---|---|
+| `orderData.status` | `OPEN` |
+| `orderData.isModifiable` | `false`, and it never flips |
+| `capabilities.canChangeTrailingStop` | `false` |
+| `capabilities.allowedTrailingStopTypes` | `[]` |
+| `capabilities.canChangeLimit` / `canChangeStopLimit` | `true` |
+
+So the order reports itself as unmodifiable while simultaneously
+advertising two modifiable fields, and swagger documents the modification
+endpoints with no per-model carve-out at all. Which of the two flags
+drives the 400 is the vendor's to answer; #446 asks.
+
+**OCO shows the identical signature.** `ONE_CANCELS_THE_OTHER` is
+rejected at the gateway the same way, with the same `isModifiable`
+inconsistency. It was tracked as #432, now closed without a vendor
+verdict; the behaviour is unchanged.
+
+**SDK stance.** Nothing is worked around and no modification path is
+emulated. The mutating tier's SELL tracers for both models are
+`xfail(strict=False)`, so a vendor unblock turns them green with no
+further wiring, and the captured-responses corpus therefore holds no
+modification fixture for either model — a recorded absence, not a capture
+failure. See
+[`tests/sandbox/mutating/README.md`](../../tests/sandbox/mutating/README.md)
+for the per-model table and
+[`docs/decisions/modification-history-shared-resting-sell-bracket.md`](../decisions/modification-history-shared-resting-sell-bracket.md)
+for why the bracket keeps the blocked models wired.
 
 ## `UNDEFINED` on `OrderValidityType`, and the declared-vs-observed rule
 
@@ -301,6 +356,8 @@ Whether the value is honoured on ingress is the vendor's answer to
 give.
 
 ## `GET /v1/marketstate` serves the crypto feed only, and fails with an undocumented 500
+
+Tracked upstream as #738.
 
 **Divergence 1 — the declared scope is generic; the real scope is crypto.** The b2b swagger
 declares the endpoint with a plain `isin: string` query parameter and the summary
@@ -351,6 +408,8 @@ contract have both been reported to the vendor by a consumer
 
 ## No historical price data exists anywhere in the API
 
+Tracked upstream as #739.
+
 Recorded as an absence rather than an inconsistency, because the cost it imposes is the same:
 a consumer looking for price history will otherwise establish this by enumerating all 29
 documented b2b paths, as one did.
@@ -385,6 +444,10 @@ the Swagger request schema; then classify any divergence as `sdk-wrong`
 Swagger. Sources: the vendor's bruno collection and b2b swagger spec, plus
 `src/.../_resources/*_requests.py` + `_models/`. Audited 2026-06-03.
 
+The two source contradictions it surfaced — swagger's undocumented
+`entryFrom`/`entryTo` and Bruno's undocumented bare `/orders` path — are
+tracked upstream as #744.
+
 **Headline: no `sdk-wrong` divergence found.** Every request the SDK puts on
 the wire matches the authoritative Bruno sample. The #194 failure mode
 (SDK followed Swagger against Bruno) does not recur in request construction.
@@ -411,6 +474,10 @@ only ships V2 tradeability). It therefore can't be diffed against Bruno; left
 as-is on the Swagger witness.
 
 ## V2 account transactions and order-by-internal-id: sandbox reconnaissance
+
+Tracked upstream as #742 (the V2 transactions divergences), #743
+(order-by-internal-id) and #744 (the V1 deprecation and the sort values
+Bruno sends that the server ignores).
 
 Both endpoints were about to be wrapped on the Swagger shape alone. This
 is the record of what the sandbox actually does, probed live on
@@ -660,6 +727,8 @@ two surfaces.
 
 ### V1 deprecation: Swagger says deprecated, Bruno and the server disagree
 
+Tracked upstream as #744.
+
 The current b2b Swagger marks
 `GET /api/v1/portfolios/{portfolioId}/accounttransactions/{accountNumber}`
 — the endpoint the SDK actually wraps — with `deprecated: true`. The
@@ -674,6 +743,8 @@ material. This is the input #631 consumes for its runtime deprecation
 message.
 
 ### Order by internal id
+
+Tracked upstream as #743.
 
 Swagger declares this endpoint; nothing else witnessed it — no Bruno
 request, and no captured response before this probe.
