@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.11.1 - 2026-08-17
+
+### 0.11.1
+
+#### Maintenance
+
+- test(cli): pin the render console against the ambient terminal @stevenengland (old#747)
+- test(sandbox): survive a closed venue, and confirm the open one @stevenengland (old#708)
+
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.11.0...0.11.1
+
 ## 0.11.0 - 2026-08-15
 
 ### 0.11.0
@@ -57,7 +68,6 @@
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.8.0...0.9.0
 ## 0.8.0 - 2026-06-23
 ### 0.8.0
-
 #### Features
 
 - feat(auth): add CachedToken.from_token_response converter (#<!---->569) @stevenengland (old#570)
@@ -229,7 +239,6 @@
 - fix(auth): guard eviction message and refreshed flag behind account check @stevenengland (old#231)
 - fix(2fa): wire cache-first source and dedupe related scaffolding @stevenengland (old#227)
 #### Documentation
-
 - docs(README): document changes for portfolio identifier in CLI commands @stevenengland (old#395)
 - docs(sandbox): retroactive READMEs for reachability + readonly tiers (#<!---->268) @stevenengland (old#273)
 - docs: 2FA ADR, module map, glossary, and dev guide (#<!---->213) @stevenengland (old#226)
@@ -279,7 +288,6 @@
 - fix(cli): preserve nested two_factor when persisting bearer tokens @stevenengland (old#218)
 #### Documentation
 - docs(api): record swagger pagination gaps @stevenengland (old#203)
-
 #### Maintenance
 
 <details>
@@ -333,7 +341,6 @@
 #### Documentation
 - docs(sandbox): add mutating tier design-doc placeholder (#<!---->108) @stevenengland (old#120)
 #### Maintenance
-
 <details>
 <summary>16 changes</summary>
 - test(sandbox): add readonly sandbox tier — one test per resource (#<!---->115) @stevenengland (old#132)
