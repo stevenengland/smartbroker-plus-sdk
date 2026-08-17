@@ -90,16 +90,16 @@ class TestPlaceMarket:
 
         assert order.number == "9"
         registry.cancel_all(client, logging.getLogger("test"))
-        verify(client.orders, times=0).cancel("P-MUT", "9")
+        verify(client.orders, times=1).cancel("P-MUT", "9")
 
     def test_registers_the_market_order_for_drain_accounting(self) -> None:
-        """A MARKET order is tracked as a leak candidate but never cancelled.
+        """A MARKET order that never filled is still reported as a leak.
 
-        It settles on placement, so a DELETE against it answers "order
-        not found"; the position it opened is recovered by the flatten
-        instead. The registration still has to reach ``assert_drained``,
-        which is the only thing that notices a MARKET order that failed
-        to fill.
+        While the venue is open it settles on placement and the flatten
+        recovers the position it opened. While the venue is shut it rests
+        instead, and cleanup's cancel is what recovers it. Either way the
+        registration has to reach ``assert_drained``, which is the only
+        thing that notices a MARKET order still sitting open.
         """
         client = _client()
         when(client.orders).calculate("P-MUT", ANY).thenReturn(

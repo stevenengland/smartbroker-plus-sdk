@@ -131,6 +131,16 @@ the flatten leg, a rejected order — surface only here, never in the
 network-free suite. Treat a green live run as a done-criterion, not an
 optional follow-up.
 
+**Which day you run it on changes what green means.** The tier reads
+whether the exchange is trading from the vendor (`tests/sandbox/_venue.py`)
+and skips its fill-dependent tests while the venue is shut, so a green
+closed-venue run is a *thinner* run, not an equivalent one — 13 of the
+selected tests skip. Both states have been observed against the live
+sandbox and are recorded, with the reading each produced, under
+[Observed venue state](../../../docs/api_official/captured_responses/README.md#observed-venue-state).
+A trading-day run is what exercises the fills, and it is where a claim
+that the tier is fully covered has to come from.
+
 ## Test structure
 
 Every model file (`test_<model>.py`) follows the same shape. All
@@ -190,11 +200,14 @@ test failure.
 
 Three details of that teardown are load-bearing:
 
-- **Filling models register as non-cancellable.** A MARKET or QUOTE order
-  has settled by teardown, so a DELETE against it answers *order not
-  found*; it is recovered by the flatten instead. `place_market` passes
-  `cancellable=False`, and `assert_drained` still watches the order id so
-  a filling order that never filled is reported as a leak.
+- **Every order is cancelled, filling models included.** A MARKET or
+  QUOTE order that has settled by teardown answers the DELETE with
+  *order not found*, which cleanup tolerates. The same order on a closed
+  venue never filled and is still resting, and the flatten cannot
+  recover it — the depot shows no position to sell. Cancelling
+  unconditionally costs one request and is what keeps that order from
+  leaking; `assert_drained` re-issues the cancel once more before it
+  reports a leak.
 - **The open-orders listing is paged.** Leak detection walks every page:
   a single request sees twenty orders, which a portfolio carrying a
   backlog from an earlier failed run exceeds — hiding the leak the check

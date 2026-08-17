@@ -91,9 +91,7 @@ def _stubbed_registry() -> Any:
     """
     registry = mock(CleanupRegistry)
     when(registry).register(order_id=ANY, order_number=ANY).thenReturn(None)
-    when(registry).register(order_id=ANY, order_number=ANY, cancellable=ANY).thenReturn(
-        None
-    )
+    when(registry).register(order_id=ANY, order_number=ANY).thenReturn(None)
     when(registry).register_open_position(asset=ANY).thenReturn(None)
     return registry
 
@@ -176,14 +174,10 @@ def test_happy_path_runs_full_cycle_and_registers_every_leg() -> None:
     )
 
     assert result is None
-    in_order.verify(registry).register(
-        order_id="buy-1", order_number="buy-num", cancellable=False
-    )
+    in_order.verify(registry).register(order_id="buy-1", order_number="buy-num")
     in_order.verify(registry).register_open_position(asset=MERCEDES_BENZ_GETTEX)
     in_order.verify(registry).register(order_id="sell-1", order_number="sell-num")
-    in_order.verify(registry).register(
-        order_id="close-1", order_number="close-num", cancellable=False
-    )
+    in_order.verify(registry).register(order_id="close-1", order_number="close-num")
     verifyNoMoreInteractions(registry)
     verify(client.order_modifications).get_modification_properties(
         portfolio_id=_PORTFOLIO_ID, order_id="sell-1"
@@ -241,9 +235,7 @@ def test_place_failed_returns_bracket_failure_after_buy_registered() -> None:
     assert isinstance(result, BracketFailure)
     assert result.stage == "place"
     assert result.exc is place_err
-    in_order.verify(registry).register(
-        order_id="buy-1", order_number="buy-num", cancellable=False
-    )
+    in_order.verify(registry).register(order_id="buy-1", order_number="buy-num")
     in_order.verify(registry).register_open_position(asset=MERCEDES_BENZ_GETTEX)
     verifyNoMoreInteractions(registry)
 
@@ -277,9 +269,7 @@ def test_cancel_failed_returns_bracket_failure_after_sell_registered() -> None:
     assert isinstance(result, BracketFailure)
     assert result.stage == "cancel"
     assert result.exc is cancel_err
-    in_order.verify(registry).register(
-        order_id="buy-1", order_number="buy-num", cancellable=False
-    )
+    in_order.verify(registry).register(order_id="buy-1", order_number="buy-num")
     in_order.verify(registry).register_open_position(asset=MERCEDES_BENZ_GETTEX)
     in_order.verify(registry).register(order_id="sell-1", order_number="sell-num")
     verifyNoMoreInteractions(registry)
@@ -361,9 +351,7 @@ def test_closing_sell_failed_returns_bracket_failure_after_sell_registered() -> 
     assert isinstance(result, BracketFailure)
     assert result.stage == "closing-sell"
     assert result.exc is closing_err
-    in_order.verify(registry).register(
-        order_id="buy-1", order_number="buy-num", cancellable=False
-    )
+    in_order.verify(registry).register(order_id="buy-1", order_number="buy-num")
     in_order.verify(registry).register_open_position(asset=MERCEDES_BENZ_GETTEX)
     in_order.verify(registry).register(order_id="sell-1", order_number="sell-num")
     verifyNoMoreInteractions(registry)

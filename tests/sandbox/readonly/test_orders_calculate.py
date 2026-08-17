@@ -35,8 +35,16 @@ def test_calculate_basic_market_buy(
 
 
 def test_calculate_realtime_buy(
-    sandbox_client: SmartbrokerClient, sandbox_portfolio_id: str
+    sandbox_client: SmartbrokerClient,
+    sandbox_portfolio_id: str,
+    require_open_venue: None,
 ) -> None:
+    """A realtime quote needs a trading venue; the basic calculation does not.
+
+    ``test_calculate_basic_market_buy`` above deliberately carries no
+    such guard — it is what keeps answering while the exchange is shut,
+    and is the endpoint the venue probe itself reads.
+    """
     result = sandbox_client.orders.calculate_realtime(
         sandbox_portfolio_id,
         RealtimeOrderRequest(

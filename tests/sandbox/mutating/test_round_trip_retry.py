@@ -54,9 +54,7 @@ def _client() -> Any:
 def _stubbed_registry() -> Any:
     registry = mock(CleanupRegistry)
     when(registry).register(order_id=ANY, order_number=ANY).thenReturn(None)
-    when(registry).register(order_id=ANY, order_number=ANY, cancellable=ANY).thenReturn(
-        None
-    )
+    when(registry).register(order_id=ANY, order_number=ANY).thenReturn(None)
     return registry
 
 
@@ -89,9 +87,7 @@ def test_place_retries_after_transient_insufficient_balance() -> None:
     assert result is order
     verify(client.orders, times=2).place(_PORTFOLIO_ID, ANY)
     verify(time, times=1).sleep(ANY)
-    verify(registry, times=1).register(
-        order_id="close-1", order_number="close-num", cancellable=False
-    )
+    verify(registry, times=1).register(order_id="close-1", order_number="close-num")
 
 
 def test_place_gives_up_after_max_retries() -> None:
@@ -110,7 +106,7 @@ def test_place_gives_up_after_max_retries() -> None:
     assert exc_info.value is persistent
     verify(client.orders, times=PLACE_RETRY_MAX).place(_PORTFOLIO_ID, ANY)
     verify(time, times=PLACE_RETRY_MAX - 1).sleep(ANY)
-    verify(registry, times=0).register(order_id=ANY, order_number=ANY, cancellable=ANY)
+    verify(registry, times=0).register(order_id=ANY, order_number=ANY)
 
 
 def test_place_does_not_retry_other_api_errors() -> None:
@@ -129,4 +125,4 @@ def test_place_does_not_retry_other_api_errors() -> None:
     assert exc_info.value is other
     verify(client.orders, times=1).place(_PORTFOLIO_ID, ANY)
     verify(time, times=0).sleep(ANY)
-    verify(registry, times=0).register(order_id=ANY, order_number=ANY, cancellable=ANY)
+    verify(registry, times=0).register(order_id=ANY, order_number=ANY)

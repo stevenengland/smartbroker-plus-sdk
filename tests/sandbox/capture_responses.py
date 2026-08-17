@@ -1188,7 +1188,6 @@ def _drive_model(
     registry.register(
         order_id=order_id,
         order_number=order_number,
-        cancellable=not _is_filling(descriptor),
     )
     if _is_filling(descriptor):
         _poll_order_to_terminal(

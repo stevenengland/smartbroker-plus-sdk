@@ -99,6 +99,8 @@ def _place_trailing_stop_loss_order(
     client: SmartbrokerClient,
     portfolio_id: str,
     descriptor: OrderDescriptor,
+    *,
+    venue_open: bool,
 ) -> Any:
     """Calculate then place the descriptor's TRAILING_STOP_LOSS order.
 
@@ -120,6 +122,7 @@ def _place_trailing_stop_loss_order(
             units=units,
             portfolio_id=portfolio_id,
             cache=spot_cache,
+            allow_last_price=not venue_open,
         )
 
     payload = cast(
@@ -221,6 +224,7 @@ def test_trailing_stop_loss_sell_basic(
     mutating_portfolio_id: str,
     cleanup_registry: CleanupRegistry,
     run_nudge: RunNudger,
+    require_open_venue: None,
 ) -> None:
     """Bracketed-SELL tracer: MARKET-BUY inventory → resting TRAILING_STOP_LOSS SELL → cancel → flatten.
 
@@ -290,8 +294,15 @@ def test_modification_properties(
     cleanup_registry: CleanupRegistry,
     descriptor: OrderDescriptor,
     run_nudge: RunNudger,
+    venue_open: bool,
+    require_open_venue: None,
 ) -> None:
-    """Modification-properties response carries a well-formed list."""
+    """Modification-properties response carries a well-formed list.
+
+    A TRAILING_STOP_LOSS is a SELL, so the resting order has to be
+    backed by inventory a filling BUY acquires first — which a closed
+    venue never settles.
+    """
     descriptor = run_nudge(descriptor)
     account_lookup = _acquire_inventory(
         sandbox_mutating_client,
@@ -303,6 +314,7 @@ def test_modification_properties(
         sandbox_mutating_client,
         mutating_portfolio_id,
         descriptor,
+        venue_open=venue_open,
     )
     cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
     props = sandbox_mutating_client.order_modifications.get_modification_properties(
@@ -383,6 +395,7 @@ def test_modify(
     cleanup_registry: CleanupRegistry,
     descriptor_and_field: tuple[OrderDescriptor, str],
     run_nudge: RunNudger,
+    venue_open: bool,
 ) -> None:
     """Apply a discovered modification; zero cases when none reported."""
     descriptor, field = descriptor_and_field
@@ -391,6 +404,7 @@ def test_modify(
         sandbox_mutating_client,
         mutating_portfolio_id,
         descriptor,
+        venue_open=venue_open,
     )
     cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
     props = sandbox_mutating_client.order_modifications.get_modification_properties(

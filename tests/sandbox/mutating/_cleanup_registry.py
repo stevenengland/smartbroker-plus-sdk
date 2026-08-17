@@ -32,14 +32,10 @@ class _RegisteredOrder:
     Attributes:
         order_id: The order's integer primary key, as a string.
         order_number: The order's distinct string identifier.
-        cancellable: Whether cancelling the order is meaningful. Filling
-            models (MARKET, QUOTE) settle on placement and are recovered
-            by flattening the position they opened, not by a DELETE.
     """
 
     order_id: str
     order_number: str
-    cancellable: bool
 
 
 @dataclass(frozen=True)
@@ -101,9 +97,15 @@ class CleanupRegistry:
         *,
         order_id: str,
         order_number: str,
-        cancellable: bool = True,
     ) -> None:
         """Schedule an order for cancellation, recording both identifiers.
+
+        Every placed order is registered the same way, including the
+        filling models. A MARKET or QUOTE order that has already settled
+        answers the DELETE with "order not found", which
+        :meth:`_cancel_one` tolerates; the same order left resting by a
+        closed venue is recovered instead of leaked. Distinguishing the
+        two up front saved one request and cost that recovery.
 
         Args:
             order_id: The order's integer primary key, as a string. Used
@@ -111,24 +113,17 @@ class CleanupRegistry:
                 orders listing.
             order_number: The order's distinct string identifier. Used by
                 :meth:`cancel_all` to address the DELETE endpoint.
-            cancellable: Whether :meth:`cancel_all` should try to cancel
-                the order. Pass ``False`` for a filling model, which has
-                already executed by teardown and answers a DELETE with
-                "order not found".
         """
         self._orders.append(
             _RegisteredOrder(
                 order_id=order_id,
                 order_number=order_number,
-                cancellable=cancellable,
             )
         )
 
     def cancel_all(self, client: Any, logger: logging.Logger) -> None:
-        """Cancel every cancellable registered order, tolerating 404."""
+        """Cancel every registered order, tolerating 404."""
         for order in list(self._orders):
-            if not order.cancellable:
-                continue
             self._cancel_one(client, order.order_number, logger)
 
     def _cancel_one(
@@ -154,6 +149,12 @@ class CleanupRegistry:
         just-cancelled order; the check re-lists up to ``_DRAIN_POLL_MAX``
         times at ``_DRAIN_POLL_INTERVAL_S`` spacing and only raises once a
         registered order is still open after that window.
+
+        Each re-check first re-issues the cancel for the orders still
+        listed, addressing them by the ``number`` the listing itself
+        reports. A single DELETE that failed — rejected in flight, or
+        never attempted because the order was placed after
+        :meth:`cancel_all` ran — then costs a retry rather than a leak.
         """
         registered_ids = {order.order_id for order in self._orders}
         leaked: List[Any] = []
@@ -163,12 +164,20 @@ class CleanupRegistry:
                 return
             if attempt + 1 < _DRAIN_POLL_MAX:
                 logger.debug(
-                    "cleanup_registry: %d order(s) still open, re-checking",
+                    "cleanup_registry: %d order(s) still open, re-cancelling",
                     len(leaked),
                 )
+                self._recancel(client, leaked, logger)
                 time.sleep(_DRAIN_POLL_INTERVAL_S)
         ids = ", ".join(str(order.id) for order in leaked)
         raise AssertionError(f"cleanup_registry: leaked orders not cancelled: {ids}")
+
+    def _recancel(self, client: Any, leaked: List[Any], logger: logging.Logger) -> None:
+        """Re-issue a cancel for each still-open order, by listed number."""
+        for order in leaked:
+            number = getattr(order, "number", None)
+            if number is not None:
+                self._cancel_one(client, str(number), logger)
 
     def _open_registered_orders(
         self, client: Any, registered_ids: set[str]

@@ -116,7 +116,6 @@ def _place_quote_order(
     registry.register(
         order_id=str(order.id),
         order_number=str(order.number),
-        cancellable=False,
     )
     registry.register_open_position(asset=cast(QuoteDescriptor, descriptor).asset)
     return order, account_lookup
@@ -146,6 +145,7 @@ def test_create(
     cleanup_registry: CleanupRegistry,
     descriptor: OrderDescriptor,
     run_nudge: RunNudger,
+    require_open_venue: None,
 ) -> None:
     """Place the descriptor, settle the fill, and flatten with a closing SELL."""
     descriptor = run_nudge(descriptor)
@@ -173,6 +173,7 @@ def test_modification_properties(
     cleanup_registry: CleanupRegistry,
     descriptor: OrderDescriptor,
     run_nudge: RunNudger,
+    require_open_venue: None,
 ) -> None:
     """Modification-properties response carries a well-formed list."""
     descriptor = run_nudge(descriptor)
@@ -256,6 +257,7 @@ def test_modify(
     cleanup_registry: CleanupRegistry,
     descriptor_and_field: tuple[OrderDescriptor, str],
     run_nudge: RunNudger,
+    require_open_venue: None,
 ) -> None:
     """Apply a discovered modification; zero cases when none reported."""
     descriptor, field = descriptor_and_field

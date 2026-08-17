@@ -107,6 +107,8 @@ def _place_oco_order(
     client: SmartbrokerClient,
     portfolio_id: str,
     descriptor: OrderDescriptor,
+    *,
+    venue_open: bool,
 ) -> Any:
     """Calculate then place the descriptor's ONE_CANCELS_THE_OTHER order.
 
@@ -128,6 +130,7 @@ def _place_oco_order(
             units=units,
             portfolio_id=portfolio_id,
             cache=spot_cache,
+            allow_last_price=not venue_open,
         )
 
     payload = cast(
@@ -165,6 +168,7 @@ def test_create(
     cleanup_registry: CleanupRegistry,
     descriptor: OrderDescriptor,
     run_nudge: RunNudger,
+    venue_open: bool,
 ) -> None:
     """Place the descriptor and register the resulting id for cleanup."""
     descriptor = run_nudge(descriptor)
@@ -172,6 +176,7 @@ def test_create(
         sandbox_mutating_client,
         mutating_portfolio_id,
         descriptor,
+        venue_open=venue_open,
     )
     assert order.id, f"missing order id in response: {order!r}"
     cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
@@ -193,6 +198,7 @@ def test_oco_sell_basic(
     mutating_portfolio_id: str,
     cleanup_registry: CleanupRegistry,
     run_nudge: RunNudger,
+    require_open_venue: None,
 ) -> None:
     """Bracketed-SELL tracer: MARKET-BUY inventory → resting OCO SELL → cancel → flatten.
 
@@ -254,6 +260,7 @@ def test_modification_properties(
     cleanup_registry: CleanupRegistry,
     descriptor: OrderDescriptor,
     run_nudge: RunNudger,
+    venue_open: bool,
 ) -> None:
     """Modification-properties response carries a well-formed list."""
     descriptor = run_nudge(descriptor)
@@ -261,6 +268,7 @@ def test_modification_properties(
         sandbox_mutating_client,
         mutating_portfolio_id,
         descriptor,
+        venue_open=venue_open,
     )
     cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
     props = sandbox_mutating_client.order_modifications.get_modification_properties(
@@ -333,6 +341,7 @@ def test_modify(
     cleanup_registry: CleanupRegistry,
     descriptor_and_field: tuple[OrderDescriptor, str],
     run_nudge: RunNudger,
+    venue_open: bool,
 ) -> None:
     """Apply a discovered modification; zero cases when none reported."""
     descriptor, field = descriptor_and_field
@@ -341,6 +350,7 @@ def test_modify(
         sandbox_mutating_client,
         mutating_portfolio_id,
         descriptor,
+        venue_open=venue_open,
     )
     cleanup_registry.register(order_id=str(order.id), order_number=str(order.number))
     props = sandbox_mutating_client.order_modifications.get_modification_properties(

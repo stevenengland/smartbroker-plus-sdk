@@ -31,6 +31,11 @@ from tests.sandbox._token_source import (  # private-import-allow: test-suite-in
     SandboxTokenSource,
     load_sandbox_tokens,
 )
+from tests.sandbox._venue import (  # private-import-allow: test-suite-internal helper
+    VENUE_REFERENCE_EXCHANGE,
+    VENUE_REFERENCE_ISIN,
+    venue_is_open,
+)
 from tests.sandbox.mutating._cleanup_registry import (  # private-import-allow: test-suite-internal helper
     CleanupRegistry,
 )
@@ -359,6 +364,39 @@ def sandbox_security_account_id(
                 if account.account_number:
                     return account.account_number
     pytest.skip("No securities account number found for sandbox portfolio")
+
+
+@pytest.fixture(scope="session")
+def venue_open(sandbox_client: SmartbrokerClient, sandbox_portfolio_id: str) -> bool:
+    """Whether the reference venue is trading, read once per session.
+
+    Probed against the reference equity on GETTEX; see
+    :mod:`tests.sandbox._venue` for why the vendor's settlement date is
+    the signal and why an inconclusive probe reads as open.
+    """
+    return venue_is_open(
+        sandbox_client,
+        portfolio_id=sandbox_portfolio_id,
+        isin=VENUE_REFERENCE_ISIN,
+        exchange=VENUE_REFERENCE_EXCHANGE,
+    )
+
+
+@pytest.fixture
+def require_open_venue(venue_open: bool) -> None:
+    """Skip a test that cannot run while the venue is shut.
+
+    Requested by tests that need a live quote or an actual fill — the
+    filling-model round trips and the resting-SELL brackets, which
+    acquire their position with a filling BUY. Tests that only need a
+    price to rest an order away from market do not use this; they take
+    the last-price fallback instead.
+    """
+    if not venue_open:
+        pytest.skip(
+            f"{VENUE_REFERENCE_EXCHANGE} is not trading today: "
+            "the vendor reports a later settlement date",
+        )
 
 
 @pytest.fixture(scope="session")

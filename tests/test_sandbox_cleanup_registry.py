@@ -137,24 +137,72 @@ def test_cancel_all_logs_other_errors_and_continues(
         unstub()
 
 
-def test_cancel_all_skips_an_order_registered_as_non_cancellable() -> None:
-    """Filling models settle instead of resting, so cancelling one is wrong.
+def test_cancel_all_cancels_a_filling_model_order_too() -> None:
+    """A filling model's order is cancelled like any other.
 
-    A MARKET order is registered for drain accounting, but by teardown it
-    has executed; asking the vendor to cancel it answers "order not
-    found" and buries a real error in the teardown log.
+    MARKET and QUOTE orders settle on placement *while the venue is
+    open*. On a closed venue they rest instead, and a registry that
+    skips them because they "should" have filled strands them. The 404
+    an already-settled order answers is tolerated, so cancelling
+    unconditionally costs one request and closes that hole.
     """
     try:
         client = _make_fake_client()
+        when(client.orders).cancel("P-MUT", "9001").thenReturn(None)
         when(client.orders).cancel("P-MUT", "9002").thenReturn(None)
 
         reg = CleanupRegistry(portfolio_id="P-MUT")
-        reg.register(order_id="1001", order_number="9001", cancellable=False)
+        reg.register(order_id="1001", order_number="9001")
         reg.register(order_id="1002", order_number="9002")
         reg.cancel_all(client, logging.getLogger("test"))
 
-        verify(client.orders, times=0).cancel("P-MUT", "9001")
+        verify(client.orders, times=1).cancel("P-MUT", "9001")
         verify(client.orders, times=1).cancel("P-MUT", "9002")
+    finally:
+        unstub()
+
+
+def test_assert_drained_recancels_a_still_open_order_before_raising() -> None:
+    """A still-listed order gets another DELETE, addressed by its number.
+
+    ``cancel_all``'s single attempt can fail in flight. The drain check
+    is the last place that can recover it, so each re-check re-issues
+    the cancel rather than only re-listing.
+    """
+    try:
+        client = _make_fake_client()
+        _stub_open_pages(client, [SimpleNamespace(id=1001, number="9001")])
+        when(client.orders).cancel("P-MUT", "9001").thenReturn(None)
+        when(time).sleep(ANY).thenReturn(None)
+
+        reg = CleanupRegistry(portfolio_id="P-MUT")
+        reg.register(order_id="1001", order_number="9001")
+        with pytest.raises(AssertionError, match="1001"):
+            reg.assert_drained(client, logging.getLogger("test"))
+
+        verify(client.orders, times=_DRAIN_POLL_MAX - 1).cancel("P-MUT", "9001")
+    finally:
+        unstub()
+
+
+def test_assert_drained_recancel_survives_an_order_without_a_number() -> None:
+    """A listing entry carrying no number is re-checked, never re-cancelled.
+
+    The cancel endpoint addresses an order by number; an entry that has
+    none cannot be addressed, and must not crash the drain check that
+    is about to report it as a leak.
+    """
+    try:
+        client = _make_fake_client()
+        _stub_open_pages(client, [SimpleNamespace(id=1001, number=None)])
+        when(time).sleep(ANY).thenReturn(None)
+
+        reg = CleanupRegistry(portfolio_id="P-MUT")
+        reg.register(order_id="1001", order_number="9001")
+        with pytest.raises(AssertionError, match="1001"):
+            reg.assert_drained(client, logging.getLogger("test"))
+
+        verify(client.orders, times=0).cancel("P-MUT", ANY)
     finally:
         unstub()
 

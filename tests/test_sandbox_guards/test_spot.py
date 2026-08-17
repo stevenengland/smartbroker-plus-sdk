@@ -6,6 +6,7 @@ sandbox-tier exercises the live path against the vendor.
 
 from __future__ import annotations
 
+import logging
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any, cast
@@ -165,6 +166,195 @@ class TestResolveSpotAsync:
                 client,
                 isin="US67066G1040",
                 exchange="NAD",
+                units=Decimal("1"),
+                portfolio_id="p1",
+            )
+
+
+def _calc_response(last_price: object) -> Any:
+    return SimpleNamespace(order_data=SimpleNamespace(last_price=last_price))
+
+
+def _client_refusing_quote_with_last_price(last_price: object) -> Any:
+    """A client whose realtime quote is refused but whose basic calc answers.
+
+    This is the closed-venue shape observed on 2026-08-15: GETTEX
+    ``calculate_realtime`` rejected with ``Kursabfrage fehlgeschlagen``
+    while ``calculate`` answered normally.
+    """
+    orders = mock()
+    when(orders).calculate_realtime(...).thenRaise(SmartbrokerApiError("refused"))
+    when(orders).calculate(...).thenReturn(_calc_response(last_price))
+    return SimpleNamespace(orders=orders)
+
+
+class TestLastPriceFallback:
+    def test_is_not_taken_unless_opted_in(self) -> None:
+        """The default stays strict: a refused quote is still an error.
+
+        On a trading day the refusal means something is wrong, and a
+        silent downgrade to stale data would hide it.
+        """
+        client = _client_refusing_quote_with_last_price("46.14")
+        with pytest.raises(SpotResolutionError):
+            resolve_spot(
+                client,
+                isin="DE0007100000",
+                exchange="GETTEX",
+                units=Decimal("1"),
+                portfolio_id="p1",
+            )
+        verify(client.orders, times=0).calculate(...)
+
+    def test_returns_the_last_price_when_opted_in(self) -> None:
+        client = _client_refusing_quote_with_last_price("46.14")
+        spot = resolve_spot(
+            client,
+            isin="DE0007100000",
+            exchange="GETTEX",
+            units=Decimal("1"),
+            portfolio_id="p1",
+            allow_last_price=True,
+        )
+        assert spot == Decimal("46.14")
+
+    def test_taking_the_fallback_is_announced(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A substituted price says so, so a run can be checked for it.
+
+        Whether a tier priced against live quotes or against stale ones
+        is otherwise indistinguishable from a green suite.
+        """
+        client = _client_refusing_quote_with_last_price("46.14")
+        with caplog.at_level(logging.INFO, logger="sandbox.spot"):
+            resolve_spot(
+                client,
+                isin="DE0007100000",
+                exchange="GETTEX",
+                units=Decimal("1"),
+                portfolio_id="p1",
+                allow_last_price=True,
+            )
+
+        assert "GETTEX" in caplog.text
+        assert "last price" in caplog.text.lower()
+
+    def test_the_primary_path_announces_nothing(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Silence is what a live-quoted run looks like."""
+        with caplog.at_level(logging.INFO, logger="sandbox.spot"):
+            resolve_spot(
+                _client_with_quote(46.14),
+                isin="DE0007100000",
+                exchange="GETTEX",
+                units=Decimal("1"),
+                portfolio_id="p1",
+                allow_last_price=True,
+            )
+
+        assert caplog.text == ""
+
+    def test_populates_the_cache_like_the_primary_path(self) -> None:
+        client = _client_refusing_quote_with_last_price("46.14")
+        cache: dict[tuple[str, str], Decimal] = {}
+        resolve_spot(
+            client,
+            isin="DE0007100000",
+            exchange="GETTEX",
+            units=Decimal("1"),
+            portfolio_id="p1",
+            cache=cache,
+            allow_last_price=True,
+        )
+        assert cache[("DE0007100000", "GETTEX")] == Decimal("46.14")
+
+    def test_raises_when_the_basic_calculation_reports_no_price(self) -> None:
+        client = _client_refusing_quote_with_last_price(None)
+        with pytest.raises(SpotResolutionError, match="no price"):
+            resolve_spot(
+                client,
+                isin="DE0007100000",
+                exchange="GETTEX",
+                units=Decimal("1"),
+                portfolio_id="p1",
+                allow_last_price=True,
+            )
+
+    def test_raises_when_the_basic_calculation_is_also_refused(self) -> None:
+        orders = mock()
+        when(orders).calculate_realtime(...).thenRaise(SmartbrokerApiError("refused"))
+        when(orders).calculate(...).thenRaise(SmartbrokerApiError("also refused"))
+        with pytest.raises(SpotResolutionError, match="fallback failed"):
+            resolve_spot(
+                SimpleNamespace(orders=orders),
+                isin="DE0007100000",
+                exchange="GETTEX",
+                units=Decimal("1"),
+                portfolio_id="p1",
+                allow_last_price=True,
+            )
+
+    def test_crypto_keeps_its_own_fallback_precedence(self) -> None:
+        """A crypto ISIN still routes to marketstate, not to last price."""
+        orders = mock()
+        when(orders).calculate_realtime(...).thenRaise(SmartbrokerApiError("refused"))
+        marketstate = mock()
+        when(marketstate).get_crypto_prices(...).thenReturn(
+            SimpleNamespace(
+                bid=SimpleNamespace(value=30000.0),
+                ask=SimpleNamespace(value=30100.0),
+            ),
+        )
+        client = SimpleNamespace(orders=orders, marketstate=marketstate)
+
+        resolve_spot(
+            client,
+            isin="XC000A2YY6Q6",
+            exchange="HYPHE",
+            units=Decimal("0.01"),
+            portfolio_id="p1",
+            allow_last_price=True,
+        )
+        verify(client.orders, times=0).calculate(...)
+
+
+class TestLastPriceFallbackAsync:
+    @pytest.mark.asyncio
+    async def test_async_returns_the_last_price_when_opted_in(self) -> None:
+        async def _quote(*_args: object, **_kwargs: object) -> Any:
+            raise SmartbrokerApiError("refused")
+
+        async def _calc(*_args: object, **_kwargs: object) -> Any:
+            return _calc_response("46.14")
+
+        client = SimpleNamespace(
+            orders=SimpleNamespace(calculate_realtime=_quote, calculate=_calc),
+        )
+        spot = await resolve_spot_async(
+            client,
+            isin="DE0007100000",
+            exchange="GETTEX",
+            units=Decimal("1"),
+            portfolio_id="p1",
+            allow_last_price=True,
+        )
+        assert spot == Decimal("46.14")
+
+    @pytest.mark.asyncio
+    async def test_async_still_raises_when_not_opted_in(self) -> None:
+        async def _quote(*_args: object, **_kwargs: object) -> Any:
+            raise SmartbrokerApiError("refused")
+
+        client = SimpleNamespace(
+            orders=SimpleNamespace(calculate_realtime=_quote),
+        )
+        with pytest.raises(SpotResolutionError):
+            await resolve_spot_async(
+                client,
+                isin="DE0007100000",
+                exchange="GETTEX",
                 units=Decimal("1"),
                 portfolio_id="p1",
             )

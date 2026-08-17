@@ -275,6 +275,51 @@ The turbo tradeability surface, by contrast, **does** have a CLI command
 `tests/sandbox/readonly/test_tradeability_turbo.py` carries both an
 SDK probe and a CLI-parity test against the turbo ISIN.
 
+## Observed venue state
+
+The sandbox tiers read whether the exchange is trading from the vendor
+rather than from a local calendar: the *basic* order calculation answers
+in both states and reports the settlement date it would use, so a
+settlement date later than today means the venue is shut. The probe
+lives in `tests/sandbox/_venue.py` and **fails open** — any error,
+unexpected shape or unparseable date resolves to "open".
+
+Both directions have now been observed against the live sandbox, on the
+reference pair `DE0007100000` @ `GETTEX`. Neither reading is inferred
+from the other.
+
+| | Closed venue | Open venue |
+|---|---|---|
+| Observed | Sat 2026-08-15 | Mon 2026-08-17, 08:09 CEST |
+| Reported `tradeDate` | `2026-08-17` — the following Monday | `2026-08-17` — today |
+| Probe verdict | closed | open |
+| `orders.calculate` | answers normally | answers normally |
+| `orders.calculate_realtime` | refused, `Kursabfrage fehlgeschlagen` | answers normally |
+| Mutating tier | 24 passed, 13 skipped, 0 failed | 33 passed, 2 skipped, 0 failed, 2 xfailed |
+| Venue skips | 13 | 0 — the two skips are an unprovisioned crypto account |
+| Stale-price substitutions | taken by the resting models, by design | 0 |
+| Portfolio after the run | 0 open orders, 0 positions | 0 open orders, 0 positions |
+| Readonly tier | 71 passed, 1 skipped, 1 failed | 73 passed, 2 skipped, 0 failed |
+
+The open-venue column is what the closed-venue reading could only imply.
+The settlement date does track the trading day: shut on the Saturday it
+named the next trading day, and on that day it named that day. A probe
+wrong in the "always closed" direction would have shown up here as a
+tier that still skipped its fill-dependent tests, and it did not.
+
+Two details the table is the record for. The trading-day mutating tier
+takes **no** stale price — the resolver announces a substitution on the
+line where it makes one (`sandbox.spot`, INFO), and a full run emits
+none; a green suite alone cannot distinguish that from a tier priced
+entirely against last-traded prices. And the portfolio drains on a
+trading day, where orders actually fill, as completely as it does on a
+closed one, where they rest — read back from the vendor after the run
+rather than inferred from the suite being green.
+
+The readonly portfolio reported **0 positions** on the trading day, the
+same total measured on 2026-08-15. The positions page walk therefore
+still has no live witness and does not acquire one by the venue opening.
+
 ## Redaction contract
 
 The corpus is **committed-redacted** — never committed raw, never only

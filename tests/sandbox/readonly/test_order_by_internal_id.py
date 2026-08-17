@@ -27,13 +27,22 @@ from smartbroker_plus_sdk import (
     Paging,
     SmartbrokerClient,
 )
+from tests.sandbox._order_model_sweep import (  # private-import-allow: test-suite-internal helper
+    collect_model_witnesses,
+)
 from tests.sandbox._raw_probe import (  # private-import-allow: test-suite-internal helper
     RawGet,
     describe,
 )
 
 _PATH = "/b2b/api/v1/portfolios/{portfolio_id}/orders/byid/{internal_id}"
-_SWEEP_LIMIT = 50
+_LOOKUP_PAGE_SIZE = 20
+
+# How many orders the model walk may examine before giving up on finding
+# the models it has not seen yet. Five pages of the walk's own page size,
+# which clears several mutating runs' worth of MARKET orders.
+_SWEEP_BUDGET = 500
+_SWEEP_PAGE_SIZE = 100
 
 
 def _by_id_path(portfolio_id: str, internal_id: object) -> str:
@@ -48,17 +57,13 @@ def _known_wire_names() -> set[str]:
 def listed_orders(
     sandbox_client: SmartbrokerClient, sandbox_portfolio_id: str
 ) -> list[Order]:
-    """Return a sweep-sized page of the portfolio's orders, or skip if empty.
-
-    The default page is twenty; the sweep wants enough rows for the
-    order-model variety recorded in the findings to actually appear.
-    """
+    """Return a page of the portfolio's orders, or skip if empty."""
     listed = sandbox_client.orders.list(
         sandbox_portfolio_id,
         scope=OrderStateScope.ALL,
         filters=OrderListFilters(
             order_direction=OrderDirectionFilter.ALL,
-            paging=Paging(page_offset=1, page_size=_SWEEP_LIMIT),
+            paging=Paging(page_offset=1, page_size=_LOOKUP_PAGE_SIZE),
         ),
     )
     if not listed.items:
@@ -70,6 +75,31 @@ def listed_orders(
 def any_order(listed_orders: list[Order]) -> Order:
     """Return one order from the portfolio."""
     return listed_orders[0]
+
+
+@pytest.fixture
+def model_witnesses(
+    sandbox_client: SmartbrokerClient, sandbox_portfolio_id: str
+) -> dict[OrderModel, Order]:
+    """Return one order per order model, walked out of the full listing.
+
+    Taking the newest page instead would tie the sweep's reach to
+    whatever the sandbox most recently traded; see
+    :mod:`tests.sandbox._order_model_sweep`. The walk is lazy, so a
+    portfolio whose first page already spans the models pages once.
+    """
+    witnesses = collect_model_witnesses(
+        sandbox_client.orders.iter_all(
+            sandbox_portfolio_id,
+            scope=OrderStateScope.ALL,
+            filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+            page_size=_SWEEP_PAGE_SIZE,
+        ),
+        budget=_SWEEP_BUDGET,
+    )
+    if not witnesses:
+        pytest.skip("No orders in the sandbox portfolio to look up")
+    return witnesses
 
 
 def test_lookup_by_internal_id_returns_the_same_order(
@@ -114,56 +144,57 @@ def test_the_lookup_response_is_not_wrapped_in_a_list_envelope(
 def test_the_lookup_response_needs_no_new_model(
     sandbox_raw_get: RawGet,
     sandbox_portfolio_id: str,
-    listed_orders: list[Order],
+    model_witnesses: dict[OrderModel, Order],
 ) -> None:
-    """Sweeps the portfolio's orders: every payload fits the existing ``Order``.
+    """Sweeps one order per model: every payload fits the existing ``Order``.
 
     The claim the implementing slice rests on is that this endpoint needs
     no response type of its own. One lookup cannot establish that — the
     model-specific fields (``limit``, ``stopLimit``, ``trailingStop``,
     ``trailingStopType``) only appear on their own order models — so this
-    sweeps up to fifty orders and asserts two things per payload: it
+    looks up a witness for each and asserts two things per payload: it
     validates as an ``Order``, and it introduces no wire field the model
     does not declare.
 
-    The sweep must also *span* the order models, or it establishes the
-    claim only for whichever ones the sandbox happened to list. Every
-    ``OrderModel`` member is therefore required to appear. Should the
-    sandbox data shift so that one no longer does, this fails — which is
-    the signal to widen the sweep or narrow the recorded finding, not to
-    keep resting on evidence the run no longer gathers.
+    Spanning the models is what makes the claim general, so a model with
+    no witness fails the test by name. It is deliberately a walk and not
+    a page: the mutating tier places MARKET orders in bulk, and reading
+    the newest page would let a recent run decide how much of the claim
+    the sweep can still make.
 
     The failure payload holds wire field names and order *models* only.
     Keying it by order id would render real identifiers into pytest output
     the moment the vendor adds a field — the same leak the diagnostics
     helper exists to prevent.
     """
-    sweep = listed_orders[:_SWEEP_LIMIT]
     known = _known_wire_names()
 
     unknown_fields: set[str] = set()
     models_with_unknown_fields: set[OrderModel] = set()
-    covered_models: set[OrderModel] = set()
-    for order in sweep:
+    for model, order in model_witnesses.items():
         response = sandbox_raw_get(_by_id_path(sandbox_portfolio_id, order.id))
         assert (
             response.status_code == 200
         ), f"Lookup of a listed order did not return 200 ({describe(response)})"
         payload = response.json()
-        looked_up = Order.model_validate(payload)
+        Order.model_validate(payload)
         extra = set(payload) - known
         if extra:
             unknown_fields |= extra
-            models_with_unknown_fields.add(looked_up.model)
-        covered_models.add(looked_up.model)
+            models_with_unknown_fields.add(model)
 
     assert not unknown_fields, (
         f"Lookup payloads carry wire fields the Order model does not declare: "
         f"{sorted(unknown_fields)} (on models "
         f"{sorted(model.value for model in models_with_unknown_fields)})"
     )
-    assert covered_models == {order.model for order in sweep}
-    assert covered_models == set(OrderModel)
+
+    missing = set(OrderModel) - set(model_witnesses)
+    assert not missing, (
+        f"The sweep did not reach an order for every model within "
+        f"{_SWEEP_BUDGET} orders — missing "
+        f"{sorted(model.value for model in missing)}"
+    )
 
 
 def test_an_unknown_internal_id_is_rejected_with_400_not_404(

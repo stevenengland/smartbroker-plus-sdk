@@ -132,9 +132,7 @@ def _account_lookup_noop() -> Any:
 def _stubbed_registry() -> Any:
     registry = mock(CleanupRegistry)
     when(registry).register(order_id=ANY, order_number=ANY).thenReturn(None)
-    when(registry).register(order_id=ANY, order_number=ANY, cancellable=ANY).thenReturn(
-        None
-    )
+    when(registry).register(order_id=ANY, order_number=ANY).thenReturn(None)
     when(registry).register_open_position(asset=ANY).thenReturn(None)
     return registry
 
