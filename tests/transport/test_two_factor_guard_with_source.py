@@ -23,6 +23,7 @@ _FALLBACK_TOKEN_ID = "fallback-2fa-id"
 _PATH = "/b2b/api/v1/portfolios/P1/orders/create/basic"
 _POLL = 1.0
 _TIMEOUT = 60.0
+_STALE_HEADERS = {"authorization": "Bearer stale", "x-2fa-token": "stale"}
 
 
 async def _async_bearer() -> str:
@@ -95,6 +96,37 @@ class TestTwoFactorGuardWithSource:
             },
         )
 
+    def test_case_variant_extra_headers_do_not_survive(self, unstub):
+        http = mock(HttpTransport)
+        two_fa = mock(TwoFactorClient)
+        when(http).request(...).thenReturn(SampleModel(name="x", value=1))
+
+        guard = TwoFactorGuardedHttpTransport(
+            http=http,
+            two_factor=two_fa,
+            bearer_source=lambda: _BEARER,
+            options=TwoFactorGuardOptions(
+                poll_interval=_POLL,
+                timeout=_TIMEOUT,
+                two_factor_source=lambda _: _SOURCE_TOKEN_ID,
+            ),
+        )
+        guard.request(
+            "POST", _PATH, response_model=SampleModel, headers=dict(_STALE_HEADERS)
+        )
+
+        verify(http).request(
+            "POST",
+            _PATH,
+            response_model=SampleModel,
+            json_body=None,
+            query_params=None,
+            headers={
+                "Authorization": f"Bearer {_BEARER}",
+                _TWO_FA_TOKEN_HEADER: _SOURCE_TOKEN_ID,
+            },
+        )
+
 
 class TestAsyncTwoFactorGuardWithSource:
     @pytest.mark.asyncio
@@ -161,5 +193,40 @@ class TestAsyncTwoFactorGuardWithSource:
             headers={
                 "Authorization": f"Bearer {_BEARER}",
                 _TWO_FA_TOKEN_HEADER: _FALLBACK_TOKEN_ID,
+            },
+        )
+
+    @pytest.mark.asyncio
+    async def test_case_variant_extra_headers_do_not_survive(self, unstub):
+        http = mock(AsyncHttpTransport)
+        two_fa = mock(AsyncTwoFactorClient)
+        when(http).request(...).thenReturn(SampleModel(name="x", value=1))
+
+        async def my_source(bearer: str) -> str:
+            return _SOURCE_TOKEN_ID
+
+        guard = AsyncTwoFactorGuardedHttpTransport(
+            http=http,
+            two_factor=two_fa,
+            bearer_source=_async_bearer,
+            options=AsyncTwoFactorGuardOptions(
+                poll_interval=_POLL,
+                timeout=_TIMEOUT,
+                two_factor_source=my_source,
+            ),
+        )
+        await guard.request(
+            "POST", _PATH, response_model=SampleModel, headers=dict(_STALE_HEADERS)
+        )
+
+        verify(http).request(
+            "POST",
+            _PATH,
+            response_model=SampleModel,
+            json_body=None,
+            query_params=None,
+            headers={
+                "Authorization": f"Bearer {_BEARER}",
+                _TWO_FA_TOKEN_HEADER: _SOURCE_TOKEN_ID,
             },
         )

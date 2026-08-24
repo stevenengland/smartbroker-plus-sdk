@@ -12,6 +12,13 @@ spelling of either arriving from the caller is dropped first — header
 names are case-insensitive on the wire, and a surviving variant would
 put two of the same header on the request.
 
+The 2FA step as a whole — acquiring the token and injecting its header —
+hangs off ``two_factor_enabled``, which defaults to the release switch in
+``smartbroker_plus_sdk._two_factor_migration``. Switched off, a guarded
+request still carries its bearer but neither mints a token nor asks a
+configured source for one, so the vendor folding 2FA into the login flow
+costs one edit rather than a rewrite of every call site.
+
 Sending a guarded request is one responsibility, so the guard also owns
 the 401 cascade: when a cascade bundle is wired in, a 401 is decided
 against the cached bearer's freshness and, where warranted, healed by a
@@ -44,6 +51,7 @@ from smartbroker_plus_sdk._transport._http_transport import (
     HttpTransport,
 )
 from smartbroker_plus_sdk._transport._response import ModelT, QueryParams
+from smartbroker_plus_sdk._two_factor_migration import TWO_FACTOR_ENABLED
 
 _DEFAULT_POLL_INTERVAL = 2.0
 _DEFAULT_TIMEOUT = 300.0
@@ -210,12 +218,16 @@ class TwoFactorGuardOptions:
             when supplied, replaces per-request token creation.
         cascade: Optional 401-cascade callbacks. When absent the guard
             sends the request without cascading.
+        two_factor_enabled: Whether the guard performs the 2FA step at
+            all. Defaults to the release switch; when false the guard
+            neither acquires a token nor sends ``X-2FA-TOKEN``.
     """
 
     poll_interval: float = _DEFAULT_POLL_INTERVAL
     timeout: float = _DEFAULT_TIMEOUT
     two_factor_source: Optional[SyncTwoFactorSource] = None
     cascade: Optional[TwoFactorCascade] = None
+    two_factor_enabled: bool = TWO_FACTOR_ENABLED
 
 
 @dataclass(frozen=True)
@@ -226,6 +238,7 @@ class AsyncTwoFactorGuardOptions:
     timeout: float = _DEFAULT_TIMEOUT
     two_factor_source: Optional[AsyncTwoFactorSource] = None
     cascade: Optional[AsyncTwoFactorCascade] = None
+    two_factor_enabled: bool = TWO_FACTOR_ENABLED
 
 
 class TwoFactorGuardedHttpTransport:
@@ -255,6 +268,7 @@ class TwoFactorGuardedHttpTransport:
         self._timeout = opts.timeout
         self._two_factor_source: Optional[SyncTwoFactorSource] = opts.two_factor_source
         self._cascade: Optional[TwoFactorCascade] = opts.cascade
+        self._two_factor_enabled = opts.two_factor_enabled
 
     def request(  # noqa: WPS211
         self,
@@ -350,16 +364,18 @@ class TwoFactorGuardedHttpTransport:
 
     def _build_guarded_headers(self, extra: Optional[dict[str, str]]) -> dict[str, str]:
         bearer = self._bearer_source()
-        if self._two_factor_source is None:
-            token_id = self._two_factor.acquire_approved_token(
-                bearer, self._poll_interval, self._timeout
-            )
-        else:
-            token_id = self._two_factor_source(bearer)
         built = _without_guard_owned(extra)
         built["Authorization"] = f"Bearer {bearer}"
-        built[_TWO_FA_TOKEN_HEADER] = token_id
+        if self._two_factor_enabled:
+            built[_TWO_FA_TOKEN_HEADER] = self._acquire_token(bearer)
         return built
+
+    def _acquire_token(self, bearer: str) -> str:
+        if self._two_factor_source is None:
+            return self._two_factor.acquire_approved_token(
+                bearer, self._poll_interval, self._timeout
+            )
+        return self._two_factor_source(bearer)
 
 
 class AsyncTwoFactorGuardedHttpTransport:
@@ -389,6 +405,7 @@ class AsyncTwoFactorGuardedHttpTransport:
         self._timeout = opts.timeout
         self._two_factor_source: Optional[AsyncTwoFactorSource] = opts.two_factor_source
         self._cascade: Optional[AsyncTwoFactorCascade] = opts.cascade
+        self._two_factor_enabled = opts.two_factor_enabled
 
     async def request(  # noqa: WPS211
         self,
@@ -488,13 +505,15 @@ class AsyncTwoFactorGuardedHttpTransport:
         self, extra: Optional[dict[str, str]]
     ) -> dict[str, str]:
         bearer = await self._bearer_source()
-        if self._two_factor_source is None:
-            token_id = await self._two_factor.acquire_approved_token(
-                bearer, self._poll_interval, self._timeout
-            )
-        else:
-            token_id = await self._two_factor_source(bearer)
         built = _without_guard_owned(extra)
         built["Authorization"] = f"Bearer {bearer}"
-        built[_TWO_FA_TOKEN_HEADER] = token_id
+        if self._two_factor_enabled:
+            built[_TWO_FA_TOKEN_HEADER] = await self._acquire_token(bearer)
         return built
+
+    async def _acquire_token(self, bearer: str) -> str:
+        if self._two_factor_source is None:
+            return await self._two_factor.acquire_approved_token(
+                bearer, self._poll_interval, self._timeout
+            )
+        return await self._two_factor_source(bearer)

@@ -17,6 +17,8 @@ from smartbroker_plus_sdk._cli._two_factor_resolver import (
 )
 from smartbroker_plus_sdk.exceptions import SessionInvalidCause, SessionInvalidError
 
+_SWITCH = "TWO_FACTOR_ENABLED"
+
 
 @dataclass
 class _FakeActive:
@@ -62,6 +64,7 @@ class TestResolveWithOverride:
     def test_override_returns_callable_with_that_id(self) -> None:
         source = resolve_two_factor_source(_ctx(), override="explicit-id")
 
+        assert source is not None
         assert source("any-bearer") == "explicit-id"
 
     def test_override_skips_cache_lookup(self) -> None:
@@ -89,6 +92,7 @@ class TestResolveFromCache:
 
         source = resolve_two_factor_source(_ctx(), override=None)
 
+        assert source is not None
         assert source("bearer") == "tok-123"
 
     def test_pending_token_raises_pointer(self) -> None:
@@ -178,6 +182,7 @@ class TestResolveFromCache:
 
         source = resolve_two_factor_source(_ctx(), override=None)
 
+        assert source is not None
         assert source("bearer") == "tok-stale"
         verify(resolver_mod).refresh_bearer(...)
 
@@ -207,3 +212,43 @@ class TestResolveFromCache:
 
         with pytest.raises(SessionInvalidError):
             resolve_two_factor_source(_ctx(), override=None)
+
+
+def _disable_two_factor(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(resolver_mod, _SWITCH, False)  # mockito-allow: module attr
+
+
+class TestResolveWhenTwoFactorDisabled:
+    """The migration switch retires the resolver before it reads any state."""
+
+    def test_returns_no_source_without_touching_the_active_store(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _disable_two_factor(monkeypatch)
+        mock_store = mock()
+        when(resolver_mod).build_active_store(...).thenReturn(mock_store)
+        when(mock_store).load().thenReturn(_FakeActive())
+
+        assert resolve_two_factor_source(_ctx(), override=None) is None
+
+        verify(mock_store, times=0).load()
+
+    def test_returns_no_source_when_no_account_is_active(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _disable_two_factor(monkeypatch)
+        mock_store = mock()
+        when(resolver_mod).build_active_store(...).thenReturn(mock_store)
+        when(mock_store).load().thenReturn(None)
+
+        assert resolve_two_factor_source(_ctx(), override=None) is None
+
+    def test_explicit_override_is_still_honoured(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _disable_two_factor(monkeypatch)
+
+        source = resolve_two_factor_source(_ctx(), override="explicit-id")
+
+        assert source is not None
+        assert source("any-bearer") == "explicit-id"

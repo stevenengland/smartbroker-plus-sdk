@@ -553,3 +553,182 @@ class TestAsyncTwoFactorGuardedHttpTransport:
         assert (
             sent_headers["Authorization"] == f"Bearer {minted_against[0]}"
         ), _PAIRING_MISMATCH.format(sent_headers["Authorization"], minted_against[0])
+
+
+class TestTwoFactorGuardDisabled:
+    """Tests for the sync guarded transport with the 2FA step switched off."""
+
+    def test_request_sends_no_two_factor_header_and_mints_nothing(self, unstub):
+        http = mock(HttpTransport)
+        two_fa = mock(TwoFactorClient)
+        when(http).request(...).thenReturn(SampleModel(name="x", value=1))
+
+        guard = TwoFactorGuardedHttpTransport(
+            http=http,
+            two_factor=two_fa,
+            bearer_source=lambda: _BEARER,
+            options=TwoFactorGuardOptions(
+                poll_interval=_POLL,
+                timeout=_TIMEOUT,
+                two_factor_enabled=False,
+            ),
+        )
+        guard.request("POST", _PATH, response_model=SampleModel)
+
+        verify(two_fa, times=0).acquire_approved_token(...)
+        verify(http).request(
+            "POST",
+            _PATH,
+            response_model=SampleModel,
+            json_body=None,
+            query_params=None,
+            headers={"Authorization": f"Bearer {_BEARER}"},
+        )
+
+    def test_request_leaves_an_installed_source_untouched(self, unstub):
+        http = mock(HttpTransport)
+        two_fa = mock(TwoFactorClient)
+        source_calls: list[str] = []
+        when(http).request(...).thenReturn(SampleModel(name="x", value=1))
+
+        def my_source(bearer: str) -> str:
+            source_calls.append(bearer)
+            return _TOKEN_ID
+
+        guard = TwoFactorGuardedHttpTransport(
+            http=http,
+            two_factor=two_fa,
+            bearer_source=lambda: _BEARER,
+            options=TwoFactorGuardOptions(
+                poll_interval=_POLL,
+                timeout=_TIMEOUT,
+                two_factor_source=my_source,
+                two_factor_enabled=False,
+            ),
+        )
+        guard.request("POST", _PATH, response_model=SampleModel)
+
+        assert source_calls == []
+        verify(http).request(
+            "POST",
+            _PATH,
+            response_model=SampleModel,
+            json_body=None,
+            query_params=None,
+            headers={"Authorization": f"Bearer {_BEARER}"},
+        )
+
+    def test_request_void_sends_no_two_factor_header(self, unstub):
+        http = mock(HttpTransport)
+        two_fa = mock(TwoFactorClient)
+        when(http).request_void(...).thenReturn(None)
+
+        guard = TwoFactorGuardedHttpTransport(
+            http=http,
+            two_factor=two_fa,
+            bearer_source=lambda: _BEARER,
+            options=TwoFactorGuardOptions(
+                poll_interval=_POLL,
+                timeout=_TIMEOUT,
+                two_factor_enabled=False,
+            ),
+        )
+        guard.request_void("DELETE", _PATH)
+
+        verify(two_fa, times=0).acquire_approved_token(...)
+        verify(http).request_void(
+            "DELETE",
+            _PATH,
+            headers={"Authorization": f"Bearer {_BEARER}"},
+        )
+
+
+class TestAsyncTwoFactorGuardDisabled:
+    """Tests for the async guarded transport with the 2FA step switched off."""
+
+    @pytest.mark.asyncio
+    async def test_request_sends_no_two_factor_header_and_mints_nothing(self, unstub):
+        http = mock(AsyncHttpTransport)
+        two_fa = mock(AsyncTwoFactorClient)
+        when(http).request(...).thenReturn(SampleModel(name="x", value=1))
+
+        guard = AsyncTwoFactorGuardedHttpTransport(
+            http=http,
+            two_factor=two_fa,
+            bearer_source=_async_bearer_source,
+            options=AsyncTwoFactorGuardOptions(
+                poll_interval=_POLL,
+                timeout=_TIMEOUT,
+                two_factor_enabled=False,
+            ),
+        )
+        await guard.request("POST", _PATH, response_model=SampleModel)
+
+        verify(two_fa, times=0).acquire_approved_token(...)
+        verify(http).request(
+            "POST",
+            _PATH,
+            response_model=SampleModel,
+            json_body=None,
+            query_params=None,
+            headers={"Authorization": f"Bearer {_BEARER}"},
+        )
+
+    @pytest.mark.asyncio
+    async def test_request_leaves_an_installed_source_untouched(self, unstub):
+        http = mock(AsyncHttpTransport)
+        two_fa = mock(AsyncTwoFactorClient)
+        source_calls: list[str] = []
+        when(http).request(...).thenReturn(SampleModel(name="x", value=1))
+
+        async def my_source(bearer: str) -> str:
+            source_calls.append(bearer)
+            return _TOKEN_ID
+
+        guard = AsyncTwoFactorGuardedHttpTransport(
+            http=http,
+            two_factor=two_fa,
+            bearer_source=_async_bearer_source,
+            options=AsyncTwoFactorGuardOptions(
+                poll_interval=_POLL,
+                timeout=_TIMEOUT,
+                two_factor_source=my_source,
+                two_factor_enabled=False,
+            ),
+        )
+        await guard.request("POST", _PATH, response_model=SampleModel)
+
+        assert source_calls == []
+        verify(http).request(
+            "POST",
+            _PATH,
+            response_model=SampleModel,
+            json_body=None,
+            query_params=None,
+            headers={"Authorization": f"Bearer {_BEARER}"},
+        )
+
+    @pytest.mark.asyncio
+    async def test_request_void_sends_no_two_factor_header(self, unstub):
+        http = mock(AsyncHttpTransport)
+        two_fa = mock(AsyncTwoFactorClient)
+        when(http).request_void(...).thenReturn(None)
+
+        guard = AsyncTwoFactorGuardedHttpTransport(
+            http=http,
+            two_factor=two_fa,
+            bearer_source=_async_bearer_source,
+            options=AsyncTwoFactorGuardOptions(
+                poll_interval=_POLL,
+                timeout=_TIMEOUT,
+                two_factor_enabled=False,
+            ),
+        )
+        await guard.request_void("DELETE", _PATH)
+
+        verify(two_fa, times=0).acquire_approved_token(...)
+        verify(http).request_void(
+            "DELETE",
+            _PATH,
+            headers={"Authorization": f"Bearer {_BEARER}"},
+        )

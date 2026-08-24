@@ -5,10 +5,15 @@ from pathlib import Path
 
 import httpx
 import pytest
-from mockito import when
+from mockito import mock, verify, when
 
 import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
-from smartbroker_plus_sdk import CachedToken, FileTokenCache
+from smartbroker_plus_sdk import (
+    CachedToken,
+    FileTokenCache,
+    SmartbrokerClient,
+    TwoFactorTokenSource,
+)
 from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferences,
     CredentialPreferencesStore,
@@ -20,6 +25,7 @@ from smartbroker_plus_sdk._cli._client_factory import make_client_no_auth
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 
+_SWITCH = "TWO_FACTOR_ENABLED"
 _BASE = "http://api.example.com"
 _CLIENT_ID = "test-client"
 _SAND_TOKEN_URL = (
@@ -437,3 +443,52 @@ class TestMakeClientPersistsImplicitRotation:
         second.refresh_access_token()
 
         assert presented == ["rotated-refresh"]
+
+
+def _disable_two_factor(monkeypatch: pytest.MonkeyPatch) -> None:
+    factory = client_factory_mod
+    monkeypatch.setattr(factory, _SWITCH, False)  # mockito-allow: module attr
+
+
+class TestMakeClientWhenTwoFactorDisabled:
+    """The migration switch keeps the factory from building a 2FA source."""
+
+    def _seed_cache(self, tmp_path: Path) -> None:
+        cache = FileTokenCache(tmp_path)
+        cache.save(
+            f"{_BASE}|{_CLIENT_ID}",
+            CachedToken(
+                access_token="acc",
+                refresh_token="ref",
+                expires_at=time.time() + 3600,
+            ),
+        )
+        when(client_factory_mod).require_active_credential(...).thenReturn(cache)
+        when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
+            _SENTINEL_ENDPOINTS,
+        )
+        when(client_factory_mod).resolve_credential(...).thenReturn(_make_account())
+
+    def test_make_client_builds_no_cache_first_two_factor_source(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _disable_two_factor(monkeypatch)
+        self._seed_cache(tmp_path)
+        when(client_factory_mod).TwoFactorTokenSource(...).thenReturn(
+            mock(TwoFactorTokenSource),
+        )
+
+        client_factory_mod.make_client(_make_ctx())
+
+        verify(client_factory_mod, times=0).TwoFactorTokenSource(...)
+
+    def test_make_client_installs_nothing_on_the_client(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _disable_two_factor(monkeypatch)
+        self._seed_cache(tmp_path)
+        when(SmartbrokerClient).set_two_factor_source(...).thenReturn(None)
+
+        client_factory_mod.make_client(_make_ctx())
+
+        verify(SmartbrokerClient, times=0).set_two_factor_source(...)

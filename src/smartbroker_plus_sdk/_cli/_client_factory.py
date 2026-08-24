@@ -27,6 +27,7 @@ from smartbroker_plus_sdk._cli._environments import (
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import AuthenticationError
 from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
+from smartbroker_plus_sdk._two_factor_migration import TWO_FACTOR_ENABLED
 
 
 def _build_cli_httpx_client(base_url: str, timeout: float) -> httpx.Client:
@@ -99,7 +100,8 @@ def make_client(
         ctx: The CLI context.
         two_factor_source: Optional callable ``(bearer_token) -> token_id`` that
             overrides the default cache-first ``TwoFactorTokenSource``. When
-            ``None`` the default source is used.
+            ``None`` the default source is used, unless the 2FA step is
+            switched off — then the client is left without a source at all.
 
     Returns:
         A SmartbrokerClient seeded with cached tokens.
@@ -138,7 +140,7 @@ def make_client(
     )
     if two_factor_source:
         client.set_two_factor_source(two_factor_source)
-    else:
+    elif TWO_FACTOR_ENABLED:
         tfs = TwoFactorTokenSource(client.two_factor, cache, key)
         client.set_two_factor_source(tfs.get)
     session = (client, ctx, credential)
