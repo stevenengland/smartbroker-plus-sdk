@@ -217,6 +217,26 @@ parked on vendor support and tracked under #484 (parent PRD #480). When
 such a run lands the body, the `errors/` writer captures it through the
 existing seam with no further code change.
 
+The keyless SELL-refusal body is **intentionally absent** from `errors/`,
+and unlike every other absence recorded here it is not waiting on a
+sandbox run. When a portfolio holds none of the instrument, the vendor
+refuses the SELL calculation with the framework's generic problem body —
+`"Order invalid"` / `"Order not valid"`, with no `messageKey` anywhere in
+it (measured on the sandbox and on production, 2026-08-24). That body is
+trivially provocable; what blocks it is the naming. The `errors/` family
+is one file per `messageKey`, routed by matching that key rather than the
+request path, so a keyless body has no filename under the convention and
+the writer's key extraction yields nothing. No fallback rule is invented
+for it: a name the vendor never gave the body would collide with the next
+keyless refusal from a different endpoint, and the corpus would be
+asserting a key where none exists. The shape is recorded in prose
+instead — both measured bodies, the keyed counterpart and the SDK's
+stance are in [`../documentation_issues.md`](../documentation_issues.md),
+and the mapping each half receives is pinned in
+`tests/architecture/test_error_mapping.py`. Nothing unblocks this one: no
+capture run can file the body, only a vendor change that gives the
+refusal a key.
+
 Three V2 account-transaction shapes are intentionally absent from
 `account_transactions_v2/executed/GET_transactions.json`. **Open
 transactions**: the account holds none — `showOpenTransactions=true` with

@@ -97,6 +97,30 @@ _MESSAGE_KEY_CASES = [
 ]
 
 
+# Both bodies were observed on the SELL pre-trade calculation against the
+# sandbox and production on 2026-08-24. The vendor answers one condition --
+# the portfolio cannot deliver the shares -- with two shapes, and only the
+# reserved-holding one carries a messageKey. The key's nesting under
+# ``properties`` was confirmed live on 2026-08-25 by provoking a keyed
+# rejection against the sandbox and against production, which answered
+# identically; the keyless body carries no ``properties`` member at all. The
+# ``instance`` member is dropped from both: it embeds the portfolio
+# identifier.
+_NO_HOLDING_REFUSAL = {
+    "type": "about:blank",
+    "title": "Order invalid",
+    "status": 400,
+    "detail": "Order not valid",
+}
+
+_RESERVED_HOLDING_REFUSAL = {
+    "title": "Verkauf nicht möglich",
+    "status": 400,
+    "detail": "Kein ausreichender Bestand im Depot",
+    "properties": {"messageKey": "INSUFFICIENT_BALANCE"},
+}
+
+
 class TestExceptionClassForStatus:
     @pytest.mark.parametrize(("status_code", "expected_class"), _STATUS_CASES)
     def test_returns_correct_class(
@@ -255,6 +279,41 @@ _VALIDATION_SUBCLASS_CASES = [
         id="MinimumInvestmentExceedsBuyingPowerError",
     ),
 ]
+
+
+class TestUndeliverableSellRefusal:
+    """One vendor condition, two 400 shapes, only one of them keyed.
+
+    The keyed half already types correctly. The keyless half can only
+    reach the parent class, and nothing pinned that until now: the
+    keyless problem body was exercised at 403 alone, and 400 only
+    through a bodiless or non-JSON response.
+    """
+
+    def test_keyless_refusal_stays_the_parent_validation_error(self) -> None:
+        resp = _resp(400, _NO_HOLDING_REFUSAL)
+
+        exc = exception_for_response(resp)
+
+        assert exc.__class__ is ValidationError
+        assert not isinstance(exc, InsufficientBalanceError)
+
+    def test_keyless_refusal_leaves_the_problem_detail_readable(self) -> None:
+        resp = _resp(400, _NO_HOLDING_REFUSAL)
+
+        exc = exception_for_response(resp)
+
+        assert exc.problem_detail is not None
+        assert exc.problem_detail.title == "Order invalid"
+        assert exc.problem_detail.detail == "Order not valid"
+        assert exc.problem_detail.message_key is None
+
+    def test_keyed_refusal_still_types_as_insufficient_balance(self) -> None:
+        resp = _resp(400, _RESERVED_HOLDING_REFUSAL)
+
+        exc = exception_for_response(resp)
+
+        assert exc.__class__ is InsufficientBalanceError
 
 
 class TestNewValidationSubclasses:

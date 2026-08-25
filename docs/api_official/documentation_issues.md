@@ -314,6 +314,97 @@ for the per-model table and
 [`docs/decisions/modification-history-shared-resting-sell-bracket.md`](../decisions/modification-history-shared-resting-sell-bracket.md)
 for why the bracket keeps the blocked models wired.
 
+## One undeliverable-SELL condition, two 400 shapes, and only one is keyed
+
+Measured against the sandbox with `DE0007100000` on `GETTEX`, and
+reproduced on production with two further ISINs, on 2026-08-24. Both
+findings were re-confirmed on 2026-08-25: the keyless refusal against
+the sandbox and against production, and the key's position in the body
+against both environments independently. Recorded from #754; not raised
+with the vendor at the time of writing.
+
+`POST .../portfolios/{id}/orders/calculate/realtime` refuses a SELL the
+portfolio cannot deliver with **two different 400 bodies**, chosen by
+*why* it cannot deliver, and only one of them carries a `messageKey`.
+
+When the portfolio holds none of the instrument, the refusal is the
+framework's generic problem body:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Order invalid",
+  "status": 400,
+  "detail": "Order not valid"
+}
+```
+
+When the portfolio holds the instrument but the units are reserved by a
+standing OPEN SELL, the same request is refused with the vendor's own
+wording and a key:
+
+```json
+{
+  "title": "Verkauf nicht möglich",
+  "status": 400,
+  "detail": "Kein ausreichender Bestand im Depot",
+  "properties": {"messageKey": "INSUFFICIENT_BALANCE"}
+}
+```
+
+Both were observed for every order model tried (`QUOTE`, `MARKET`,
+`LIMIT`, `STOP_MARKET`), and the basic `calculate` endpoint behaves the
+same way. The `instance` member is omitted from both bodies above: it
+embeds the portfolio identifier.
+
+**One condition, not two.** A third portfolio holding a single
+unreserved unit answers the same SELL calculation successfully. So the
+endpoint works and both 400s are genuine refusals of the same underlying
+insufficiency — the no-holding case is its degenerate instance,
+distinguished only by whether a position row exists at all.
+
+**Where the key sits, confirmed on the wire in both environments.**
+RFC 9457 puts extension members at the top level, but this vendor nests
+them in a `properties` object, as its own documentation states.
+Confirmed on 2026-08-25 by provoking `BUYINGPOWER_EXCEEDED` on a BUY
+calculation — against the sandbox and, separately, against production.
+Both answered the same way: no `messageKey` at the top level, and a
+`properties` object holding it as its only key. A consumer reading the
+key from the top level finds nothing, which is why the keyed body above
+is written with the nesting rather than flattened.
+
+**The vendor documents the key as conditional, and its own generic
+example is keyless.** The B2B API documentation says that *certain*
+backend errors carry `messageKey` "in the properties object" in addition
+to title and detail, and the general error example beside that sentence
+ships `"properties": {}` — an empty bag. The keyless refusal observed
+on the sandbox goes one step further and omits `properties` altogether. Nothing depends
+on the difference here, but a consumer that assumes the bag is always
+present would be wrong. Either way a keyless refusal is declared
+behaviour, not a malformed response — the sibling entry above,
+`TRAILING_STOP_LOSS` `calculate-modification` (#446), is the other
+member of the same family on a different endpoint.
+
+**SDK stance.** No inference is drawn from the generic `title`/`detail`
+pair. `"Order invalid"` / `"Order not valid"` is equally a plausible
+answer for a malformed request or an unsupported venue, so reading
+"insufficient holding" out of it would over-claim and mask unrelated
+failures. The keyed shape maps to `InsufficientBalanceError` through the
+message-key map, as before; the keyless shape surfaces as the parent
+`ValidationError` with its problem detail attached, and discrimination
+is left to the caller, which knows what it asked for. Both halves are
+pinned in `tests/architecture/test_error_mapping.py`. The domain-language
+consequence — that a vendor refusal is not guaranteed to carry a
+machine-readable code at all — is recorded in
+[`../ubiquitous_language.md`](../ubiquitous_language.md) under
+*Flagged ambiguities*.
+
+**Not in the captured-responses corpus.** The `errors/` family is one
+file per `messageKey`, routed by matching that key, so the keyless body
+has no filename under the convention and no fallback rule was invented
+for it. Recorded there as a Known Absence instead; see
+[`captured_responses/README.md`](captured_responses/README.md).
+
 ## `UNDEFINED` on `OrderValidityType`, and the declared-vs-observed rule
 
 Swagger's `OrderValidityType` declares six members: the five validity

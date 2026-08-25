@@ -128,10 +128,13 @@ An **Account transaction** is a booking on a cash account, typed by
 ## Errors
 
 Vendor errors follow RFC 9457 problem-details (`type`, `title`, `status`,
-`detail`, `instance`). Machine-readable codes live in `properties.messageKey`
-(`ORDER_REJECTED`, `BUYINGPOWER_EXCEEDED`, `INSUFFICIENT_BALANCE`, …) and
-surface through the public `SmartbrokerApiError` hierarchy. `httpx` and stdlib
-exceptions must never leak past the public surface.
+`detail`, `instance`). Where a machine-readable code is supplied it lives in
+`properties.messageKey` (`ORDER_REJECTED`, `BUYINGPOWER_EXCEEDED`,
+`INSUFFICIENT_BALANCE`, …) and selects a typed member of the public
+`SmartbrokerApiError` hierarchy. It is not guaranteed to be there: a refusal
+carrying no code surfaces as the parent class for its status, with the problem
+detail attached — see *Flagged ambiguities*. `httpx` and stdlib exceptions must
+never leak past the public surface.
 
 ## Observability
 
@@ -192,6 +195,17 @@ heartbeat**.
 - **`OrderDirection` carries non-trade postings.** The enum lists
   `INTEREST`, `SEPADEBITENTRY`, etc. On a real **Order**, only `BUY`/`SELL`
   apply.
+- **A vendor refusal need not carry a machine-readable code.**
+  `properties.messageKey` is a discriminator when it is present, never an
+  exhaustive one — the vendor documents it as accompanying *certain* errors
+  only. The same underlying condition can be answered with a keyed body in one
+  situation and the framework's generic `"Order invalid"` / `"Order not valid"`
+  pair in another, which is what an undeliverable **SELL** does. Say a refusal
+  is **keyed** or **keyless** rather than assuming a code exists, and never
+  infer a specific refusal from `title`/`detail`: that pair is generic enough
+  to cover a malformed request or an unsupported venue. The measured cases and
+  the SDK's stance on them are in
+  [`documentation_issues.md`](api_official/documentation_issues.md).
 - **"Tradeable" is overloaded — permission is not fillability.**
   **Tradeability**'s `tradeable` / `authorized` flags answer *may this
   customer trade this instrument here*. They do not answer *would an order
