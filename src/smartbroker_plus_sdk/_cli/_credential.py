@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferences,
 )
-from smartbroker_plus_sdk._auth._environments import Environment, resolve
+from smartbroker_plus_sdk._auth._environments import Environment, resolve_environment
 
 
 @dataclass(frozen=True)
@@ -62,7 +62,7 @@ class ReservedCredential(str, Enum):
 
 RESERVED_BASE_URLS: Mapping[ReservedCredential, str] = MappingProxyType(
     {
-        reserved: resolve(Environment(reserved.value)).api_base_url
+        reserved: resolve_environment(Environment(reserved.value)).api_base_url
         for reserved in ReservedCredential
     }
 )

@@ -37,7 +37,7 @@ import httpx
 from smartbroker_plus_sdk import CachedToken, FileTokenCache, SmartbrokerClient
 from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier
 from smartbroker_plus_sdk._auth._oauth import build_authorize_url
-from smartbroker_plus_sdk._auth._environments import Environment, resolve
+from smartbroker_plus_sdk import Environment, resolve_environment
 from smartbroker_plus_sdk import resolve_cache_dir
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 
@@ -238,7 +238,9 @@ def _run_from_env(
 
     env_name = env.get("SB_SANDBOX_ENV", "sand")
     override_auth_base = env.get("SB_SANDBOX_AUTH_BASE_URL") or None
-    endpoints = resolve(Environment(env_name), override_auth_base=override_auth_base)
+    endpoints = resolve_environment(
+        Environment(env_name), override_auth_base=override_auth_base
+    )
 
     client_secret = _read_client_secret(env)
 

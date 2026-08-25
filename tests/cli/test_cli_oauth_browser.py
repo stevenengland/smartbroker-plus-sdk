@@ -17,7 +17,7 @@ from mockito import mock, verify, when
 import smartbroker_plus_sdk._cli._oauth_browser as browser_mod
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk import AuthenticationError
-from smartbroker_plus_sdk._auth._environments import Environment, resolve
+from smartbroker_plus_sdk import Environment, resolve_environment
 
 _SHORT_DELAY = 0.4
 
@@ -471,7 +471,7 @@ class TestListenerFollowsTheRedirectUri:
 
     def test_the_production_redirect_uri_is_served_on_its_own_port(self) -> None:
         # Given the redirect URI production has registered
-        redirect_uri = resolve(Environment.PROD).default_redirect_uri
+        redirect_uri = resolve_environment(Environment.PROD).default_redirect_uri
 
         # When the browser flow starts the listener
         host, port = self._address_bound_for(redirect_uri)
@@ -481,7 +481,7 @@ class TestListenerFollowsTheRedirectUri:
 
     def test_the_sandbox_redirect_uri_is_served_on_its_own_port(self) -> None:
         # Given the redirect URI the sandbox has registered
-        redirect_uri = resolve(Environment.SAND).default_redirect_uri
+        redirect_uri = resolve_environment(Environment.SAND).default_redirect_uri
 
         # When the browser flow starts the listener
         host, port = self._address_bound_for(redirect_uri)

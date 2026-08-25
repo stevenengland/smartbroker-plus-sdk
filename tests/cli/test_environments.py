@@ -1,11 +1,15 @@
-"""Tests for _environments — Environment enum, AuthEndpoints, resolve()."""
+"""Tests for the public Environment enum, AuthEndpoints and resolve_environment()."""
 
 from urllib.parse import urlsplit
 
 import pytest
 
-from smartbroker_plus_sdk._auth._environments import AuthEndpoints, Environment, resolve
-from smartbroker_plus_sdk._auth._environments import resolve_custom
+from smartbroker_plus_sdk import (
+    AuthEndpoints,
+    Environment,
+    resolve_custom_environment,
+    resolve_environment,
+)
 from smartbroker_plus_sdk._auth._oauth import build_authorize_url
 from smartbroker_plus_sdk._cli._credential import ReservedCredential
 
@@ -34,40 +38,40 @@ _PROD_LOGOUT = (
 
 class TestResolveSand:
     def test_returns_correct_api_base_url(self) -> None:
-        endpoints = resolve(Environment.SAND)
+        endpoints = resolve_environment(Environment.SAND)
         assert endpoints.api_base_url == _SAND_API
 
     def test_returns_correct_auth_url(self) -> None:
-        endpoints = resolve(Environment.SAND)
+        endpoints = resolve_environment(Environment.SAND)
         assert endpoints.auth_url == _SAND_AUTH
 
     def test_returns_correct_token_url(self) -> None:
-        endpoints = resolve(Environment.SAND)
+        endpoints = resolve_environment(Environment.SAND)
         assert endpoints.token_url == _SAND_TOKEN
 
     def test_returns_correct_logout_url(self) -> None:
-        endpoints = resolve(Environment.SAND)
+        endpoints = resolve_environment(Environment.SAND)
         assert endpoints.logout_url == _SAND_LOGOUT
 
     def test_returns_auth_endpoints_instance(self) -> None:
-        assert isinstance(resolve(Environment.SAND), AuthEndpoints)
+        assert isinstance(resolve_environment(Environment.SAND), AuthEndpoints)
 
 
 class TestResolveProd:
     def test_returns_correct_api_base_url(self) -> None:
-        endpoints = resolve(Environment.PROD)
+        endpoints = resolve_environment(Environment.PROD)
         assert endpoints.api_base_url == _PROD_API
 
     def test_returns_correct_auth_url(self) -> None:
-        endpoints = resolve(Environment.PROD)
+        endpoints = resolve_environment(Environment.PROD)
         assert endpoints.auth_url == _PROD_AUTH
 
     def test_returns_correct_token_url(self) -> None:
-        endpoints = resolve(Environment.PROD)
+        endpoints = resolve_environment(Environment.PROD)
         assert endpoints.token_url == _PROD_TOKEN
 
     def test_returns_correct_logout_url(self) -> None:
-        endpoints = resolve(Environment.PROD)
+        endpoints = resolve_environment(Environment.PROD)
         assert endpoints.logout_url == _PROD_LOGOUT
 
 
@@ -76,45 +80,57 @@ _OVERRIDE_AUTH_BASE = "https://example.test/realms/x"
 
 class TestResolveOverride:
     def test_auth_url_uses_override(self) -> None:
-        endpoints = resolve(Environment.SAND, override_auth_base=_OVERRIDE_AUTH_BASE)
+        endpoints = resolve_environment(
+            Environment.SAND, override_auth_base=_OVERRIDE_AUTH_BASE
+        )
         assert endpoints.auth_url == _OVERRIDE_AUTH_BASE
 
     def test_token_url_uses_override(self) -> None:
-        endpoints = resolve(Environment.SAND, override_auth_base=_OVERRIDE_AUTH_BASE)
+        endpoints = resolve_environment(
+            Environment.SAND, override_auth_base=_OVERRIDE_AUTH_BASE
+        )
         assert endpoints.token_url == (
             "https://example.test/realms/x/protocol/openid-connect/token"
         )
 
     def test_logout_url_uses_override(self) -> None:
-        endpoints = resolve(Environment.SAND, override_auth_base=_OVERRIDE_AUTH_BASE)
+        endpoints = resolve_environment(
+            Environment.SAND, override_auth_base=_OVERRIDE_AUTH_BASE
+        )
         assert endpoints.logout_url == (
             "https://example.test/realms/x/protocol/openid-connect/logout"
         )
 
     def test_api_base_url_unchanged_with_override(self) -> None:
-        endpoints = resolve(Environment.SAND, override_auth_base=_OVERRIDE_AUTH_BASE)
+        endpoints = resolve_environment(
+            Environment.SAND, override_auth_base=_OVERRIDE_AUTH_BASE
+        )
         assert endpoints.api_base_url == _SAND_API
 
     def test_override_works_for_prod_too(self) -> None:
-        endpoints = resolve(Environment.PROD, override_auth_base=_OVERRIDE_AUTH_BASE)
+        endpoints = resolve_environment(
+            Environment.PROD, override_auth_base=_OVERRIDE_AUTH_BASE
+        )
         assert endpoints.api_base_url == _PROD_API
         assert endpoints.auth_url == _OVERRIDE_AUTH_BASE
 
     def test_override_displaces_the_environment_loopback(self) -> None:
         # Given an environment whose own loopback differs from the custom one
-        overridden = resolve(Environment.PROD, override_auth_base=_OVERRIDE_AUTH_BASE)
+        overridden = resolve_environment(
+            Environment.PROD, override_auth_base=_OVERRIDE_AUTH_BASE
+        )
 
         # Then the redirect URI is the one a custom authority resolves to
         assert (
             overridden.default_redirect_uri
-            == resolve_custom(_OVERRIDE_AUTH_BASE).default_redirect_uri
+            == resolve_custom_environment(_OVERRIDE_AUTH_BASE).default_redirect_uri
         )
 
 
 class TestProductionAuthorizeUrl:
     def test_the_authorization_url_targets_the_production_authority(self) -> None:
         # Given the endpoints production resolves to
-        endpoints = resolve(Environment.PROD)
+        endpoints = resolve_environment(Environment.PROD)
 
         # When a login builds its authorization URL
         url = build_authorize_url(
@@ -132,13 +148,13 @@ class TestProductionAuthorizeUrl:
         self,
     ) -> None:
         assert (
-            resolve(Environment.PROD).default_redirect_uri
+            resolve_environment(Environment.PROD).default_redirect_uri
             == "http://127.0.0.1:9442/reachme"
         )
 
     def test_the_sandbox_default_redirect_uri_is_unchanged(self) -> None:
         assert (
-            resolve(Environment.SAND).default_redirect_uri
+            resolve_environment(Environment.SAND).default_redirect_uri
             == "http://127.0.0.1:8765/callback"
         )
 
@@ -154,7 +170,7 @@ class TestEveryEnvironmentIsDeclared:
 
     @pytest.mark.parametrize("env", list(Environment))
     def test_the_environment_resolves_to_endpoints(self, env: Environment) -> None:
-        assert isinstance(resolve(env), AuthEndpoints)
+        assert isinstance(resolve_environment(env), AuthEndpoints)
 
     def test_every_reserved_alias_names_an_environment(self) -> None:
         reserved = {alias.value for alias in ReservedCredential}

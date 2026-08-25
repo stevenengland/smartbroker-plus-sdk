@@ -19,7 +19,7 @@ from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferences,
     CredentialPreferencesStore,
 )
-from smartbroker_plus_sdk._auth._environments import Environment, resolve
+from smartbroker_plus_sdk import Environment, resolve_environment
 from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk import FileTokenCache
 from smartbroker_plus_sdk._cli._app import app
@@ -58,11 +58,11 @@ def _wire_pkce(runner_obj: Any) -> Any:
 
 
 def _sand_base() -> str:
-    return resolve(Environment.SAND).api_base_url
+    return resolve_environment(Environment.SAND).api_base_url
 
 
 def _prod_base() -> str:
-    return resolve(Environment.PROD).api_base_url
+    return resolve_environment(Environment.PROD).api_base_url
 
 
 class TestAliasPromptDefaultSandEnv:

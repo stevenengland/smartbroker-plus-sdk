@@ -1,4 +1,4 @@
-"""OAuth environment resolver — Environment enum, AuthEndpoints, resolve().
+"""OAuth environment resolver — Environment enum, AuthEndpoints, resolve_environment().
 
 This module is shared across the CLI and sandbox test harness; it does not
 belong inside ``_cli/``.  CLI code imports from here via the thin re-export
@@ -82,7 +82,7 @@ def _endpoints_at(
     )
 
 
-def resolve_custom(auth_base: str) -> AuthEndpoints:
+def resolve_custom_environment(auth_base: str) -> AuthEndpoints:
     """Resolve OAuth endpoint URLs for a fully custom auth base URL.
 
     Used when neither the sand nor prod environment is appropriate and the
@@ -104,7 +104,7 @@ def resolve_custom(auth_base: str) -> AuthEndpoints:
     return _endpoints_at(auth_base, auth_base, _CUSTOM_REDIRECT_URI)
 
 
-def resolve(
+def resolve_environment(
     env: Environment,
     override_auth_base: Optional[str] = None,
 ) -> AuthEndpoints:
@@ -119,7 +119,7 @@ def resolve(
     An override also displaces the environment's loopback: the redirect URI
     is registered with the authorization server, so once the caller names a
     different one the environment's registered URI no longer applies. The
-    resolved value is then the same one ``resolve_custom`` carries.
+    resolved value is then the same one ``resolve_custom_environment`` carries.
 
     Args:
         env: The target deployment environment.

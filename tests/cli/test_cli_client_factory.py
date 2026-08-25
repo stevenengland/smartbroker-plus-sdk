@@ -18,7 +18,7 @@ from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferences,
     CredentialPreferencesStore,
 )
-from smartbroker_plus_sdk._auth._environments import AuthEndpoints
+from smartbroker_plus_sdk import AuthEndpoints
 from smartbroker_plus_sdk._cli._credential import Credential
 from smartbroker_plus_sdk._cli._credential_resolver import build_prefs_store
 from smartbroker_plus_sdk._cli._client_factory import make_client_no_auth

@@ -481,7 +481,7 @@ class TestAuthLogin:
 
         assert result.exit_code == 0
         prefs_store = CredentialPreferencesStore(tmp_path)
-        # base_url comes from resolve(prod).api_base_url in standard mode
+        # base_url comes from resolve_environment(prod).api_base_url in standard mode
         loaded_keys = list(prefs_store._read_store().keys())
         assert len(loaded_keys) == 1
         key = loaded_keys[0]
@@ -822,9 +822,12 @@ class TestAuthLoginPicker:
             CredentialPreferences,
             CredentialPreferencesStore,
         )
-        from smartbroker_plus_sdk._auth._environments import Environment, resolve
+        from smartbroker_plus_sdk import (
+            Environment,
+            resolve_environment,
+        )
 
-        sand_base = resolve(Environment.SAND).api_base_url
+        sand_base = resolve_environment(Environment.SAND).api_base_url
         sand_client = "sand-client"
         key = f"{sand_base}|{sand_client}"
         cache = FileTokenCache(tmp_path)
@@ -1066,10 +1069,13 @@ class TestAuthLoginPicker:
         tmp_path: Path,
     ) -> None:
         """flags with new client_id for existing env → replace prompt; default N aborts."""
-        from smartbroker_plus_sdk._auth._environments import Environment, resolve
+        from smartbroker_plus_sdk import (
+            Environment,
+            resolve_environment,
+        )
 
         self._setup_sand_account(tmp_path)
-        sand_base = resolve(Environment.SAND).api_base_url
+        sand_base = resolve_environment(Environment.SAND).api_base_url
 
         result = runner.invoke(
             app,
@@ -1100,10 +1106,13 @@ class TestAuthLoginPicker:
         tmp_path: Path,
     ) -> None:
         """replace Y → proceeds with PKCE for the new account."""
-        from smartbroker_plus_sdk._auth._environments import Environment, resolve
+        from smartbroker_plus_sdk import (
+            Environment,
+            resolve_environment,
+        )
 
         self._setup_sand_account(tmp_path)
-        sand_base = resolve(Environment.SAND).api_base_url
+        sand_base = resolve_environment(Environment.SAND).api_base_url
 
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)

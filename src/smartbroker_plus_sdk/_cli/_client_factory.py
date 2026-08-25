@@ -21,8 +21,8 @@ from smartbroker_plus_sdk._cli._credential_resolver import (
 from smartbroker_plus_sdk._cli._environments import (
     AuthEndpoints,
     Environment,
-    resolve,
-    resolve_custom,
+    resolve_environment,
+    resolve_custom_environment,
 )
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import AuthenticationError
@@ -56,20 +56,20 @@ def _resolve_endpoints_or_raise(
     credential: Credential,
 ) -> AuthEndpoints:
     if ctx.environment:
-        return resolve(
+        return resolve_environment(
             Environment(ctx.environment),
             override_auth_base=ctx.auth_base_override or None,
         )
     if ctx.auth_base_override:
-        return resolve_custom(ctx.auth_base_override)
+        return resolve_custom_environment(ctx.auth_base_override)
     prefs_store = build_prefs_store(ctx)
     key = key_for(credential)
     pref = prefs_store.load(key)
     if pref is not None:
         if pref.environment is not None:
-            return resolve(Environment(pref.environment))
+            return resolve_environment(Environment(pref.environment))
         if pref.auth_base_override is not None:
-            return resolve_custom(pref.auth_base_override)
+            return resolve_custom_environment(pref.auth_base_override)
     raise CliConfigurationError(
         "No environment configured. Run 'sbplus auth login' first.",
     )

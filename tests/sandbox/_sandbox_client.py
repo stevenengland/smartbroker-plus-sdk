@@ -16,11 +16,11 @@ from typing import Any, Callable, Mapping, NoReturn, Optional
 import httpx
 
 from smartbroker_plus_sdk import FileTokenCache, SmartbrokerClient, TokenResponse
-from smartbroker_plus_sdk._auth._environments import (
+from smartbroker_plus_sdk import (
     Environment,
-    resolve as _resolve_endpoints,
+    resolve_cache_dir,
+    resolve_environment,
 )
-from smartbroker_plus_sdk import resolve_cache_dir
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
 from tests.sandbox import bootstrap_token as _bootstrap_token
 from ._token_source import (
@@ -240,7 +240,7 @@ def build_mutating_client(
     client_secret = env_map.get("SB_SANDBOX_CLIENT_SECRET", "")
 
     sandbox_env = Environment(env_map.get("SB_SANDBOX_ENV") or "sand")
-    endpoints = _resolve_endpoints(
+    endpoints = resolve_environment(
         sandbox_env,
         override_auth_base=env_map.get("SB_SANDBOX_AUTH_BASE_URL") or None,
     )

@@ -20,6 +20,12 @@ from ._auth._two_factor_token_source_async import (
 from ._auth._two_factor_token_source import TwoFactorTokenSource as TwoFactorTokenSource
 from ._auth._token_cache._file_token_cache import FileTokenCache as FileTokenCache
 from ._auth._token_cache._path_resolver import resolve_cache_dir as resolve_cache_dir
+from ._auth._environments import AuthEndpoints as AuthEndpoints
+from ._auth._environments import Environment as Environment
+from ._auth._environments import (
+    resolve_custom_environment as resolve_custom_environment,
+)
+from ._auth._environments import resolve_environment as resolve_environment
 from ._exceptions import AuthenticationError as AuthenticationError
 from ._exceptions import AuthorizationError as AuthorizationError
 from ._exceptions import BuyingPowerExceededError as BuyingPowerExceededError
@@ -185,6 +191,11 @@ __all__ = [
     "resolve_cache_dir",
     "OAuthClient",
     "AsyncOAuthClient",
+    # Environment resolution
+    "Environment",
+    "AuthEndpoints",
+    "resolve_environment",
+    "resolve_custom_environment",
     # OAuth PKCE helpers
     "generate_code_verifier",
     "generate_code_challenge",

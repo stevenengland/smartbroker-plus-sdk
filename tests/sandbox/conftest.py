@@ -9,9 +9,9 @@ from typing import Callable, Generator, Mapping
 import pytest
 
 from smartbroker_plus_sdk import SmartbrokerClient, TokenResponse
-from smartbroker_plus_sdk._auth._environments import (
+from smartbroker_plus_sdk import (
     Environment,
-    resolve as _resolve_endpoints,
+    resolve_environment,
 )
 from tests.sandbox._sandbox_client import (  # private-import-allow: test-suite-internal helper
     _build_seeded_client,
@@ -254,7 +254,7 @@ def sandbox_session() -> (
     client_id, client_secret = _check_sandbox_credentials()
 
     sandbox_env = Environment(os.environ.get("SB_SANDBOX_ENV") or "sand")
-    endpoints = _resolve_endpoints(
+    endpoints = resolve_environment(
         sandbox_env,
         override_auth_base=os.environ.get("SB_SANDBOX_AUTH_BASE_URL") or None,
     )

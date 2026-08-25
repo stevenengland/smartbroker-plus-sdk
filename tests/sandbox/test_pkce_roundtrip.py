@@ -31,7 +31,11 @@ from smartbroker_plus_sdk import (
 )
 from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier
 from smartbroker_plus_sdk._auth._oauth import build_authorize_url
-from smartbroker_plus_sdk._auth._environments import AuthEndpoints, Environment, resolve
+from smartbroker_plus_sdk import (
+    AuthEndpoints,
+    Environment,
+    resolve_environment,
+)
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 
 _SAND_AUTH_PREFIX = (
@@ -118,7 +122,7 @@ class TestPkceRoundtrip:
     def test_full_pkce_roundtrip_persists_refresh_token(self, tmp_path: Path) -> None:
         client_id = os.environ["SB_SANDBOX_CLIENT_ID"]
         client_secret = os.environ["SB_SANDBOX_CLIENT_SECRET"]
-        endpoints = resolve(Environment.SAND)
+        endpoints = resolve_environment(Environment.SAND)
         # Both values point at api.sand…; the fallback is intentionally benign.
         base_url = os.environ.get("SB_SANDBOX_BASE_URL") or endpoints.api_base_url
 

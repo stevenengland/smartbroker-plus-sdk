@@ -27,8 +27,12 @@ from smartbroker_plus_sdk._cli._credential import Credential
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
-from smartbroker_plus_sdk._auth._environments import AuthEndpoints, Environment, resolve
-from smartbroker_plus_sdk._auth._environments import resolve_custom
+from smartbroker_plus_sdk import (
+    AuthEndpoints,
+    Environment,
+    resolve_custom_environment,
+    resolve_environment,
+)
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk import TokenResponse
@@ -312,7 +316,7 @@ class TestAutoReloginRetry:
         # Given an expired session whose context states no redirect URI
         client, cli_ctx, credential = _make_reauth_session()
         cli_ctx = dataclasses.replace(cli_ctx, environment="prod", redirect_uri="")
-        expected = resolve(Environment.PROD).default_redirect_uri
+        expected = resolve_environment(Environment.PROD).default_redirect_uri
         mwhen(client_factory_mod).get_active_session().thenReturn(
             (client, cli_ctx, credential),
         )
@@ -359,7 +363,7 @@ class TestAutoReloginRetry:
             auth_base_override=_OVERRIDE_AUTH_BASE,
             redirect_uri="",
         )
-        expected = resolve_custom(_OVERRIDE_AUTH_BASE).default_redirect_uri
+        expected = resolve_custom_environment(_OVERRIDE_AUTH_BASE).default_redirect_uri
         mwhen(client_factory_mod).get_active_session().thenReturn(
             (client, cli_ctx, credential),
         )
@@ -800,7 +804,7 @@ class TestReauthOauth:
         )
         _patch_pkce()
         expected_url = build_authorize_url(
-            auth_base=resolve(Environment.SAND).auth_url,
+            auth_base=resolve_environment(Environment.SAND).auth_url,
             client_id=_reauth_client_id,
             redirect_uri=_reauth_redirect,
             code_challenge=_reauth_challenge,

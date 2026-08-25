@@ -55,8 +55,8 @@ from smartbroker_plus_sdk._cli._credential_resolver import (
 from smartbroker_plus_sdk._cli._environments import (
     AuthEndpoints,
     Environment,
-    resolve,
-    resolve_custom,
+    resolve_environment,
+    resolve_custom_environment,
     resolve_redirect_uri,
 )
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
@@ -373,10 +373,10 @@ def login(  # noqa: WPS231
         _validate_environment(cli_ctx.environment)
 
     if is_custom:
-        endpoints = resolve_custom(cli_ctx.auth_base_override)
+        endpoints = resolve_custom_environment(cli_ctx.auth_base_override)
         base_url = prompt_if_missing(cli_ctx.base_url or None, "Base URL")
     else:
-        endpoints = resolve(Environment(cli_ctx.environment))
+        endpoints = resolve_environment(Environment(cli_ctx.environment))
         base_url = cli_ctx.base_url or endpoints.api_base_url
 
     # ── sand/prod auto-redirect or replace-prompt ─────────────────────────
@@ -539,9 +539,9 @@ def _try_refresh(
 
 def _resolve_entry_endpoints(entry: CredentialEntry) -> AuthEndpoints:
     if entry.environment:
-        return resolve(Environment(entry.environment))
+        return resolve_environment(Environment(entry.environment))
     if entry.auth_base_override:
-        return resolve_custom(entry.auth_base_override)
+        return resolve_custom_environment(entry.auth_base_override)
     raise CliConfigurationError(
         "No environment configured for this credential."
         " Re-authenticate via 'auth login --env …' or 'auth login --auth-base-url …'.",

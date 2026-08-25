@@ -8,7 +8,7 @@ Compact module map for orientation. Deep details live in code and docstrings.
 
 | Module | Responsibility | Key exports |
 |---|---|---|
-| `smartbroker_plus_sdk` | Package root; re-exports public clients, errors, and auth helpers | `SmartbrokerClient`, `AsyncSmartbrokerClient`, `OAuthClient`, `AsyncOAuthClient`, `CachedToken`, `FileTokenCache`, `ActiveCredential`, `ActiveCredentialStore`, `resolve_cache_dir` |
+| `smartbroker_plus_sdk` | Package root; re-exports public clients, errors, and auth helpers | `SmartbrokerClient`, `AsyncSmartbrokerClient`, `OAuthClient`, `AsyncOAuthClient`, `CachedToken`, `FileTokenCache`, `ActiveCredential`, `ActiveCredentialStore`, `resolve_cache_dir`, `Environment`, `AuthEndpoints`, `resolve_environment`, `resolve_custom_environment` |
 | `smartbroker_plus_sdk.trading` | Type-only slice: orders, modifications, positions | `Order`, `Orders`, `OrdersV2`, `OrderRequest`, `OrderListFilters`, `PositionListFilters`, models and enums |
 | `smartbroker_plus_sdk.market` | Type-only slice: market state and tradeability | `Marketstate`, `Tradeability`, models |
 | `smartbroker_plus_sdk.account` | Type-only slice: portfolios, cost reports, transactions, profile | `Portfolio`, `CostReport`, `AccountTransactions`, models |

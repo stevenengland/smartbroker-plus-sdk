@@ -22,6 +22,11 @@ EXPECTED_SYMBOLS = frozenset(
         "resolve_cache_dir",
         "OAuthClient",
         "AsyncOAuthClient",
+        # Environment resolution
+        "Environment",
+        "AuthEndpoints",
+        "resolve_environment",
+        "resolve_custom_environment",
         # OAuth PKCE helpers
         "generate_code_verifier",
         "generate_code_challenge",
@@ -163,6 +168,54 @@ def test_order_state_scope_re_exported_at_public_top_level() -> None:
 
     assert sdk.OrderStateScope is not None
     assert "OrderStateScope" in sdk.__all__
+
+
+def test_environment_resolvers_importable_from_package_root() -> None:
+    from smartbroker_plus_sdk import (
+        AuthEndpoints,
+        Environment,
+        resolve_custom_environment,
+        resolve_environment,
+    )
+
+    imported = {
+        "Environment": Environment,
+        "AuthEndpoints": AuthEndpoints,
+        "resolve_environment": resolve_environment,
+        "resolve_custom_environment": resolve_custom_environment,
+    }
+
+    assert imported == {
+        name: getattr(smartbroker_plus_sdk, name)
+        for name in smartbroker_plus_sdk.__all__
+        if name in imported
+    }
+
+
+def test_prod_environment_exposes_its_registered_loopback_redirect_uri() -> None:
+    from smartbroker_plus_sdk import Environment, resolve_environment
+
+    endpoints = resolve_environment(Environment.PROD)
+
+    assert endpoints.default_redirect_uri == "http://127.0.0.1:9442/reachme"
+
+
+def test_sand_environment_exposes_its_registered_loopback_redirect_uri() -> None:
+    from smartbroker_plus_sdk import Environment, resolve_environment
+
+    endpoints = resolve_environment(Environment.SAND)
+
+    assert endpoints.default_redirect_uri == "http://127.0.0.1:8765/callback"
+
+
+def test_custom_environment_resolver_accepts_a_caller_supplied_realm_base() -> None:
+    from smartbroker_plus_sdk import resolve_custom_environment
+
+    endpoints = resolve_custom_environment("https://sso.example.com/realms/myapp")
+
+    assert endpoints.token_url == (
+        "https://sso.example.com/realms/myapp/protocol/openid-connect/token"
+    )
 
 
 def test_all_exports_expected_symbols() -> None:
