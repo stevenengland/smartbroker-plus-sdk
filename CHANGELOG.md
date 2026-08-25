@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0 - 2026-08-25
+
+### 0.12.0
+
+* No changes
+
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.11.1...0.12.0
+
 ## 0.11.1 - 2026-08-17
 
 ### 0.11.1
@@ -69,7 +77,6 @@
 ## 0.8.0 - 2026-06-23
 ### 0.8.0
 #### Features
-
 - feat(auth): add CachedToken.from_token_response converter (#<!---->569) @stevenengland (old#570)
 
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.7.0...0.8.0
@@ -242,7 +249,6 @@
 - docs(README): document changes for portfolio identifier in CLI commands @stevenengland (old#395)
 - docs(sandbox): retroactive READMEs for reachability + readonly tiers (#<!---->268) @stevenengland (old#273)
 - docs: 2FA ADR, module map, glossary, and dev guide (#<!---->213) @stevenengland (old#226)
-
 #### Maintenance
 
 <details>
@@ -289,7 +295,6 @@
 #### Documentation
 - docs(api): record swagger pagination gaps @stevenengland (old#203)
 #### Maintenance
-
 <details>
 <summary>8 changes</summary>
 - refactor(models): remove PaginationParams from public surface @stevenengland (old#206)
