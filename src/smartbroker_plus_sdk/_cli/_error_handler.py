@@ -170,6 +170,8 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
         _err.print(f"  [dim]cause:[/dim] {exc.cause.value}")
     if isinstance(exc, SmartbrokerApiError) and exc.problem_detail:
         pd = exc.problem_detail
+        if pd.message_key:
+            _err.print(f"  message key: {escape(pd.message_key)}")
         violations = _extract_violations(pd)
         if violations:
             _err.print("  violations:")

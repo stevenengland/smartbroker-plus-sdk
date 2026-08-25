@@ -121,6 +121,67 @@ class TestViolationsRendering:
         assert "violations:" not in result.output
 
 
+class TestMessageKeyRendering:
+    def _keyed_rejection(self) -> sdk_exc.SmartbrokerApiError:
+        problem = ProblemDetail(
+            status=400,
+            title="Request rejected",
+            properties={"messageKey": "ORDER_LIMIT_EXCEEDED"},
+        )
+        return ValidationError(problem_detail=problem)
+
+    def test_message_key_rendered_by_default_without_verbose_flag(
+        self, runner: Any
+    ) -> None:
+        result = runner.invoke(_make_app_raising(self._keyed_rejection()), [])
+
+        assert "message key: ORDER_LIMIT_EXCEEDED" in result.output
+
+    def test_no_key_line_when_problem_detail_carries_no_key(self, runner: Any) -> None:
+        exc = ValidationError(
+            problem_detail=ProblemDetail(status=400, title="Request rejected")
+        )
+        result = runner.invoke(_make_app_raising(exc), [])
+
+        assert "message key" not in result.output
+
+    def test_keyed_and_keyless_rejections_render_differently(self, runner: Any) -> None:
+        keyless = ValidationError(
+            problem_detail=ProblemDetail(status=400, title="Request rejected")
+        )
+        keyed_output = runner.invoke(
+            _make_app_raising(self._keyed_rejection()), []
+        ).output
+        keyless_output = runner.invoke(_make_app_raising(keyless), []).output
+
+        assert keyed_output != keyless_output
+
+    def test_message_key_rendered_for_a_keyed_not_found_error(
+        self, runner: Any
+    ) -> None:
+        problem = ProblemDetail(
+            status=404,
+            title="Order not found",
+            properties={"messageKey": "ORDER_UNKNOWN"},
+        )
+        exc = sdk_exc.NotFoundError(problem_detail=problem)
+        result = runner.invoke(_make_app_raising(exc), [])
+
+        assert "message key: ORDER_UNKNOWN" in result.output
+
+    def test_message_key_markup_is_rendered_literally(self, runner: Any) -> None:
+        problem = ProblemDetail(
+            status=400,
+            title="Request rejected",
+            properties={"messageKey": "ORDER_[bold]REJECTED[/bold]"},
+        )
+        result = runner.invoke(
+            _make_app_raising(ValidationError(problem_detail=problem)), []
+        )
+
+        assert "message key: ORDER_[bold]REJECTED[/bold]" in result.output
+
+
 # --- Token persistence ---
 
 _BASE_URL = "http://api.example.com"
