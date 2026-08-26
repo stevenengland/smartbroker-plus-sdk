@@ -27,6 +27,9 @@ from smartbroker_plus_sdk import (
     Order,
     RealtimeOrderRequest,
 )
+from tests.cli._two_factor_stubs import (  # private-import-allow: test-suite-internal helper
+    stub_order_authorisation,
+)
 
 
 def _make_realtime_calc_response() -> CalculationRealtimeResponse:
@@ -173,12 +176,6 @@ def _place_realtime_argv(calc_file: Any) -> list[str]:
     ]
 
 
-def _stub_two_factor() -> None:
-    when(orders_realtime_cmd_mod).resolve_two_factor_source(...).thenReturn(
-        lambda _: "tok"
-    )
-
-
 class TestRealtimeCalculateDefaultTable:
     def teardown_method(self) -> None:
         unstub()
@@ -225,7 +222,7 @@ class TestRealtimePlaceDefaultTable:
     ) -> None:
         calc_file = tmp_path / "calc.json"
         calc_file.write_text(json.dumps(_raw_realtime_calc_payload()))
-        _stub_two_factor()
+        stub_order_authorisation(orders_realtime_cmd_mod)
         order = _make_order()
         fake_orders = _FakeOrdersPlaceRealtime(order)
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(
@@ -252,7 +249,7 @@ class TestRealtimePlaceJsonByteIdentity:
     ) -> None:
         calc_file = tmp_path / "calc.json"
         calc_file.write_text(json.dumps(_raw_realtime_calc_payload()))
-        _stub_two_factor()
+        stub_order_authorisation(orders_realtime_cmd_mod)
         order = _make_order()
         fake_orders = _FakeOrdersPlaceRealtime(order)
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(

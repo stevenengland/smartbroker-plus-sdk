@@ -11,26 +11,14 @@ import pytest
 from mockito import mock, verify, when
 
 from smartbroker_plus_sdk import Order
-from smartbroker_plus_sdk._resources._orders import Orders as OrdersResource
-from smartbroker_plus_sdk._resources._orders_async import AsyncOrders
-from smartbroker_plus_sdk._transport._auth_policy import (
-    ApiKeyBearerPolicy,
-    AsyncApiKeyBearerPolicy,
-)
-from smartbroker_plus_sdk._transport._http_transport import (
-    AsyncHttpTransport,
-    HttpTransport,
-)
-from smartbroker_plus_sdk._transport._two_factor_guard import (
-    AsyncTwoFactorGuardedHttpTransport,
-    TwoFactorGuardedHttpTransport,
-)
 from tests._order_fixtures import (  # private-import-allow: test-suite-internal helper
     depot_booking_json,
 )
+from tests.resources._order_builders import (  # private-import-allow: test-suite-internal helper
+    async_orders,
+    sync_orders,
+)
 from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
-    API_KEY,
-    BEARER,
     default_headers,
 )
 
@@ -68,20 +56,6 @@ def _make_response(json_body: object) -> httpx.Response:
     )
 
 
-def _sync_resource(raw: httpx.Client) -> OrdersResource:
-    return OrdersResource(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
-        http_guard=mock(TwoFactorGuardedHttpTransport),
-    )
-
-
-def _async_resource(raw: httpx.AsyncClient) -> AsyncOrders:
-    return AsyncOrders(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)),
-        http_guard=mock(AsyncTwoFactorGuardedHttpTransport),
-    )
-
-
 class TestOrdersGetByInternalIdFacade:
     """Orders.get_by_internal_id returns a bare Order, not the list wrapper."""
 
@@ -95,7 +69,7 @@ class TestOrdersGetByInternalIdFacade:
             params=None,
         ).thenReturn(_make_response(_order_response_json()))
 
-        result = _sync_resource(raw).get_by_internal_id(_PORTFOLIO, _INTERNAL_ID)
+        result = sync_orders(raw).get_by_internal_id(_PORTFOLIO, _INTERNAL_ID)
 
         assert isinstance(result, Order)
         assert result.id == _INTERNAL_ID
@@ -118,7 +92,7 @@ class TestOrdersGetByInternalIdFacade:
             params=None,
         ).thenReturn(_make_response(_order_response_json()))
 
-        result = await _async_resource(raw).get_by_internal_id(_PORTFOLIO, _INTERNAL_ID)
+        result = await async_orders(raw).get_by_internal_id(_PORTFOLIO, _INTERNAL_ID)
 
         assert isinstance(result, Order)
         assert result.id == _INTERNAL_ID
@@ -134,13 +108,13 @@ class TestOrdersGetByInternalIdFacade:
         raw = mock(httpx.Client)
 
         with pytest.raises(ValueError, match="invalid characters"):
-            _sync_resource(raw).get_by_internal_id("../evil", _INTERNAL_ID)
+            sync_orders(raw).get_by_internal_id("../evil", _INTERNAL_ID)
 
     def test_an_empty_portfolio_id_is_rejected_before_any_request(self) -> None:
         raw = mock(httpx.Client)
 
         with pytest.raises(ValueError, match="invalid characters"):
-            _sync_resource(raw).get_by_internal_id("", _INTERNAL_ID)
+            sync_orders(raw).get_by_internal_id("", _INTERNAL_ID)
 
 
 class TestOrdersGetByInternalIdOnADepotBooking:
@@ -156,7 +130,7 @@ class TestOrdersGetByInternalIdOnADepotBooking:
             params=None,
         ).thenReturn(_make_response(depot_booking_json(id=_INTERNAL_ID)))
 
-        result = _sync_resource(raw).get_by_internal_id(_PORTFOLIO, _INTERNAL_ID)
+        result = sync_orders(raw).get_by_internal_id(_PORTFOLIO, _INTERNAL_ID)
 
         assert result.number == "BOOK-001"
         assert result.exchange is None
@@ -172,7 +146,7 @@ class TestOrdersGetByInternalIdOnADepotBooking:
             params=None,
         ).thenReturn(_make_response(depot_booking_json(id=_INTERNAL_ID)))
 
-        result = await _async_resource(raw).get_by_internal_id(_PORTFOLIO, _INTERNAL_ID)
+        result = await async_orders(raw).get_by_internal_id(_PORTFOLIO, _INTERNAL_ID)
 
         assert result.number == "BOOK-001"
         assert result.exchange is None

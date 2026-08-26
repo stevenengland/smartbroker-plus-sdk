@@ -21,6 +21,9 @@ from smartbroker_plus_sdk import (
     ValidityType,
 )
 from smartbroker_plus_sdk import Order
+from tests.cli._two_factor_stubs import (  # private-import-allow: test-suite-internal helper
+    stub_order_authorisation,
+)
 
 
 def _make_order() -> Order:
@@ -111,10 +114,6 @@ def _place_argv(calc_file: Any, *extra: str) -> list[str]:
     ]
 
 
-def _stub_two_factor() -> None:
-    when(orders_cmd_mod).resolve_two_factor_source(...).thenReturn(lambda _: "tok")
-
-
 class TestPlaceRendersDefaultTable:
     def teardown_method(self) -> None:
         unstub()
@@ -124,7 +123,7 @@ class TestPlaceRendersDefaultTable:
     ) -> None:
         calc_file = tmp_path / "calc.json"
         calc_file.write_text(json.dumps(_raw_calc_payload()))
-        _stub_two_factor()
+        stub_order_authorisation(orders_cmd_mod)
         fake_orders = _FakeOrdersPlace(_make_order())
         when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
 
@@ -146,7 +145,7 @@ class TestPlaceJsonByteIdentity:
     ) -> None:
         calc_file = tmp_path / "calc.json"
         calc_file.write_text(json.dumps(_raw_calc_payload()))
-        _stub_two_factor()
+        stub_order_authorisation(orders_cmd_mod)
         order = _make_order()
         fake_orders = _FakeOrdersPlace(order)
         when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))

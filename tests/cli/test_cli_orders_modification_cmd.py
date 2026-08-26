@@ -31,6 +31,11 @@ from smartbroker_plus_sdk import CalculatedOrder, CalculationResponse, Order
 from tests.cli._help_assertions import (  # private-import-allow: test-suite-internal helper
     assert_help_documents,
 )
+from tests.cli._two_factor_stubs import (  # private-import-allow: test-suite-internal helper
+    stub_order_authorisation,
+    stub_unavailable_order_authorisation,
+    verify_order_authorisation_resolved,
+)
 
 
 def _make_order_stub() -> Order:
@@ -441,9 +446,7 @@ class TestModifyOrder:
         assert "--yes" in result.output
         assert "--2fa-token" in result.output
 
-    def test_tracer_yes_with_cached_2fa_renders_order_json(
-        self, runner: Any, tmp_path: Any
-    ) -> None:
+    def test_tracer_yes_renders_order_json(self, runner: Any, tmp_path: Any) -> None:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
 
         modify_file = tmp_path / "modify.json"
@@ -452,7 +455,7 @@ class TestModifyOrder:
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)
 
-        when(mod).resolve_two_factor_source(...).thenReturn(lambda _: "tok-cached")
+        stub_order_authorisation(mod, "tok-cached")
         when(mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -488,7 +491,7 @@ class TestModifyOrder:
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)
 
-        when(mod).resolve_two_factor_source(...).thenReturn(lambda _: "tok-cached")
+        stub_order_authorisation(mod, "tok-cached")
         when(mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -510,11 +513,13 @@ class TestModifyOrder:
         assert result.exit_code == 0
         assert fake_resource.call_count == 1
 
+    # Deliberate: these two name two-factor because the flag and its
+    # missing-token message ARE the assertion. The rest of this module
+    # takes its stub from tests.cli._two_factor_stubs and names nothing.
     def test_2fa_token_override_passed_to_resolver(
         self, runner: Any, tmp_path: Any
     ) -> None:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
-        from mockito import verify
 
         modify_file = tmp_path / "modify.json"
         modify_file.write_text(json.dumps(_modify_request_json()))
@@ -522,7 +527,7 @@ class TestModifyOrder:
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)
 
-        when(mod).resolve_two_factor_source(...).thenReturn(lambda _: "explicit-id")
+        stub_order_authorisation(mod, "explicit-id")
         when(mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -543,7 +548,7 @@ class TestModifyOrder:
         )
 
         assert result.exit_code == 0
-        verify(mod).resolve_two_factor_source(...)
+        verify_order_authorisation_resolved(mod)
 
     def test_n_answer_aborts_without_modifying(
         self, runner: Any, tmp_path: Any
@@ -557,7 +562,7 @@ class TestModifyOrder:
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)
 
-        when(mod).resolve_two_factor_source(...).thenReturn(lambda _: "tok-cached")
+        stub_order_authorisation(mod, "tok-cached")
         when(mod).make_client(...).thenReturn(fake_client)
         when(mod).confirm_modification(...).thenReturn(ConfirmResult.DECLINED)
 
@@ -588,7 +593,7 @@ class TestModifyOrder:
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)
 
-        when(mod).resolve_two_factor_source(...).thenReturn(lambda _: "tok-cached")
+        stub_order_authorisation(mod, "tok-cached")
         when(mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -622,7 +627,7 @@ class TestModifyOrder:
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)
 
-        when(mod).resolve_two_factor_source(...).thenReturn(lambda _: "tok-cached")
+        stub_order_authorisation(mod, "tok-cached")
         when(mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -647,17 +652,11 @@ class TestModifyOrder:
         self, runner: Any, tmp_path: Any
     ) -> None:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
-        from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
-        from smartbroker_plus_sdk._cli._two_factor_resolver import (
-            TWO_FACTOR_MISSING_POINTER,
-        )
 
         modify_file = tmp_path / "modify.json"
         modify_file.write_text(json.dumps(_modify_request_json()))
 
-        when(mod).resolve_two_factor_source(...).thenRaise(
-            NotConfiguredError(TWO_FACTOR_MISSING_POINTER)
-        )
+        stub_unavailable_order_authorisation(mod)
 
         result = runner.invoke(
             app,
@@ -682,7 +681,7 @@ class TestModifyOrder:
         bad_file = tmp_path / "bad.json"
         bad_file.write_text(json.dumps({"not_a_modify_request": True}))
 
-        when(mod).resolve_two_factor_source(...).thenReturn(lambda _: "tok-cached")
+        stub_order_authorisation(mod, "tok-cached")
 
         result = runner.invoke(
             app,
@@ -716,7 +715,7 @@ class TestModifyOrder:
         )
         fake_client = _FakeClient(fake_resource)
 
-        when(mod).resolve_two_factor_source(...).thenReturn(lambda _: "tok-cached")
+        stub_order_authorisation(mod, "tok-cached")
         when(mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -817,7 +816,7 @@ class TestModifyConfirmPromptPortfolioRendering:
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)
 
-        when(mod).resolve_two_factor_source(...).thenReturn(lambda _: "tok-cached")
+        stub_order_authorisation(mod, "tok-cached")
         when(mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -847,7 +846,7 @@ class TestModifyConfirmPromptPortfolioRendering:
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)
 
-        when(mod).resolve_two_factor_source(...).thenReturn(lambda _: "tok-cached")
+        stub_order_authorisation(mod, "tok-cached")
         when(mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(

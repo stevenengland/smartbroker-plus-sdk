@@ -8,10 +8,6 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_sdk._transport._two_factor_guard import (
-    AsyncTwoFactorGuardedHttpTransport,
-    TwoFactorGuardedHttpTransport,
-)
 from smartbroker_plus_sdk import (
     CalculatedOrder,
     CalculatedRealtimeOrder,
@@ -37,10 +33,6 @@ from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
-from smartbroker_plus_sdk._transport._auth_policy import (
-    ApiKeyBearerPolicy,
-    AsyncApiKeyBearerPolicy,
-)
 from smartbroker_plus_sdk import (
     AssetQuotation,
     InstrumentType,
@@ -56,8 +48,15 @@ from smartbroker_plus_sdk import (
 from tests._order_fixtures import (  # private-import-allow: test-suite-internal helper
     depot_booking_json,
 )
+from tests.resources._order_builders import (  # private-import-allow: test-suite-internal helper
+    async_guarded_transport,
+    async_orders,
+    async_orders_with_transport,
+    guarded_transport,
+    sync_orders,
+    sync_orders_with_transport,
+)
 from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
-    API_KEY,
     BEARER,
     default_headers,
 )
@@ -77,26 +76,6 @@ def _make_response(json_body: object) -> httpx.Response:
         200,
         json=json_body,
         request=httpx.Request("POST", "http://test/"),
-    )
-
-
-def _sync_create_resource(
-    raw: httpx.Client,
-    guard: TwoFactorGuardedHttpTransport,
-) -> OrdersResource:
-    return OrdersResource(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
-        http_guard=guard,
-    )
-
-
-def _async_create_resource(
-    raw: httpx.AsyncClient,
-    guard: AsyncTwoFactorGuardedHttpTransport,
-) -> AsyncOrders:
-    return AsyncOrders(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)),
-        http_guard=guard,
     )
 
 
@@ -267,20 +246,6 @@ def _single_order_response_json() -> dict[str, object]:
     }
 
 
-def _sync_resource(raw: httpx.Client) -> OrdersResource:
-    return OrdersResource(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
-        http_guard=mock(TwoFactorGuardedHttpTransport),
-    )
-
-
-def _async_resource(raw: httpx.AsyncClient) -> AsyncOrders:
-    return AsyncOrders(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)),
-        http_guard=mock(AsyncTwoFactorGuardedHttpTransport),
-    )
-
-
 class TestOrdersGetFacade:
     """Orders.get dispatches to portfolio- and account-scoped paths."""
 
@@ -294,7 +259,7 @@ class TestOrdersGetFacade:
             params=None,
         ).thenReturn(_make_response(_single_order_response_json()))
 
-        result = _sync_resource(raw).get("P-1", "ORD-001")
+        result = sync_orders(raw).get("P-1", "ORD-001")
 
         assert isinstance(result, Orders)
         verify(raw).request(
@@ -316,7 +281,7 @@ class TestOrdersGetFacade:
             params=None,
         ).thenReturn(_make_response(_single_order_response_json()))
 
-        result = await _async_resource(raw).get("P-1", "ORD-001")
+        result = await async_orders(raw).get("P-1", "ORD-001")
         assert isinstance(result, Orders)
 
     def test_get_issues_single_request_and_returns_parsed_order(self) -> None:
@@ -329,7 +294,7 @@ class TestOrdersGetFacade:
             params=None,
         ).thenReturn(_make_response(_single_order_response_json()))
 
-        result = _sync_resource(raw).get("P-1", "ORD-001")
+        result = sync_orders(raw).get("P-1", "ORD-001")
 
         verify(raw, times=1).request(
             "GET",
@@ -353,7 +318,7 @@ class TestOrdersGetFacade:
             params=None,
         ).thenReturn(_make_response(_single_order_response_json()))
 
-        result = await _async_resource(raw).get("P-1", "ORD-001")
+        result = await async_orders(raw).get("P-1", "ORD-001")
 
         verify(raw, times=1).request(
             "GET",
@@ -378,7 +343,7 @@ class TestOrdersListFacade:
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         ).thenReturn(_make_response(_orders_response_json()))
 
-        result = _sync_resource(raw).list(
+        result = sync_orders(raw).list(
             "P-1",
             scope=OrderStateScope.OPEN,
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
@@ -403,7 +368,7 @@ class TestOrdersListFacade:
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         ).thenReturn(_make_response(_orders_v2_response_json()))
 
-        result = _sync_resource(raw).list(
+        result = sync_orders(raw).list(
             "P-1",
             scope=OrderStateScope.ALL,
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
@@ -432,7 +397,7 @@ class TestOrdersListFacade:
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         ).thenReturn(_make_response(_orders_v2_response_json()))
 
-        result = await _async_resource(raw).list(
+        result = await async_orders(raw).list(
             "P-1",
             scope=OrderStateScope.ALL,
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
@@ -454,7 +419,7 @@ class TestOrdersListFacade:
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         ).thenReturn(_make_response(_orders_response_json()))
 
-        result = await _async_resource(raw).list(
+        result = await async_orders(raw).list(
             "P-1",
             scope=OrderStateScope.OPEN,
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
@@ -476,7 +441,7 @@ class TestOrdersListPageHoldingADepotBooking:
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         ).thenReturn(_make_response(_mixed_page_response_json()))
 
-        result = _sync_resource(raw).list(
+        result = sync_orders(raw).list(
             "P-1",
             scope=OrderStateScope.ALL,
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
@@ -496,7 +461,7 @@ class TestOrdersListPageHoldingADepotBooking:
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         ).thenReturn(_make_response(_mixed_page_response_json()))
 
-        result = await _async_resource(raw).list(
+        result = await async_orders(raw).list(
             "P-1",
             scope=OrderStateScope.ALL,
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
@@ -519,7 +484,7 @@ class TestOrdersCalculateFacade:
             params=None,
         ).thenReturn(_make_response(_calculation_response_json()))
 
-        result = _sync_resource(raw).calculate("P-1", _basic_order_request())
+        result = sync_orders(raw).calculate("P-1", _basic_order_request())
 
         assert isinstance(result, CalculationResponse)
         verify(raw).request(
@@ -540,9 +505,7 @@ class TestOrdersCalculateFacade:
             params=None,
         ).thenReturn(_make_response(_calculation_realtime_response_json()))
 
-        result = _sync_resource(raw).calculate_realtime(
-            "P-1", _realtime_order_request()
-        )
+        result = sync_orders(raw).calculate_realtime("P-1", _realtime_order_request())
         assert isinstance(result, CalculationRealtimeResponse)
 
     @pytest.mark.asyncio
@@ -556,7 +519,7 @@ class TestOrdersCalculateFacade:
             params=None,
         ).thenReturn(_make_response(_calculation_response_json()))
 
-        result = await _async_resource(raw).calculate("P-1", _basic_order_request())
+        result = await async_orders(raw).calculate("P-1", _basic_order_request())
         assert isinstance(result, CalculationResponse)
 
     @pytest.mark.asyncio
@@ -570,7 +533,7 @@ class TestOrdersCalculateFacade:
             params=None,
         ).thenReturn(_make_response(_calculation_realtime_response_json()))
 
-        result = await _async_resource(raw).calculate_realtime(
+        result = await async_orders(raw).calculate_realtime(
             "P-1", _realtime_order_request()
         )
         assert isinstance(result, CalculationRealtimeResponse)
@@ -593,7 +556,7 @@ class TestOrdersCalculateFacade:
             units=5.0,
             model=OrderModel.QUOTE,
         )
-        result = _sync_resource(raw).calculate_realtime("P-1", req)
+        result = sync_orders(raw).calculate_realtime("P-1", req)
 
         assert isinstance(result, CalculationRealtimeResponse)
         verify(raw).request(
@@ -623,7 +586,7 @@ class TestOrdersCalculateFacade:
             units=5.0,
             model=OrderModel.QUOTE,
         )
-        result = await _async_resource(raw).calculate_realtime("P-1", req)
+        result = await async_orders(raw).calculate_realtime("P-1", req)
 
         assert isinstance(result, CalculationRealtimeResponse)
         verify(raw).request(
@@ -636,19 +599,19 @@ class TestOrdersCalculateFacade:
 
 
 class TestOrdersPlaceFacade:
-    """Orders.place and Orders.place_realtime delegate to the 2FA guard."""
+    """Orders.place and Orders.place_realtime dispatch through the guarded transport."""
 
-    def test_place_dispatches_via_guard(self) -> None:
+    def test_place_dispatches_via_guarded_transport(self) -> None:
         raw = mock(httpx.Client)
-        guard = mock(TwoFactorGuardedHttpTransport)
+        guarded = guarded_transport()
         expected = Order.model_validate(_order_response_json())
-        when(guard).request(...).thenReturn(expected)
+        when(guarded).request(...).thenReturn(expected)
 
-        resource = _sync_create_resource(raw, guard)
+        resource = sync_orders(raw, guarded)
         result = resource.place(_PORTFOLIO, _calculated_order())
 
         assert isinstance(result, Order)
-        verify(guard).request(
+        verify(guarded).request(
             "POST",
             _CREATE_PATH,
             response_model=Order,
@@ -657,41 +620,44 @@ class TestOrdersPlaceFacade:
 
     def test_place_realtime_includes_customer_id(self) -> None:
         raw = mock(httpx.Client)
-        guard = mock(TwoFactorGuardedHttpTransport)
-        when(guard).request(...).thenReturn(
+        guarded = guarded_transport()
+        when(guarded).request(...).thenReturn(
             Order.model_validate(_order_response_json())
         )
 
-        resource = _sync_create_resource(raw, guard)
+        resource = sync_orders(raw, guarded)
         resource.place_realtime(
             _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
         )
 
-        verify(guard).request(
+        verify(guarded).request(
             "POST",
             _CREATE_REALTIME_PATH,
             response_model=Order,
             json_body=_calculated_realtime_order_body(customer_id="CUST-1"),
         )
 
+    # Deliberate: TwoFactorError is the public exception this test asserts
+    # propagates. Its neighbours take a defaulted stub from
+    # tests.resources._order_builders and name nothing.
     def test_place_propagates_two_factor_error(self) -> None:
-        guard = mock(TwoFactorGuardedHttpTransport)
-        when(guard).request(...).thenRaise(TwoFactorError("2FA approval timed out"))
-        resource = _sync_create_resource(mock(httpx.Client), guard)
+        guarded = guarded_transport()
+        when(guarded).request(...).thenRaise(TwoFactorError("2FA approval timed out"))
+        resource = sync_orders(mock(httpx.Client), guarded)
         with pytest.raises(TwoFactorError, match="timed out"):
             resource.place(_PORTFOLIO, _calculated_order())
 
     @pytest.mark.asyncio
-    async def test_place_dispatches_via_guard_async(self) -> None:
+    async def test_place_dispatches_via_guarded_transport_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        guarded = async_guarded_transport()
         expected = Order.model_validate(_order_response_json())
-        when(guard).request(...).thenReturn(expected)
+        when(guarded).request(...).thenReturn(expected)
 
-        resource = _async_create_resource(raw, guard)
+        resource = async_orders(raw, guarded)
         result = await resource.place(_PORTFOLIO, _calculated_order())
         assert isinstance(result, Order)
-        verify(guard).request(
+        verify(guarded).request(
             "POST",
             _CREATE_PATH,
             response_model=Order,
@@ -701,17 +667,17 @@ class TestOrdersPlaceFacade:
     @pytest.mark.asyncio
     async def test_place_realtime_async_includes_customer_id(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        guard = mock(AsyncTwoFactorGuardedHttpTransport)
-        when(guard).request(...).thenReturn(
+        guarded = async_guarded_transport()
+        when(guarded).request(...).thenReturn(
             Order.model_validate(_order_response_json())
         )
 
-        resource = _async_create_resource(raw, guard)
+        resource = async_orders(raw, guarded)
         await resource.place_realtime(
             _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
         )
 
-        verify(guard).request(
+        verify(guarded).request(
             "POST",
             _CREATE_REALTIME_PATH,
             response_model=Order,
@@ -720,35 +686,33 @@ class TestOrdersPlaceFacade:
 
 
 class TestOrdersCancelFacade:
-    """Orders.cancel routes through the 2FA guard."""
+    """Orders.cancel routes through the guarded transport."""
 
-    def test_cancel_dispatches_via_guard(self) -> None:
+    def test_cancel_dispatches_via_guarded_transport(self) -> None:
         raw = mock(httpx.Client)
-        guard = mock(TwoFactorGuardedHttpTransport)
-        when(guard).request_void(...).thenReturn(None)
+        guarded = guarded_transport()
+        when(guarded).request_void(...).thenReturn(None)
 
-        resource = _sync_create_resource(raw, guard)
+        resource = sync_orders(raw, guarded)
         resource.cancel(_PORTFOLIO, _ORDER_NUMBER)
 
-        verify(guard).request_void("DELETE", _CANCEL_PATH)
+        verify(guarded).request_void("DELETE", _CANCEL_PATH)
 
     def test_cancel_validates_order_number(self) -> None:
-        guard = mock(TwoFactorGuardedHttpTransport)
-        when(guard).request_void(...).thenReturn(None)
-        resource = _sync_create_resource(mock(httpx.Client), guard)
+        resource = sync_orders(mock(httpx.Client))
         with pytest.raises(ValueError, match="invalid characters"):
             resource.cancel(_PORTFOLIO, "../evil")
 
     @pytest.mark.asyncio
-    async def test_cancel_dispatches_via_guard_async(self) -> None:
+    async def test_cancel_dispatches_via_guarded_transport_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        guard = mock(AsyncTwoFactorGuardedHttpTransport)
-        when(guard).request_void(...).thenReturn(None)
+        guarded = async_guarded_transport()
+        when(guarded).request_void(...).thenReturn(None)
 
-        resource = _async_create_resource(raw, guard)
+        resource = async_orders(raw, guarded)
         await resource.cancel(_PORTFOLIO, _ORDER_NUMBER)
 
-        verify(guard).request_void("DELETE", _CANCEL_PATH)
+        verify(guarded).request_void("DELETE", _CANCEL_PATH)
 
 
 def _order_json(order_id: int) -> dict[str, object]:
@@ -918,7 +882,6 @@ class TestOrdersIterAllFacade:
 
     def test_iter_all_walks_all_pages(self) -> None:
         http = cast(HttpTransport, mock(HttpTransport))
-        guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
         page1 = OrdersModel.model_validate(
             {"items": [_order_json(1), _order_json(2)], "total": 3, "size": 2},
         )
@@ -926,7 +889,7 @@ class TestOrdersIterAllFacade:
             {"items": [_order_json(3)], "total": 3, "size": 1},
         )
         when(http).request(...).thenReturn(page1).thenReturn(page2)
-        resource = OrdersResource(http, guard)
+        resource = sync_orders_with_transport(http)
 
         filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
         collected = list(
@@ -940,8 +903,7 @@ class TestOrdersIterAllFacade:
 
     def test_iter_all_rejects_preset_page_offset(self) -> None:
         http = cast(HttpTransport, mock(HttpTransport))
-        guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
-        resource = OrdersResource(http, guard)
+        resource = sync_orders_with_transport(http)
         filters = OrderListFilters(
             order_direction=OrderDirectionFilter.ALL, paging=Paging(page_offset=5)
         )
@@ -955,8 +917,7 @@ class TestOrdersIterAllFacade:
 
     def test_iter_all_rejects_preset_page_size(self) -> None:
         http = cast(HttpTransport, mock(HttpTransport))
-        guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
-        resource = OrdersResource(http, guard)
+        resource = sync_orders_with_transport(http)
         filters = OrderListFilters(
             order_direction=OrderDirectionFilter.ALL, paging=Paging(page_size=5)
         )
@@ -971,9 +932,6 @@ class TestOrdersIterAllFacade:
     @pytest.mark.asyncio
     async def test_async_iter_all_walks_all_pages(self) -> None:
         http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        guard = cast(
-            AsyncTwoFactorGuardedHttpTransport, mock(AsyncTwoFactorGuardedHttpTransport)
-        )
         page1 = OrdersModel.model_validate(
             {"items": [_order_json(1), _order_json(2)], "total": 3, "size": 2},
         )
@@ -981,7 +939,7 @@ class TestOrdersIterAllFacade:
             {"items": [_order_json(3)], "total": 3, "size": 1},
         )
         when(http).request(...).thenReturn(page1).thenReturn(page2)
-        resource = AsyncOrders(http, guard)
+        resource = async_orders_with_transport(http)
 
         collected = []
         filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)

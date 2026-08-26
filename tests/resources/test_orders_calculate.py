@@ -20,29 +20,17 @@ from smartbroker_plus_sdk import (
     RealtimeOrderRequest,
     TrailingStopType,
 )
-from smartbroker_plus_sdk._resources._orders import Orders as OrdersResource
-from smartbroker_plus_sdk._resources._orders_async import AsyncOrders
-from smartbroker_plus_sdk._transport._auth_policy import (
-    ApiKeyBearerPolicy,
-    AsyncApiKeyBearerPolicy,
-)
-from smartbroker_plus_sdk._transport._http_transport import (
-    AsyncHttpTransport,
-    HttpTransport,
-)
-from smartbroker_plus_sdk._transport._two_factor_guard import (
-    AsyncTwoFactorGuardedHttpTransport,
-    TwoFactorGuardedHttpTransport,
-)
 from smartbroker_plus_sdk.exceptions import (
     InvalidLimitStepError,
     NotFoundError,
     PennyStockLimitRequiredError,
     StopLimitTooLowError,
 )
+from tests.resources._order_builders import (  # private-import-allow: test-suite-internal helper
+    async_orders,
+    sync_orders,
+)
 from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
-    API_KEY,
-    BEARER,
     default_headers,
 )
 
@@ -81,20 +69,6 @@ def _make_error_response(status_code: int, message_key: str) -> httpx.Response:
         status_code,
         json={"status": status_code, "properties": {"messageKey": message_key}},
         request=httpx.Request("POST", "http://test/"),
-    )
-
-
-def _sync_resource(raw: httpx.Client) -> OrdersResource:
-    return OrdersResource(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
-        http_guard=mock(TwoFactorGuardedHttpTransport),
-    )
-
-
-def _async_resource(raw: httpx.AsyncClient) -> AsyncOrders:
-    return AsyncOrders(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)),
-        http_guard=mock(AsyncTwoFactorGuardedHttpTransport),
     )
 
 
@@ -172,7 +146,7 @@ class TestCalculateBasicSync:
             "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
-        result = _sync_resource(raw).calculate(
+        result = sync_orders(raw).calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
@@ -212,7 +186,7 @@ class TestCalculateBasicSync:
             "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
-        result = _sync_resource(raw).calculate(
+        result = sync_orders(raw).calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
@@ -253,7 +227,7 @@ class TestCalculateBasicSync:
             "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
-        result = _sync_resource(raw).calculate(
+        result = sync_orders(raw).calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
@@ -288,7 +262,7 @@ class TestCalculateBasicSync:
             "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
-        result = _sync_resource(raw).calculate(
+        result = sync_orders(raw).calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=OrderDirection.SELL,
@@ -323,7 +297,7 @@ class TestCalculateBasicSync:
             "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
-        result = _sync_resource(raw).calculate(
+        result = sync_orders(raw).calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=OrderDirection.BUY,
@@ -354,7 +328,7 @@ class TestCalculateBasicSync:
             "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
-        result = _sync_resource(raw).calculate(
+        result = sync_orders(raw).calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=OrderDirection.BUY,
@@ -402,7 +376,7 @@ class TestCalculateBasicAsync:
             "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
-        result = await _async_resource(raw).calculate(
+        result = await async_orders(raw).calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
@@ -443,7 +417,7 @@ class TestCalculateBasicAsync:
             "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
-        result = await _async_resource(raw).calculate(
+        result = await async_orders(raw).calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
@@ -485,7 +459,7 @@ class TestCalculateBasicAsync:
             "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
-        result = await _async_resource(raw).calculate(
+        result = await async_orders(raw).calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
@@ -521,7 +495,7 @@ class TestCalculateBasicAsync:
             "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
-        result = await _async_resource(raw).calculate(
+        result = await async_orders(raw).calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=OrderDirection.SELL,
@@ -557,7 +531,7 @@ class TestCalculateBasicAsync:
             "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
-        result = await _async_resource(raw).calculate(
+        result = await async_orders(raw).calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=OrderDirection.BUY,
@@ -589,7 +563,7 @@ class TestCalculateBasicAsync:
             "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
         ).thenReturn(_make_response(_calc_response_json()))
 
-        result = await _async_resource(raw).calculate(
+        result = await async_orders(raw).calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=OrderDirection.BUY,
@@ -630,7 +604,7 @@ class TestCalculateRealtimeSync:
             params=None,
         ).thenReturn(_make_response(_realtime_calc_response_json()))
 
-        result = _sync_resource(raw).calculate_realtime(
+        result = sync_orders(raw).calculate_realtime(
             _PORTFOLIO,
             RealtimeOrderRequest(
                 direction=OrderDirection.BUY,
@@ -666,7 +640,7 @@ class TestCalculateRealtimeSync:
             params=None,
         ).thenReturn(_make_response(_realtime_calc_response_json()))
 
-        result = _sync_resource(raw).calculate_realtime(
+        result = sync_orders(raw).calculate_realtime(
             _PORTFOLIO,
             RealtimeOrderRequest(
                 direction=OrderDirection.SELL,
@@ -707,7 +681,7 @@ class TestCalculateRealtimeAsync:
             params=None,
         ).thenReturn(_make_response(_realtime_calc_response_json()))
 
-        result = await _async_resource(raw).calculate_realtime(
+        result = await async_orders(raw).calculate_realtime(
             _PORTFOLIO,
             RealtimeOrderRequest(
                 direction=OrderDirection.BUY,
@@ -744,7 +718,7 @@ class TestCalculateRealtimeAsync:
             params=None,
         ).thenReturn(_make_response(_realtime_calc_response_json()))
 
-        result = await _async_resource(raw).calculate_realtime(
+        result = await async_orders(raw).calculate_realtime(
             _PORTFOLIO,
             RealtimeOrderRequest(
                 direction=OrderDirection.SELL,
@@ -848,7 +822,7 @@ class TestCalculateErrorMapping:
         when(raw).request(...).thenReturn(_make_error_response(422, "FALSELIMITSTEP"))
 
         with pytest.raises(InvalidLimitStepError):
-            _sync_resource(raw).calculate(
+            sync_orders(raw).calculate(
                 _PORTFOLIO,
                 OrderRequest(
                     direction=OrderDirection.BUY,
@@ -864,7 +838,7 @@ class TestCalculateErrorMapping:
         when(raw).request(...).thenReturn(_make_error_response(422, "STOPLIMIT_LOW"))
 
         with pytest.raises(StopLimitTooLowError):
-            _sync_resource(raw).calculate(
+            sync_orders(raw).calculate(
                 _PORTFOLIO,
                 OrderRequest(
                     direction=OrderDirection.SELL,
@@ -886,7 +860,7 @@ class TestCalculateErrorMapping:
         )
 
         with pytest.raises(PennyStockLimitRequiredError):
-            _sync_resource(raw).calculate(
+            sync_orders(raw).calculate(
                 _PORTFOLIO,
                 OrderRequest(
                     direction=OrderDirection.BUY,
@@ -902,7 +876,7 @@ class TestCalculateErrorMapping:
         when(raw).request(...).thenReturn(_make_error_response(404, "ASSET_NOT_FOUND"))
 
         with pytest.raises(NotFoundError):
-            _sync_resource(raw).calculate(
+            sync_orders(raw).calculate(
                 _PORTFOLIO,
                 OrderRequest(
                     direction=OrderDirection.BUY,

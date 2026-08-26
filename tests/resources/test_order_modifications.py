@@ -9,10 +9,6 @@ import httpx
 import pytest
 from mockito import mock, when
 
-from smartbroker_plus_sdk._transport._two_factor_guard import (
-    AsyncTwoFactorGuardedHttpTransport,
-    TwoFactorGuardedHttpTransport,
-)
 from smartbroker_plus_sdk import (
     CalculatedModificationValues,
     CalculatedModificationValuesResponse,
@@ -24,21 +20,16 @@ from smartbroker_plus_sdk import (
     ModificationValues,
 )
 from smartbroker_plus_sdk import Order, OrderModel
-from smartbroker_plus_sdk._resources._order_modifications import OrderModifications
 from smartbroker_plus_sdk._resources._order_modifications_async import (
     AsyncOrderModifications,
 )
-from smartbroker_plus_sdk._transport._http_transport import (
-    AsyncHttpTransport,
-    HttpTransport,
-)
-from smartbroker_plus_sdk._transport._auth_policy import (
-    ApiKeyBearerPolicy,
-    AsyncApiKeyBearerPolicy,
+from tests.resources._order_builders import (  # private-import-allow: test-suite-internal helper
+    async_guarded_transport,
+    async_order_modifications,
+    guarded_transport,
+    sync_order_modifications,
 )
 from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
-    API_KEY,
-    BEARER,
     default_headers,
 )
 
@@ -147,35 +138,6 @@ def _make_response(json_body: object) -> httpx.Response:
     )
 
 
-def _sync_resource(
-    raw: httpx.Client,
-    guard: TwoFactorGuardedHttpTransport | None = None,
-) -> OrderModifications:
-    if guard is None:
-        guard = cast(TwoFactorGuardedHttpTransport, mock(TwoFactorGuardedHttpTransport))
-        when(guard).request(...).thenReturn(None)
-    return OrderModifications(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
-        http_guard=guard,
-    )
-
-
-def _async_resource(
-    raw: httpx.AsyncClient,
-    guard: AsyncTwoFactorGuardedHttpTransport | None = None,
-) -> AsyncOrderModifications:
-    if guard is None:
-        guard = cast(
-            AsyncTwoFactorGuardedHttpTransport,
-            mock(AsyncTwoFactorGuardedHttpTransport),
-        )
-        when(guard).request(...).thenReturn(None)
-    return AsyncOrderModifications(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)),
-        http_guard=guard,
-    )
-
-
 def _make_modification_request(
     order: Order,
     exante_request_id: str = "req-mod-123",
@@ -208,7 +170,9 @@ class TestGetModificationProperties:
             params=None,
         ).thenReturn(response)
 
-        result = _sync_resource(raw).get_modification_properties(_PORTFOLIO, _ORDER_ID)
+        result = sync_order_modifications(raw).get_modification_properties(
+            _PORTFOLIO, _ORDER_ID
+        )
 
         assert isinstance(result, ModificationProperties)
         assert isinstance(result.order_data, Order)
@@ -234,7 +198,7 @@ class TestCalculateModification:
             params=None,
         ).thenReturn(response)
 
-        result = _sync_resource(raw).calculate_modification(
+        result = sync_order_modifications(raw).calculate_modification(
             _PORTFOLIO, _ORDER_ID, request
         )
 
@@ -248,14 +212,16 @@ class TestCalculateModification:
 
 
 class TestModifyOrder:
-    def test_modifies_order_via_guard(self) -> None:
+    def test_modifies_order_via_guarded_transport(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
-        guard = mock(TwoFactorGuardedHttpTransport)
+        guarded = guarded_transport()
         order = Order.model_validate(_order_json())
         request = _make_modification_request(order)
-        when(guard).request(...).thenReturn(Order.model_validate(_order_json()))
+        when(guarded).request(...).thenReturn(Order.model_validate(_order_json()))
 
-        result = _sync_resource(raw, guard).modify_order(_PORTFOLIO, _ORDER_ID, request)
+        result = sync_order_modifications(raw, guarded).modify_order(
+            _PORTFOLIO, _ORDER_ID, request
+        )
 
         assert isinstance(result, Order)
         assert result.number == _ORDER_NUMBER
@@ -278,7 +244,9 @@ class TestGetModificationHistory:
             params=None,
         ).thenReturn(response)
 
-        result = _sync_resource(raw).get_modification_history(_PORTFOLIO, _ORDER_NUMBER)
+        result = sync_order_modifications(raw).get_modification_history(
+            _PORTFOLIO, _ORDER_NUMBER
+        )
 
         assert isinstance(result, ModificationHistory)
         assert len(result.modification_history) == 1
@@ -327,7 +295,7 @@ class TestAsyncGetModificationProperties:
             params=None,
         ).thenReturn(response)
 
-        result = await _async_resource(raw).get_modification_properties(
+        result = await async_order_modifications(raw).get_modification_properties(
             _PORTFOLIO, _ORDER_ID
         )
 
@@ -350,7 +318,7 @@ class TestAsyncCalculateModification:
             params=None,
         ).thenReturn(response)
 
-        result = await _async_resource(raw).calculate_modification(
+        result = await async_order_modifications(raw).calculate_modification(
             _PORTFOLIO, _ORDER_ID, request
         )
 
@@ -360,14 +328,14 @@ class TestAsyncCalculateModification:
 
 class TestAsyncModifyOrder:
     @pytest.mark.asyncio
-    async def test_modifies_order_via_guard(self) -> None:
+    async def test_modifies_order_via_guarded_transport(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        guard = mock(AsyncTwoFactorGuardedHttpTransport)
+        guarded = async_guarded_transport()
         order = Order.model_validate(_order_json())
         request = _make_modification_request(order)
-        when(guard).request(...).thenReturn(Order.model_validate(_order_json()))
+        when(guarded).request(...).thenReturn(Order.model_validate(_order_json()))
 
-        result = await _async_resource(raw, guard).modify_order(
+        result = await async_order_modifications(raw, guarded).modify_order(
             _PORTFOLIO, _ORDER_ID, request
         )
 
@@ -388,7 +356,7 @@ class TestAsyncGetModificationHistory:
             params=None,
         ).thenReturn(response)
 
-        result = await _async_resource(raw).get_modification_history(
+        result = await async_order_modifications(raw).get_modification_history(
             _PORTFOLIO, _ORDER_NUMBER
         )
 

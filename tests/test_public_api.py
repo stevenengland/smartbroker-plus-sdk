@@ -10,6 +10,12 @@ EXPECTED_SYMBOLS = frozenset(
         "SmartbrokerClient",
         "AsyncSmartbrokerClient",
         "DEFAULT_TIMEOUT_SECONDS",
+        # The two-factor names below are asserted deliberately: this test is
+        # the public export surface, so it must keep naming them for as long
+        # as they are exported. Elsewhere in the suite the two-factor
+        # collaborator is defaulted away by the private test builders; do not
+        # "finish the job" here — removing a name from this set is only
+        # correct once the name is gone from the package.
         # Auth helpers
         "CachedToken",
         "TwoFactorClient",

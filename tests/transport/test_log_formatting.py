@@ -29,6 +29,11 @@ def reset_body_limit() -> None:
 
 
 class TestRedactHeaders:
+    """Deliberate: the two-factor header is named here because its redaction
+    is the assertion. Other tests default the two-factor collaborator away;
+    this one must keep the literal header name for as long as the transport
+    can send it."""
+
     def test_redacts_known_sensitive_headers_case_insensitive(self) -> None:
         headers = [
             ("Authorization", "Bearer abc"),
