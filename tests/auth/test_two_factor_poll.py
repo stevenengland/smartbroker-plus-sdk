@@ -15,12 +15,14 @@ from smartbroker_plus_sdk._auth._two_factor_poll import (
     Poll,
     Return,
     Sleep,
+    classify_create_result,
     poll_flow,
     validate_poll_args,
 )
-from smartbroker_plus_sdk import Token, TokenStatus
+from smartbroker_plus_sdk import ApprovalRequiredError, Token, TokenStatus
 from smartbroker_plus_sdk.exceptions import (
     TwoFactorApprovalTimeoutError,
+    TwoFactorCause,
     TwoFactorError,
     TwoFactorTokenExpiredError,
 )
@@ -65,8 +67,9 @@ class TestValidatePollArgs:
     def test_raises_on_invalid(
         self, interval: float, timeout: float, match: str
     ) -> None:
-        with pytest.raises(TwoFactorError, match=match):
+        with pytest.raises(TwoFactorError, match=match) as excinfo:
             validate_poll_args(interval, timeout)
+        assert excinfo.value.cause is TwoFactorCause.INVALID_ARGUMENT
 
     def test_accepts_positive(self) -> None:
         validate_poll_args(0.1, 10.0)
@@ -125,6 +128,7 @@ class TestPollFlowRejection:
         with pytest.raises(TwoFactorError, match="rejected") as excinfo:
             gen.send(status)
         assert not isinstance(excinfo.value, TwoFactorApprovalTimeoutError)
+        assert excinfo.value.cause is TwoFactorCause.TOKEN_REJECTED
 
 
 class TestPollFlowExpiry:
@@ -196,8 +200,9 @@ class TestPollFlowArgs:
     def test_raises_on_invalid_args(
         self, interval: float, timeout: float, match: str
     ) -> None:
-        with pytest.raises(TwoFactorError, match=match):
+        with pytest.raises(TwoFactorError, match=match) as excinfo:
             poll_flow(_future_token(), poll_interval=interval, timeout=timeout)
+        assert excinfo.value.cause is TwoFactorCause.INVALID_ARGUMENT
 
 
 class TestPollFlowMissingId:
@@ -211,5 +216,23 @@ class TestPollFlowMissingId:
             iat=int(time.time()),
             exp=int(time.time()) + 600,
         )
-        with pytest.raises(TwoFactorError, match="no token ID"):
+        with pytest.raises(TwoFactorError, match="no token ID") as excinfo:
             poll_flow(token, poll_interval=1, timeout=10)
+        assert excinfo.value.cause is TwoFactorCause.NO_TOKEN_ID
+
+
+class TestClassifyCreateResult:
+    """Pure classification of the create-token result (no mocking, no I/O)."""
+
+    def test_returns_token_when_no_approval_is_required(self) -> None:
+        token = _future_token("minted")
+
+        assert classify_create_result(token) is token
+
+    def test_raises_two_factor_error_on_approval_required(self) -> None:
+        approval = ApprovalRequiredError(token=_future_token("needs-approval"))
+
+        with pytest.raises(TwoFactorError) as excinfo:
+            classify_create_result(approval)
+
+        assert excinfo.value.cause is TwoFactorCause.DEVICE_APPROVAL_REQUIRED

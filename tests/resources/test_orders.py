@@ -26,7 +26,7 @@ from smartbroker_plus_sdk import (
     OrdersV2,
     RealtimeOrderRequest,
 )
-from smartbroker_plus_sdk.exceptions import TwoFactorError
+from smartbroker_plus_sdk.exceptions import TwoFactorCause, TwoFactorError
 from smartbroker_plus_sdk._resources._orders import Orders as OrdersResource
 from smartbroker_plus_sdk._resources._orders_async import AsyncOrders
 from smartbroker_plus_sdk._transport._http_transport import (
@@ -642,7 +642,11 @@ class TestOrdersPlaceFacade:
     # tests.resources._order_builders and name nothing.
     def test_place_propagates_two_factor_error(self) -> None:
         guarded = guarded_transport()
-        when(guarded).request(...).thenRaise(TwoFactorError("2FA approval timed out"))
+        when(guarded).request(...).thenRaise(
+            TwoFactorError(
+                "2FA approval timed out", cause=TwoFactorCause.APPROVAL_TIMEOUT
+            )
+        )
         resource = sync_orders(mock(httpx.Client), guarded)
         with pytest.raises(TwoFactorError, match="timed out"):
             resource.place(_PORTFOLIO, _calculated_order())

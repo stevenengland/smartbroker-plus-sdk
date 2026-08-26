@@ -548,31 +548,6 @@ class TestInjectedSeams:
         assert result == "new-id"
 
 
-class TestClassifyCreateResult:
-    """Pure classification of the create-token result (no mocking, no I/O)."""
-
-    def test_returns_token_when_result_is_token(self):
-        from smartbroker_plus_sdk._auth._two_factor_token_source import (
-            classify_create_result,
-        )
-
-        token = _fresh_token("minted")
-
-        assert classify_create_result(token) is token
-
-    def test_raises_two_factor_error_on_approval_required(self):
-        from smartbroker_plus_sdk import ApprovalRequiredError
-        from smartbroker_plus_sdk.exceptions import TwoFactorError
-        from smartbroker_plus_sdk._auth._two_factor_token_source import (
-            classify_create_result,
-        )
-
-        approval = ApprovalRequiredError(token=_pending_token("needs-approval"))
-
-        with pytest.raises(TwoFactorError):
-            classify_create_result(approval)
-
-
 class TestRefreshOutcome:
     """Pure refresh-outcome decision (no mocking, no I/O)."""
 

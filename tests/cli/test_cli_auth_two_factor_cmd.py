@@ -2,8 +2,10 @@
 
 import time
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, Callable
 
+import pytest
 from mockito import mock, verify, when
 
 import smartbroker_plus_sdk._auth._two_factor_poll as two_fa_poll_mod
@@ -14,10 +16,14 @@ from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedTwoFactorToken
 from smartbroker_plus_sdk import FileTokenCache
 from smartbroker_plus_sdk._cli._app import app
+from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk import (
+    ApprovalRequiredError,
     AuthenticationError,
     NotFoundError,
+    TwoFactorCause,
+    TwoFactorError,
     TwoFactorTokenExpiredError,
 )
 from smartbroker_plus_sdk import Token, TokenStatus
@@ -27,6 +33,12 @@ _CLIENT_ID = "test-client"
 _ACCOUNT_KEY = f"{_BASE_URL}|{_CLIENT_ID}"
 
 _TOKEN_ID = "64aedd1b-0fbb-4304-83cb-f4bbb43e5d4d"
+
+# The undecorated ``create`` callback. ``cli_error_handler`` absorbs every
+# exception into a ``typer.Exit``, so the raised error is only observable
+# below the decorator, which ``functools.wraps`` exposes as ``__wrapped__``.
+_decorated_create: Any = two_fa_cmd_mod.create
+_create_callback: Callable[..., None] = _decorated_create.__wrapped__
 
 
 def _fresh_bearer() -> CachedToken:
@@ -268,6 +280,24 @@ class TestCreateWaitFlag:
 
         assert result.exit_code == 0
         assert int(captured["timeout"]) == 120
+
+
+class TestCreateApprovalRequired:
+    """A device-bound token the account holder has not yet approved."""
+
+    def test_raises_with_the_device_approval_cause(self, tmp_path: Path) -> None:
+        _setup_cache(tmp_path)
+        stub_two_factor = mock()
+        when(stub_two_factor).create_token("bearer").thenReturn(
+            ApprovalRequiredError(token=_pending_token())
+        )
+        _stub_make_client_returning(stub_two_factor)
+        ctx = SimpleNamespace(obj=CliContext(cache_dir=str(tmp_path)))
+
+        with pytest.raises(TwoFactorError) as excinfo:
+            _create_callback(ctx=ctx, wait=None)
+
+        assert excinfo.value.cause is TwoFactorCause.DEVICE_APPROVAL_REQUIRED
 
 
 class TestCreateNoBearer:

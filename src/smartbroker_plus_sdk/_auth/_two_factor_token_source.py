@@ -18,6 +18,7 @@ from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
 from smartbroker_plus_sdk._auth._two_factor_poll import (
     Return,
     Sleep,
+    classify_create_result,
     poll_flow,
     validate_poll_args,
 )
@@ -26,9 +27,8 @@ from smartbroker_plus_sdk._exceptions import (
     InteractiveApprovalRequired,
     NotFoundError,
     TwoFactorAuthFailedError,
-    TwoFactorError,
 )
-from smartbroker_plus_sdk._models._auth import ApprovalRequiredError, Token, TokenStatus
+from smartbroker_plus_sdk._models._auth import Token, TokenStatus
 
 _log = logging.getLogger(__name__)
 _SAFETY_MARGIN = 300.0
@@ -141,26 +141,6 @@ def persist_two_factor_into_cache(
     if current is None:
         return
     cache.save(cache_key, dataclasses.replace(current, two_factor=two_factor))
-
-
-def classify_create_result(create_result: "ApprovalRequiredError | Token") -> Token:
-    """Pure decision: interpret the create-token result.
-
-    Args:
-        create_result: Value returned by ``create_token`` — either a ready
-            ``Token`` or an ``ApprovalRequiredError`` for a device-bound
-            token that still needs out-of-band approval.
-
-    Returns:
-        The ready ``Token`` when no approval is required.
-
-    Raises:
-        TwoFactorError: When the result signals that device-bound approval
-            is required.
-    """
-    if isinstance(create_result, ApprovalRequiredError):
-        raise TwoFactorError("Device-bound token requires approval")
-    return create_result
 
 
 def refresh_outcome(new_token: Token) -> Optional[CachedTwoFactorToken]:

@@ -29,7 +29,7 @@ from smartbroker_plus_sdk._transport._two_factor_guard import (
     TwoFactorGuardedHttpTransport,
     _TWO_FA_TOKEN_HEADER,
 )
-from smartbroker_plus_sdk.exceptions import TwoFactorError
+from smartbroker_plus_sdk.exceptions import TwoFactorCause, TwoFactorError
 from tests.transport.conftest import SampleModel
 
 _BEARER = "bearer-tok"
@@ -210,7 +210,9 @@ class TestTwoFactorGuardedHttpTransport:
     def test_two_factor_error_propagates_from_request(self, unstub):
         http = mock(HttpTransport)
         two_fa = mock(TwoFactorClient)
-        when(two_fa).acquire_approved_token(...).thenRaise(TwoFactorError("timed out"))
+        when(two_fa).acquire_approved_token(...).thenRaise(
+            TwoFactorError("timed out", cause=TwoFactorCause.APPROVAL_TIMEOUT)
+        )
 
         with pytest.raises(TwoFactorError, match="timed out"):
             _make_guard(http, two_fa).request("POST", _PATH, response_model=SampleModel)
@@ -218,7 +220,9 @@ class TestTwoFactorGuardedHttpTransport:
     def test_two_factor_error_propagates_from_request_void(self, unstub):
         http = mock(HttpTransport)
         two_fa = mock(TwoFactorClient)
-        when(two_fa).acquire_approved_token(...).thenRaise(TwoFactorError("rejected"))
+        when(two_fa).acquire_approved_token(...).thenRaise(
+            TwoFactorError("rejected", cause=TwoFactorCause.TOKEN_REJECTED)
+        )
 
         with pytest.raises(TwoFactorError, match="rejected"):
             _make_guard(http, two_fa).request_void("DELETE", _PATH)
@@ -441,7 +445,9 @@ class TestAsyncTwoFactorGuardedHttpTransport:
     async def test_two_factor_error_propagates_from_request(self, unstub):
         http = mock(AsyncHttpTransport)
         two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(...).thenRaise(TwoFactorError("timed out"))
+        when(two_fa).acquire_approved_token(...).thenRaise(
+            TwoFactorError("timed out", cause=TwoFactorCause.APPROVAL_TIMEOUT)
+        )
 
         with pytest.raises(TwoFactorError, match="timed out"):
             await _make_async_guard(http, two_fa).request(
@@ -452,7 +458,9 @@ class TestAsyncTwoFactorGuardedHttpTransport:
     async def test_two_factor_error_propagates_from_request_void(self, unstub):
         http = mock(AsyncHttpTransport)
         two_fa = mock(AsyncTwoFactorClient)
-        when(two_fa).acquire_approved_token(...).thenRaise(TwoFactorError("rejected"))
+        when(two_fa).acquire_approved_token(...).thenRaise(
+            TwoFactorError("rejected", cause=TwoFactorCause.TOKEN_REJECTED)
+        )
 
         with pytest.raises(TwoFactorError, match="rejected"):
             await _make_async_guard(http, two_fa).request_void("DELETE", _PATH)

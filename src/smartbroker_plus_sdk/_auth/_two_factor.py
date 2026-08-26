@@ -16,6 +16,7 @@ import httpx
 from smartbroker_plus_sdk._auth._two_factor_poll import (
     Return,
     Sleep,
+    classify_create_result,
     poll_flow,
     validate_poll_args,
 )
@@ -30,7 +31,6 @@ from smartbroker_plus_sdk._auth._two_factor_requests import (
 from smartbroker_plus_sdk._error_mapping import exception_for_response
 from smartbroker_plus_sdk._exceptions import (
     NotFoundError,
-    TwoFactorError,
     TwoFactorTokenExpiredError,
 )
 from smartbroker_plus_sdk._models._auth import (
@@ -190,10 +190,8 @@ class TwoFactorClient:
                 missing token ID, or invalid arguments.
         """
         validate_poll_args(poll_interval, timeout)
-        create_response = self.create_token(bearer_token)
-        if isinstance(create_response, ApprovalRequiredError):
-            raise TwoFactorError("Device-bound token requires approval")
-        gen = poll_flow(create_response, poll_interval, timeout)
+        token = classify_create_result(self.create_token(bearer_token))
+        gen = poll_flow(token, poll_interval, timeout)
         action = next(gen)
         while not isinstance(action, Return):
             if isinstance(action, Sleep):

@@ -15,6 +15,7 @@ from smartbroker_plus_sdk._auth._token_cache._cached_token import (
 from smartbroker_plus_sdk._auth._two_factor_poll import (
     Return,
     Sleep,
+    classify_create_result,
     poll_flow,
 )
 from smartbroker_plus_sdk._auth._two_factor_token_source import (
@@ -38,10 +39,9 @@ from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import (
     AuthenticationError,
     NotFoundError,
-    TwoFactorError,
     TwoFactorTokenExpiredError,
 )
-from smartbroker_plus_sdk._models._auth import ApprovalRequiredError, Token, TokenStatus
+from smartbroker_plus_sdk._models._auth import Token, TokenStatus
 
 two_fa_app = make_group(help="2FA token commands.")
 
@@ -76,9 +76,7 @@ def create(
 
     client = make_client(cli_ctx)
     bearer_token = client.get_valid_access_token()
-    minted = client.two_factor.create_token(bearer_token)
-    if isinstance(minted, ApprovalRequiredError):
-        raise TwoFactorError("Device-bound token requires approval")
+    minted = classify_create_result(client.two_factor.create_token(bearer_token))
 
     cached_two_factor = token_to_cached(minted)
     _persist(cli_ctx, bearer, cached_two_factor)

@@ -1,4 +1,4 @@
-"""Sync-pure 2FA poll state machine.
+"""Sync-pure 2FA token-flow decisions.
 
 All functions are pure: no I/O, no httpx, no side effects.
 """
@@ -9,10 +9,15 @@ from typing import Callable, Generator, Optional, Union
 
 from smartbroker_plus_sdk._exceptions import (
     TwoFactorApprovalTimeoutError,
+    TwoFactorCause,
     TwoFactorError,
     TwoFactorTokenExpiredError,
 )
-from smartbroker_plus_sdk._models._auth import Token, TokenStatus
+from smartbroker_plus_sdk._models._auth import (
+    ApprovalRequiredError,
+    Token,
+    TokenStatus,
+)
 
 _TERMINAL_STATUSES = frozenset((TokenStatus.INVALIDATED, TokenStatus.GRACE_PERIOD))
 
@@ -44,9 +49,36 @@ PollAction = Union[Poll, Sleep, Return]
 def validate_poll_args(poll_interval: float, timeout: float) -> None:
     """Raise TwoFactorError if args are non-positive."""
     if poll_interval <= 0:
-        raise TwoFactorError("poll_interval must be positive")
+        raise TwoFactorError(
+            "poll_interval must be positive", cause=TwoFactorCause.INVALID_ARGUMENT
+        )
     if timeout <= 0:
-        raise TwoFactorError("timeout must be positive")
+        raise TwoFactorError(
+            "timeout must be positive", cause=TwoFactorCause.INVALID_ARGUMENT
+        )
+
+
+def classify_create_result(create_result: "ApprovalRequiredError | Token") -> Token:
+    """Pure decision: interpret the create-token result.
+
+    Args:
+        create_result: Value returned by ``create_token`` — either a ready
+            ``Token`` or an ``ApprovalRequiredError`` for a device-bound
+            token that still needs out-of-band approval.
+
+    Returns:
+        The ready ``Token`` when no approval is required.
+
+    Raises:
+        TwoFactorError: When the result signals that device-bound approval
+            is required.
+    """
+    if isinstance(create_result, ApprovalRequiredError):
+        raise TwoFactorError(
+            "Device-bound token requires approval",
+            cause=TwoFactorCause.DEVICE_APPROVAL_REQUIRED,
+        )
+    return create_result
 
 
 def poll_flow(
@@ -74,7 +106,9 @@ def poll_flow(
     """
     validate_poll_args(poll_interval, timeout)
     if not token.id:
-        raise TwoFactorError("Token service returned no token ID")
+        raise TwoFactorError(
+            "Token service returned no token ID", cause=TwoFactorCause.NO_TOKEN_ID
+        )
     return _run(token.id, token.exp, poll_interval, timeout, now)
 
 
@@ -83,7 +117,7 @@ def _approved_or_raise(status: TokenStatus, token_id: str) -> Optional[Return]:
     if status == TokenStatus.APPROVED:
         return Return(token_id)
     if status in _TERMINAL_STATUSES:
-        raise TwoFactorError("2FA token rejected")
+        raise TwoFactorError("2FA token rejected", cause=TwoFactorCause.TOKEN_REJECTED)
     return None
 
 

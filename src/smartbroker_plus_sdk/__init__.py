@@ -46,6 +46,7 @@ from ._exceptions import (
     AuthorizationCodeRejectedError as AuthorizationCodeRejectedError,
 )
 from ._exceptions import SessionInvalidCause as SessionInvalidCause
+from ._exceptions import TwoFactorCause as TwoFactorCause
 from ._exceptions import SessionInvalidError as SessionInvalidError
 from ._exceptions import SmartbrokerApiError as SmartbrokerApiError
 from ._exceptions import StopLimitTooLowError as StopLimitTooLowError
@@ -217,6 +218,7 @@ __all__ = [
     "TwoFactorError",
     "SessionInvalidError",
     "SessionInvalidCause",
+    "TwoFactorCause",
     "AuthorizationCodeRejectedError",
     "TwoFactorTokenExpiredError",
     "TwoFactorApprovalTimeoutError",

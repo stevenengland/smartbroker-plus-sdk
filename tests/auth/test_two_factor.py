@@ -21,6 +21,7 @@ from smartbroker_plus_sdk.exceptions import (
     NotFoundError,
     ServerError,
     SmartbrokerApiError,
+    TwoFactorCause,
     TwoFactorError,
     TwoFactorTokenExpiredError,
 )
@@ -476,8 +477,9 @@ class TestAcquireApprovedToken:
             httpx.Response(418, json=_approval_required_json()),
         )
         client = _make_sync_client(http)
-        with pytest.raises(TwoFactorError, match="requires approval"):
+        with pytest.raises(TwoFactorError, match="requires approval") as excinfo:
             client.acquire_approved_token(bearer_token="access_123", poll_interval=0.01)
+        assert excinfo.value.cause is TwoFactorCause.DEVICE_APPROVAL_REQUIRED
 
     @pytest.mark.asyncio()
     async def test_async_raises_on_418_during_acquire(self) -> None:
@@ -486,10 +488,11 @@ class TestAcquireApprovedToken:
             httpx.Response(418, json=_approval_required_json()),
         )
         client = _make_async_client(http)
-        with pytest.raises(TwoFactorError, match="requires approval"):
+        with pytest.raises(TwoFactorError, match="requires approval") as excinfo:
             await client.acquire_approved_token(
                 bearer_token="access_123", poll_interval=0.01
             )
+        assert excinfo.value.cause is TwoFactorCause.DEVICE_APPROVAL_REQUIRED
 
     @pytest.mark.parametrize(
         ("interval", "tout", "match"),
@@ -509,12 +512,13 @@ class TestAcquireApprovedToken:
     ) -> None:
         http = cast(HttpTransport, mock(HttpTransport))
         client = _make_sync_client(http)
-        with pytest.raises(TwoFactorError, match=match):
+        with pytest.raises(TwoFactorError, match=match) as excinfo:
             client.acquire_approved_token(
                 bearer_token="access_123",
                 poll_interval=interval,
                 timeout=tout,
             )
+        assert excinfo.value.cause is TwoFactorCause.INVALID_ARGUMENT
 
 
 # ── get_token ────────────────────────────────────────────────────

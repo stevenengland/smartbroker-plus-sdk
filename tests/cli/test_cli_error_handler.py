@@ -51,7 +51,7 @@ _EXIT_CODE_CASES = [
     (sdk_exc.NotFoundError("not found"), 3),
     (ValidationError("invalid"), 4),
     (sdk_exc.ServerError("server error"), 5),
-    (sdk_exc.TwoFactorError("2fa failed"), 6),
+    (sdk_exc.TwoFactorError("2fa failed", cause=sdk_exc.TwoFactorCause.UNKNOWN), 6),
     (sdk_exc.RetryExhaustedError("retries"), 7),
     (sdk_exc.NetworkError("connect failed"), 8),
     (sdk_exc.ResponseParseError("unusable body", status_code=200), 9),

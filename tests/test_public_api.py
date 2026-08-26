@@ -54,6 +54,7 @@ EXPECTED_SYMBOLS = frozenset(
         "TwoFactorError",
         "SessionInvalidError",
         "SessionInvalidCause",
+        "TwoFactorCause",
         "AuthorizationCodeRejectedError",
         "TwoFactorTokenExpiredError",
         "TwoFactorApprovalTimeoutError",
@@ -270,6 +271,7 @@ def test_named_logger() -> None:
         "AuthorizationCodeRejectedError",
         "NetworkError",
         "ResponseParseError",
+        "TwoFactorCause",
     ],
 )
 def test_exception_importable_from_public_module(exc_name: str) -> None:
@@ -297,6 +299,7 @@ def test_exceptions_module_all_matches_expected() -> None:
             "TwoFactorError",
             "SessionInvalidError",
             "SessionInvalidCause",
+            "TwoFactorCause",
             "AuthorizationCodeRejectedError",
             "TwoFactorTokenExpiredError",
             "TwoFactorApprovalTimeoutError",

@@ -16,7 +16,12 @@ from smartbroker_plus_sdk import (
     SmartbrokerApiError,
 )
 from smartbroker_plus_sdk import StopLimitTooLowError, ValidationError
-from smartbroker_plus_sdk._error_mapping import exception_for_response
+from smartbroker_plus_sdk import ProblemDetail, SessionInvalidError, TwoFactorError
+from smartbroker_plus_sdk._error_mapping import (
+    _STATUS_CODE_EXCEPTION_MAP,
+    exception_for_response,
+)
+from smartbroker_plus_sdk._exceptions import _MESSAGE_KEY_MAP
 
 _SRC_ROOT = pathlib.Path(__file__).parents[2] / "src"
 _PKG = _SRC_ROOT / "smartbroker_plus_sdk"
@@ -148,3 +153,55 @@ class TestExceptionForResponseReturns:
         resp = httpx.Response(400, text="error", request=req)
         exc = exception_for_response(resp)
         assert isinstance(exc, SmartbrokerApiError)
+
+
+def _class_name(exc_class: type[SmartbrokerApiError]) -> str:
+    return exc_class.__name__
+
+
+_FACTORY_MAPPED_CLASSES = sorted(
+    frozenset(_MESSAGE_KEY_MAP.values())
+    | frozenset(_STATUS_CODE_EXCEPTION_MAP.values()),
+    key=_class_name,
+)
+
+
+def _constructible_from_problem_detail(exc_class: type[SmartbrokerApiError]) -> bool:
+    """Whether the polymorphic factory can build *exc_class* on its own.
+
+    The factory is declared over ``type[SmartbrokerApiError]`` and passes
+    nothing but a message or a problem detail. A subclass that requires
+    any further argument narrows the signature its base class accepts,
+    and the resulting ``TypeError`` is invisible to the type checkers.
+    """
+    detail = ProblemDetail(title="probe", status=400)
+    try:
+        exc_class(problem_detail=detail)
+        exc_class("probe")
+    except TypeError:
+        return False
+    return True
+
+
+class TestFactoryConstructibility:
+    """Every mapped class must be buildable from a problem detail alone."""
+
+    @pytest.mark.parametrize(
+        "exc_class",
+        _FACTORY_MAPPED_CLASSES,
+        ids=[_class_name(exc) for exc in _FACTORY_MAPPED_CLASSES],
+    )
+    def test_mapped_class_is_constructible_from_a_problem_detail(
+        self, exc_class: type[SmartbrokerApiError]
+    ) -> None:
+        assert _constructible_from_problem_detail(exc_class)
+
+    @pytest.mark.parametrize(
+        "exc_class",
+        [SessionInvalidError, TwoFactorError],
+        ids=["SessionInvalidError", "TwoFactorError"],
+    )
+    def test_a_cause_requiring_class_is_rejected(
+        self, exc_class: type[SmartbrokerApiError]
+    ) -> None:
+        assert not _constructible_from_problem_detail(exc_class)
