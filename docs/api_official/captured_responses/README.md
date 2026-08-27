@@ -596,7 +596,10 @@ additional field, add a row to `_redaction.toml` — no code change.
 The `[url_redaction]` table lists the vendor OpenAPI spec files
 (repo-relative paths under the hydrated `docs/api_official/_vendor/`,
 which is not distributed with this repository — see
-[`docs/development.md`](../../development.md)). Every
+[`docs/development.md`](../../development.md)). The list is split by
+how load-bearing each spec is: `required_spec_files` holds the B2B and
+transaction-service specs, and `optional_spec_files` holds the
+token-service spec, which the vendor is retiring. Every
 `paths:` entry is compiled to a suffix-anchored regex with named
 capture groups per `{paramName}` segment; every string scalar in the
 response is rewritten so each captured segment becomes an uppercase
@@ -607,10 +610,13 @@ the RFC 9457 `instance` URL, where the request path is embedded inside
 a string scalar rather than carried as a structured field. A new
 endpoint redacts correctly the moment it appears in the swagger YAML —
 no toml edit required. An unparseable spec file fails loudly at load
-time, naming the offending file; an absent one fails with a message
-naming the missing path, `SB_VENDOR_DOCS_REMOTE` and the hydration
-script, since that means the vendor documentation has not been
-hydrated.
+time, naming the offending file; an absent *required* one fails with a
+message naming the missing path, `SB_VENDOR_DOCS_REMOTE` and the
+hydration script, since that means the vendor documentation has not
+been hydrated. An absent *optional* one is skipped with a warning
+naming it, and redaction continues with every spec that is present —
+so a vendor-side deletion of a retired API's spec does not present
+itself as a redaction bug.
 
 ## Regenerating
 

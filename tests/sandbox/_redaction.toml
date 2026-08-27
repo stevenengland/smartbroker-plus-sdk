@@ -9,8 +9,10 @@ iban = "<IBAN>"
 customerName = "<CUSTOMER_NAME>"
 
 [url_redaction]
-spec_files = [
+required_spec_files = [
     "docs/api_official/_vendor/swagger/b2b-api-docs.yaml",
-    "docs/api_official/_vendor/swagger/token-service-api.yaml",
     "docs/api_official/_vendor/swagger/transaction-service-api.yaml",
+]
+optional_spec_files = [
+    "docs/api_official/_vendor/swagger/token-service-api.yaml",
 ]

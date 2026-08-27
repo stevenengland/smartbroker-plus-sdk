@@ -79,7 +79,7 @@ notice — do not import from tests outside their own module, examples, or docs.
 | `tests/sandbox/capture_responses.py` | Sandbox-guarded operator script: drives the SDK against the sandbox and writes the redacted response corpus. |
 | `tests/sandbox/_response_recorder.py` | Writes a single captured response to its `<model>/<method>_<endpoint>.json` corpus file. |
 | `tests/sandbox/_response_redactor.py` | Pure, config-driven redactor: scrubs identifier fields to stable placeholders. |
-| `tests/sandbox/_redaction.toml` | Declarative redaction config (`[placeholders]` table) consumed by the redactor, plus the `[url_redaction]` spec-file list pointing at the hydrated vendor swagger. |
+| `tests/sandbox/_redaction.toml` | Declarative redaction config (`[placeholders]` table) consumed by the redactor, plus the `[url_redaction]` table, whose `required_spec_files` and `optional_spec_files` lists point at the hydrated vendor swagger. |
 | `docs/api_official/captured_responses/` | Committed-redacted response corpus — the observed-reality API-truth pillar beside swagger and bruno. |
 | `docs/api_official/_vendor/` | Hydration target for the vendor documentation mirror. Gitignored and not distributed with this repository; see [`docs/development.md`](development.md). |
 

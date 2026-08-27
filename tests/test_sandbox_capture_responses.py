@@ -9,6 +9,7 @@ files.
 from __future__ import annotations
 
 import json
+import logging
 import os
 from decimal import Decimal
 from pathlib import Path
@@ -22,6 +23,7 @@ from smartbroker_plus_sdk import SmartbrokerClient
 from tests.sandbox import capture_responses
 from tests.sandbox._url_redactor import (  # private-import-allow: test-suite-internal helper
     load_url_templates,
+    redact_urls,
 )
 from tests.sandbox.mutating._assets import (  # private-import-allow: test-suite-internal helper
     MERCEDES_BENZ_GETTEX,
@@ -478,7 +480,8 @@ class TestLoadUrlSpecFiles:
     ) -> None:
         config_path = self._write_config(
             tmp_path,
-            '[url_redaction]\nspec_files = ["docs/api/foo.yaml", "docs/api/bar.yaml"]\n',
+            "[url_redaction]\n"
+            'required_spec_files = ["docs/api/foo.yaml", "docs/api/bar.yaml"]\n',
         )
         repo_root = tmp_path / "repo"
         (repo_root / "docs/api").mkdir(parents=True)
@@ -501,33 +504,68 @@ class TestLoadUrlSpecFiles:
         assert "url_redaction" in str(excinfo.value)
         assert str(config_path) in str(excinfo.value)
 
-    def test_raises_when_spec_files_key_missing(self, tmp_path: Path) -> None:
+    def test_raises_when_required_spec_files_key_missing(self, tmp_path: Path) -> None:
         config_path = self._write_config(tmp_path, "[url_redaction]\n")
 
         with pytest.raises(ValueError) as excinfo:
             capture_responses._load_url_spec_files(config_path, tmp_path)
 
-        assert "spec_files" in str(excinfo.value)
+        assert "required_spec_files" in str(excinfo.value)
         assert str(config_path) in str(excinfo.value)
 
-    def test_raises_when_spec_files_not_a_list(self, tmp_path: Path) -> None:
+    def test_raises_when_required_spec_files_not_a_list(self, tmp_path: Path) -> None:
         config_path = self._write_config(
             tmp_path,
-            '[url_redaction]\nspec_files = "docs/api/foo.yaml"\n',
+            '[url_redaction]\nrequired_spec_files = "docs/api/foo.yaml"\n',
         )
 
         with pytest.raises(ValueError) as excinfo:
             capture_responses._load_url_spec_files(config_path, tmp_path)
 
-        assert "spec_files" in str(excinfo.value)
+        assert "required_spec_files" in str(excinfo.value)
 
-    def test_raises_actionable_error_when_a_spec_file_is_absent(
+    def test_skips_an_absent_optional_spec_and_keeps_the_present_ones(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        config_path = self._write_config(
+            tmp_path,
+            "[url_redaction]\n"
+            'required_spec_files = ["docs/api/b2b.yaml"]\n'
+            'optional_spec_files = ["docs/api/token.yaml"]\n',
+        )
+        repo_root = tmp_path / "repo"
+        (repo_root / "docs/api").mkdir(parents=True)
+        (repo_root / "docs/api/b2b.yaml").write_text("paths: {}\n")
+
+        with caplog.at_level(logging.WARNING, logger="sandbox.capture"):
+            resolved = capture_responses._load_url_spec_files(config_path, repo_root)
+
+        assert resolved == [repo_root / "docs/api/b2b.yaml"]
+        assert [record.levelname for record in caplog.records] == ["WARNING"]
+
+    def test_warns_naming_the_absent_optional_spec(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        spec_entry = "docs/api_official/_vendor/swagger/token-service-api.yaml"
+        config_path = self._write_config(
+            tmp_path,
+            "[url_redaction]\n"
+            "required_spec_files = []\n"
+            f'optional_spec_files = ["{spec_entry}"]\n',
+        )
+
+        with caplog.at_level(logging.WARNING, logger="sandbox.capture"):
+            capture_responses._load_url_spec_files(config_path, tmp_path)
+
+        assert str(tmp_path / spec_entry) in caplog.text
+
+    def test_raises_actionable_error_when_a_required_spec_file_is_absent(
         self, tmp_path: Path
     ) -> None:
         spec_entry = "docs/api_official/_vendor/swagger/b2b-api-docs.yaml"
         config_path = self._write_config(
             tmp_path,
-            f'[url_redaction]\nspec_files = ["{spec_entry}"]\n',
+            f'[url_redaction]\nrequired_spec_files = ["{spec_entry}"]\n',
         )
 
         with pytest.raises(FileNotFoundError) as excinfo:
@@ -542,6 +580,37 @@ class TestLoadUrlSpecFiles:
 class TestCorpusWritingContext:
     """The seam every capture descriptor resolves its redaction inputs through."""
 
+    def test_compiles_templates_from_every_spec_that_is_present(
+        self, tmp_path: Path
+    ) -> None:
+        config_path = tmp_path / "_redaction.toml"
+        config_path.write_text(
+            '[placeholders]\naccountNumber = "[ACCOUNT_NUMBER]"\n'
+            "\n[url_redaction]\n"
+            'required_spec_files = ["docs/api/b2b.yaml"]\n'
+            'optional_spec_files = ["docs/api/token.yaml"]\n'
+        )
+        repo_root = tmp_path / "repo"
+        (repo_root / "docs/api").mkdir(parents=True)
+        (repo_root / "docs/api/b2b.yaml").write_text(
+            "paths:\n  /b2b/api/v1/portfolios/{portfolioId}:\n    get: {}\n"
+        )
+        (repo_root / "docs/api/token.yaml").write_text(
+            "paths:\n  /token/api/v1/profiles/{profileId}:\n    get: {}\n"
+        )
+
+        _, _, url_templates = capture_responses._corpus_writing_context(
+            config_path, repo_root
+        )
+
+        assert redact_urls(
+            ["/b2b/api/v1/portfolios/1234", "/token/api/v1/profiles/5678"],
+            url_templates,
+        ) == [
+            "/b2b/api/v1/portfolios/<PORTFOLIO_ID>",
+            "/token/api/v1/profiles/<PROFILE_ID>",
+        ]
+
     def test_absent_hydration_target_surfaces_the_actionable_error(
         self, tmp_path: Path
     ) -> None:
@@ -549,7 +618,7 @@ class TestCorpusWritingContext:
         config_path = tmp_path / "_redaction.toml"
         config_path.write_text(
             '[placeholders]\naccountNumber = "[ACCOUNT_NUMBER]"\n'
-            f'\n[url_redaction]\nspec_files = ["{spec_entry}"]\n'
+            f'\n[url_redaction]\nrequired_spec_files = ["{spec_entry}"]\n'
         )
         repo_root = tmp_path / "repo"
         repo_root.mkdir()
