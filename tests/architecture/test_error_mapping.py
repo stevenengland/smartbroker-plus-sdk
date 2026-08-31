@@ -29,6 +29,7 @@ from smartbroker_plus_sdk.exceptions import (
     TurboCertificateNotAllowedError,
 )
 from smartbroker_plus_sdk._error_mapping import (
+    _MESSAGE_KEY_MAP,
     exception_class_for_status,
     exception_for_response,
     exception_for_status,
@@ -138,6 +139,69 @@ _FAILED_PRICE_QUERY_REFUSAL = {
 }
 
 
+_MESSAGE_KEY_TABLE_CASES = [
+    pytest.param("ORDER_REJECTED", OrderRejectedError, id="ORDER_REJECTED"),
+    pytest.param(
+        "INSUFFICIENT_BALANCE", InsufficientBalanceError, id="INSUFFICIENT_BALANCE"
+    ),
+    pytest.param(
+        "BUYINGPOWER_EXCEEDED", BuyingPowerExceededError, id="BUYINGPOWER_EXCEEDED"
+    ),
+    pytest.param("FALSELIMITSTEP", InvalidLimitStepError, id="FALSELIMITSTEP"),
+    pytest.param(
+        "FALSELIMITSTEP_TRAILSTOP",
+        InvalidLimitStepError,
+        id="FALSELIMITSTEP_TRAILSTOP",
+    ),
+    pytest.param("STOPLIMIT_LOW", StopLimitTooLowError, id="STOPLIMIT_LOW"),
+    pytest.param(
+        "MININVAMT_NOTREACHED",
+        MinimumInvestmentNotReachedError,
+        id="MININVAMT_NOTREACHED",
+    ),
+    pytest.param(
+        "PENNYSTOCKS_MANDATORYLIMIT",
+        PennyStockLimitRequiredError,
+        id="PENNYSTOCKS_MANDATORYLIMIT",
+    ),
+    pytest.param(
+        "NUMBERS_NOT_ALLOWED", NumbersNotAllowedError, id="NUMBERS_NOT_ALLOWED"
+    ),
+    pytest.param(
+        "TURBOCERTIFICATE_NOT_ALLOWED",
+        TurboCertificateNotAllowedError,
+        id="TURBOCERTIFICATE_NOT_ALLOWED",
+    ),
+    pytest.param(
+        "MININVAMOUNT_EXCEEDS_BP",
+        MinimumInvestmentExceedsBuyingPowerError,
+        id="MININVAMOUNT_EXCEEDS_BP",
+    ),
+    pytest.param("ASSET_NOT_FOUND", NotFoundError, id="ASSET_NOT_FOUND"),
+    pytest.param("REQUEST_ERROR", PriceQueryFailedError, id="REQUEST_ERROR"),
+]
+
+
+class TestMessageKeyTable:
+    """The vendor key table pins which keys earn a dedicated class."""
+
+    @pytest.mark.parametrize(
+        ("message_key", "expected_class"), _MESSAGE_KEY_TABLE_CASES
+    )
+    def test_mapped_key_resolves_to_its_typed_exception(
+        self, message_key: str, expected_class: type
+    ) -> None:
+        assert _MESSAGE_KEY_MAP[message_key] is expected_class
+
+    def test_table_holds_no_key_beyond_the_mapped_ones(self) -> None:
+        mapped = {case.values[0] for case in _MESSAGE_KEY_TABLE_CASES}
+
+        assert set(_MESSAGE_KEY_MAP) == mapped
+
+    def test_an_unrecognised_key_is_absent_rather_than_defaulted(self) -> None:
+        assert _MESSAGE_KEY_MAP.get("SOME_UNKNOWN_KEY") is None
+
+
 class TestExceptionClassForStatus:
     @pytest.mark.parametrize(("status_code", "expected_class"), _STATUS_CASES)
     def test_returns_correct_class(
@@ -223,6 +287,21 @@ class TestExceptionForResponse:
 
         assert exc.problem_detail is not None
         assert exc.problem_detail.message_key == "MYSTERY"
+
+    def test_unmapped_key_is_readable_off_the_status_derived_exception(self) -> None:
+        resp = _resp(
+            404,
+            {
+                "status": 404,
+                "title": "Not Found",
+                "properties": {"messageKey": "MYSTERY"},
+            },
+        )
+
+        exc = exception_for_response(resp)
+
+        assert isinstance(exc, NotFoundError)
+        assert exc.message_key == "MYSTERY"
 
     def test_no_message_key_uses_status_exception(self) -> None:
         resp = _resp(403, {"status": 403, "title": "Forbidden"})

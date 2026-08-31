@@ -12,8 +12,8 @@ and until now the choice between them was made case by case with no recorded
 rule.
 
 The **messageKey family**: vendor problem responses carry a `messageKey`, and
-`_MESSAGE_KEY_MAP` (`_exceptions.py`) maps each known key to a flat subclass of
-`ValidationError`, resolved by `map_message_key_to_exception`. PRD #469
+`_MESSAGE_KEY_MAP` (`_error_mapping.py`) maps each known key to a typed
+exception, mostly flat subclasses of `ValidationError`. PRD #469
 ([typed-exceptions-turbocert-mininv-bp.md](typed-exceptions-turbocert-mininv-bp.md))
 weighed whether to keep that one-class-per-key taxonomy at all, and decided to
 continue it.

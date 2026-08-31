@@ -110,8 +110,8 @@ def _is_duplicate_order(exc: ValidationError) -> bool:
     rejection cannot be anticipated before submitting.
 
     Matching is on the problem detail's title because the response
-    carries no ``messageKey`` to map: ``map_message_key_to_exception``
-    has nothing to work with and the SDK surfaces the generic
+    carries no ``messageKey`` to map: the vendor key table has nothing
+    to work with and the SDK surfaces the generic
     :class:`ValidationError`. Title text is a weak key — the vendor
     answers in German elsewhere — so this errs towards not matching,
     and a missed match simply costs the retry.

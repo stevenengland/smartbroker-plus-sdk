@@ -18,10 +18,10 @@ from smartbroker_plus_sdk import (
 from smartbroker_plus_sdk import StopLimitTooLowError, ValidationError
 from smartbroker_plus_sdk import ProblemDetail, SessionInvalidError, TwoFactorError
 from smartbroker_plus_sdk._error_mapping import (
+    _MESSAGE_KEY_MAP,
     _STATUS_CODE_EXCEPTION_MAP,
     exception_for_response,
 )
-from smartbroker_plus_sdk._exceptions import _MESSAGE_KEY_MAP
 
 _SRC_ROOT = pathlib.Path(__file__).parents[2] / "src"
 _PKG = _SRC_ROOT / "smartbroker_plus_sdk"
@@ -32,6 +32,16 @@ _LEGACY_SYMBOLS = frozenset(
     {
         "_STATUS_EXCEPTION_MAP",
         "_raise_for_status",
+    }
+)
+
+# Vendor error mapping belongs to _error_mapping.py; the exception module
+# defines the hierarchy only. `map_message_key_to_exception` is the mapper
+# the centralisation superseded — it must not come back either.
+_MAPPING_OWNED_SYMBOLS = frozenset(
+    {
+        "_MESSAGE_KEY_MAP",
+        "map_message_key_to_exception",
     }
 )
 
@@ -99,23 +109,59 @@ def _imports_exception_for_response(tree: ast.AST) -> bool:
     return False
 
 
+_FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _function_names(tree: ast.AST) -> list[str]:
+    return [node.name for node in ast.walk(tree) if isinstance(node, _FUNCTION_NODES)]
+
+
+def _defined_names(path: pathlib.Path) -> set[str]:
+    tree = ast.parse(path.read_text())
+    return set(_assignment_targets(tree)) | set(_function_names(tree))
+
+
+def _modules_outside_error_mapping() -> list[tuple[str, pathlib.Path]]:
+    return [
+        (path.relative_to(_PKG).as_posix(), path)
+        for path in sorted(_PKG.rglob("*.py"))
+        if path.relative_to(_PKG).as_posix() != _ERROR_MAPPING_REL
+    ]
+
+
+def _symbols_defined_outside_error_mapping(symbols: frozenset[str]) -> list[str]:
+    violations: list[str] = []
+    for rel, path in _modules_outside_error_mapping():
+        defined = _defined_names(path)
+        violations.extend(f"{rel}: defines '{sym}'" for sym in symbols & defined)
+    return violations
+
+
+def _ownership_report(header: str, violations: list[str]) -> str:
+    return "\n".join([header, *violations])
+
+
 class TestSingleStatusCodeMappingSource:
     """Legacy error-mapping symbols must not exist outside _error_mapping.py."""
 
     def test_legacy_symbols_not_defined_outside_error_mapping(self) -> None:
-        violations: list[str] = []
-        for path in sorted(_PKG.rglob("*.py")):
-            rel = path.relative_to(_PKG).as_posix()
-            if rel == _ERROR_MAPPING_REL:
-                continue
-            tree = ast.parse(path.read_text())
-            defined = set(_assignment_targets(tree))
-            for sym in _LEGACY_SYMBOLS:
-                if sym in defined:
-                    violations.append(f"{rel}: defines '{sym}'")
-        assert not violations, (
-            "Legacy error-mapping symbols found outside _error_mapping.py:\n"
-            + "\n".join(violations)
+        violations = _symbols_defined_outside_error_mapping(_LEGACY_SYMBOLS)
+
+        assert not violations, _ownership_report(
+            "Legacy error-mapping symbols found outside _error_mapping.py:",
+            violations,
+        )
+
+
+class TestVendorKeyTableOwnership:
+    """The vendor key table is defined only in _error_mapping.py."""
+
+    def test_mapping_symbols_not_defined_outside_error_mapping(self) -> None:
+        violations = _symbols_defined_outside_error_mapping(_MAPPING_OWNED_SYMBOLS)
+
+        assert not violations, _ownership_report(
+            "Vendor error mapping found outside _error_mapping.py:",
+            violations,
         )
 
 

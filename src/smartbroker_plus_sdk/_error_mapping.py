@@ -9,11 +9,27 @@ from pydantic import ValidationError as PydanticValidationError
 from smartbroker_plus_sdk._exceptions import (
     AuthenticationError,
     AuthorizationError,
+    BuyingPowerExceededError,
+    InsufficientBalanceError,
+    InvalidLimitStepError,
+)
+from smartbroker_plus_sdk._exceptions import (
+    MinimumInvestmentExceedsBuyingPowerError,
+    MinimumInvestmentNotReachedError,
     NotFoundError,
+    NumbersNotAllowedError,
+    OrderRejectedError,
+)
+from smartbroker_plus_sdk._exceptions import (
+    PennyStockLimitRequiredError,
+    PriceQueryFailedError,
     ServerError,
     SmartbrokerApiError,
+)
+from smartbroker_plus_sdk._exceptions import (
+    StopLimitTooLowError,
+    TurboCertificateNotAllowedError,
     ValidationError,
-    _MESSAGE_KEY_MAP,
 )
 from smartbroker_plus_sdk._models._common import ProblemDetail
 
@@ -27,6 +43,27 @@ _STATUS_CODE_EXCEPTION_MAP = MappingProxyType(
         403: AuthorizationError,
         404: NotFoundError,
         412: ValidationError,
+    }
+)
+
+# Partial by design: a key earns a dedicated class only when there is a
+# reason for one, and callers read the key for everything else. See
+# docs/decisions/exposed-message-key-over-exhaustive-refusal-classes.md.
+_MESSAGE_KEY_MAP = MappingProxyType(
+    {
+        "ORDER_REJECTED": OrderRejectedError,
+        "INSUFFICIENT_BALANCE": InsufficientBalanceError,
+        "BUYINGPOWER_EXCEEDED": BuyingPowerExceededError,
+        "FALSELIMITSTEP": InvalidLimitStepError,
+        "FALSELIMITSTEP_TRAILSTOP": InvalidLimitStepError,
+        "STOPLIMIT_LOW": StopLimitTooLowError,
+        "MININVAMT_NOTREACHED": MinimumInvestmentNotReachedError,
+        "PENNYSTOCKS_MANDATORYLIMIT": PennyStockLimitRequiredError,
+        "NUMBERS_NOT_ALLOWED": NumbersNotAllowedError,
+        "TURBOCERTIFICATE_NOT_ALLOWED": TurboCertificateNotAllowedError,
+        "MININVAMOUNT_EXCEEDS_BP": MinimumInvestmentExceedsBuyingPowerError,
+        "ASSET_NOT_FOUND": NotFoundError,
+        "REQUEST_ERROR": PriceQueryFailedError,
     }
 )
 

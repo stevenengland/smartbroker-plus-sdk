@@ -1,7 +1,6 @@
 """SDK exception hierarchy for Smartbroker+ API errors."""
 
 from enum import Enum
-from types import MappingProxyType
 from typing import Optional
 
 from smartbroker_plus_sdk._models._common import ProblemDetail
@@ -107,7 +106,21 @@ def _extract_violations(problem_detail: ProblemDetail) -> list[tuple[str, str]]:
 
 
 class SmartbrokerApiError(Exception):
-    """Base exception for all Smartbroker+ API errors."""
+    """Base exception for all Smartbroker+ API errors.
+
+    Attributes:
+        message_key: The vendor ``messageKey`` identifying which refusal
+            this is, or ``None`` for a keyless refusal and for a failure
+            that carried no problem body at all. The key-to-class map is
+            partial by design, so reading the key is the supported way to
+            tell apart refusals that share an exception class — see
+            ``docs/decisions/exposed-message-key-over-exhaustive-refusal-classes.md``.
+        problem_detail: The RFC 9457 problem body the vendor answered
+            with, or ``None`` when none was readable. It carries what the
+            vendor said *about* the refusal — the title, the detail, the
+            status and the field-level violations — and stays the route
+            to all of that.
+    """
 
     def __init__(
         self,
@@ -127,6 +140,13 @@ class SmartbrokerApiError(Exception):
                 violation_str = ", ".join(f"{attr}={msg}" for attr, msg in violations)
                 message = f"{message}; violations: {violation_str}"
         super().__init__(message)
+
+    @property
+    def message_key(self) -> Optional[str]:
+        """The vendor messageKey identifying this refusal, if any."""
+        if self.problem_detail is None:
+            return None
+        return self.problem_detail.message_key
 
 
 class AuthenticationError(SmartbrokerApiError):
@@ -367,34 +387,3 @@ class ResponseParseError(SmartbrokerApiError):
     ) -> None:
         super().__init__(message, problem_detail=problem_detail)
         self.status_code = status_code
-
-
-_MESSAGE_KEY_MAP = MappingProxyType(
-    {
-        "ORDER_REJECTED": OrderRejectedError,
-        "INSUFFICIENT_BALANCE": InsufficientBalanceError,
-        "BUYINGPOWER_EXCEEDED": BuyingPowerExceededError,
-        "FALSELIMITSTEP": InvalidLimitStepError,
-        "FALSELIMITSTEP_TRAILSTOP": InvalidLimitStepError,
-        "STOPLIMIT_LOW": StopLimitTooLowError,
-        "MININVAMT_NOTREACHED": MinimumInvestmentNotReachedError,
-        "PENNYSTOCKS_MANDATORYLIMIT": PennyStockLimitRequiredError,
-        "NUMBERS_NOT_ALLOWED": NumbersNotAllowedError,
-        "TURBOCERTIFICATE_NOT_ALLOWED": TurboCertificateNotAllowedError,
-        "MININVAMOUNT_EXCEEDS_BP": MinimumInvestmentExceedsBuyingPowerError,
-        "ASSET_NOT_FOUND": NotFoundError,
-        "REQUEST_ERROR": PriceQueryFailedError,
-    }
-)
-
-
-def map_message_key_to_exception(message_key: str) -> type[SmartbrokerApiError]:
-    """Map a vendor messageKey to the appropriate exception class.
-
-    Args:
-        message_key: The messageKey value from a ProblemDetail response.
-
-    Returns:
-        The exception class to raise. Defaults to ValidationError for unrecognised keys.
-    """
-    return _MESSAGE_KEY_MAP.get(message_key, ValidationError)

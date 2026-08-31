@@ -127,6 +127,51 @@ except SmartbrokerApiError as e:
     print(f"API error: {e}")
 ```
 
+### Classifying a refusal
+
+The typed classes above cover the refusals worth branching on by type. They
+are deliberately not exhaustive: the vendor documents more `messageKey`
+values than the SDK maps, and some refusals carry no key at all. To tell
+apart everything the classes do not separate, read `message_key` off the
+exception you caught.
+
+Catch `SmartbrokerApiError`, not `ValidationError`. A keyed refusal is
+classified by its key first, and an unrecognised key falls back to the class
+its HTTP status implies — so an unmapped key on a 404 arrives as
+`NotFoundError`, which a validation-only handler misses.
+
+```python
+from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
+
+try:
+    client.orders.calculate(...)
+except SmartbrokerApiError as e:
+    if e.message_key == "REQUEST_ERROR":
+        print("No live price right now — the vendor asks you to retry")
+    elif e.message_key is None:
+        print(f"Keyless refusal: {e}")
+    else:
+        print(f"Refused with {e.message_key}")
+```
+
+`message_key` is `None` for a keyless refusal and for a failure that never
+carried a problem body, so guard for it rather than comparing blindly.
+
+`message_key` answers *which* refusal this was, and nothing more. The vendor's
+own words about it — the title and detail, the HTTP status, and the
+field-level violations — stay on `problem_detail`, which remains the route to
+all of that:
+
+```python
+from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
+
+try:
+    client.orders.calculate(...)
+except SmartbrokerApiError as e:
+    if e.problem_detail is not None:
+        print(e.problem_detail.detail)
+```
+
 ## 2FA Tokens
 
 Order-modifying endpoints need an approved 2FA token. `TwoFactorTokenSource`

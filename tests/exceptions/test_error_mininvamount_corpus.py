@@ -1,12 +1,13 @@
 """Corpus guard for captured RFC 9457 error bodies under ``errors/``.
 
 Network-free. Loads committed ``errors/<messageKey>.json`` fixtures (when
-present) and asserts ``_exceptions.py`` maps each ``messageKey`` to its
-typed error. ``MININVAMOUNT_EXCEEDS_BP`` is un-provokable on the sandbox
-(buying power exceeds every resolvable asset's minimum — see the corpus
-README), so its surface is asserted to be resolved either as a committed
-fixture or a documented Known Absence, while the message-key map is
-asserted to already route the key to its typed exception.
+present) and asserts the vendor key table in ``_error_mapping.py`` maps
+each ``messageKey`` to its typed error. ``MININVAMOUNT_EXCEEDS_BP`` is
+un-provokable on the sandbox (buying power exceeds every resolvable
+asset's minimum — see the corpus README), so its surface is asserted to be
+resolved either as a committed fixture or a documented Known Absence,
+while the message-key map is asserted to already route the key to its
+typed exception.
 """
 
 import json
@@ -19,17 +20,13 @@ from smartbroker_plus_sdk.exceptions import (
     MinimumInvestmentExceedsBuyingPowerError,
     SmartbrokerApiError,
 )
-from smartbroker_plus_sdk._exceptions import map_message_key_to_exception
+from smartbroker_plus_sdk._error_mapping import _MESSAGE_KEY_MAP
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 _CORPUS = _REPO_ROOT / "docs" / "api_official" / "captured_responses"
 _ERRORS_DIR = _CORPUS / "errors"
 _README = _CORPUS / "README.md"
 _MININVAMOUNT_KEY = "MININVAMOUNT_EXCEEDS_BP"
-
-# The map's default for an unregistered key; a captured error always
-# carries a registered key, so its mapping must differ from this fallback.
-_UNKNOWN_FALLBACK = map_message_key_to_exception("__no_such_message_key__")
 
 
 def _committed_error_fixtures() -> list[Path]:
@@ -49,13 +46,12 @@ def test_committed_error_fixture_maps_to_its_typed_exception(fixture: Path) -> N
     problem = ProblemDetail.model_validate(payload)
 
     assert problem.message_key == fixture.stem
-    mapped = map_message_key_to_exception(problem.message_key)
-    assert issubclass(mapped, SmartbrokerApiError)
-    assert mapped is not _UNKNOWN_FALLBACK
+    assert problem.message_key in _MESSAGE_KEY_MAP
+    assert issubclass(_MESSAGE_KEY_MAP[problem.message_key], SmartbrokerApiError)
 
 
 def test_mininvamount_message_key_maps_to_its_typed_exception() -> None:
-    mapped = map_message_key_to_exception(_MININVAMOUNT_KEY)
+    mapped = _MESSAGE_KEY_MAP[_MININVAMOUNT_KEY]
 
     assert mapped is MinimumInvestmentExceedsBuyingPowerError
 

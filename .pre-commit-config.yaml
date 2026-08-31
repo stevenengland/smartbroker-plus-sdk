@@ -81,8 +81,10 @@ repos:
           # exception backends directly (they assert closure over the real modules).
           - "--allow-in-tests=tests/architecture/**:smartbroker_plus_sdk._error_mapping"
           - "--allow-in-tests=tests/architecture/**:smartbroker_plus_sdk._exceptions"
-          # tests/exceptions — exercises the exception backend behind the public surface.
+          # tests/exceptions — exercises the exception backend behind the public
+          # surface, including the vendor key table that owns the mapping.
           - "--allow-in-tests=tests/exceptions/**:smartbroker_plus_sdk._exceptions"
+          - "--allow-in-tests=tests/exceptions/**:smartbroker_plus_sdk._error_mapping"
           # tests/log_setup — logging wiring spans cli, logging, sbp-log and transport.
           - "--allow-in-tests=tests/log_setup/**:smartbroker_plus_sdk._cli"
           - "--allow-in-tests=tests/log_setup/**:smartbroker_plus_sdk._logging"

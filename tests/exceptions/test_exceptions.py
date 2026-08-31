@@ -12,7 +12,6 @@ from smartbroker_plus_sdk.exceptions import (
 )
 from smartbroker_plus_sdk.exceptions import (
     InvalidLimitStepError,
-    MinimumInvestmentExceedsBuyingPowerError,
     MinimumInvestmentNotReachedError,
     NotFoundError,
     NumbersNotAllowedError,
@@ -24,7 +23,6 @@ from smartbroker_plus_sdk.exceptions import (
     RetryExhaustedError,
     ServerError,
     StopLimitTooLowError,
-    TurboCertificateNotAllowedError,
 )
 from smartbroker_plus_sdk.exceptions import (
     NetworkError,
@@ -40,7 +38,6 @@ from smartbroker_plus_sdk.exceptions import (
     TwoFactorCause,
     TwoFactorTokenExpiredError,
 )
-from smartbroker_plus_sdk._exceptions import map_message_key_to_exception
 from smartbroker_plus_sdk import ProblemDetail
 
 _ALL_EXCEPTION_SUBCLASSES = (
@@ -261,33 +258,42 @@ class TestBaseExceptionCarriesProblemDetail:
         assert "; violations:" not in str(error)
 
 
-class TestMapMessageKeyToException:
-    @pytest.mark.parametrize(
-        ("message_key", "expected_class"),
-        [
-            ("ORDER_REJECTED", OrderRejectedError),
-            ("INSUFFICIENT_BALANCE", InsufficientBalanceError),
-            ("BUYINGPOWER_EXCEEDED", BuyingPowerExceededError),
-            ("FALSELIMITSTEP", InvalidLimitStepError),
-            ("FALSELIMITSTEP_TRAILSTOP", InvalidLimitStepError),
-            ("STOPLIMIT_LOW", StopLimitTooLowError),
-            ("MININVAMT_NOTREACHED", MinimumInvestmentNotReachedError),
-            ("PENNYSTOCKS_MANDATORYLIMIT", PennyStockLimitRequiredError),
-            ("NUMBERS_NOT_ALLOWED", NumbersNotAllowedError),
-            ("TURBOCERTIFICATE_NOT_ALLOWED", TurboCertificateNotAllowedError),
-            ("MININVAMOUNT_EXCEEDS_BP", MinimumInvestmentExceedsBuyingPowerError),
-            ("ASSET_NOT_FOUND", NotFoundError),
-            ("REQUEST_ERROR", PriceQueryFailedError),
-        ],
-        ids=lambda v: v if isinstance(v, str) else v.__name__,
-    )
-    def test_documented_key_maps_to_correct_exception(
-        self, message_key: str, expected_class: type[SmartbrokerApiError]
-    ) -> None:
-        assert map_message_key_to_exception(message_key) is expected_class
+class TestBaseExceptionExposesTheVendorKey:
+    """The refusal identity is readable straight off the caught exception."""
 
-    def test_unknown_key_returns_validation_error(self) -> None:
-        assert map_message_key_to_exception("SOME_UNKNOWN_KEY") is ValidationError
+    def test_keyed_refusal_exposes_its_vendor_key(self) -> None:
+        problem = ProblemDetail(
+            status=400,
+            title="Kursabfrage fehlgeschlagen",
+            properties={"messageKey": "REQUEST_ERROR"},
+        )
+
+        error = SmartbrokerApiError(problem_detail=problem)
+
+        assert error.message_key == "REQUEST_ERROR"
+
+    def test_keyed_refusal_exposes_its_vendor_key_through_a_subclass(self) -> None:
+        problem = ProblemDetail(
+            status=400,
+            title="Order invalid",
+            properties={"messageKey": "INSUFFICIENT_BALANCE"},
+        )
+
+        error: SmartbrokerApiError = InsufficientBalanceError(problem_detail=problem)
+
+        assert error.message_key == "INSUFFICIENT_BALANCE"
+
+    def test_keyless_refusal_exposes_no_vendor_key(self) -> None:
+        problem = ProblemDetail(status=400, title="Order invalid")
+
+        error = SmartbrokerApiError(problem_detail=problem)
+
+        assert error.message_key is None
+
+    def test_failure_without_a_problem_detail_exposes_no_vendor_key(self) -> None:
+        error = SmartbrokerApiError("HTTP 400")
+
+        assert error.message_key is None
 
 
 def _construct_from_message_alone(exc_class: type[SmartbrokerApiError]) -> None:

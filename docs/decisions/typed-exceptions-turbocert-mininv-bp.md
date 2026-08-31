@@ -3,6 +3,19 @@
 **PRD:** #469  
 **Status:** accepted
 
+> **Superseded rationale.** The Rationale below asserts that every mapped
+> `messageKey` is a `ValidationError`. That has since been falsified by two
+> mapped keys which deliberately are not — `ASSET_NOT_FOUND` (`NotFoundError`)
+> and `REQUEST_ERROR` (`PriceQueryFailedError`) — so `except ValidationError`
+> is no longer a complete handler for mapped refusals. The Context's reference
+> to `map_message_key_to_exception` is also stale: that function was deleted
+> and the key table now lives in `_error_mapping.py`. Rejected alternative 3,
+> deferred here as warranting its own PRD, is settled by
+> [`exposed-message-key-over-exhaustive-refusal-classes.md`](exposed-message-key-over-exhaustive-refusal-classes.md),
+> which locks the map as permanently partial and exposes the key on the
+> exception. The decision below — the two classes and their parents — stands
+> unchanged.
+
 ---
 
 ## Context
