@@ -3,6 +3,13 @@
 **PRD:** #207  
 **Status:** locked
 
+> **Migration in progress.** The vendor is moving the second factor into the
+> login flow, which will retire the token-service lifecycle described here. See
+> [`mfa-migration-away-from-token-service.md`](mfa-migration-away-from-token-service.md)
+> for the migration decision and the register of vendor unknowns. The locked
+> choices below remain in force until the shared default is flipped; this
+> record moves to superseded at 1.0, not before.
+
 ---
 
 ## Context

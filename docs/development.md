@@ -246,6 +246,12 @@ Run `sbplus auth 2fa create` before any order-modifying command if no cached 2FA
 exists. The CLI then prompts interactively on `TwoFactorAuthFailedError` unless
 `--non-interactive` (or `SMARTBROKER_NON_INTERACTIVE=1`) is set.
 
+The vendor is moving the second factor into the login flow, which will retire
+this lifecycle. The migration decision and the register of vendor unknowns —
+what to watch for and where each fix would land — are recorded in
+[`docs/decisions/mfa-migration-away-from-token-service.md`](decisions/mfa-migration-away-from-token-service.md).
+Everything below is current behaviour and stays so until the switch is flipped.
+
 ### Subcommands
 
 ```bash
