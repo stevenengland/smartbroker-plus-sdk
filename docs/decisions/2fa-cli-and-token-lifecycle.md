@@ -33,13 +33,23 @@ or a schema migration that touched the bearer fields.
 ### 2. Safety margin: 5 minutes for 2FA, 60 seconds for bearer
 
 `TwoFactorTokenSource` (and its async counterpart) treats a 2FA token as stale when
-`exp - now < 300 s`. The bearer safety margin remains 60 s, defined separately in
-`_cached_token.py`.
+`exp - now <= 300 s`. The boundary is inclusive — a token with exactly 300 seconds left
+refreshes — because the source serves from cache only while `exp - now > 300 s`. The
+bearer safety margin remains 60 s, defined separately in `_cached_token.py`.
 
 Five minutes was chosen to provide enough runway for the approval step to complete before
 the token would be used on a guarded call. The asymmetry (5 min vs 60 s) reflects the
 different use-patterns: 2FA tokens are polled through an approval flow, while bearers are
 refreshed in the background.
+
+The threshold stays private: there is no public constant and no per-source override. A
+caller that needs rotation independently of remaining lifetime passes
+`get(..., force_refresh=True)`, which bypasses the cached-return branch and enters this
+same refresh path. It is additive — the option is keyword-only and defaults to `False`,
+so the lifecycle above is unchanged for every existing caller. Forcing does not promise a
+successful `PATCH`; the 404 and empty-result mint fallbacks still apply, and combining it
+with `pre_approved_token_id` raises `TwoFactorError` with cause `INVALID_ARGUMENT` before
+any I/O. See [`docs/two_factor_tokens.md`](../two_factor_tokens.md).
 
 ### 3. Cascade order on 401 at guarded endpoints
 

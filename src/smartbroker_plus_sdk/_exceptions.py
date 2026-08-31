@@ -43,9 +43,11 @@ class TwoFactorCause(Enum):
     ``NO_TOKEN_ID`` covers a token service response that carried no
     token ID, leaving nothing to poll. This is a protocol fault.
 
-    ``INVALID_ARGUMENT`` covers a caller-supplied polling argument that
-    is not usable — a non-positive interval or timeout. Nothing was
-    sent to the token service.
+    ``INVALID_ARGUMENT`` covers a caller-supplied argument that is not
+    usable — a non-positive poll interval or timeout — or one that
+    contradicts the source's own configuration, such as forcing a
+    refresh on a source constructed with a pre-approved token id.
+    Nothing was sent to the token service.
 
     ``TOKEN_EXPIRED`` covers a token that reached its own expiry before
     approval arrived, the cause pinned by

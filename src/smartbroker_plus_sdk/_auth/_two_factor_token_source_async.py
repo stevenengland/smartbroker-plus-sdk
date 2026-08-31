@@ -26,6 +26,8 @@ from smartbroker_plus_sdk._exceptions import (
     InteractiveApprovalRequired,
     NotFoundError,
     TwoFactorAuthFailedError,
+    TwoFactorCause,
+    TwoFactorError,
 )
 from smartbroker_plus_sdk._models._auth import Token, TokenStatus
 
@@ -48,15 +50,29 @@ class _TwoFactorSourceOpts(TypedDict, total=False):
     now: Callable[[], float]
 
 
-def decide_two_factor_action(cached: Optional[CachedToken], now: float) -> str:
+def decide_two_factor_action(
+    cached: Optional[CachedToken],
+    now: float,
+    *,
+    force_refresh: bool = False,
+) -> str:
     """Pure decision: which branch ``get()`` should take.
 
-    Returns one of ``_USE_CACHED``, ``_REFRESH``, ``_MINT``.
+    Args:
+        cached: Bearer entry read from the cache, if any.
+        now: Wall-clock seconds used to measure remaining lifetime.
+        force_refresh: When ``True``, an approved cached token selects
+            refresh regardless of how much lifetime it has left. Absent
+            or non-approved cached state is unaffected and still selects
+            mint.
+
+    Returns:
+        One of ``_USE_CACHED``, ``_REFRESH``, ``_MINT``.
     """
     two_factor = cached.two_factor if cached else None
     if two_factor is None or two_factor.status != TokenStatus.APPROVED.value:
         return _MINT
-    if (two_factor.exp - now) > _SAFETY_MARGIN:
+    if not force_refresh and (two_factor.exp - now) > _SAFETY_MARGIN:
         return _USE_CACHED
     return _REFRESH
 
@@ -164,8 +180,13 @@ class AsyncTwoFactorTokenSource:
     Wraps a ``TokenCache`` and 2FA token-service client behind a single
     ``.get()`` entry point.  Returns the cached token when it is ``APPROVED``
     and has more than five minutes of remaining lifetime.  Refreshes via
-    ``PATCH`` when within the safety window; mints fresh when absent or
-    ``PENDING``.
+    ``PATCH`` when within the safety window — the boundary is inclusive, so
+    exactly five minutes left already refreshes — and mints fresh when absent
+    or ``PENDING``.
+
+    The safety window is internal and not configurable.  A caller that needs
+    rotation regardless of remaining lifetime passes ``force_refresh=True`` to
+    ``.get()``.  See ``docs/two_factor_tokens.md``.
 
     Args:
         client: Client for the 2FA token-service.
@@ -209,6 +230,7 @@ class AsyncTwoFactorTokenSource:
         bearer_token: str,
         *,
         on_pending: Optional[Callable[[], None]] = None,
+        force_refresh: bool = False,
     ) -> str:
         """Return an approved 2FA token ID, using the cache when possible.
 
@@ -221,19 +243,39 @@ class AsyncTwoFactorTokenSource:
                 never when the cached token is served or on a pure refresh.
                 Best-effort: an exception it raises is logged and swallowed so
                 the approval is not aborted.
+            force_refresh: When ``True``, an approved cached token is not
+                returned from the cache; the refresh lifecycle runs instead.
+                This is an attempt, not a guarantee of a successful ``PATCH``:
+                a rejected or unknown token still falls back to a fresh mint,
+                with the device approval that implies. Absent or non-approved
+                cached state behaves exactly as it does by default.
+                Incompatible with ``pre_approved_token_id``. Callers sharing a
+                cache key must serialize their forced calls themselves — the
+                source adds no lock, and an overlapping ``PATCH`` invalidates
+                the token the other call is rotating.
 
         Returns:
             Approved 2FA token ID.
 
         Raises:
             TwoFactorAuthFailedError: When the token-service returns 401 on refresh.
-            TwoFactorError: On approval timeout or rejection during a fresh mint.
+            TwoFactorError: On approval timeout or rejection during a fresh mint,
+                or — with cause ``INVALID_ARGUMENT``, before any cache or
+                token-service call — when ``force_refresh`` is combined with
+                ``pre_approved_token_id``.
             InteractiveApprovalRequired: When interactive=False and the mint branch is reached.
         """
+        if force_refresh and self._pre_approved_token_id is not None:
+            raise TwoFactorError(
+                "force_refresh is not supported with pre_approved_token_id",
+                cause=TwoFactorCause.INVALID_ARGUMENT,
+            )
         if self._pre_approved_token_id is not None:
             return self._pre_approved_token_id
         cached = self._cache.load(self._cache_key)
-        decision = decide_two_factor_action(cached, self._now())
+        decision = decide_two_factor_action(
+            cached, self._now(), force_refresh=force_refresh
+        )
         if decision == _USE_CACHED:
             assert cached is not None and cached.two_factor is not None
             return cached.two_factor.id

@@ -119,6 +119,17 @@ except SmartbrokerApiError as e:
     print(f"API error: {e}")
 ```
 
+## 2FA Tokens
+
+Order-modifying endpoints need an approved 2FA token. `TwoFactorTokenSource`
+serves one from the cache, refreshes it before it goes stale, and mints a
+fresh one — with a device approval — when there is nothing to refresh.
+`get(..., force_refresh=True)` rotates on demand.
+
+See [docs/two_factor_tokens.md](docs/two_factor_tokens.md) for the cache
+branches, the forced-refresh contract and its fallbacks, and the
+concurrency rules.
+
 ## CLI Quick Start
 
 Install the package and run the CLI with `sbplus`:

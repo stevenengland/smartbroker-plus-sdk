@@ -20,6 +20,8 @@ from smartbroker_plus_sdk.exceptions import (
     InteractiveApprovalRequired,
     NotFoundError,
     TwoFactorAuthFailedError,
+    TwoFactorCause,
+    TwoFactorError,
 )
 from tests.auth.test_two_factor_token_source import (
     _BEARER,
@@ -33,6 +35,16 @@ from tests.auth.test_two_factor_token_source import (
 )
 
 _MINT_LOGGER = "smartbroker_plus_sdk._auth._two_factor_token_source_async"
+
+
+def _far_from_expiry_two_factor() -> CachedTwoFactorToken:
+    """Approved token with far more than the safety margin left."""
+    return CachedTwoFactorToken(
+        id=_CACHED_ID,
+        status="APPROVED",
+        iat=int(time.time()) - 60,
+        exp=int(time.time()) + 3600,
+    )
 
 
 def _make_async_source(
@@ -157,6 +169,215 @@ class TestAsyncSafetyMarginRefresh:
         result = await _make_async_source(client, cache).get(_BEARER)
 
         assert result == "fallback-id"
+
+
+class TestAsyncForcedRefresh:
+    """Async force_refresh bypasses the cache return and refreshes instead."""
+
+    @pytest.mark.asyncio
+    async def test_refreshes_and_persists_when_cached_token_is_far_from_expiry(
+        self, unstub
+    ):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        entry = _base_cached_token(_far_from_expiry_two_factor())
+        when(cache).load(_CACHE_KEY).thenReturn(entry)
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenReturn(
+            _fresh_token("rotated-id")
+        )
+        when(cache).save(...)
+
+        result = await _make_async_source(client, cache).get(
+            _BEARER, force_refresh=True
+        )
+
+        assert result == "rotated-id"
+        verify(client).refresh_token(_CACHED_ID, _BEARER)
+        verify(cache).save(
+            _CACHE_KEY,
+            dataclasses.replace(
+                entry,
+                two_factor=CachedTwoFactorToken(
+                    id="rotated-id",
+                    status="APPROVED",
+                    iat=_FRESH_IAT,
+                    exp=_FRESH_EXP,
+                ),
+            ),
+        )
+
+    @pytest.mark.asyncio
+    async def test_explicit_false_keeps_cache_first_behaviour(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        when(cache).load(_CACHE_KEY).thenReturn(
+            _base_cached_token(_far_from_expiry_two_factor())
+        )
+
+        result = await _make_async_source(client, cache).get(
+            _BEARER, force_refresh=False
+        )
+
+        assert result == _CACHED_ID
+        verify(client, times=0).refresh_token(...)
+        verify(client, times=0).create_token(...)
+        verify(cache, times=0).save(...)
+
+    @pytest.mark.asyncio
+    async def test_rejects_forcing_when_a_pre_approved_token_is_configured(
+        self, unstub
+    ):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+
+        source = AsyncTwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            pre_approved_token_id="tok-123",
+        )
+        with pytest.raises(TwoFactorError) as excinfo:
+            await source.get(_BEARER, force_refresh=True)
+
+        assert excinfo.value.cause is TwoFactorCause.INVALID_ARGUMENT
+        verify(cache, times=0).load(...)
+        verify(client, times=0).refresh_token(...)
+        verify(client, times=0).create_token(...)
+
+    @pytest.mark.asyncio
+    async def test_propagates_401_when_forced(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = _far_from_expiry_two_factor()
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenRaise(
+            AuthenticationError("401")
+        )
+
+        with pytest.raises(TwoFactorAuthFailedError):
+            await _make_async_source(client, cache).get(_BEARER, force_refresh=True)
+
+    @pytest.mark.asyncio
+    async def test_falls_back_to_mint_and_notifies_when_forced_refresh_404s(
+        self, unstub
+    ):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = _far_from_expiry_two_factor()
+        pending = _pending_token("minted-id")
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenRaise(NotFoundError("gone"))
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+        calls: list[str] = []
+
+        result = await _make_async_source(client, cache).get(
+            _BEARER, on_pending=lambda: calls.append("pending"), force_refresh=True
+        )
+
+        assert result == "minted-id"
+        assert calls == ["pending"]
+        verify(client).create_token(_BEARER)
+
+    @pytest.mark.asyncio
+    async def test_falls_back_to_mint_when_forced_refresh_returns_empty_id(
+        self, unstub
+    ):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = _far_from_expiry_two_factor()
+        empty_id_token = Token(
+            id=None, status=TokenStatus.APPROVED, iat=_FRESH_IAT, exp=_FRESH_EXP
+        )
+        pending = _pending_token("fallback-id")
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenReturn(empty_id_token)
+        when(client).create_token(_BEARER).thenReturn(pending)
+        when(client).get_token_status(pending.id, _BEARER).thenReturn(
+            TokenStatus.APPROVED
+        )
+        when(cache).save(...)
+
+        result = await _make_async_source(client, cache).get(
+            _BEARER, force_refresh=True
+        )
+
+        assert result == "fallback-id"
+        verify(client).create_token(_BEARER)
+
+    @pytest.mark.asyncio
+    async def test_raises_when_forced_fallback_needs_a_mint_and_non_interactive(
+        self, unstub, caplog
+    ):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = _far_from_expiry_two_factor()
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenRaise(NotFoundError("gone"))
+
+        source = AsyncTwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            interactive=False,
+        )
+        with caplog.at_level(logging.WARNING, logger=_MINT_LOGGER):
+            with pytest.raises(InteractiveApprovalRequired):
+                await source.get(_BEARER, force_refresh=True)
+
+        assert "interactive=False" in caplog.text
+        verify(client, times=0).create_token(...)
+
+
+class TestAsyncSafetyMarginBoundary:
+    """Async: the safety margin is inclusive; exactly 300 seconds refreshes."""
+
+    @pytest.mark.asyncio
+    async def test_refreshes_when_exactly_the_safety_margin_remains(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=400, exp=1000
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+        when(client).refresh_token(_CACHED_ID, _BEARER).thenReturn(
+            _fresh_token("rotated-id")
+        )
+        when(cache).save(...)
+
+        source = AsyncTwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            now=lambda: 700.0,
+        )
+        result = await source.get(_BEARER)
+
+        assert result == "rotated-id"
+        verify(client).refresh_token(_CACHED_ID, _BEARER)
+
+    @pytest.mark.asyncio
+    async def test_returns_cached_id_one_second_above_the_safety_margin(self, unstub):
+        client = mock(AsyncTwoFactorClient)
+        cache = mock(TokenCache)
+        two_factor = CachedTwoFactorToken(
+            id=_CACHED_ID, status="APPROVED", iat=400, exp=1001
+        )
+        when(cache).load(_CACHE_KEY).thenReturn(_base_cached_token(two_factor))
+
+        source = AsyncTwoFactorTokenSource(
+            client=client,
+            cache=cache,
+            cache_key=_CACHE_KEY,
+            now=lambda: 700.0,
+        )
+        result = await source.get(_BEARER)
+
+        assert result == _CACHED_ID
+        verify(client, times=0).refresh_token(...)
 
 
 class TestAsyncPreApprovedTokenId:

@@ -50,10 +50,14 @@ notice — do not import from tests outside their own module, examples, or docs.
   the async variant) on `TwoFactorGuardedHttpTransport` via
   `SmartbrokerClient.set_two_factor_source`; the guarded transport calls this source
   per request when building headers. The source returns a cached token when it is
-  `APPROVED` and within the 5-minute safety margin; otherwise it refreshes via
-  `PATCH` or mints a new token. SDK consumers who want the same behaviour call
+  `APPROVED` and has more than the 5-minute safety margin left; otherwise it
+  refreshes via `PATCH` or mints a new token. `get(..., force_refresh=True)` is an
+  optional per-call override that skips only the cached-return branch and enters the
+  same refresh path regardless of remaining lifetime — no new module, service or
+  public method. SDK consumers who want the same behaviour call
   `set_two_factor_source` themselves; without it, the guarded transport falls back to
-  per-request minting via `TwoFactorClient.acquire_approved_token`.
+  per-request minting via `TwoFactorClient.acquire_approved_token`. See
+  [`docs/two_factor_tokens.md`](two_factor_tokens.md).
 - **Curated sub-namespaces:** `trading/`, `market/`, `account/` are public type-only slices
   re-exporting models/enums/filters by domain. Resource classes stay internal.
 - **Re-export idiom:** `from ._x._y import Z as Z` in `__init__.py` and sub-namespace
