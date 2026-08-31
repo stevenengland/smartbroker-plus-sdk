@@ -18,7 +18,10 @@ from ._exceptions import (
 )
 from ._exceptions import NumbersNotAllowedError as NumbersNotAllowedError
 from ._exceptions import OrderRejectedError as OrderRejectedError
-from ._exceptions import PennyStockLimitRequiredError as PennyStockLimitRequiredError
+from ._exceptions import (
+    PennyStockLimitRequiredError as PennyStockLimitRequiredError,
+    PriceQueryFailedError as PriceQueryFailedError,
+)
 from ._exceptions import (
     ResponseParseError as ResponseParseError,
     RetryExhaustedError as RetryExhaustedError,
@@ -59,6 +62,7 @@ __all__ = [
     "NumbersNotAllowedError",
     "TurboCertificateNotAllowedError",
     "MinimumInvestmentExceedsBuyingPowerError",
+    "PriceQueryFailedError",
     "ServerError",
     "TwoFactorError",
     "SessionInvalidError",

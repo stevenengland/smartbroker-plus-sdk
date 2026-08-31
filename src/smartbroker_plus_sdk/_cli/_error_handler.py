@@ -33,6 +33,7 @@ from smartbroker_plus_sdk._exceptions import (
     TwoFactorAuthFailedError,
 )
 from smartbroker_plus_sdk._exceptions import TwoFactorError, TwoFactorTokenExpiredError
+from smartbroker_plus_sdk._exceptions import PriceQueryFailedError
 from smartbroker_plus_sdk._exceptions import ValidationError, _extract_violations
 
 _err = Console(stderr=True)
@@ -53,6 +54,7 @@ _EXIT_CODES: dict[type, int] = {
     RetryExhaustedError: 7,
     NetworkError: 8,
     ResponseParseError: 9,
+    PriceQueryFailedError: 10,
 }
 
 _LABELS: dict[type, str] = {
@@ -68,6 +70,7 @@ _LABELS: dict[type, str] = {
     RetryExhaustedError: "Retry Exhausted",
     NetworkError: "Network Error",
     ResponseParseError: "Response Parse Error",
+    PriceQueryFailedError: "Price Query Failed",
 }
 
 _SESSION_EXPIRED_MESSAGE = (

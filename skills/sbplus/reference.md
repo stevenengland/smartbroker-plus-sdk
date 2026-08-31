@@ -99,6 +99,7 @@ variants, and `--trailing-stop` with `--trailing-stop-type`
 | 7 | Retries exhausted | Usually a slow sandbox. Raise `--timeout` and retry once. |
 | 8 | Network | Connectivity; not something to work around. |
 | 9 | Response parse | The API returned an unexpected shape. Report it. |
+| 10 | Price query failed | No live price was available — the venue may be shut, or the quote path may have failed. Not a malformed request. Retry later; do not treat it as proof the venue is closed. |
 | 130 | Interrupted | — |
 
 ## The 401 cascade

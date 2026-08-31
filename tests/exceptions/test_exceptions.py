@@ -20,6 +20,7 @@ from smartbroker_plus_sdk.exceptions import (
 from smartbroker_plus_sdk.exceptions import (
     OrderRejectedError,
     PennyStockLimitRequiredError,
+    PriceQueryFailedError,
     RetryExhaustedError,
     ServerError,
     StopLimitTooLowError,
@@ -55,6 +56,7 @@ _ALL_EXCEPTION_SUBCLASSES = (
     MinimumInvestmentNotReachedError,
     PennyStockLimitRequiredError,
     NumbersNotAllowedError,
+    PriceQueryFailedError,
     ServerError,
     TwoFactorError,
     RetryExhaustedError,
@@ -122,6 +124,9 @@ class TestExceptionInheritance:
         self, exc_class: type[SmartbrokerApiError], parent: type[SmartbrokerApiError]
     ) -> None:
         assert issubclass(exc_class, parent)
+
+    def test_a_failed_price_query_is_not_caller_input_error(self) -> None:
+        assert not issubclass(PriceQueryFailedError, ValidationError)
 
     def test_base_is_exception(self) -> None:
         assert issubclass(SmartbrokerApiError, Exception)
@@ -272,6 +277,7 @@ class TestMapMessageKeyToException:
             ("TURBOCERTIFICATE_NOT_ALLOWED", TurboCertificateNotAllowedError),
             ("MININVAMOUNT_EXCEEDS_BP", MinimumInvestmentExceedsBuyingPowerError),
             ("ASSET_NOT_FOUND", NotFoundError),
+            ("REQUEST_ERROR", PriceQueryFailedError),
         ],
         ids=lambda v: v if isinstance(v, str) else v.__name__,
     )

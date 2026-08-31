@@ -55,12 +55,14 @@ _EXIT_CODE_CASES = [
     (sdk_exc.RetryExhaustedError("retries"), 7),
     (sdk_exc.NetworkError("connect failed"), 8),
     (sdk_exc.ResponseParseError("unusable body", status_code=200), 9),
+    (sdk_exc.PriceQueryFailedError("no live price"), 10),
     (sdk_exc.SmartbrokerApiError("generic"), 1),
     (KeyboardInterrupt(), 130),
 ]
 
 _LABEL_CASES = [
     (sdk_exc.NetworkError("connect failed"), "Network Error"),
+    (sdk_exc.PriceQueryFailedError("no live price"), "Price Query Failed"),
     (
         sdk_exc.ResponseParseError("unusable body", status_code=200),
         "Response Parse Error",

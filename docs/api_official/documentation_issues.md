@@ -405,6 +405,72 @@ has no filename under the convention and no fallback rule was invented
 for it. Recorded there as a Known Absence instead; see
 [`captured_responses/README.md`](captured_responses/README.md).
 
+## `REQUEST_ERROR` answers a closed venue and a broken quote alike
+
+Measured against the sandbox on 2026-08-30, a Sunday at ~19:00 UTC
+(21:00 CEST), with every German venue closed. Recorded from #774; not
+re-run against production, deliberately, to avoid disturbing a live
+session for an observation the sandbox already answers.
+
+`POST .../portfolios/{id}/orders/calculate/realtime` refuses a
+calculation it cannot price with the vendor's documented
+*"Kursabfrage fehlgeschlagen / Bitte versuche es erneut"* key:
+
+```json
+{
+  "type": "about:blank",
+  "title": "Kursabfrage fehlgeschlagen",
+  "status": 400,
+  "detail": "Bitte versuche es erneut",
+  "properties": {"messageKey": "REQUEST_ERROR"}
+}
+```
+
+`GETTEX`, `LUS` and `DBM` answered identically for `DE0007100000` with
+`direction: BUY`, `units: 1`, `model: QUOTE`. `EDS` (Zürich) answered a
+different 400 — *"Bad request from downstream service"* — so the shape
+is not uniform across venues. The `instance` member is dropped above: it
+embeds the portfolio identifier.
+
+**The diagnostic limit.** The same key is the vendor's documented code
+for a genuinely transient quote failure, so a shut venue and a broken
+feed are indistinguishable from the response alone. Nor is the closed
+venue the only condition behind it: the corpus records the identical
+refusal for an instrument the environment carries no live price for,
+while the same call answered normally for `DE0007100000` in the same
+minute — an *open* venue producing the same body. The two observations
+are in
+[`captured_responses/README.md`](captured_responses/README.md#observed-venue-state)
+and its
+[fillability section](captured_responses/README.md#observed-instrument-fillability--the-sandbox-settles-one-instrument).
+
+Nothing else in the API closes the gap either. At the same moment
+`GET .../tradeability/{isin}` reported the instrument tradeable and
+**still listed `GETTEX` among the offered exchanges**, with
+`tradeableReasons` empty, and the `Exchange` object carries no trading
+hours or open/closed member to consult. A control taken seconds earlier
+— `GET /marketstate/crypto-prices/...`, which trades around the clock —
+returned `REALTIME` quotes with second-old timestamps, so the sandbox's
+pricing path was demonstrably alive while the equity venues refused.
+Neither behaviour is stated in the portal documentation.
+
+**SDK stance.** `REQUEST_ERROR` maps to `PriceQueryFailedError`, a
+direct `SmartbrokerApiError` branch rather than a `ValidationError`
+subclass. The distinction the SDK is willing to make is the narrow one
+the response supports: the live-price query failed, and the request was
+not the problem. Typing it as a validation failure would read as *do not
+replay this request* exactly where the vendor's own `detail` asks for a
+retry. Typing it as a venue-closed error would over-claim in the way the
+`INSUFFICIENT_BALANCE` entry above argues against — the key covers both
+conditions and the SDK cannot tell them apart, so the class name and its
+docstring say only what failed, not why. The retry itself stays with the
+caller: the realtime calculation is a POST, which the transport never
+retries automatically, and a caller polling a shut venue would otherwise
+retry every tick for as long as it stays shut. The mapping and the
+problem-detail preservation are pinned in
+`tests/architecture/test_error_mapping.py`; the hierarchy is pinned in
+`tests/exceptions/test_exceptions.py`.
+
 ## `UNDEFINED` on `OrderValidityType`, and the declared-vs-observed rule
 
 Swagger's `OrderValidityType` declares six members: the five validity

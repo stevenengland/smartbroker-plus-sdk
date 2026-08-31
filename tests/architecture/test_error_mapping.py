@@ -24,7 +24,10 @@ from smartbroker_plus_sdk import (
     StopLimitTooLowError,
     ValidationError,
 )
-from smartbroker_plus_sdk.exceptions import TurboCertificateNotAllowedError
+from smartbroker_plus_sdk.exceptions import (
+    PriceQueryFailedError,
+    TurboCertificateNotAllowedError,
+)
 from smartbroker_plus_sdk._error_mapping import (
     exception_class_for_status,
     exception_for_response,
@@ -118,6 +121,20 @@ _RESERVED_HOLDING_REFUSAL = {
     "status": 400,
     "detail": "Kein ausreichender Bestand im Depot",
     "properties": {"messageKey": "INSUFFICIENT_BALANCE"},
+}
+
+
+# Observed against the sandbox on 2026-08-30, outside German trading hours,
+# on the realtime pre-trade calculation. The same key answers a genuinely
+# transient quote failure, so the body says a live price could not be had
+# and nothing more. The ``instance`` member is dropped: it embeds the
+# portfolio identifier.
+_FAILED_PRICE_QUERY_REFUSAL = {
+    "type": "about:blank",
+    "title": "Kursabfrage fehlgeschlagen",
+    "status": 400,
+    "detail": "Bitte versuche es erneut",
+    "properties": {"messageKey": "REQUEST_ERROR"},
 }
 
 
@@ -314,6 +331,39 @@ class TestUndeliverableSellRefusal:
         exc = exception_for_response(resp)
 
         assert exc.__class__ is InsufficientBalanceError
+
+
+class TestFailedLivePriceQuery:
+    """The vendor's live-price refusal is not a caller-input failure.
+
+    Observed against the sandbox on 2026-08-30 outside German trading
+    hours, on the realtime pre-trade calculation. The ``instance`` member
+    is dropped: it embeds the portfolio identifier.
+    """
+
+    def test_refusal_types_as_a_price_query_failure(self) -> None:
+        resp = _resp(400, _FAILED_PRICE_QUERY_REFUSAL)
+
+        exc = exception_for_response(resp)
+
+        assert exc.__class__ is PriceQueryFailedError
+
+    def test_refusal_is_not_a_validation_error(self) -> None:
+        resp = _resp(400, _FAILED_PRICE_QUERY_REFUSAL)
+
+        exc = exception_for_response(resp)
+
+        assert not isinstance(exc, ValidationError)
+
+    def test_refusal_keeps_its_problem_detail_readable(self) -> None:
+        resp = _resp(400, _FAILED_PRICE_QUERY_REFUSAL)
+
+        exc = exception_for_response(resp)
+
+        assert exc.problem_detail is not None
+        assert exc.problem_detail.title == "Kursabfrage fehlgeschlagen"
+        assert exc.problem_detail.detail == "Bitte versuche es erneut"
+        assert exc.problem_detail.message_key == "REQUEST_ERROR"
 
 
 class TestNewValidationSubclasses:

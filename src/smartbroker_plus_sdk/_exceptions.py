@@ -188,6 +188,24 @@ class MinimumInvestmentExceedsBuyingPowerError(ValidationError):
     """Raised when the minimum investment amount exceeds the available buying power (messageKey: MININVAMOUNT_EXCEEDS_BP)."""
 
 
+class PriceQueryFailedError(SmartbrokerApiError):
+    """Raised when the vendor could not obtain a live price (messageKey: REQUEST_ERROR).
+
+    The request itself was well-formed, so this sits beside
+    :class:`ValidationError` rather than under it: the caller has
+    nothing to correct. The vendor's own detail asks for a retry, and
+    the SDK leaves that decision to the caller.
+
+    The key does not say *why* the quote failed. A venue outside its
+    trading hours answers with it, and so does a transient failure of
+    the quote path while the venue is open; the response carries nothing
+    that tells the two apart, and the tradeability endpoint keeps
+    listing the venue either way. Reading "the venue is closed" out of
+    this exception would therefore over-claim. See
+    ``docs/api_official/documentation_issues.md``.
+    """
+
+
 class ServerError(SmartbrokerApiError):
     """Raised on HTTP 5xx — vendor server-side failure."""
 
@@ -365,6 +383,7 @@ _MESSAGE_KEY_MAP = MappingProxyType(
         "TURBOCERTIFICATE_NOT_ALLOWED": TurboCertificateNotAllowedError,
         "MININVAMOUNT_EXCEEDS_BP": MinimumInvestmentExceedsBuyingPowerError,
         "ASSET_NOT_FOUND": NotFoundError,
+        "REQUEST_ERROR": PriceQueryFailedError,
     }
 )
 

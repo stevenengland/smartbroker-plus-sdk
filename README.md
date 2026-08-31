@@ -91,16 +91,24 @@ SmartbrokerApiError
 ├── AuthenticationError       # HTTP 401 — invalid/expired credentials
 ├── AuthorizationError        # HTTP 403 — insufficient permissions
 ├── NotFoundError             # HTTP 404 — resource does not exist
-├── ValidationError           # HTTP 400/412 — request validation failed
+├── ValidationError           # the caller's request was the problem; the 400/412 fallback
 │   ├── OrderRejectedError    # messageKey: ORDER_REJECTED
 │   ├── InsufficientBalanceError   # messageKey: INSUFFICIENT_BALANCE
 │   └── BuyingPowerExceededError   # messageKey: BUYINGPOWER_EXCEEDED
+├── PriceQueryFailedError     # messageKey: REQUEST_ERROR — no live price; cause unknown
 ├── ServerError               # HTTP 5xx — vendor server-side failure
 ├── TwoFactorError            # 2FA token flow failed (timeout, rejection)
 ├── RetryExhaustedError       # all retry attempts exhausted
 ├── NetworkError              # request never reached a response
 └── ResponseParseError        # 2xx body was not JSON, or not the expected shape
 ```
+
+Not every 400 is a `ValidationError`. A keyed refusal is classified by its
+`messageKey` first, and only an unkeyed or unrecognised one falls back to
+the status code — which is why `PriceQueryFailedError` sits beside
+`ValidationError` rather than under it. A live-price query that failed is
+not a request the caller can correct, so `except ValidationError` will not
+catch it; catch it by name, or by `SmartbrokerApiError`.
 
 A failure the underlying HTTP client raises never reaches you as its own
 type: connect, timeout, protocol and proxy failures arrive as

@@ -39,6 +39,7 @@ from ._exceptions import NotFoundError as NotFoundError
 from ._exceptions import NumbersNotAllowedError as NumbersNotAllowedError
 from ._exceptions import OrderRejectedError as OrderRejectedError
 from ._exceptions import PennyStockLimitRequiredError as PennyStockLimitRequiredError
+from ._exceptions import PriceQueryFailedError as PriceQueryFailedError
 from ._exceptions import ResponseParseError as ResponseParseError
 from ._exceptions import RetryExhaustedError as RetryExhaustedError
 from ._exceptions import ServerError as ServerError
@@ -214,6 +215,7 @@ __all__ = [
     "MinimumInvestmentNotReachedError",
     "PennyStockLimitRequiredError",
     "NumbersNotAllowedError",
+    "PriceQueryFailedError",
     "ServerError",
     "TwoFactorError",
     "SessionInvalidError",
