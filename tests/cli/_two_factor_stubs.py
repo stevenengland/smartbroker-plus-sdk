@@ -15,12 +15,15 @@ from __future__ import annotations
 
 from types import ModuleType
 
+import pytest
 from mockito import verify, when
 
 from smartbroker_plus_sdk._cli._two_factor_resolver import TWO_FACTOR_MISSING_POINTER
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 
 DEFAULT_TOKEN_ID = "tok-123"
+
+_SWITCH = "TWO_FACTOR_ENABLED"
 
 
 def stub_order_authorisation(
@@ -41,3 +44,13 @@ def stub_unavailable_order_authorisation(command_module: ModuleType) -> None:
 def verify_order_authorisation_resolved(command_module: ModuleType) -> None:
     """Assert the command consulted ``command_module``'s resolution once."""
     verify(command_module).resolve_two_factor_source(...)
+
+
+def disable_two_factor(monkeypatch: pytest.MonkeyPatch, module: ModuleType) -> None:
+    """Select, for ``module``, the release in which the 2FA step is switched off.
+
+    Each module that branches on the migration reads the switch through its
+    own import, which is what the architecture invariants require of it. A
+    test therefore names the module whose branch it is exercising.
+    """
+    monkeypatch.setattr(module, _SWITCH, False)  # mockito-allow: module attr

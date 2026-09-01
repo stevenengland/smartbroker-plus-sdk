@@ -2,6 +2,8 @@
 
 from typing import Callable, Optional
 
+import typer
+
 from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._credential import Credential, key_for
@@ -12,11 +14,25 @@ from smartbroker_plus_sdk._cli._credential_resolver import (
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._cli._refresh_bearer import refresh_bearer
 from smartbroker_plus_sdk._models._auth import TokenStatus
-from smartbroker_plus_sdk._two_factor_migration import TWO_FACTOR_ENABLED
+from smartbroker_plus_sdk._two_factor_migration import (
+    TWO_FACTOR_CLI_DEPRECATION,
+    TWO_FACTOR_ENABLED,
+)
 
 TWO_FACTOR_MISSING_POINTER = (
     "No approved 2FA token. Run 'sbplus auth 2fa create --wait', then retry."
 )
+
+
+def _announce_ignored_explicit_token(override: Optional[str]) -> None:
+    """Say on stderr that a supplied ``--2fa-token`` was not used.
+
+    The option stays accepted so an existing invocation keeps working, but
+    a guarded request no longer carries a 2FA header, so naming a token
+    achieves nothing. Only an operator who actually passed one is told.
+    """
+    if override is not None:
+        typer.echo(TWO_FACTOR_CLI_DEPRECATION, err=True)
 
 
 def resolve_two_factor_source(
@@ -36,8 +52,11 @@ def resolve_two_factor_source(
 
     Once the vendor folds 2FA into the login flow there is no cached 2FA
     state left to consult, so the resolver returns ``None`` before it
-    reads the active store or the token cache. An explicit ``--2fa-token``
-    still wins: the operator asked for that token by name.
+    reads the active store or the token cache. An explicit
+    ``--2fa-token`` is accepted and dropped there rather than honoured:
+    a guarded request carries no 2FA header at all, so installing a
+    source for the named token would change nothing but would leave the
+    operator believing it had been sent.
 
     Args:
         cli_ctx: The CLI context.
@@ -46,8 +65,7 @@ def resolve_two_factor_source(
 
     Returns:
         A callable ``(bearer_token: str) -> str`` returning the 2FA token
-        ID, or ``None`` when the 2FA step is switched off and no explicit
-        token was given.
+        ID, or ``None`` when the 2FA step is switched off.
 
     Raises:
         NotConfiguredError: When no override is given and no APPROVED 2FA token
@@ -56,10 +74,11 @@ def resolve_two_factor_source(
             OAuth server rejects the refresh token during the in-place
             bearer refresh.
     """
+    if not TWO_FACTOR_ENABLED:
+        _announce_ignored_explicit_token(override)
+        return None
     if override is not None:
         return lambda _: override
-    if not TWO_FACTOR_ENABLED:
-        return None
 
     store = build_active_store(cli_ctx)
     active = store.load()

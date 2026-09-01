@@ -16,8 +16,9 @@ from smartbroker_plus_sdk._cli._two_factor_resolver import (
     resolve_two_factor_source,
 )
 from smartbroker_plus_sdk.exceptions import SessionInvalidCause, SessionInvalidError
-
-_SWITCH = "TWO_FACTOR_ENABLED"
+from tests.cli._two_factor_stubs import (  # private-import-allow: test-suite-internal helper
+    disable_two_factor,
+)
 
 
 @dataclass
@@ -214,17 +215,13 @@ class TestResolveFromCache:
             resolve_two_factor_source(_ctx(), override=None)
 
 
-def _disable_two_factor(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(resolver_mod, _SWITCH, False)  # mockito-allow: module attr
-
-
 class TestResolveWhenTwoFactorDisabled:
     """The migration switch retires the resolver before it reads any state."""
 
     def test_returns_no_source_without_touching_the_active_store(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _disable_two_factor(monkeypatch)
+        disable_two_factor(monkeypatch, resolver_mod)
         mock_store = mock()
         when(resolver_mod).build_active_store(...).thenReturn(mock_store)
         when(mock_store).load().thenReturn(_FakeActive())
@@ -236,19 +233,16 @@ class TestResolveWhenTwoFactorDisabled:
     def test_returns_no_source_when_no_account_is_active(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _disable_two_factor(monkeypatch)
+        disable_two_factor(monkeypatch, resolver_mod)
         mock_store = mock()
         when(resolver_mod).build_active_store(...).thenReturn(mock_store)
         when(mock_store).load().thenReturn(None)
 
         assert resolve_two_factor_source(_ctx(), override=None) is None
 
-    def test_explicit_override_is_still_honoured(
+    def test_explicit_override_is_accepted_and_dropped(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _disable_two_factor(monkeypatch)
+        disable_two_factor(monkeypatch, resolver_mod)
 
-        source = resolve_two_factor_source(_ctx(), override="explicit-id")
-
-        assert source is not None
-        assert source("any-bearer") == "explicit-id"
+        assert resolve_two_factor_source(_ctx(), override="explicit-id") is None

@@ -7,7 +7,7 @@ the transparent flow: create token -> poll until APPROVED -> return token ID.
 
 import asyncio
 import logging
-from typing import Optional, Union
+from typing import Optional, Self, Union
 
 import httpx
 
@@ -40,6 +40,7 @@ from smartbroker_plus_sdk._models._auth import (
 from smartbroker_plus_sdk._resources._request import ResourceRequest
 from smartbroker_plus_sdk._transport._http_transport import AsyncHttpTransport
 from smartbroker_plus_sdk._transport._response import deserialize
+from smartbroker_plus_sdk._two_factor_migration import warn_two_factor_deprecated
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +58,11 @@ def _dict_headers(req: ResourceRequest) -> Optional[dict[str, str]]:
 class AsyncTwoFactorClient:
     """Client for the 2FA token-service.
 
+    Deprecated: the vendor is folding the second factor into the login
+    flow, which retires the token-service this client speaks to. Removed
+    in 1.0; constructing one emits a ``DeprecationWarning`` once the
+    migration switch is off.
+
     Args:
         http: HTTP transport (with NoAuthPolicy) for making requests.
         token_service_base: Base URL path for the token-service API.
@@ -69,6 +75,7 @@ class AsyncTwoFactorClient:
         token_service_base: str,
         base_url: str = "",
     ) -> None:
+        warn_two_factor_deprecated()
         self._http = http
         self._base = token_service_base
         self._base_url = base_url
@@ -262,3 +269,33 @@ class AsyncTwoFactorClient:
     async def _araw(self, req: ResourceRequest) -> httpx.Response:
         headers = _dict_headers(req)
         return await self._http.request_raw(req.method, req.path, headers=headers)
+
+    @classmethod
+    def _for_client_wiring(
+        cls,
+        http: AsyncHttpTransport,
+        token_service_base: str,
+        base_url: str = "",
+    ) -> Self:
+        """Build the instance the entry-point client hangs off its property.
+
+        The public constructor announces the removal because a consumer
+        naming this class has reached for the retired feature directly.
+        The SDK's own client has to build one regardless — its
+        ``two_factor`` property must still return something, and that
+        property does its own announcing — so this path stays quiet and a
+        plain client construction gains no warning it did not have before.
+
+        Args:
+            http: HTTP transport (with NoAuthPolicy) for making requests.
+            token_service_base: Base URL path for the token-service API.
+            base_url: Full base URL of the API.
+
+        Returns:
+            A client wired exactly as the public constructor wires one.
+        """
+        instance = cls.__new__(cls)
+        instance._http = http
+        instance._base = token_service_base
+        instance._base_url = base_url
+        return instance

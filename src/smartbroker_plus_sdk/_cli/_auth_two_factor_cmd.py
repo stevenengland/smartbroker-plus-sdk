@@ -42,6 +42,10 @@ from smartbroker_plus_sdk._exceptions import (
     TwoFactorTokenExpiredError,
 )
 from smartbroker_plus_sdk._models._auth import Token, TokenStatus
+from smartbroker_plus_sdk._two_factor_migration import (
+    TWO_FACTOR_CLI_DEPRECATION,
+    TWO_FACTOR_ENABLED,
+)
 
 two_fa_app = make_group(help="2FA token commands.")
 
@@ -50,6 +54,17 @@ _console = Console()
 _LOGIN_POINTER = "No active bearer token. Run 'sbplus auth login' to sign in first."
 
 _POLL_INTERVAL = 2.0
+
+
+def _announce_retired() -> None:
+    """Say on stderr that the command did nothing, leaving stdout clean.
+
+    Once the second factor travels with the login flow there is no token
+    to mint, poll or cache. The commands stay callable so a pipeline that
+    invokes them keeps running, and the notice goes to stderr so a
+    pipeline reading stdout sees no change at all.
+    """
+    typer.echo(TWO_FACTOR_CLI_DEPRECATION, err=True)
 
 
 @two_fa_app.command(name="create")
@@ -67,6 +82,10 @@ def create(
     ),
 ) -> None:
     """Create a new 2FA token and persist it nested on the cached bearer."""
+    if not TWO_FACTOR_ENABLED:
+        _announce_retired()
+        return
+
     cli_ctx: CliContext = ctx.obj
 
     bearer = _load_cached_bearer(cli_ctx)
@@ -168,6 +187,10 @@ def _print_status_table(
 @cli_error_handler
 def status(ctx: typer.Context) -> None:
     """Show cached 2FA token status alongside bearer status."""
+    if not TWO_FACTOR_ENABLED:
+        _announce_retired()
+        return
+
     cli_ctx: CliContext = ctx.obj
 
     require_active_credential(cli_ctx)
@@ -222,6 +245,10 @@ def _print_pending_transactions(cli_ctx: CliContext) -> None:
 @cli_error_handler
 def refresh(ctx: typer.Context) -> None:
     """Refresh the cached 2FA token via PATCH and persist the new expiry."""
+    if not TWO_FACTOR_ENABLED:
+        _announce_retired()
+        return
+
     cli_ctx: CliContext = ctx.obj
 
     bearer = _load_cached_bearer(cli_ctx)

@@ -35,6 +35,7 @@ from smartbroker_plus_sdk._exceptions import (
 from smartbroker_plus_sdk._exceptions import TwoFactorError, TwoFactorTokenExpiredError
 from smartbroker_plus_sdk._exceptions import PriceQueryFailedError
 from smartbroker_plus_sdk._exceptions import ValidationError, _extract_violations
+from smartbroker_plus_sdk._two_factor_migration import TWO_FACTOR_ENABLED
 
 _err = Console(stderr=True)
 logger = logging.getLogger(__name__)
@@ -254,6 +255,29 @@ def _reacquire_two_factor() -> None:
     source.get(client.get_valid_access_token())
 
 
+def _offer_two_factor_retry(non_interactive: bool) -> bool:
+    """Ask whether a failed second factor should be re-acquired, and report.
+
+    Nothing is recoverable once the second factor travels with the login
+    flow: there is no token-service left to mint from, so the failure maps
+    straight through instead of prompting. Before that, only an
+    interactive terminal can carry the operator's approval, and a
+    non-interactive run is told where to get one.
+
+    Args:
+        non_interactive: Whether the invocation forbade prompting.
+
+    Returns:
+        True when a fresh approval was requested and should be minted.
+    """
+    if not TWO_FACTOR_ENABLED:
+        return False
+    if not _stdin_is_tty() or non_interactive:
+        _err.print(_NON_INTERACTIVE_TWO_FACTOR_MESSAGE)
+        return False
+    return typer.confirm("Start a fresh 2FA flow?")
+
+
 def _run_with_retry(
     func: Callable[..., Any],
     args: tuple[Any, ...],
@@ -261,7 +285,13 @@ def _run_with_retry(
     *,
     non_interactive: bool = False,
 ) -> Any:
-    """Run *func* once; on token-expiry, re-authenticate and retry once."""
+    """Run *func* once; on token-expiry, re-authenticate and retry once.
+
+    Once the second factor travels with the login flow there is nothing to
+    re-acquire, so a 2FA failure is no longer a recoverable condition: it
+    maps straight through to its exit code without a prompt, a retry or a
+    call to the retired token-service.
+    """
     try:
         return func(*args, **kwargs)
     except SessionInvalidError:
@@ -269,10 +299,7 @@ def _run_with_retry(
             raise
         _reauth_oauth()
     except (TwoFactorAuthFailedError, TwoFactorTokenExpiredError):
-        if not _stdin_is_tty() or non_interactive:
-            _err.print(_NON_INTERACTIVE_TWO_FACTOR_MESSAGE)
-            raise
-        if not typer.confirm("Start a fresh 2FA flow?"):
+        if not _offer_two_factor_retry(non_interactive):
             raise
         _reacquire_two_factor()
 

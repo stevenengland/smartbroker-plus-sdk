@@ -25,6 +25,8 @@ _CONSUMERS = (
     _GUARD_MODULE,
     "_cli/_two_factor_resolver.py",
     "_cli/_client_factory.py",
+    "_cli/_auth_two_factor_cmd.py",
+    "_cli/_error_handler.py",
 )
 _OPTION_CLASSES = ("TwoFactorGuardOptions", "AsyncTwoFactorGuardOptions")
 _CLIENT_CLASSES = ("SmartbrokerClient", "AsyncSmartbrokerClient")

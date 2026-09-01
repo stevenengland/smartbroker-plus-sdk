@@ -30,15 +30,9 @@ from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
 from smartbroker_plus_sdk._transport._logging_transport_async import (
     AsyncLoggingTransport,
 )
-from smartbroker_plus_sdk._transport._two_factor_guard import (
-    AsyncTwoFactorCascade,
-    AsyncTwoFactorGuardOptions,
-    AsyncTwoFactorGuardedHttpTransport,
-    AsyncTwoFactorSource,
-    SyncTwoFactorSource,
-    TwoFactorCascade,
-    TwoFactorGuardOptions,
-    TwoFactorGuardedHttpTransport,
+from smartbroker_plus_sdk._transport import _two_factor_guard as guard
+from smartbroker_plus_sdk._two_factor_migration import (
+    warn_two_factor_deprecated,
 )
 from smartbroker_plus_sdk._resources._account_transactions import AccountTransactions
 from smartbroker_plus_sdk._resources._account_transactions_async import (
@@ -120,6 +114,10 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
             when not provided). Supplied verbatim — its own timeout
             configuration is left untouched.
         token_service_base: Base path for the 2FA token service.
+            Deprecated: the second factor moves into the login flow and
+            the token service is removed in 1.0. Supplying a non-default
+            value emits a ``DeprecationWarning`` once the migration
+            switch is off.
         timeout: Seconds allowed per request phase for the internally
             created client. Ignored when ``httpx_client`` is supplied.
     """
@@ -138,6 +136,8 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         if not base_url:
             raise TypeError("base_url must not be empty")
         _warn_if_api_key_supplied(api_key)
+        if token_service_base != _DEFAULT_TOKEN_SERVICE_BASE:
+            warn_two_factor_deprecated()
         auto_configure_from_env()
         self._owns_client = httpx_client is None
         self._httpx = httpx_client or httpx.Client(
@@ -159,17 +159,17 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
             client=self._httpx,
             auth=BearerOnlyPolicy(self._oauth.get_valid_access_token),
         )
-        self._two_factor = TwoFactorClient(
+        self._two_factor = TwoFactorClient._for_client_wiring(
             http=HttpTransport(client=self._httpx, auth=NoAuthPolicy()),
             token_service_base=token_service_base,
             base_url=base_url,
         )
-        self._http_guard = TwoFactorGuardedHttpTransport(
+        self._http_guard = guard.TwoFactorGuardedHttpTransport(
             http=self._http,
             two_factor=self._two_factor,
             bearer_source=self._oauth.get_valid_access_token,
-            options=TwoFactorGuardOptions(
-                cascade=TwoFactorCascade(
+            options=guard.TwoFactorGuardOptions(
+                cascade=guard.TwoFactorCascade(
                     bearer_is_stale=self._oauth.bearer_is_stale,
                     bearer_refresher=self._oauth.refresh_access_token,
                 )
@@ -282,7 +282,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         """
         self._oauth.register_credentials_hook(hook)
 
-    def set_two_factor_source(self, source: SyncTwoFactorSource) -> None:
+    def set_two_factor_source(self, source: guard.SyncTwoFactorSource) -> None:
         """Install a cache-first 2FA token source on the guarded transport.
 
         When set, every guarded request invokes ``source(bearer)`` to
@@ -290,10 +290,16 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         This is the seam that lets a long-running session reuse a single
         approval across many guarded API calls.
 
+        Deprecated: the second factor moves into the login flow, after
+        which a guarded request sends no 2FA header and an installed
+        source is never consulted. Removed in 1.0; calling this emits a
+        ``DeprecationWarning`` once the migration switch is off.
+
         Args:
             source: Callable taking the current bearer token and returning
                 an approved 2FA token id.
         """
+        warn_two_factor_deprecated()
         self._http_guard._two_factor_source = source
 
 
@@ -316,6 +322,10 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             when not provided). Supplied verbatim — its own timeout
             configuration is left untouched.
         token_service_base: Base path for the 2FA token service.
+            Deprecated: the second factor moves into the login flow and
+            the token service is removed in 1.0. Supplying a non-default
+            value emits a ``DeprecationWarning`` once the migration
+            switch is off.
         timeout: Seconds allowed per request phase for the internally
             created client. Ignored when ``httpx_client`` is supplied.
     """
@@ -334,6 +344,8 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         if not base_url:
             raise TypeError("base_url must not be empty")
         _warn_if_api_key_supplied(api_key)
+        if token_service_base != _DEFAULT_TOKEN_SERVICE_BASE:
+            warn_two_factor_deprecated()
         auto_configure_from_env()
         self._owns_client = httpx_client is None
         self._httpx = httpx_client or httpx.AsyncClient(
@@ -355,17 +367,17 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             client=self._httpx,
             auth=AsyncBearerOnlyPolicy(self._oauth.get_valid_access_token),
         )
-        self._two_factor = AsyncTwoFactorClient(
+        self._two_factor = AsyncTwoFactorClient._for_client_wiring(
             http=AsyncHttpTransport(client=self._httpx, auth=AsyncNoAuthPolicy()),
             token_service_base=token_service_base,
             base_url=base_url,
         )
-        self._http_guard = AsyncTwoFactorGuardedHttpTransport(
+        self._http_guard = guard.AsyncTwoFactorGuardedHttpTransport(
             http=self._http,
             two_factor=self._two_factor,
             bearer_source=self._oauth.get_valid_access_token,
-            options=AsyncTwoFactorGuardOptions(
-                cascade=AsyncTwoFactorCascade(
+            options=guard.AsyncTwoFactorGuardOptions(
+                cascade=guard.AsyncTwoFactorCascade(
                     bearer_is_stale=self._oauth.bearer_is_stale,
                     bearer_refresher=self._oauth.refresh_access_token,
                 )
@@ -473,14 +485,16 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
         """
         self._oauth.register_credentials_hook(hook)
 
-    def set_two_factor_source(self, source: AsyncTwoFactorSource) -> None:
+    def set_two_factor_source(self, source: guard.AsyncTwoFactorSource) -> None:
         """Install an async cache-first 2FA token source on the guarded transport.
 
         Async counterpart to
-        :meth:`SmartbrokerClient.set_two_factor_source`.
+        :meth:`SmartbrokerClient.set_two_factor_source`, deprecated on the
+        same terms and removed in 1.0.
 
         Args:
             source: Async callable taking the current bearer token and
                 returning an approved 2FA token id.
         """
+        warn_two_factor_deprecated()
         self._http_guard._two_factor_source = source

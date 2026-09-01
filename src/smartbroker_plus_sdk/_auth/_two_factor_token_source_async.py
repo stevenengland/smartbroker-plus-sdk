@@ -30,6 +30,7 @@ from smartbroker_plus_sdk._exceptions import (
     TwoFactorError,
 )
 from smartbroker_plus_sdk._models._auth import Token, TokenStatus
+from smartbroker_plus_sdk._two_factor_migration import warn_two_factor_deprecated
 
 _log = logging.getLogger(__name__)
 _SAFETY_MARGIN = 300.0
@@ -177,6 +178,11 @@ def refresh_outcome(new_token: Token) -> Optional[CachedTwoFactorToken]:
 class AsyncTwoFactorTokenSource:
     """Cache-first source for 2FA tokens.
 
+    Deprecated: once the second factor travels with the login flow there
+    is no 2FA token to cache and a guarded request consults no source.
+    Removed in 1.0; constructing one emits a ``DeprecationWarning`` once
+    the migration switch is off.
+
     Wraps a ``TokenCache`` and 2FA token-service client behind a single
     ``.get()`` entry point.  Returns the cached token when it is ``APPROVED``
     and has more than five minutes of remaining lifetime.  Refreshes via
@@ -215,6 +221,7 @@ class AsyncTwoFactorTokenSource:
         cache_key: str,
         **kwargs: Unpack[_TwoFactorSourceOpts],
     ) -> None:
+        warn_two_factor_deprecated()
         self._client = client
         self._cache = cache
         self._cache_key = cache_key
