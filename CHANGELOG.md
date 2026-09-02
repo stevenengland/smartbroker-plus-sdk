@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.13.0 - 2026-09-02
+
+### 0.13.0
+
+#### Maintenance
+
+- refactor(2fa): prepare the dormant deprecation and stand-down branches (#<!---->650) @stevenengland (old#786)
+
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.12.0...0.13.0
+
 ## 0.12.0 - 2026-08-25
 
 ### 0.12.0
@@ -78,7 +88,6 @@
 ### 0.8.0
 #### Features
 - feat(auth): add CachedToken.from_token_response converter (#<!---->569) @stevenengland (old#570)
-
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.7.0...0.8.0
 
 ## 0.7.0 - 2026-06-19
@@ -250,7 +259,6 @@
 - docs(sandbox): retroactive READMEs for reachability + readonly tiers (#<!---->268) @stevenengland (old#273)
 - docs: 2FA ADR, module map, glossary, and dev guide (#<!---->213) @stevenengland (old#226)
 #### Maintenance
-
 <details>
 <summary>21 changes</summary>
 - test(sandbox): tracer for MININVAMOUNT_EXCEEDS_BP error surface @stevenengland (old#488)
