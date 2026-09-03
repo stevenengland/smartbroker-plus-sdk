@@ -20,12 +20,18 @@ python ./tools/checks.py           # Black + Flake8 + MyPy + Pyright
 
 ```bash
 python ./tools/tests.py --short          # Unit tests
-python ./tools/tests.py --short --e2e   # Unit + E2E (requires Docker)
+python ./tools/tests.py --short --e2e    # E2E only (requires Docker)
+python ./tools/tests.py --short --all    # Unit + E2E
 ```
 
 ### Pre-commit hooks
 
-Hooks run automatically on `git commit` (black, flake8, mypy, pyright).
+Hooks run automatically on `git commit`: `detect-secrets`, `black`,
+`unasync-check`, `flake8`, `mypy`, `pyright`, `check-mockito`,
+`check-no-basic-config` and `check-no-private-import`. See the
+[Pre-commit Hooks](docs/development.md#pre-commit-hooks) section of the
+development guide for what each one enforces.
+
 When committing via tooling, use a timeout of at least **120 seconds** —
 pyright in particular can be slow.
 

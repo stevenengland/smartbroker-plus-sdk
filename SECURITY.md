@@ -15,6 +15,18 @@ Include as much detail as possible:
 - Steps to reproduce or a minimal proof-of-concept
 - Affected versions (if known)
 
+Leave the following **out** of any report — a reproduction never needs them:
+credentials and client secrets, OAuth and 2FA tokens, account numbers of every
+spelling (account number, custody account number, customer number,
+counterparty account number), IBANs, account holder and portfolio names,
+portfolio ids, account/customer/profile/device ids, free-text booking fields,
+and unsanitized request or response bodies. Verbose CLI output (`-vv`, `-vvv`,
+`SBP_LOG=debug|trace`) contains full request and response bodies with no
+field-level redaction; pipe it through
+[`skills/sbplus/redact.py`](skills/sbplus/redact.py) and read the result before
+sharing it. A report with the sensitive parts removed is easier to act on, not
+harder.
+
 ## Before This Repository Goes Public
 
 The reporting instructions above are accurate while the repository is private.
@@ -61,9 +73,10 @@ are not supported.
 ### In scope
 
 - The `smartbroker_plus_sdk` SDK package published to PyPI
+- The `sbplus` **CLI** shipped with this repository, including the agent skill
+  under `skills/sbplus/`
 
 ### Out of scope
 
 - The upstream **Smartbroker+ vendor API** — report those issues to Smartbroker+ directly
 - Unpatched vulnerabilities in **third-party dependencies** — open an issue or PR against the relevant upstream project
-- The **CLI** shipped with this repository (not yet released)

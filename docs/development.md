@@ -367,17 +367,59 @@ administrator can still deliberately bypass failing checks — that escape
 hatch is a governance decision and is outside what this automation can
 promise.
 
+## The Documentation Contract
+
+`tests/cli/test_documentation_contract.py` treats this repository's own
+markdown as an executable specification. It governs every **git-tracked**
+`.md` file — the gitignored vendor mirror under `docs/api_official/_vendor/`
+is deliberately outside it, because it is absent in CI — and checks four
+kinds of documented construct:
+
+- every `sbplus` invocation parses against the real Typer command tree;
+- every fenced Python block compiles, and every name it imports from
+  `smartbroker_plus_sdk` exists;
+- every documented `client.<resource>.<method>()` resolves on the real
+  classes;
+- every local link points at a file that is there.
+
+The rule contributors trip over: **the contract never executes anything.**
+A documented command is verified by parsing only, and a documented method by
+attribute resolution. A developer machine has a warm token cache, so running
+an `sbplus` command — `--help` included — reaches the live vendor API.
+
+The harvesting lives in `tests/cli/_doc_sources.py`. Both files sit under
+`tests/cli/` because `check-no-private-import` permits
+`smartbroker_plus_sdk._cli` imports only from there. Run it on its own with:
+
+```bash
+python ./tools/tests.py --short tests/cli/test_documentation_contract.py
+```
+
+A required option that declares an `envvar` may be omitted in documented
+commands: the `sbplus` skill instructs operators to export
+`SMARTBROKER_PORTFOLIO` and `SMARTBROKER_ACCOUNT` and leave the flags off.
+
 ## Pre-commit Hooks
 
 Pre-commit hooks run automatically on `git commit`. They execute:
 - **detect-secrets** — credential scanning against `.secrets.baseline`;
   runs first so a rejected commit fails before the type checkers
 - **black** — code formatting
-- **unasync parity** — `python tools/unasync.py --check`; fails if any
+- **unasync-check** — `python tools/unasync.py --check`; fails if any
   generated sync twin is stale (slotted between black and flake8)
 - **flake8** — linting (wemake-python-styleguide)
 - **mypy** — type checking
 - **pyright** — type checking (Pylance engine)
+- **check-mockito** — rejects `unittest.mock` in the test suite; mocking is
+  mockito throughout
+- **check-no-basic-config** — rejects `logging.basicConfig` under `src/` and
+  `tests/`; a library never configures the root logger
+- **check-no-private-import** — enforces the public-surface boundary, with
+  per-directory exemptions listed in the configuration
+
+The last three come from the shared
+[sten-precommit-hooks](https://github.com/stevenengland/sten-precommit-hooks)
+repository; the rest run from this environment.
 
 > **Sync/async twins:** edit the async `_X_async.py` source, then run
 > `python tools/unasync.py` to regenerate its committed sync `_X.py`

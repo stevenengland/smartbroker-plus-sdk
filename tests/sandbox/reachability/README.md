@@ -57,7 +57,7 @@ downstream skip cascade it triggers.
 | `test_harness_smoke.py::test_sandbox_url_contains_sand_domain` | `echo "$SB_SANDBOX_BASE_URL" \| grep -F '.sand.'` | Match returned; assertion passes | Pure env-var shape check. Skips when `SB_SANDBOX_BASE_URL` is unset. |
 | `test_token_mint.py::test_token_mint` | `sbplus auth login --env=sand` (first run, PKCE) **then** `sbplus auth list` | Cached bearer token present; `access_token` non-empty | Mints (or loads) a fresh bearer via the `SmartbrokerClient` token cascade; asserts `access_token` and `refresh_token` both non-empty. |
 | `test_portfolios_decode.py::test_portfolios_decode` | `sbplus portfolios list` | At least one row rendered; first row decodes to a `Portfolio` | Confirms the full request → JSON → Pydantic decode path. Asserts ≥1 portfolio visible to the credentials. |
-| `test_2fa_token_mintable.py::test_two_factor_token_mintable` | `sbplus auth 2fa create` *(approve push on device)* <br>then<br> `sbplus auth 2fa status <id>` | 2FA token id returned with `status=APPROVED` | Exercises the full 2FA cascade: `POST /token-service/api/v1/` then poll `GET /{id}/status` until `APPROVED`. Requires the user to approve the push notification. |
+| `test_2fa_token_mintable.py::test_two_factor_token_mintable` | `sbplus auth 2fa create` *(approve push on device)* <br>then<br> `sbplus auth 2fa status` | 2FA token id returned with `status=APPROVED` | Exercises the full 2FA cascade: `POST /token-service/api/v1/` then poll `GET /{id}/status` until `APPROVED`. Requires the user to approve the push notification. |
 
 ## CLI parity table — bootstrap unit tests
 

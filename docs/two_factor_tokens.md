@@ -24,13 +24,16 @@ client = SmartbrokerClient(...)
 source = TwoFactorTokenSource(
     client=TwoFactorClient(...),
     cache=FileTokenCache(resolve_cache_dir()),
-    cache_key="my-profile",
+    cache_key=f"{base_url}|{client_id}",
 )
 client.set_two_factor_source(source.get)
 ```
 
 `resolve_cache_dir()` returns the same directory the `sbplus auth` commands
-write to, so a token minted on the CLI is the one this source serves.
+write to, and `{base_url}|{client_id}` is the key they store entries under —
+the credential's alias is deliberately not part of it. With both halves
+matching, a token minted on the CLI is the one this source serves; with any
+other key the source addresses a different row and mints its own.
 
 The guarded transport calls `source.get(bearer_token)` per request while
 building headers. Without a source installed it falls back to minting a

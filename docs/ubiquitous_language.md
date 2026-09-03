@@ -7,7 +7,7 @@ Domain glossary for the Smartbroker+ B2B SDK.
 > and transaction-service swagger specs. Vendor material is not distributed
 > with this repository; see [`docs/development.md`](development.md) for how to
 > hydrate it.
-> Sub-namespaces map to [`docs/architecture.md`](docs/architecture.md).
+> Sub-namespaces map to [`docs/architecture.md`](architecture.md).
 
 ## Identity & access
 

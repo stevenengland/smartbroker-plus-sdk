@@ -34,17 +34,38 @@ except AuthenticationError:
 
 **Cause:** Order-modifying endpoints require a second-factor token injected as the `X-2fa-Token` request header. Calling these endpoints without a valid 2FA token is rejected by the API.
 
-**Fix:**
-
-1. Initiate 2FA via `client.orders.initiate_2fa(...)` (or the equivalent resource method).
-2. Wait for the user to approve the push notification.
-3. Pass the returned token string as the `tfa_token` argument to the write method.
+**Fix:** Install a `TwoFactorTokenSource` on the client. The source owns the
+token's whole lifecycle — it serves a cached approved token, refreshes one that
+is about to go stale, and mints a fresh one (with a device approval) when there
+is nothing usable to refresh. The guarded transport then adds the header to
+every write call; no write method takes a token argument.
 
 ```python
-tfa = client.orders.initiate_2fa(portfolio_id="...", account_number="...")
-# User approves push notification …
-client.orders.create(..., tfa_token=tfa.token)
+from smartbroker_plus_sdk import (
+    FileTokenCache,
+    TwoFactorClient,
+    TwoFactorTokenSource,
+    resolve_cache_dir,
+)
+
+source = TwoFactorTokenSource(
+    client=TwoFactorClient(...),
+    cache=FileTokenCache(resolve_cache_dir()),
+    cache_key=f"{base_url}|{client_id}",
+)
+client.set_two_factor_source(source.get)
+client.orders.place(...)
 ```
+
+The cache key decides which cached token the source serves. `sbplus` stores its
+entries under `{base_url}|{client_id}` — the alias you gave the credential is
+deliberately not part of it — so a source that wants the token
+`sbplus auth 2fa create` approved has to use that same string. Any other key,
+including a friendly profile name, addresses a different row and mints a fresh
+token (with a fresh device approval) instead.
+
+See [two_factor_tokens.md](two_factor_tokens.md) for the cache-first branches,
+forced refreshes and the async twin.
 
 ---
 
@@ -93,12 +114,20 @@ sudo sntp -sS time.apple.com
 **Fix:**
 
 1. Look up valid `coperitusNaming` values in the vendor's B2B API documentation, section *Exchange mapping*.
-2. Use the resolved identifier in your order payload.
+2. Use the resolved identifier on the `OrderRequest` you hand to `calculate`.
+   The exchange travels on the request, not on `place`: `place` takes the
+   calculated order that `calculate` returned, unchanged.
 
 ```python
-# Wrong
-client.orders.create(..., exchange="XETRA")
+from smartbroker_plus_sdk import OrderDirection, OrderModel, OrderRequest
 
-# Correct — use the coperitusNaming value from the API docs
-client.orders.create(..., exchange="xetra")
+request = OrderRequest(
+    direction=OrderDirection.BUY,
+    isin="US0378331005",
+    exchange="xetra",  # coperitusNaming value, not "XETRA" and not a MIC code
+    model=OrderModel.MARKET,
+    units=1,
+)
+calculated = client.orders.calculate(portfolio_id="...", request=request)
+client.orders.place(portfolio_id="...", order_data=calculated.order_data)
 ```

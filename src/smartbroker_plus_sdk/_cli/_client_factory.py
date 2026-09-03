@@ -119,7 +119,9 @@ def make_client(
     key = key_for(credential)
     cached = cache.load(key)
     if cached is None:
-        raise AuthenticationError("Run 'smartbroker auth login' first")
+        raise AuthenticationError(
+            "No cached credentials. Run 'sbplus auth login' first."
+        )
 
     endpoints = _resolve_endpoints_or_raise(ctx, credential=credential)
     httpx_client = _build_cli_httpx_client(credential.base_url, ctx.timeout)

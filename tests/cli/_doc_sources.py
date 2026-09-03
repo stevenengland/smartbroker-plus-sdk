@@ -1,0 +1,379 @@
+"""Harvest documented constructs out of the repository's own markdown.
+
+The documentation contract treats prose as an executable specification. This
+module finds the constructs; the test module decides whether they are true.
+"""
+
+import pathlib
+import re
+import shlex
+import subprocess
+from typing import Iterator, Mapping, NamedTuple, Optional, Sequence
+
+from typer._click import (  # private-import-allow: Typer vendors its own click
+    core as typer_core,
+)
+from typer._click import (  # private-import-allow: Typer vendors its own click
+    exceptions as typer_exceptions,
+)
+from typer.main import get_command
+
+from smartbroker_plus_sdk._cli._app import app
+from smartbroker_plus_sdk._cli._wait_argv import normalise_bare_wait
+
+_LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
+_EXTERNAL = ("http://", "https://", "mailto:", "#")
+
+_ENCODING = "utf-8"
+_EXECUTABLE = "sbplus"
+_PROMPT = f"{_EXECUTABLE} "
+_CONTINUATION = "\\"
+_SHELL_TAIL = re.compile(r"\s+>|\s+2>")
+_BACKTICKED = re.compile(r"`([^`]+)`")
+_PIPE = re.compile(r"\\?\|")
+_USAGE_NOTATION = re.compile(r"\s\[[^\]]*\]")
+
+_PYTHON_FENCE = "```python"
+_FENCE = "```"
+_CLIENT_CALL = re.compile(r"\bclient\.(\w+)\.(\w+)\(")
+
+DEPRECATED_PARAMETERS = ("api_key",)
+DEPRECATED_CLI_SPELLINGS = ("--api-key", "SMARTBROKER_API_KEY")
+_HISTORICAL_RECORD = pathlib.Path("CHANGELOG.md")
+
+_PLACEHOLDERS = {
+    "<portfolioId>": "portfolio-under-test",
+    "<accountId>": "account-under-test",
+    "<accountNumber>": "account-under-test",
+    "<alias>": "alias-under-test",
+    "<MODEL>": "limit",
+    "<DIR>": "buy",
+    "<UNITS>": "1",
+}
+
+
+class Link(NamedTuple):
+    """A local markdown link, with where it was written."""
+
+    path: pathlib.Path
+    line: int
+    target: str
+
+
+def governed_files() -> list[pathlib.Path]:
+    """Return every git-tracked markdown file.
+
+    Tracked files, never a filesystem glob: the vendor documentation mirror
+    under ``docs/api_official/_vendor/`` is gitignored, hydrated only on
+    maintainer machines, and full of links to a website that was never
+    committed here.
+
+    Returns:
+        Repository-relative paths, sorted.
+    """
+    listed = subprocess.run(
+        ["git", "ls-files", "*.md"],
+        capture_output=True,
+        text=True,
+        encoding=_ENCODING,
+        check=True,
+    )
+    return sorted(pathlib.Path(name) for name in listed.stdout.split())
+
+
+def read_lines(path: pathlib.Path) -> list[str]:
+    """Return the lines of a documentation file.
+
+    The encoding is pinned rather than inherited: the repository's markdown
+    is UTF-8 and full of em dashes and arrows, while a reader that follows
+    the locale decodes it as cp1252 on Windows and as ASCII under a bare
+    ``C`` locale, and fails.
+
+    Args:
+        path: The file to read.
+
+    Returns:
+        Its lines, newlines stripped.
+    """
+    return path.read_text(encoding=_ENCODING).splitlines()
+
+
+def local_links() -> Iterator[Link]:
+    """Yield every link to a path inside the repository."""
+    for path in governed_files():
+        yield from _links_in(path)
+
+
+def _links_in(path: pathlib.Path) -> Iterator[Link]:
+    """Yield the local links written in one markdown file."""
+    for number, line in enumerate(read_lines(path), 1):
+        for match in _LINK.finditer(line):
+            target = match.group(1)
+            if _is_local(target):
+                yield Link(path, number, target)
+
+
+def _is_local(target: str) -> bool:
+    """True if a link target names a path in this repository."""
+    if target.startswith(_EXTERNAL):
+        return False
+    return bool(target.split("#")[0])
+
+
+class Invocation(NamedTuple):
+    """A documented ``sbplus`` command, with where it was written."""
+
+    path: pathlib.Path
+    line: int
+    command: str
+
+
+def invocations() -> Iterator[Invocation]:
+    """Yield every ``sbplus`` command written in the governed markdown."""
+    for path in governed_files():
+        yield from _invocations_in(path)
+
+
+def _invocations_in(path: pathlib.Path) -> Iterator[Invocation]:
+    """Yield the documented commands written in one markdown file.
+
+    A command is documented wherever it is readable as one: at the start of
+    a line in a code block, inside backticks in prose or a table cell, and
+    on either side of a pipeline. A reader copies all three.
+    """
+    lines = read_lines(path)
+    for index, line in enumerate(lines):
+        for written in _commands_written_on(lines, index, line):
+            for stage in _pipeline_stages(written):
+                yield Invocation(path, index + 1, stage)
+
+
+def _commands_written_on(
+    lines: Sequence[str],
+    index: int,
+    line: str,
+) -> Iterator[str]:
+    """Yield the command texts one line carries, continuations joined."""
+    if line.strip().startswith(_PROMPT):
+        yield _joined_from(lines, index)
+        return
+    for span in _BACKTICKED.findall(line):
+        if span.strip().startswith(_PROMPT):
+            yield span.strip()
+
+
+def _pipeline_stages(command: str) -> Iterator[str]:
+    """Yield each stage of a shell pipeline that invokes the CLI."""
+    for stage in _PIPE.split(command):
+        stripped = stage.strip()
+        if stripped.startswith(_PROMPT):
+            yield stripped
+
+
+def _joined_from(lines: Sequence[str], start: int) -> str:
+    """Join a command with the lines its backslash continuations pull in."""
+    collected = []
+    for line in lines[start:]:
+        collected.append(line.strip().removesuffix(_CONTINUATION).strip())
+        if not line.strip().endswith(_CONTINUATION):
+            break
+    return " ".join(collected)
+
+
+def to_argv(command: str) -> list[str]:
+    """Return the tokens Typer would see for a documented command.
+
+    Args:
+        command: One documented invocation, shell decorations included.
+            A bracketed span such as ``[price flags]`` is usage notation
+            rather than a token, and is dropped along with the shell tail.
+
+    Returns:
+        The argument list, program name dropped, placeholders substituted
+        and a bare ``--wait`` given its default the way ``run_cli`` does.
+    """
+    executable_only = _SHELL_TAIL.split(command)[0]
+    runnable = _USAGE_NOTATION.sub("", executable_only.split(" #")[0])
+    tokens = shlex.split(runnable)
+    substituted = [_PLACEHOLDERS.get(token, token) for token in tokens[1:]]
+    return normalise_bare_wait(substituted)
+
+
+def parse(argv: Sequence[str]) -> None:
+    """Parse ``argv`` against the real command tree.
+
+    Parsing only: no command callback ever runs, because a live invocation
+    from a machine with a warm token cache reaches the vendor API.
+
+    Args:
+        argv: The tokens a documented command would pass to Typer.
+
+    Raises:
+        UsageError: If the command, an option or an argument does not exist,
+            or tokens are left over. Two things are not errors. A required
+            option that declares an environment-variable fallback is one:
+            the operator documentation instructs exporting it and omitting
+            the flag. A command group named without a subcommand is the
+            other — prose refers to ``sbplus auth 2fa`` as a family, and
+            that is a real thing to write.
+    """
+    command = get_command(app)
+    tokens = list(argv)
+    while True:
+        if not tokens and getattr(command, "commands", None) is not None:
+            return
+        context = typer_core.Context(command, info_name=command.name)
+        remainder = _parse_or_tolerate(command, context, tokens)
+        if remainder is None:
+            return
+        children = getattr(command, "commands", None)
+        if children is None:
+            _reject_leftovers(remainder)
+            return
+        if not remainder:
+            return
+        command = _child_or_raise(children, remainder[0])
+        tokens = list(remainder[1:])
+
+
+def _parse_or_tolerate(
+    command: typer_core.Command,
+    context: typer_core.Context,
+    tokens: Sequence[str],
+) -> Optional[list[str]]:
+    """Parse one level, returning the remainder or ``None`` if tolerated."""
+    try:
+        command.parse_args(context, list(tokens))
+    except typer_exceptions.MissingParameter as missing:
+        if missing.param is None or not missing.param.envvar:
+            raise
+        return None
+    return _remainder_of(context)
+
+
+def _remainder_of(context: typer_core.Context) -> list[str]:
+    """Return the tokens a group left for its subcommand.
+
+    A group moves the subcommand name out of the remaining arguments
+    during ``parse_args``, so both lists are read only once parsing has
+    run. Click 8.2 renamed that holding list to ``_protected_args`` and
+    kept ``protected_args`` as a deprecated alias due for removal in
+    Click 9.0, so the private spelling is tried first and the alias only
+    covers a click old enough to lack it.
+    """
+    protected = getattr(context, "_protected_args", None)
+    if protected is None:
+        protected = getattr(context, "protected_args", [])
+    return [*protected, *context.args]
+
+
+def _reject_leftovers(remainder: Sequence[str]) -> None:
+    """Raise if a leaf command was handed tokens it cannot take."""
+    if remainder:
+        raise typer_exceptions.UsageError(
+            f"Got unexpected extra arguments ({' '.join(remainder)})"
+        )
+
+
+def _child_or_raise(
+    children: Mapping[str, typer_core.Command],
+    name: str,
+) -> typer_core.Command:
+    """Return the named subcommand, or raise the way Click would."""
+    child = children.get(name)
+    if child is None:
+        raise typer_exceptions.UsageError(f"No such command '{name}'.")
+    return child
+
+
+class PythonBlock(NamedTuple):
+    """A fenced Python snippet, with where it was written."""
+
+    path: pathlib.Path
+    line: int
+    source: str
+
+
+class ClientCall(NamedTuple):
+    """A documented ``client.<resource>.<method>()`` call."""
+
+    path: pathlib.Path
+    line: int
+    resource: str
+    method: str
+
+
+def python_blocks() -> Iterator[PythonBlock]:
+    """Yield every fenced Python snippet in the governed markdown."""
+    for path in governed_files():
+        yield from _python_blocks_in(path)
+
+
+def _python_blocks_in(path: pathlib.Path) -> Iterator[PythonBlock]:
+    """Yield the fenced Python snippets written in one markdown file."""
+    lines = read_lines(path)
+    opened: Optional[int] = None
+    for index, line in enumerate(lines):
+        if opened is None:
+            opened = index if line.strip() == _PYTHON_FENCE else None
+        elif line.strip() == _FENCE:
+            yield PythonBlock(path, opened + 1, "\n".join(lines[opened + 1 : index]))
+            opened = None
+
+
+def client_calls() -> Iterator[ClientCall]:
+    """Yield every documented call on a client resource."""
+    for path in governed_files():
+        yield from _client_calls_in(path)
+
+
+def _client_calls_in(path: pathlib.Path) -> Iterator[ClientCall]:
+    """Yield the documented client calls written in one markdown file."""
+    for number, line in enumerate(read_lines(path), 1):
+        for match in _CLIENT_CALL.finditer(line):
+            yield ClientCall(path, number, match.group(1), match.group(2))
+
+
+class DeprecatedUse(NamedTuple):
+    """A documented use of a parameter the SDK has deprecated."""
+
+    path: pathlib.Path
+    line: int
+    parameter: str
+
+
+def deprecated_parameter_uses() -> Iterator[DeprecatedUse]:
+    """Yield every documented example that still passes a deprecated parameter."""
+    for block in python_blocks():
+        for offset, line in enumerate(block.source.splitlines()):
+            yield from _deprecated_in(block, offset, line)
+
+
+def _deprecated_in(
+    block: PythonBlock,
+    offset: int,
+    line: str,
+) -> Iterator[DeprecatedUse]:
+    """Yield the deprecated parameters passed on one line of a snippet."""
+    for parameter in DEPRECATED_PARAMETERS:
+        if f"{parameter}=" in line:
+            yield DeprecatedUse(block.path, block.line + offset + 1, parameter)
+
+
+def deprecated_cli_uses() -> Iterator[DeprecatedUse]:
+    """Yield every documented mention of a deprecated CLI option.
+
+    The changelog is exempt: it records what each release did, and a
+    deprecation is one of the things it records.
+    """
+    for path in governed_files():
+        if path != _HISTORICAL_RECORD:
+            yield from _deprecated_cli_in(path)
+
+
+def _deprecated_cli_in(path: pathlib.Path) -> Iterator[DeprecatedUse]:
+    """Yield the deprecated CLI spellings written in one markdown file."""
+    for number, line in enumerate(read_lines(path), 1):
+        for spelling in DEPRECATED_CLI_SPELLINGS:
+            if spelling in line:
+                yield DeprecatedUse(path, number, spelling)

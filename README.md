@@ -5,10 +5,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/stevenengland/smartbroker-plus-sdk/pulls)
 
-> *Typed Python SDK and CLI for the for the Smartbroker+ B2B API.*
+> *Typed Python SDK and CLI for the Smartbroker+ B2B API.*
 
 > [!WARNING]
-> **Alpha** — the public surface may still change. Unofficial project, not
+> **Alpha** — this is a pre-1.0 project: breaking changes may land in any
+> `0.x` release, anywhere in the public surface. Unofficial project, not
 > affiliated with Smartbroker+.
 
 ## Features
@@ -21,26 +22,57 @@
 - **RFC 9457 error mapping** — HTTP problem details mapped to a typed exception hierarchy.
 - **Python 3.11+**
 
+## Installation
+
+Python 3.11, 3.12 and 3.13 are supported.
+
+```bash
+# The SDK alone
+pip install smartbroker-plus-sdk
+
+# The SDK plus the `sbplus` command-line interface
+pip install 'smartbroker-plus-sdk[cli]'
+```
+
+The `sbplus` console script is registered either way, but it needs the `cli`
+extra to do anything: after an SDK-only installation it starts, finds Typer and
+Rich missing, and tells you to run `pip install 'smartbroker-plus-sdk[cli]'`.
+
 ## Quick Start (sync)
 
+Your application owns the browser half of the OAuth flow: it registers the
+redirect URI with the authorization server and serves it, it compares the
+`state` it receives on the callback against the one it sent, and it decides
+where the returned tokens are persisted. The SDK owns the half that follows —
+exchanging the authorization code, refreshing the access token, and signing
+every request.
+
 ```python
-from smartbroker_plus_sdk import SmartbrokerClient, generate_code_verifier, generate_code_challenge
+from smartbroker_plus_sdk import (
+    Environment,
+    SmartbrokerClient,
+    generate_code_challenge,
+    generate_code_verifier,
+    resolve_environment,
+)
 
 # 1. Generate PKCE pair before starting the authorization flow
 verifier = generate_code_verifier()
 challenge = generate_code_challenge(verifier)
-# → Send `challenge` as `code_challenge` in the authorization URL
+# → Send `challenge` as `code_challenge` in the authorization URL your
+#   application builds, together with a `state` value you keep for the callback
 
 # 2. Create a client — it handles token exchange and refresh internally
+endpoints = resolve_environment(Environment.PROD)
 client = SmartbrokerClient(
-    base_url="https://api.smartbroker.de",
-    token_url="https://auth.smartbroker.de/.../token",
-    api_key="your_api_key",
+    base_url=endpoints.api_base_url,
+    token_url=endpoints.token_url,
     client_id="your_client_id",
     client_secret="your_client_secret",
 )
 
-# 3. Exchange the authorization code for tokens
+# 3. Exchange the authorization code for tokens — after your application has
+#    checked the returned `state` and decided where to persist the result
 tokens = client.exchange_authorization_code(
     code="authorization_code_from_callback",
     redirect_uri="https://your-app.com/callback",
@@ -48,24 +80,35 @@ tokens = client.exchange_authorization_code(
 )
 
 # 4. Use resources
-profile = client.profile.get_account_numbers()
-print(profile.account_number)
+portfolios = client.portfolios.get_portfolios()
+print(f"{len(portfolios)} portfolio(s) reachable")
 ```
 
 ## Quick Start (async)
 
+The async client mirrors the sync one, and the same division of duties applies:
+your application serves the redirect URI, validates `state`, and persists tokens.
+
 ```python
 import asyncio
-from smartbroker_plus_sdk import AsyncSmartbrokerClient, generate_code_verifier, generate_code_challenge
+
+from smartbroker_plus_sdk import (
+    AsyncSmartbrokerClient,
+    Environment,
+    generate_code_challenge,
+    generate_code_verifier,
+    resolve_environment,
+)
+
 
 async def main() -> None:
     verifier = generate_code_verifier()
     challenge = generate_code_challenge(verifier)
 
+    endpoints = resolve_environment(Environment.PROD)
     client = AsyncSmartbrokerClient(
-        base_url="https://api.smartbroker.de",
-        token_url="https://auth.smartbroker.de/.../token",
-        api_key="your_api_key",
+        base_url=endpoints.api_base_url,
+        token_url=endpoints.token_url,
         client_id="your_client_id",
         client_secret="your_client_secret",
     )
@@ -76,8 +119,9 @@ async def main() -> None:
         code_verifier=verifier,
     )
 
-    profile = await client.profile.get_account_numbers()
-    print(profile.account_number)
+    portfolios = await client.portfolios.get_portfolios()
+    print(f"{len(portfolios)} portfolio(s) reachable")
+
 
 asyncio.run(main())
 ```
@@ -120,7 +164,7 @@ arrives as `ResponseParseError`. Both keep the originating exception as
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError, ValidationError
 
 try:
-    client.orders.create(...)
+    client.orders.place(...)
 except ValidationError as e:
     print(f"Validation failed: {e}")
 except SmartbrokerApiError as e:
@@ -195,7 +239,7 @@ export SMARTBROKER_CLIENT_SECRET=my-client-secret  # or enter at the prompt
 # 2. Log in — prompts for environment (sand/prod), then opens browser for PKCE flow
 sbplus auth login
 # > Environment [sand/prod] (prod): prod
-# > Credentials will be stored at ~/.cache/smartbroker-plus-sdk/tokens.json. Continue? [Y/n]:
+# > Credentials will be stored at ~/.cache/smartbroker-plus/tokens.json. Continue? [Y/n]:
 
 # 3. Check status and browse data
 sbplus auth status
@@ -206,7 +250,10 @@ sbplus orders list --portfolio <portfolioId>
 sbplus auth logout
 ```
 
-Use `--output` (or `-o`) to change the format: `table` (default), `wide`, `detail`, `json`.
+Use `--output` (or `-o`) to change the format: `table`, `wide`, `detail`,
+`json`. `table` is the default on a terminal; when stdout is redirected or
+piped, the format becomes `json` automatically unless `-o` says otherwise.
+`--output` is a global option, so it goes before the subcommand.
 
 Scope `orders list` to a single account with `--account` (env: `SMARTBROKER_ACCOUNT`), and add `--with-partial-executions` to receive the richer V2 listing whose entries carry partial-execution summaries:
 
@@ -225,20 +272,20 @@ The `orders calculate` → `orders place` pipeline previews fees before committi
 sbplus auth 2fa create --wait
 
 # 2. Preview the order and capture the calc response
-sbplus orders calculate \
+sbplus -o json orders calculate \
   --portfolio <portfolioId> \
   --isin US0378331005 \
   --exchange EDG \
   --direction buy \
-  --units 1 \
-  --output json > calc.json
+  --units 1 > calc.json
 
 # 3. Review fees, then place (prompts for confirmation)
 sbplus orders place --portfolio <portfolioId> --order-data-file calc.json
 # About to place: BUY 1.0 US0378331005 @ EDG MARKET. Proceed? [y/N]:
 
 # One-liner via stdin (--yes skips the prompt, --2fa-token overrides cache)
-sbplus orders calculate ... --output json \
+sbplus -o json orders calculate --portfolio <portfolioId> --isin US0378331005 \
+  --exchange EDG --direction buy --units 1 \
   | sbplus orders place --portfolio <portfolioId> --order-data-file - --yes
 ```
 
@@ -249,7 +296,6 @@ sbplus orders calculate ... --output json \
 | `SMARTBROKER_BASE_URL` | `--base-url` | API base URL |
 | `SMARTBROKER_ENV` | `--env` | Deployment environment (`sand` or `prod`) |
 | `SMARTBROKER_AUTH_BASE_URL` | `--auth-base-url` | Auth/IdP base URL (defaults to `--base-url`) |
-| `SMARTBROKER_API_KEY` | `--api-key` | API key |
 | `SMARTBROKER_CLIENT_ID` | `--client-id` | OAuth2 client ID |
 | `SMARTBROKER_CLIENT_SECRET` | `--client-secret` | OAuth2 client secret |
 | `SMARTBROKER_REDIRECT_URI` | `--redirect-uri` | OAuth2 redirect URI (defaults to the loopback URI registered for the environment: `http://127.0.0.1:8765/callback` for `sand`, `http://127.0.0.1:9442/reachme` for `prod`) |
@@ -260,6 +306,7 @@ sbplus orders calculate ... --output json \
 | `SMARTBROKER_ACCOUNT` | `--account` | Default account number |
 | `SMARTBROKER_EXCHANGE` | `--exchange` | Default exchange (Coperitus code) |
 | `SMARTBROKER_PAGE_SIZE` | `--page-size` | Default page size for list commands |
+| `SMARTBROKER_NON_INTERACTIVE` | `--non-interactive` | Disable interactive prompts; guarded commands fail instead of asking |
 
 **Naming convention.** Environment variable names mirror their flag: drop
 the leading dashes, uppercase, replace `-` with `_`, and prefix with

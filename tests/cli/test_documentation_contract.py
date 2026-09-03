@@ -1,0 +1,371 @@
+"""The repository's own documentation, checked as an executable contract."""
+
+import ast
+import importlib
+import os
+import pathlib
+import re
+
+import httpx
+import pytest
+import yaml
+from typer._click import (  # private-import-allow: Typer vendors its own click
+    exceptions as typer_exceptions,
+)
+
+from smartbroker_plus_sdk import SmartbrokerClient, resolve_cache_dir
+from smartbroker_plus_sdk._cli._entrypoint import _INSTALL_HINT
+from tests.cli import _doc_sources  # private-import-allow: test-suite-internal helper
+
+_VENDOR_MIRROR = pathlib.Path("docs/api_official/_vendor")
+_UNREACHABLE = "https://example.invalid"
+_SDK_MODULES = ("smartbroker_plus_sdk", "smartbroker_plus_sdk.exceptions")
+_ENCODING = "utf-8"
+_README = pathlib.Path("README.md")
+_SDK_INSTALL = "pip install smartbroker-plus-sdk"
+_WRONG_CACHE_PATH = "smartbroker-plus-sdk/tokens.json"
+_INTAKE_FILES = (
+    pathlib.Path(".github/ISSUE_TEMPLATE/bug_report.md"),
+    pathlib.Path("SECURITY.md"),
+)
+_CONTRACT_SOURCES = (
+    pathlib.Path("tests/cli/_doc_sources.py"),
+    pathlib.Path("tests/cli/test_documentation_contract.py"),
+    pathlib.Path("tests/cli/test_cli_recovery_messages.py"),
+)
+_BARE_READ = re.compile(r"\.read_text\(\s*\)")
+_HOOK_CONFIG = pathlib.Path(".pre-commit-config.yaml")
+_HOOK_GUIDES = (pathlib.Path("CONTRIBUTING.md"), pathlib.Path("docs/development.md"))
+_SENSITIVE_SUBJECTS = (
+    "credential",
+    "token",
+    "account number",
+    "portfolio id",
+    "response bod",
+)
+
+
+class TestLinkContract:
+    """Every local link in governed markdown points at something real."""
+
+    def test_every_local_link_resolves(self) -> None:
+        # given
+        links = list(_doc_sources.local_links())
+        assert links, "no local links harvested — check governed_files()"
+
+        # when
+        broken = [
+            f"{link.path}:{link.line} -> {link.target}"
+            for link in links
+            if not (link.path.parent / link.target.split("#")[0]).resolve().exists()
+        ]
+
+        # then
+        assert broken == [], f"these documentation links point at nothing: {broken}"
+
+    def test_the_vendor_mirror_is_not_governed(self) -> None:
+        # given / when
+        mirrored = [
+            str(path)
+            for path in _doc_sources.governed_files()
+            if _VENDOR_MIRROR in path.parents
+        ]
+
+        # then
+        assert mirrored == [], (
+            "the vendor mirror is gitignored and absent in CI; the governed set "
+            f"must come from 'git ls-files', not a glob: {mirrored}"
+        )
+
+
+@pytest.fixture()
+def unconfigured_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Remove ambient configuration so parsing reflects the docs, not this machine."""
+    for name in list(os.environ):
+        if name.startswith(("SMARTBROKER_", "SBP_", "SB_")):
+            monkeypatch.delenv(name, raising=False)
+
+
+class TestCommandContract:
+    """Every documented invocation parses against the real command tree."""
+
+    def test_every_documented_invocation_parses(
+        self,
+        unconfigured_environment: None,
+    ) -> None:
+        # given
+        documented = list(_doc_sources.invocations())
+        assert documented, "no sbplus invocations harvested"
+
+        # when
+        failures = []
+        for found in documented:
+            try:
+                _doc_sources.parse(_doc_sources.to_argv(found.command))
+            except typer_exceptions.UsageError as error:
+                failures.append(
+                    f"{found.path}:{found.line} {found.command} "
+                    f"-> {error.format_message()}"
+                )
+
+        # then
+        assert failures == [], f"documented commands that do not parse: {failures}"
+
+    def test_inline_and_piped_invocations_are_harvested(self) -> None:
+        # given a command in a table cell and one on the right of a pipeline
+        documented = [found.command for found in _doc_sources.invocations()]
+
+        # then both are seen, not only the ones a code block starts with
+        assert "sbplus auth 2fa status" in documented
+        assert any(
+            found.startswith("sbplus orders place") for found in documented
+        ), "a pipeline's second stage is a documented invocation too"
+
+    def test_an_option_with_an_environment_fallback_may_be_omitted(
+        self,
+        unconfigured_environment: None,
+    ) -> None:
+        # given a command whose --portfolio is documented as an exported envvar
+        argv = _doc_sources.to_argv("sbplus positions list")
+
+        # when / then — no exception: the operator guide says to omit the flag
+        _doc_sources.parse(argv)
+
+    def test_a_bare_wait_is_given_its_default(
+        self,
+        unconfigured_environment: None,
+    ) -> None:
+        # given
+        argv = _doc_sources.to_argv("sbplus auth 2fa create --wait")
+
+        # then the same rewrite run_cli applies has already happened
+        assert argv == ["auth", "2fa", "create", "--wait=300"]
+        _doc_sources.parse(argv)
+
+    def test_an_unknown_option_is_rejected(
+        self,
+        unconfigured_environment: None,
+    ) -> None:
+        # given
+        argv = _doc_sources.to_argv("sbplus auth status --nonesuch")
+
+        # when / then
+        with pytest.raises(typer_exceptions.UsageError):
+            _doc_sources.parse(argv)
+
+
+class TestSnippetContract:
+    """Documented Python resolves against the SDK that ships."""
+
+    def test_every_python_block_compiles_and_imports_real_names(self) -> None:
+        # given
+        blocks = list(_doc_sources.python_blocks())
+        assert blocks, "no python blocks harvested"
+
+        # when
+        offenders = []
+        for block in blocks:
+            where = f"{block.path}:{block.line}"
+            try:
+                tree = ast.parse(block.source, where)
+            except SyntaxError as broken:
+                offenders.append(f"{where} does not compile: {broken.msg}")
+                continue
+            offenders.extend(_unknown_sdk_names(tree, where))
+
+        # then
+        assert offenders == [], f"documented Python that is not real: {offenders}"
+
+    def test_every_documented_client_call_resolves(self) -> None:
+        # given
+        client = _documentation_client()
+        calls = list(_doc_sources.client_calls())
+        assert calls, "no client calls harvested"
+
+        # when
+        described = [_unresolved(client, call) for call in calls]
+        unresolved = [report for report in described if report is not None]
+
+        # then
+        assert (
+            unresolved == []
+        ), f"documentation names methods the SDK does not have: {unresolved}"
+
+    def test_no_document_teaches_a_deprecated_cli_option(self) -> None:
+        # given / when
+        taught = [
+            f"{use.path}:{use.line} documents {use.parameter}"
+            for use in _doc_sources.deprecated_cli_uses()
+        ]
+
+        # then
+        assert taught == [], (
+            "the CLI accepts these, warns, and never sends them; documenting "
+            f"them teaches a reader to configure nothing: {taught}"
+        )
+
+    def test_a_method_the_sdk_lacks_is_reported(self) -> None:
+        # given a documented call that is syntactically perfect and never existed
+        call = _doc_sources.ClientCall(pathlib.Path("README.md"), 1, "orders", "create")
+
+        # when
+        report = _unresolved(_documentation_client(), call)
+
+        # then
+        assert report is not None
+        assert "client.orders.create() does not exist" in report
+
+    def test_no_example_teaches_a_deprecated_parameter(self) -> None:
+        # given / when
+        taught = [
+            f"{use.path}:{use.line} passes {use.parameter}="
+            for use in _doc_sources.deprecated_parameter_uses()
+        ]
+
+        # then
+        assert taught == [], (
+            "these examples teach a parameter the client accepts, ignores and "
+            f"warns about; it is never sent to the API: {taught}"
+        )
+
+
+def _documentation_client() -> SmartbrokerClient:
+    """Return a client that resolves resources without reaching anything.
+
+    Resources are properties, so a documented method can only be resolved
+    against an instance. Construction opens no connection, and the base URL
+    is unroutable so a stray call would fail rather than reach the vendor.
+    """
+    return SmartbrokerClient(
+        base_url=_UNREACHABLE,
+        token_url=f"{_UNREACHABLE}/token",
+        client_id="documentation-contract",
+        client_secret="documentation-contract",  # pragma: allowlist secret
+        httpx_client=httpx.Client(),
+    )
+
+
+def _unknown_sdk_names(tree: ast.AST, where: str) -> list[str]:
+    """Return a report for every SDK name a snippet imports but does not exist."""
+    unknown: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module in _SDK_MODULES:
+            module = importlib.import_module(node.module)
+            unknown.extend(
+                f"{where} imports {alias.name} from {node.module}, which has no such name"
+                for alias in node.names
+                if not hasattr(module, alias.name)
+            )
+    return unknown
+
+
+def _unresolved(client: SmartbrokerClient, call: _doc_sources.ClientCall) -> str | None:
+    """Describe a documented call the real client cannot serve, or None."""
+    where = f"{call.path}:{call.line}"
+    resource = getattr(client, call.resource, None)
+    if resource is None:
+        return f"{where} client.{call.resource} — no such resource"
+    if not hasattr(resource, call.method):
+        return f"{where} client.{call.resource}.{call.method}() does not exist"
+    return None
+
+
+class TestFirstRunContract:
+    """The README's first-run instructions match what the code does."""
+
+    def test_readme_states_the_real_install_commands(self) -> None:
+        # given / when
+        readme = _README.read_text(encoding=_ENCODING)
+
+        # then
+        assert _SDK_INSTALL in readme, "the README never says how to install the SDK"
+        assert _INSTALL_HINT in readme, (
+            "the README must give the same CLI install command the entry point "
+            f"prints when the extra is missing: {_INSTALL_HINT}"
+        )
+
+    def test_documented_hooks_match_the_configuration(self) -> None:
+        # given
+        configured = _configured_hook_ids()
+        assert configured, "no hook ids read from the pre-commit configuration"
+
+        # when
+        undocumented = [
+            f"{guide} never names the {identifier} hook"
+            for guide in _HOOK_GUIDES
+            for identifier in configured
+            if identifier not in guide.read_text(encoding=_ENCODING)
+        ]
+
+        # then
+        assert (
+            undocumented == []
+        ), f"every configured hook runs on a contributor's commit: {undocumented}"
+
+    def test_readme_quotes_the_real_cache_directory(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # given
+        monkeypatch.delenv("SMARTBROKER_CACHE_DIR", raising=False)
+        monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+
+        # when
+        directory = resolve_cache_dir().name
+        readme = _README.read_text(encoding=_ENCODING)
+
+        # then
+        assert (
+            directory in readme
+        ), f"the README does not name the cache directory the CLI uses: {directory}"
+        assert _WRONG_CACHE_PATH not in readme, (
+            "the README quotes a cache path the CLI never prints: "
+            f"{_WRONG_CACHE_PATH}"
+        )
+
+
+class TestIntakeContract:
+    """Report intake warns a reporter before they paste anything."""
+
+    def test_report_intake_warns_about_sensitive_data(self) -> None:
+        # given / when
+        missing = [
+            f"{path} never mentions {subject}"
+            for path in _INTAKE_FILES
+            for subject in _SENSITIVE_SUBJECTS
+            if subject not in path.read_text(encoding=_ENCODING).casefold()
+        ]
+
+        # then
+        assert missing == [], (
+            "report intake must warn against sharing each of these before a "
+            f"reporter pastes anything: {missing}"
+        )
+
+
+def _configured_hook_ids() -> list[str]:
+    """Return every hook id ``pre-commit`` runs on a commit."""
+    document = yaml.safe_load(_HOOK_CONFIG.read_text(encoding=_ENCODING))
+    return [hook["id"] for repo in document["repos"] for hook in repo["hooks"]]
+
+
+class TestPortabilityContract:
+    """The contract reads the same bytes on every platform."""
+
+    def test_no_documentation_read_follows_the_locale(self) -> None:
+        # given / when
+        locale_bound = [
+            f"{source}:{number}"
+            for source in _CONTRACT_SOURCES
+            for number, line in enumerate(
+                source.read_text(encoding=_ENCODING).splitlines(), 1
+            )
+            if _BARE_READ.search(line)
+        ]
+
+        # then
+        assert locale_bound == [], (
+            "read_text() without an encoding decodes as cp1252 on Windows and "
+            "as ASCII under a bare C locale; this repository's markdown is "
+            f"UTF-8 and neither can read it: {locale_bound}"
+        )

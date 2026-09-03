@@ -798,7 +798,7 @@ def status(  # noqa: WPS213, WPS231
 
     active = store.load()
     if not active:
-        _console.print("[yellow]NOT_LOGGED_IN[/yellow] — run 'smartbroker auth login'")
+        _console.print("[yellow]NOT_LOGGED_IN[/yellow] — run 'sbplus auth login'")
         return
 
     _print_block_view(_active_entry(active, stores), cache, now)

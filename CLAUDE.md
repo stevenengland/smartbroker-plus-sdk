@@ -102,6 +102,10 @@ Full module map: @docs/architecture.md.
 Mocking: **mockito** (not `unittest.mock`). E2E: **testcontainers** via
 `--e2e`/`--all`. Key fixtures: `when`, `unstub` in `tests/conftest.py`.
 
+Documented commands and snippets are a tested surface: git-tracked markdown
+is checked by `tests/cli/test_documentation_contract.py`. Never verify one by
+running it — see @docs/development.md.
+
 ## Conversation Style
 - be concise
 
