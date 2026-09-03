@@ -91,6 +91,8 @@ def _container_ip(container: DockerContainer) -> str:
         capture_output=True,
         text=True,
         check=True,
+        encoding="utf-8",
+        errors="replace",
     )
     return out.stdout.strip()
 
@@ -186,6 +188,8 @@ def cli_runner(
             env=env,
             timeout=30,
             check=False,
+            encoding="utf-8",
+            errors="replace",
         )
 
     return _run

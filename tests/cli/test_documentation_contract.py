@@ -4,7 +4,6 @@ import ast
 import importlib
 import os
 import pathlib
-import re
 
 import httpx
 import pytest
@@ -28,12 +27,6 @@ _INTAKE_FILES = (
     pathlib.Path(".github/ISSUE_TEMPLATE/bug_report.md"),
     pathlib.Path("SECURITY.md"),
 )
-_CONTRACT_SOURCES = (
-    pathlib.Path("tests/cli/_doc_sources.py"),
-    pathlib.Path("tests/cli/test_documentation_contract.py"),
-    pathlib.Path("tests/cli/test_cli_recovery_messages.py"),
-)
-_BARE_READ = re.compile(r"\.read_text\(\s*\)")
 _HOOK_CONFIG = pathlib.Path(".pre-commit-config.yaml")
 _HOOK_GUIDES = (pathlib.Path("CONTRIBUTING.md"), pathlib.Path("docs/development.md"))
 _SENSITIVE_SUBJECTS = (
@@ -347,25 +340,3 @@ def _configured_hook_ids() -> list[str]:
     """Return every hook id ``pre-commit`` runs on a commit."""
     document = yaml.safe_load(_HOOK_CONFIG.read_text(encoding=_ENCODING))
     return [hook["id"] for repo in document["repos"] for hook in repo["hooks"]]
-
-
-class TestPortabilityContract:
-    """The contract reads the same bytes on every platform."""
-
-    def test_no_documentation_read_follows_the_locale(self) -> None:
-        # given / when
-        locale_bound = [
-            f"{source}:{number}"
-            for source in _CONTRACT_SOURCES
-            for number, line in enumerate(
-                source.read_text(encoding=_ENCODING).splitlines(), 1
-            )
-            if _BARE_READ.search(line)
-        ]
-
-        # then
-        assert locale_bound == [], (
-            "read_text() without an encoding decodes as cp1252 on Windows and "
-            "as ASCII under a bare C locale; this repository's markdown is "
-            f"UTF-8 and neither can read it: {locale_bound}"
-        )

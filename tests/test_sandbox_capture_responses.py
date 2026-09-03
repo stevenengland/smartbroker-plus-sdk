@@ -188,10 +188,11 @@ def test_write_redacted_corpus_lays_out_and_redacts(tmp_path: Path) -> None:
     (
         raw_dir / "POST_b2b_api_v1_portfolios_8904485001_orders_calculate_basic.json"
     ).write_text(
-        json.dumps({"portfolioId": "8904485001", "calculatedOrder": {"units": 1.0}})
+        json.dumps({"portfolioId": "8904485001", "calculatedOrder": {"units": 1.0}}),
+        encoding="utf-8",
     )
     (raw_dir / "GET_b2b_api_v1_portfolios_8904485001.json").write_text(
-        json.dumps({"skip": "me"})
+        json.dumps({"skip": "me"}), encoding="utf-8"
     )
     corpus_root = tmp_path / "corpus"
     config = {"portfolioId": "<PORTFOLIO_ID>"}
@@ -202,7 +203,7 @@ def test_write_redacted_corpus_lays_out_and_redacts(tmp_path: Path) -> None:
     # then
     target = corpus_root / "market" / "buy" / "POST_calculate.json"
     assert written == [target]
-    payload = json.loads(target.read_text())
+    payload = json.loads(target.read_text(encoding="utf-8"))
     assert payload["portfolioId"] == "<PORTFOLIO_ID>"
     assert payload["calculatedOrder"] == {"units": 1.0}
     assert not (
@@ -222,6 +223,7 @@ def test_write_redacted_corpus_chains_url_redaction_after_field_redaction(
         raw_dir / "POST_b2b_api_v1_portfolios_8912345678_orders_calculate_basic.json"
     ).write_text(
         json.dumps({"depotNumber": real_id, "instance": leaky_instance}),
+        encoding="utf-8",
     )
     spec_file = tmp_path / "spec.yaml"
     spec_file.write_text(
@@ -230,6 +232,7 @@ def test_write_redacted_corpus_chains_url_redaction_after_field_redaction(
         "  /v1/portfolios/{portfolioId}/orders/calculate/basic:\n"
         "    post:\n"
         "      summary: calculate basic order\n",
+        encoding="utf-8",
     )
     templates = load_url_templates([spec_file])
     corpus_root = tmp_path / "corpus"
@@ -248,13 +251,13 @@ def test_write_redacted_corpus_chains_url_redaction_after_field_redaction(
     # then — both leaks replaced, surrounding URL path intact
     target = corpus_root / "market" / "buy" / "POST_calculate.json"
     assert written == [target]
-    payload = json.loads(target.read_text())
+    payload = json.loads(target.read_text(encoding="utf-8"))
     redacted_instance = "/b2b/api/v1/portfolios/<PORTFOLIO_ID>/orders/calculate/basic"
     assert payload == {
         "depotNumber": "<PORTFOLIO_ID>",
         "instance": redacted_instance,
     }
-    assert real_id not in target.read_text()
+    assert real_id not in target.read_text(encoding="utf-8")
 
 
 def test_is_v2_list_file_matches_only_the_scoped_v2_get() -> None:
@@ -284,10 +287,11 @@ def test_write_readonly_v2_list_corpus_lays_out_and_redacts(tmp_path: Path) -> N
                 "size": 1,
                 "total": 1,
             }
-        )
+        ),
+        encoding="utf-8",
     )
     (raw_dir / "POST_realms_smartbroker_token.json").write_text(
-        json.dumps({"access_token": "skip-me"})
+        json.dumps({"access_token": "skip-me"}), encoding="utf-8"
     )
     corpus_root = tmp_path / "corpus"
     config = {"portfolioId": "<PORTFOLIO_ID>"}
@@ -300,7 +304,7 @@ def test_write_readonly_v2_list_corpus_lays_out_and_redacts(tmp_path: Path) -> N
     # then — laid out under orders_v2/<scope>/, identifier redacted
     target = corpus_root / "orders_v2" / "open" / "GET_orders_open.json"
     assert written == target
-    payload = json.loads(target.read_text())
+    payload = json.loads(target.read_text(encoding="utf-8"))
     assert payload["items"][0]["portfolioId"] == "<PORTFOLIO_ID>"
     assert payload["partialExecutionSummaries"] == {}
     # the token call is never written into the corpus
@@ -317,7 +321,7 @@ def test_write_readonly_v2_list_corpus_returns_none_without_a_match(
     raw_dir = tmp_path / "raw"
     raw_dir.mkdir()
     (raw_dir / "POST_realms_smartbroker_token.json").write_text(
-        json.dumps({"access_token": "skip-me"})
+        json.dumps({"access_token": "skip-me"}), encoding="utf-8"
     )
     written = capture_responses.write_readonly_v2_list_corpus(
         raw_dir, "open", tmp_path / "corpus", {}, []
@@ -360,10 +364,11 @@ def test_write_readonly_tradeability_turbo_corpus_lays_out_and_redacts(
                     "authorizedReasons": ["FTG_NOT_ACCEPTED"],
                 },
             }
-        )
+        ),
+        encoding="utf-8",
     )
     (raw_dir / "POST_realms_smartbroker_token.json").write_text(
-        json.dumps({"access_token": "skip-me"})
+        json.dumps({"access_token": "skip-me"}), encoding="utf-8"
     )
     corpus_root = tmp_path / "corpus"
     config = {"portfolioId": "<PORTFOLIO_ID>"}
@@ -376,7 +381,7 @@ def test_write_readonly_tradeability_turbo_corpus_lays_out_and_redacts(
     # then — laid out under tradeability/turbo/, identifier redacted
     target = corpus_root / "tradeability" / "turbo" / "GET_tradeability_check.json"
     assert written == target
-    payload = json.loads(target.read_text())
+    payload = json.loads(target.read_text(encoding="utf-8"))
     assert payload["buy"]["assetDetails"]["portfolioId"] == "<PORTFOLIO_ID>"
     assert payload["buy"]["assetDetails"]["isTurboCertificate"] is True
     # the token call is never written into the corpus
@@ -393,7 +398,7 @@ def test_write_readonly_tradeability_turbo_corpus_returns_none_without_a_match(
     raw_dir = tmp_path / "raw"
     raw_dir.mkdir()
     (raw_dir / "POST_realms_smartbroker_token.json").write_text(
-        json.dumps({"access_token": "skip-me"})
+        json.dumps({"access_token": "skip-me"}), encoding="utf-8"
     )
     written = capture_responses.write_readonly_tradeability_turbo_corpus(
         raw_dir, tmp_path / "corpus", {}, []
@@ -420,17 +425,19 @@ def test_write_error_corpus_routes_by_message_key_and_redacts(
                 "instance": "/v1/portfolios/8904485001/orders/calculate/basic",
                 "properties": {"messageKey": "MININVAMOUNT_EXCEEDS_BP"},
             }
-        )
+        ),
+        encoding="utf-8",
     )
     (raw_dir / "POST_realms_smartbroker_token.json").write_text(
-        json.dumps({"access_token": "skip-me"})
+        json.dumps({"access_token": "skip-me"}), encoding="utf-8"
     )
     corpus_root = tmp_path / "corpus"
     spec_file = tmp_path / "spec.yaml"
     spec_file.write_text(
         "paths:\n"
         "  /v1/portfolios/{portfolioId}/orders/calculate/basic:\n"
-        "    post: {}\n"
+        "    post: {}\n",
+        encoding="utf-8",
     )
     url_templates = list(load_url_templates([spec_file]))
 
@@ -442,7 +449,7 @@ def test_write_error_corpus_routes_by_message_key_and_redacts(
     # then — laid out under errors/<messageKey>.json, instance URL redacted
     target = corpus_root / "errors" / "MININVAMOUNT_EXCEEDS_BP.json"
     assert written == target
-    payload = json.loads(target.read_text())
+    payload = json.loads(target.read_text(encoding="utf-8"))
     assert payload["properties"]["messageKey"] == "MININVAMOUNT_EXCEEDS_BP"
     assert "8904485001" not in payload["instance"]
     # the token call is never written into the corpus
@@ -458,9 +465,9 @@ def test_write_error_corpus_returns_none_without_a_matching_error_body(
     raw_dir.mkdir()
     (
         raw_dir / "POST_b2b_api_v1_portfolios_8904485001_orders_calculate_basic.json"
-    ).write_text(json.dumps({"orderData": {"isin": "US67066G1040"}}))
+    ).write_text(json.dumps({"orderData": {"isin": "US67066G1040"}}), encoding="utf-8")
     (raw_dir / "POST_realms_smartbroker_token.json").write_text(
-        json.dumps({"access_token": "skip-me"})
+        json.dumps({"access_token": "skip-me"}), encoding="utf-8"
     )
 
     written = capture_responses.write_error_corpus(
@@ -472,7 +479,7 @@ def test_write_error_corpus_returns_none_without_a_matching_error_body(
 class TestLoadUrlSpecFiles:
     def _write_config(self, tmp_path: Path, body: str) -> Path:
         config_path = tmp_path / "_redaction.toml"
-        config_path.write_text(body)
+        config_path.write_text(body, encoding="utf-8")
         return config_path
 
     def test_resolves_repo_relative_entries_against_repo_root(
@@ -485,8 +492,8 @@ class TestLoadUrlSpecFiles:
         )
         repo_root = tmp_path / "repo"
         (repo_root / "docs/api").mkdir(parents=True)
-        (repo_root / "docs/api/foo.yaml").write_text("paths: {}\n")
-        (repo_root / "docs/api/bar.yaml").write_text("paths: {}\n")
+        (repo_root / "docs/api/foo.yaml").write_text("paths: {}\n", encoding="utf-8")
+        (repo_root / "docs/api/bar.yaml").write_text("paths: {}\n", encoding="utf-8")
 
         resolved = capture_responses._load_url_spec_files(config_path, repo_root)
 
@@ -535,7 +542,7 @@ class TestLoadUrlSpecFiles:
         )
         repo_root = tmp_path / "repo"
         (repo_root / "docs/api").mkdir(parents=True)
-        (repo_root / "docs/api/b2b.yaml").write_text("paths: {}\n")
+        (repo_root / "docs/api/b2b.yaml").write_text("paths: {}\n", encoding="utf-8")
 
         with caplog.at_level(logging.WARNING, logger="sandbox.capture"):
             resolved = capture_responses._load_url_spec_files(config_path, repo_root)
@@ -588,15 +595,18 @@ class TestCorpusWritingContext:
             '[placeholders]\naccountNumber = "[ACCOUNT_NUMBER]"\n'
             "\n[url_redaction]\n"
             'required_spec_files = ["docs/api/b2b.yaml"]\n'
-            'optional_spec_files = ["docs/api/token.yaml"]\n'
+            'optional_spec_files = ["docs/api/token.yaml"]\n',
+            encoding="utf-8",
         )
         repo_root = tmp_path / "repo"
         (repo_root / "docs/api").mkdir(parents=True)
         (repo_root / "docs/api/b2b.yaml").write_text(
-            "paths:\n  /b2b/api/v1/portfolios/{portfolioId}:\n    get: {}\n"
+            "paths:\n  /b2b/api/v1/portfolios/{portfolioId}:\n    get: {}\n",
+            encoding="utf-8",
         )
         (repo_root / "docs/api/token.yaml").write_text(
-            "paths:\n  /token/api/v1/profiles/{profileId}:\n    get: {}\n"
+            "paths:\n  /token/api/v1/profiles/{profileId}:\n    get: {}\n",
+            encoding="utf-8",
         )
 
         _, _, url_templates = capture_responses._corpus_writing_context(
@@ -618,7 +628,8 @@ class TestCorpusWritingContext:
         config_path = tmp_path / "_redaction.toml"
         config_path.write_text(
             '[placeholders]\naccountNumber = "[ACCOUNT_NUMBER]"\n'
-            f'\n[url_redaction]\nrequired_spec_files = ["{spec_entry}"]\n'
+            f'\n[url_redaction]\nrequired_spec_files = ["{spec_entry}"]\n',
+            encoding="utf-8",
         )
         repo_root = tmp_path / "repo"
         repo_root.mkdir()

@@ -310,7 +310,7 @@ class TestCalculateModification:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
 
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_calc_request_json()))
+        calc_file.write_text(json.dumps(_calc_request_json()), encoding="utf-8")
 
         fake_resource = _FakeOrderModificationsCalc(_make_calculated_order())
         fake_client = _FakeClient(fake_resource)
@@ -364,7 +364,7 @@ class TestCalculateModification:
 
     def test_malformed_input_rejected(self, runner: Any, tmp_path: Any) -> None:
         bad_file = tmp_path / "bad.json"
-        bad_file.write_text(json.dumps({"unknown": "shape"}))
+        bad_file.write_text(json.dumps({"unknown": "shape"}), encoding="utf-8")
 
         result = runner.invoke(
             app,
@@ -450,7 +450,7 @@ class TestModifyOrder:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
 
         modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()))
+        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
 
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)
@@ -522,7 +522,7 @@ class TestModifyOrder:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
 
         modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()))
+        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
 
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)
@@ -557,7 +557,7 @@ class TestModifyOrder:
         from smartbroker_plus_sdk._cli._order_confirm import ConfirmResult
 
         modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()))
+        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
 
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)
@@ -588,7 +588,7 @@ class TestModifyOrder:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
 
         modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()))
+        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
 
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)
@@ -622,7 +622,7 @@ class TestModifyOrder:
         no_diff_payload = _modify_request_json()
         no_diff_payload["modification_values"] = {"limit": 100.0}
         modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(no_diff_payload))
+        modify_file.write_text(json.dumps(no_diff_payload), encoding="utf-8")
 
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)
@@ -654,7 +654,7 @@ class TestModifyOrder:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
 
         modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()))
+        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
 
         stub_unavailable_order_authorisation(mod)
 
@@ -679,7 +679,9 @@ class TestModifyOrder:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
 
         bad_file = tmp_path / "bad.json"
-        bad_file.write_text(json.dumps({"not_a_modify_request": True}))
+        bad_file.write_text(
+            json.dumps({"not_a_modify_request": True}), encoding="utf-8"
+        )
 
         stub_order_authorisation(mod, "tok-cached")
 
@@ -707,7 +709,7 @@ class TestModifyOrder:
         from smartbroker_plus_sdk import ValidationError
 
         modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()))
+        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
 
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         when(fake_resource).modify_order(...).thenRaise(
@@ -810,7 +812,7 @@ class TestModifyConfirmPromptPortfolioRendering:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
 
         modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()))
+        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
         monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
 
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
@@ -841,7 +843,7 @@ class TestModifyConfirmPromptPortfolioRendering:
         import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
 
         modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()))
+        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
 
         fake_resource = _FakeOrderModificationsModify(_make_modified_order())
         fake_client = _FakeClient(fake_resource)

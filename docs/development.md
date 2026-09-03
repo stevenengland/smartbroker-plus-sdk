@@ -399,6 +399,51 @@ A required option that declares an `envvar` may be omitted in documented
 commands: the `sbplus` skill instructs operators to export
 `SMARTBROKER_PORTFOLIO` and `SMARTBROKER_ACCOUNT` and leave the flags off.
 
+## Text Encoding Outside `src/`
+
+Every text read or write under `tests/`, `tools/` and `skills/` names its
+encoding. Without one Python decodes with whatever codec the locale supplies,
+which is cp1252 on a Windows runner and ASCII under a bare `C` locale — and
+this repository's markdown and sources are UTF-8, so neither can read them. An
+ordinary prose edit that adds one non-ASCII character then breaks the platform
+matrix, which is how this rule was found.
+
+`tests/architecture/test_no_locale_bound_text_calls.py` enforces it. The guard
+walks the abstract syntax tree of every module under those three trees rather
+than matching lines, so it sees a call and its keyword arguments instead of the
+same text quoted in a docstring, and it reports every offending call in one run
+as `path:line`:
+
+```bash
+python ./tools/tests.py --short tests/architecture/test_no_locale_bound_text_calls.py
+```
+
+What the guard checks is that the keyword is *present and names a codec*, not
+how the value is spelled: `encoding="utf-8"` and `encoding=_ENCODING` are both
+accepted. `encoding=None` is not, because it is the locale spelled out, and
+neither is a value the call computes — `encoding=locale.getpreferredencoding()`
+names the locale as surely as omitting the argument does.
+
+Three boundaries are deliberate:
+
+- **Binary handles are left alone.** `open(p, "rb")` takes no encoding
+  argument, and the guard does not ask it for one. It does not police the
+  reverse either: passing `encoding=` to a binary handle raises `ValueError`
+  the moment the line runs, which needs no separate guard.
+- **`.open()` is exempt on two shapes that open no file** — a receiver named
+  `webbrowser`, and a call carrying `...`, which is how mockito spells a
+  stubbed call. Every other `.open()`, bare included, is checked.
+- **`src/` is outside the rule.** It has no bare text read and gains no
+  encoding argument.
+
+A pipe is two halves, and naming the encoding fixes only ours. A `subprocess`
+call that decodes a child's output also passes `errors="replace"`, because the
+child still encodes with *its* locale codec: on the Windows runner that is
+cp1252, and a strict UTF-8 decode of cp1252 bytes turns an unrelated test into
+a `UnicodeDecodeError` instead of a readable assertion. Where we own the child
+— `skills/sbplus/redact.py` — it reads and writes bytes and does its own UTF-8
+decoding, so its stdio codec never depends on the operator's locale.
+
 ## Pre-commit Hooks
 
 Pre-commit hooks run automatically on `git commit`. They execute:

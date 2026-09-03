@@ -23,7 +23,8 @@ _SHIPPED_CONFIG_PATH = (
 def _write_config(tmp_path: Path) -> Path:
     config_path = tmp_path / "_redaction.toml"
     config_path.write_text(
-        '[placeholders]\naccountNumber = "<ACCOUNT_NUMBER>"\nportfolioId = "<PORTFOLIO_ID>"\n'
+        '[placeholders]\naccountNumber = "<ACCOUNT_NUMBER>"\nportfolioId = "<PORTFOLIO_ID>"\n',
+        encoding="utf-8",
     )
     return config_path
 

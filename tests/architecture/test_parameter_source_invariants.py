@@ -11,6 +11,10 @@ ever returns to a ``_cli`` module.
 import ast
 import pathlib
 
+from tests.architecture._ast_support import (  # private-import-allow: test-suite-internal helper
+    parse_module,
+)
+
 _CLI_PKG = pathlib.Path(__file__).parents[2] / "src" / "smartbroker_plus_sdk" / "_cli"
 
 
@@ -37,7 +41,7 @@ def _cli_modules() -> list[pathlib.Path]:
 def test_no_cli_module_compares_against_click_parameter_source() -> None:
     offenders: list[str] = []
     for path in _cli_modules():
-        tree = ast.parse(path.read_text())
+        tree = parse_module(path)
         for node in ast.walk(tree):
             if isinstance(node, ast.Compare) and _references_parameter_source(node):
                 offenders.append(f"{path.name}:{node.lineno}")

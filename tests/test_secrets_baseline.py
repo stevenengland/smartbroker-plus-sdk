@@ -76,7 +76,7 @@ def load_baseline() -> Dict[str, Any]:
     Returns:
         The parsed ``.secrets.baseline`` document.
     """
-    return json.loads(BASELINE.read_text())
+    return json.loads(BASELINE.read_text(encoding="utf-8"))
 
 
 def hook_rev() -> str:
@@ -88,7 +88,7 @@ def hook_rev() -> str:
     Returns:
         The ``rev:`` value, or an empty string when the hook is absent.
     """
-    config = yaml.safe_load(HOOK_CONFIG_PATH.read_text())
+    config = yaml.safe_load(HOOK_CONFIG_PATH.read_text(encoding="utf-8"))
     for repo in config["repos"]:
         if repo["repo"] == HOOK_REPO_URL:
             return repo["rev"]
@@ -377,7 +377,7 @@ def test_the_committed_baseline_was_scanned_with_the_pinned_version() -> None:
 
 def test_the_security_workflow_reads_the_version_it_installs() -> None:
     # given the workflow that runs the second copy of the scan
-    workflow = SECURITY_WORKFLOW.read_text()
+    workflow = SECURITY_WORKFLOW.read_text(encoding="utf-8")
     # when the single-source rule runs over it
     # then the version is read from the hook rather than repeated
     assert single_source_failures(workflow) == []

@@ -14,6 +14,10 @@ from typing import Callable
 
 import pytest
 
+from tests.architecture._ast_support import (  # private-import-allow: test-suite-internal helper
+    parse_module,
+)
+
 _SRC = pathlib.Path(__file__).parents[2] / "src"
 
 _Finder = Callable[[ast.Module], list[int]]
@@ -89,7 +93,7 @@ def _private_typer_click_lines(tree: ast.Module) -> list[int]:
 def _offenders(finder: _Finder) -> list[str]:
     found: list[str] = []
     for path in _source_modules():
-        tree = ast.parse(path.read_text())
+        tree = parse_module(path)
         found.extend(f"{path.relative_to(_SRC)}:{line}" for line in finder(tree))
     return found
 

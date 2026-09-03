@@ -192,7 +192,13 @@ def _collect_only_through_wrapper(target: str) -> tuple[int, list[str]]:
     cmd = tests_runner._compose_cmd(argv, has_targets=True)
     try:
         collected = subprocess.run(
-            cmd, cwd=REPO_ROOT, capture_output=True, text=True, check=False
+            cmd,
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+            encoding="utf-8",
+            errors="replace",
         )
     finally:
         os.environ.pop("E2E_COLLECT", None)

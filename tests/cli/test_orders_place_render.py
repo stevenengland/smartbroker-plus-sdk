@@ -122,7 +122,7 @@ class TestPlaceRendersDefaultTable:
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_raw_calc_payload()))
+        calc_file.write_text(json.dumps(_raw_calc_payload()), encoding="utf-8")
         stub_order_authorisation(orders_cmd_mod)
         fake_orders = _FakeOrdersPlace(_make_order())
         when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
@@ -144,7 +144,7 @@ class TestPlaceJsonByteIdentity:
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_raw_calc_payload()))
+        calc_file.write_text(json.dumps(_raw_calc_payload()), encoding="utf-8")
         stub_order_authorisation(orders_cmd_mod)
         order = _make_order()
         fake_orders = _FakeOrdersPlace(order)

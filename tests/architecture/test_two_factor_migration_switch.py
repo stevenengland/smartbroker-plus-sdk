@@ -12,6 +12,10 @@ import ast
 import pathlib
 from typing import Optional
 
+from tests.architecture._ast_support import (  # private-import-allow: test-suite-internal helper
+    parse_module,
+)
+
 _SRC_ROOT = pathlib.Path(__file__).parents[2] / "src"
 _PKG = _SRC_ROOT / "smartbroker_plus_sdk"
 
@@ -36,7 +40,7 @@ _ENVIRONMENT_READERS = ("environ", "getenv")
 
 
 def _parse(rel: str) -> ast.Module:
-    return ast.parse((_PKG / rel).read_text())
+    return parse_module(_PKG / rel)
 
 
 def _module_level_assign_names(tree: ast.Module) -> list[str]:
@@ -98,7 +102,7 @@ class TestSwitchHasOneDefinition:
         definers = [
             str(path.relative_to(_PKG))
             for path in sorted(_PKG.rglob("*.py"))
-            if _SWITCH in _module_level_assign_names(ast.parse(path.read_text()))
+            if _SWITCH in _module_level_assign_names(parse_module(path))
         ]
 
         assert definers == [_SWITCH_MODULE], f"switch assigned in {definers}"
@@ -153,18 +157,19 @@ class TestSwitchIsInternalOnly:
         offenders = [
             str(path.relative_to(_PKG))
             for path in _cli_modules()
-            for node in ast.walk(ast.parse(path.read_text()))
+            for node in ast.walk(parse_module(path))
             if isinstance(node, ast.arg) and node.arg == _FIELD
         ]
 
         assert not offenders, f"CLI parameters named {_FIELD}: {offenders}"
 
     def test_no_cli_module_declares_a_flag_for_the_switch(self) -> None:
+        sources = {path: path.read_text(encoding="utf-8") for path in _cli_modules()}
         offenders = [
             f"{path.relative_to(_PKG)}: {spelling}"
-            for path in _cli_modules()
+            for path, source in sources.items()
             for spelling in _FLAG_SPELLINGS
-            if spelling in path.read_text()
+            if spelling in source
         ]
 
         assert not offenders, f"CLI flag spellings for the switch: {offenders}"

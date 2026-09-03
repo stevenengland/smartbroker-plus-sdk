@@ -136,7 +136,7 @@ class TestResolveEndpointsPrefFallback:
 
     def test_resolver_does_not_import_typer_bad_parameter(self) -> None:
         """AC3: the resolver module no longer references ``typer.BadParameter``."""
-        source = Path(client_factory_mod.__file__).read_text()
+        source = Path(client_factory_mod.__file__).read_text(encoding="utf-8")
         assert "BadParameter" not in source
 
     def test_explicit_env_overrides_pref(self, tmp_path: Path) -> None:

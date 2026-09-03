@@ -5,6 +5,10 @@
 import ast
 import pathlib
 
+from tests.architecture._ast_support import (  # private-import-allow: test-suite-internal helper
+    parse_module,
+)
+
 _SRC_ROOT = pathlib.Path(__file__).parents[2] / "src"
 
 _DELETED_MODULES = [
@@ -61,7 +65,7 @@ class TestNoImportsFromDeletedModules:
         violations: list[str] = []
         for py_file in _iter_python_files():
             try:
-                tree = ast.parse(py_file.read_text())
+                tree = parse_module(py_file)
             except SyntaxError:
                 continue
             for module in _collect_imports(tree):
@@ -77,7 +81,7 @@ class TestNoDeletedSymbols:
         violations: list[str] = []
         for py_file in _iter_python_files():
             try:
-                tree = ast.parse(py_file.read_text())
+                tree = parse_module(py_file)
             except SyntaxError:
                 continue
             for name in _collect_class_names(tree):

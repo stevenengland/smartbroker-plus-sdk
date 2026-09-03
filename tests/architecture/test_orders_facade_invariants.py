@@ -5,6 +5,10 @@
 import ast
 import pathlib
 
+from tests.architecture._ast_support import (  # private-import-allow: test-suite-internal helper
+    parse_module,
+)
+
 _SRC_ROOT = pathlib.Path(__file__).parents[2] / "src"
 _PKG = _SRC_ROOT / "smartbroker_plus_sdk"
 
@@ -49,7 +53,7 @@ _DELETED_METHODS = frozenset(
 
 
 def _parse(rel: str) -> ast.Module:
-    return ast.parse((_PKG / rel).read_text())
+    return parse_module(_PKG / rel)
 
 
 def _method_names_in_class(tree: ast.AST, class_name: str) -> set[str]:

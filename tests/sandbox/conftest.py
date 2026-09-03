@@ -60,7 +60,7 @@ _sandbox_env: dict[str, str] = {}
 
 def _read_env_file(path: Path) -> dict[str, str]:
     result: dict[str, str] = {}
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -538,6 +538,8 @@ def run_sandbox_cli(
             env=sandbox_cli_env,
             timeout=60,
             check=False,
+            encoding="utf-8",
+            errors="replace",
         )
 
     return _run

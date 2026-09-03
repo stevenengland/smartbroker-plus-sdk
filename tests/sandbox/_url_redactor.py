@@ -110,7 +110,7 @@ def _load_one(spec_file: Path) -> list[CompiledTemplate]:
 
 def _read_paths(spec_file: Path) -> dict[str, object]:
     try:
-        data = yaml.safe_load(spec_file.read_text())
+        data = yaml.safe_load(spec_file.read_text(encoding="utf-8"))
     except yaml.YAMLError as exc:
         raise ValueError(f"unparseable spec file: {spec_file}: {exc}") from exc
     if not isinstance(data, dict):

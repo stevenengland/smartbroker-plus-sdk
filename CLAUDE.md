@@ -78,6 +78,10 @@ Full module map: @docs/architecture.md.
   by `python tools/unasync.py` and committed — never hand-edit a twin (it carries a `DO NOT EDIT` header).
   Edit the source, regenerate, commit both. `SmartbrokerClient` / `AsyncSmartbrokerClient` in `_client.py`
   stay hand-written. See @docs/decisions/unasync-for-sync-async-parity.md.
+- Text I/O under `tests/`, `tools/` and `skills/` names its encoding; a subprocess that
+  decodes a child's output also passes `errors="replace"`.
+  `tests/architecture/test_no_locale_bound_text_calls.py` sweeps those trees and names the
+  offending `path:line`. `src/` is outside the rule.
 - Stack: `httpx`, Pydantic v2, Typer + Rich (CLI).
 - Errors: raise only within `SmartbrokerApiError` hierarchy from public APIs; never leak `httpx.*`.
 - New resource: models → `_models/`, resource → `_resources/`, wire into `_client.py`, re-export
@@ -101,6 +105,9 @@ Full module map: @docs/architecture.md.
 
 Mocking: **mockito** (not `unittest.mock`). E2E: **testcontainers** via
 `--e2e`/`--all`. Key fixtures: `when`, `unstub` in `tests/conftest.py`.
+
+Architecture invariants live in `tests/architecture/` and walk the syntax
+tree rather than matching lines.
 
 Documented commands and snippets are a tested surface: git-tracked markdown
 is checked by `tests/cli/test_documentation_contract.py`. Never verify one by

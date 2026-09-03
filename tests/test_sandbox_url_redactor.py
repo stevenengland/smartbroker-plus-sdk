@@ -38,7 +38,7 @@ _SPEC_SINGLE_PARAM = (
 
 def _write_spec(tmp_path: Path, name: str, body: str) -> Path:
     spec_path = tmp_path / name
-    spec_path.write_text(body)
+    spec_path.write_text(body, encoding="utf-8")
     return spec_path
 
 

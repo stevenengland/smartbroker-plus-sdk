@@ -175,7 +175,7 @@ class TestModificationCalculateDefaultTable:
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_calc_request_payload()))
+        calc_file.write_text(json.dumps(_calc_request_payload()), encoding="utf-8")
         fake_orders = _FakeOrderModificationsCalc(_make_modification_calc_response())
         when(mod).make_client(...).thenReturn(_FakeClient(fake_orders))
 
@@ -209,7 +209,7 @@ class TestModificationCalculateJsonByteIdentity:
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_calc_request_payload()))
+        calc_file.write_text(json.dumps(_calc_request_payload()), encoding="utf-8")
         calc_response = _make_modification_calc_response()
         fake_orders = _FakeOrderModificationsCalc(calc_response)
         when(mod).make_client(...).thenReturn(_FakeClient(fake_orders))
@@ -244,7 +244,7 @@ class TestModificationModifyDefaultTable:
         self, runner: Any, tmp_path: Any
     ) -> None:
         modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_payload()))
+        modify_file.write_text(json.dumps(_modify_request_payload()), encoding="utf-8")
         stub_order_authorisation(mod)
         order = _make_order()
         fake_orders = _FakeOrderModificationsModify(order)
@@ -282,7 +282,7 @@ class TestModificationModifyJsonByteIdentity:
         self, runner: Any, tmp_path: Any
     ) -> None:
         modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_payload()))
+        modify_file.write_text(json.dumps(_modify_request_payload()), encoding="utf-8")
         stub_order_authorisation(mod)
         order = _make_order()
         fake_orders = _FakeOrderModificationsModify(order)

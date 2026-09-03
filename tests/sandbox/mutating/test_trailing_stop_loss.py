@@ -281,7 +281,9 @@ def test_trailing_stop_loss_sell_basic(
 
     redaction_config = load_redaction_config(_REDACTION_CONFIG)
     for filename in ("POST_calculate_modification.json", "POST_modify.json"):
-        payload = json.loads((_TRAILING_STOP_LOSS_SELL_CORPUS / filename).read_text())
+        payload = json.loads(
+            (_TRAILING_STOP_LOSS_SELL_CORPUS / filename).read_text(encoding="utf-8")
+        )
         assert (
             redact(payload, redaction_config) == payload
         ), f"{filename} still carries unredacted identifier fields"

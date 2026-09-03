@@ -53,7 +53,7 @@ def _aliased_row(environment: str, alias: str) -> dict[str, Any]:
 
 def _write_prefs_file(tmp_path: Path, payload: dict[str, Any]) -> Path:
     prefs_file = tmp_path / "credential_prefs.json"
-    prefs_file.write_text(json.dumps(payload))
+    prefs_file.write_text(json.dumps(payload), encoding="utf-8")
     return prefs_file
 
 
@@ -71,7 +71,7 @@ class TestLoadAllSingleLegacyRow:
         prefs_file = _write_prefs_file(tmp_path, {_SAND_KEY: _legacy_row("sand")})
         store = CredentialPreferencesStore(tmp_path)
         store.load_all()
-        raw = json.loads(prefs_file.read_text())
+        raw = json.loads(prefs_file.read_text(encoding="utf-8"))
         assert raw[_SAND_KEY]["alias"] == "sand"
 
     def test_second_call_is_zero_write(self, tmp_path: Path) -> None:
@@ -197,7 +197,7 @@ class TestSingleKeyLoadSeesMigratedState:
 
         store.load(_SAND_KEY)
 
-        on_disk = json.loads(prefs_file.read_text())
+        on_disk = json.loads(prefs_file.read_text(encoding="utf-8"))
         assert on_disk[_SAND_KEY]["alias"] == "sand"
 
     def test_announces_once_across_both_loaders(

@@ -447,19 +447,24 @@ def scrub_text(text: str) -> str:
     return _LONG_DIGITS_PATTERN.sub(_ACCOUNT_NUMBER, scrubbed)
 
 
+def _write(text: str) -> None:
+    """Write UTF-8 bytes, so the codec never depends on the operator's locale."""
+    sys.stdout.buffer.write(text.encode("utf-8"))
+    sys.stdout.buffer.flush()
+
+
 def main() -> None:
     """Filter stdin through :func:`redact` onto stdout."""
     config = dict(PLACEHOLDERS)
     if _mask_id_requested(sys.argv[1:]):
         config["id"] = _PORTFOLIO_ID
-    raw = sys.stdin.read()
+    raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     try:
         parsed: JsonValue = json.loads(raw)
     except ValueError:
-        sys.stdout.write(scrub_text(raw))
+        _write(scrub_text(raw))
         return
-    json.dump(redact(parsed, config), sys.stdout, indent=2)
-    sys.stdout.write("\n")
+    _write(f"{json.dumps(redact(parsed, config), indent=2)}\n")
 
 
 if __name__ == "__main__":

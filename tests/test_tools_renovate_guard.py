@@ -29,7 +29,7 @@ LOCK_HEADER = (
 
 
 def _load_real_report() -> Dict[str, Any]:
-    return json.loads(REAL_REPORT.read_text())
+    return json.loads(REAL_REPORT.read_text(encoding="utf-8"))
 
 
 def _package_files(report: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -210,7 +210,7 @@ def test_cli_exits_zero_on_a_real_report(
 ) -> None:
     # given a real report and a compiled lock on disk
     lock = tmp_path / "constraints.txt"
-    lock.write_text(LOCK_HEADER)
+    lock.write_text(LOCK_HEADER, encoding="utf-8")
     # when the guard runs over them
     exit_code = renovate_guard.main(["--report", str(REAL_REPORT), "--lock", str(lock)])
     # then it succeeds and says so
@@ -224,9 +224,11 @@ def test_cli_exits_non_zero_and_lists_every_failure(
 ) -> None:
     # given a report with no ownership associations at all
     report = tmp_path / "report.json"
-    report.write_text(json.dumps(_report_with([])))
+    report.write_text(json.dumps(_report_with([])), encoding="utf-8")
     lock = tmp_path / "constraints.txt"
-    lock.write_text(LOCK_HEADER.replace(" requirements/overrides.in", ""))
+    lock.write_text(
+        LOCK_HEADER.replace(" requirements/overrides.in", ""), encoding="utf-8"
+    )
     # when the guard runs over them
     exit_code = renovate_guard.main(["--report", str(report), "--lock", str(lock)])
     # then it fails and reports all three contracts together

@@ -8,6 +8,10 @@ import pathlib
 import httpx
 import pytest
 
+from tests.architecture._ast_support import (  # private-import-allow: test-suite-internal helper
+    parse_module,
+)
+
 from smartbroker_plus_sdk import (
     InvalidLimitStepError,
     MinimumInvestmentNotReachedError,
@@ -117,7 +121,7 @@ def _function_names(tree: ast.AST) -> list[str]:
 
 
 def _defined_names(path: pathlib.Path) -> set[str]:
-    tree = ast.parse(path.read_text())
+    tree = parse_module(path)
     return set(_assignment_targets(tree)) | set(_function_names(tree))
 
 
@@ -174,7 +178,7 @@ class TestOneErrorTranslationEntryPoint:
             rel = path.relative_to(_PKG).as_posix()
             if rel == _ERROR_MAPPING_REL:
                 continue
-            tree = ast.parse(path.read_text())
+            tree = parse_module(path)
             if _imports_exception_for_response(tree) and rel not in _PERMITTED_CALLERS:
                 violations.append(rel)
         assert not violations, (

@@ -100,6 +100,8 @@ def _run(
         timeout=30,
         check=False,
         env={**os.environ, **(env or {})},
+        encoding="utf-8",
+        errors="replace",
     )
 
 
@@ -241,7 +243,7 @@ class TestCapturedCorpusCoverage:
 
     def test_no_field_the_capture_pipeline_masks_survives_the_filter(self) -> None:
         documents = [
-            _repopulate(json.loads(path.read_text()), _SENTINEL)
+            _repopulate(json.loads(path.read_text(encoding="utf-8")), _SENTINEL)
             for path in sorted(_CORPUS.rglob("*.json"))
         ]
         assert documents, f"no corpus documents found under {_CORPUS}"
@@ -265,6 +267,22 @@ class TestNonJsonFallback:
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert result.stdout == "Transfer to <IBAN> was declined.\n"
+
+    def test_non_ascii_plain_text_survives_a_hostile_child_locale(self) -> None:
+        """The filter reads and writes UTF-8 whatever codec the child's locale picks.
+
+        ``PYTHONIOENCODING`` stands in for the Windows runner, where the
+        child's stdio codec is cp1252 rather than UTF-8. Reading stdin
+        through the locale's codec fails outright on the first non-ASCII
+        byte, which on the plain-text path is an operator's own error text.
+        """
+        result = _run(
+            "Uberweisung an M\u00fcller \u2014 DE00000000001234567890.\n",
+            env={"PYTHONIOENCODING": "ascii"},
+        )
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert result.stdout == "Uberweisung an M\u00fcller \u2014 <IBAN>.\n"
 
     def test_empty_input_produces_empty_output_without_failing(self) -> None:
         result = _run("")

@@ -49,6 +49,8 @@ def _run_pytest(test_file: Path) -> subprocess.CompletedProcess[str]:
         capture_output=True,
         text=True,
         timeout=60,
+        encoding="utf-8",
+        errors="replace",
     )
 
 
@@ -90,9 +92,9 @@ def _make_sandbox(sandbox_root: Path, test_body: str) -> Path:
     """Create an isolated pytest project that loads the strict-log guard."""
     sandbox = sandbox_root / "sandbox"
     sandbox.mkdir()
-    (sandbox / "conftest.py").write_text(f"{_conftest_shim()}\n")
+    (sandbox / "conftest.py").write_text(f"{_conftest_shim()}\n", encoding="utf-8")
     test_file = sandbox / "test_case.py"
-    test_file.write_text(f"{textwrap.dedent(test_body).strip()}\n")
+    test_file.write_text(f"{textwrap.dedent(test_body).strip()}\n", encoding="utf-8")
     return test_file
 
 

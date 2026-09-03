@@ -104,7 +104,7 @@ def test_orders_modify_confirm_prompt_annotates_env_sourced_portfolio(
 ) -> None:
     """Env-sourced portfolio renders with ``[env: SMARTBROKER_PORTFOLIO]`` in the modify prompt."""
     modify_path = tmp_path / "modify.json"
-    modify_path.write_text(json.dumps(_modify_request_payload()))
+    modify_path.write_text(json.dumps(_modify_request_payload()), encoding="utf-8")
 
     placed = cli_runner(
         "orders",
@@ -128,7 +128,7 @@ def test_orders_modify_confirm_prompt_omits_env_annotation_for_flag(
 ) -> None:
     """Flag-sourced portfolio renders without the env annotation in the modify prompt."""
     modify_path = tmp_path / "modify.json"
-    modify_path.write_text(json.dumps(_modify_request_payload()))
+    modify_path.write_text(json.dumps(_modify_request_payload()), encoding="utf-8")
 
     placed = cli_runner(
         "orders",

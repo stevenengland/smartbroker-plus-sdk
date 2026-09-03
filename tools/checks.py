@@ -57,6 +57,8 @@ def _run_captured(cmd: list[str], env: dict[str, str] | None = None) -> tuple[in
         capture_output=True,
         text=True,
         env=env,
+        encoding="utf-8",
+        errors="replace",
     )
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 

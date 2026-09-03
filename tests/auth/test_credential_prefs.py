@@ -105,7 +105,7 @@ class TestCredentialPreferencesStoreLoad:
     ) -> None:
         store = CredentialPreferencesStore(tmp_path)
         prefs_file = tmp_path / "credential_prefs.json"
-        prefs_file.write_text("{{not valid json")
+        prefs_file.write_text("{{not valid json", encoding="utf-8")
         with caplog.at_level(logging.WARNING):
             assert store.load("any-key") is None
         assert "Corrupt credential_prefs" in caplog.text
@@ -124,7 +124,8 @@ class TestCredentialPreferencesStoreLoad:
         prefs_file = tmp_path / "credential_prefs.json"
         prefs_file.parent.mkdir(parents=True, exist_ok=True)
         prefs_file.write_text(
-            json.dumps({"some-key": {"schema_version": 99, "environment": "sand"}})
+            json.dumps({"some-key": {"schema_version": 99, "environment": "sand"}}),
+            encoding="utf-8",
         )
         store = CredentialPreferencesStore(tmp_path)
         with caplog.at_level(logging.WARNING):
@@ -307,7 +308,8 @@ class TestLegacyAccountPrefsFileMigratesToNewName:
                         "auth_base_override": None,
                     }
                 }
-            )
+            ),
+            encoding="utf-8",
         )
         store = CredentialPreferencesStore(tmp_path)
         loaded = store.load("https://x|y")

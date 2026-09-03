@@ -121,7 +121,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     failures: List[str] = []
     for workflow in workflows:
-        failures.extend(check(workflow.read_text(), str(workflow)))
+        failures.extend(check(workflow.read_text(encoding="utf-8"), str(workflow)))
 
     if failures:
         print("third-party actions must be pinned to a commit SHA:", file=sys.stderr)

@@ -46,7 +46,7 @@ jobs:
 
 def _workflow(directory: Path, name: str, text: str) -> Path:
     workflow = directory / name
-    workflow.write_text(text)
+    workflow.write_text(text, encoding="utf-8")
     return workflow
 
 

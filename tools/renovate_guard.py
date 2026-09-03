@@ -187,8 +187,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    report = json.loads(Path(args.report).read_text())
-    failures = check(report, Path(args.lock).read_text())
+    report = json.loads(Path(args.report).read_text(encoding="utf-8"))
+    failures = check(report, Path(args.lock).read_text(encoding="utf-8"))
     if failures:
         print(f"Renovate does not own {COMPILED_LOCK} as required:", file=sys.stderr)
         for failure in failures:

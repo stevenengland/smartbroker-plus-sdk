@@ -212,7 +212,7 @@ def _read_client_secret(env: dict[str, str]) -> str:
 
 
 def _load_env_file(env_file: Path, env: dict[str, str]) -> None:
-    for line in env_file.read_text().splitlines():
+    for line in env_file.read_text(encoding="utf-8-sig").splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue

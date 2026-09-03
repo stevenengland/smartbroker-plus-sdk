@@ -68,7 +68,8 @@ class TestLegacyActiveAccountFileMigratesToNewName:
 
         legacy_file = tmp_path / "active_account.json"
         legacy_file.write_text(
-            json.dumps({"base_url": "https://api.example.com", "client_id": "cid-1"})
+            json.dumps({"base_url": "https://api.example.com", "client_id": "cid-1"}),
+            encoding="utf-8",
         )
         store = ActiveCredentialStore(tmp_path)
         loaded = store.load()
@@ -82,10 +83,12 @@ class TestLegacyActiveAccountFileMigratesToNewName:
         import json
 
         (tmp_path / "active_account.json").write_text(
-            json.dumps({"base_url": "https://legacy.example.com", "client_id": "old"})
+            json.dumps({"base_url": "https://legacy.example.com", "client_id": "old"}),
+            encoding="utf-8",
         )
         (tmp_path / "active_credential.json").write_text(
-            json.dumps({"base_url": "https://new.example.com", "client_id": "new"})
+            json.dumps({"base_url": "https://new.example.com", "client_id": "new"}),
+            encoding="utf-8",
         )
         store = ActiveCredentialStore(tmp_path)
         loaded = store.load()

@@ -319,7 +319,9 @@ class TestOrdersRealtimePlace:
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+        calc_file.write_text(
+            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
+        )
 
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
@@ -347,7 +349,9 @@ class TestOrdersRealtimePlace:
 
     def test_customer_id_passed_when_supplied(self, runner: Any, tmp_path: Any) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+        calc_file.write_text(
+            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
+        )
 
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
@@ -376,7 +380,9 @@ class TestOrdersRealtimePlace:
 
     def test_customer_id_none_when_omitted(self, runner: Any, tmp_path: Any) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+        calc_file.write_text(
+            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
+        )
 
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
@@ -435,7 +441,9 @@ class TestOrdersRealtimePlace:
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+        calc_file.write_text(
+            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
+        )
 
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
@@ -464,7 +472,9 @@ class TestOrdersRealtimePlace:
 
     def test_confirm_n_aborts_without_placing(self, runner: Any, tmp_path: Any) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+        calc_file.write_text(
+            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
+        )
 
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
@@ -494,7 +504,9 @@ class TestOrdersRealtimePlace:
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+        calc_file.write_text(
+            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
+        )
 
         stub_unavailable_order_authorisation(orders_realtime_cmd_mod)
 
@@ -518,7 +530,7 @@ class TestOrdersRealtimePlace:
         self, runner: Any, tmp_path: Any
     ) -> None:
         bad_file = tmp_path / "bad.json"
-        bad_file.write_text(json.dumps({"someOtherKey": "value"}))
+        bad_file.write_text(json.dumps({"someOtherKey": "value"}), encoding="utf-8")
 
         stub_order_authorisation(orders_realtime_cmd_mod, "tok-123")
 
@@ -544,7 +556,9 @@ class TestOrdersRealtimePlace:
         from smartbroker_plus_sdk import ValidationError
 
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+        calc_file.write_text(
+            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
+        )
 
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         when(fake_orders).place_realtime(...).thenRaise(
@@ -687,7 +701,9 @@ class TestRealtimePlaceConfirmPromptPortfolioRendering:
         self, runner: Any, tmp_path: Any, monkeypatch: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+        calc_file.write_text(
+            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
+        )
         monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
 
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
@@ -710,7 +726,9 @@ class TestRealtimePlaceConfirmPromptPortfolioRendering:
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_realtime_calc_response()))
+        calc_file.write_text(
+            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
+        )
 
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)

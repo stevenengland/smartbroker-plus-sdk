@@ -270,7 +270,9 @@ def test_limit_sell_basic(
         "POST_modify.json",
         "GET_modification-history.json",
     ):
-        payload = json.loads((_LIMIT_SELL_CORPUS / filename).read_text())
+        payload = json.loads(
+            (_LIMIT_SELL_CORPUS / filename).read_text(encoding="utf-8")
+        )
         assert (
             redact(payload, redaction_config) == payload
         ), f"{filename} still carries unredacted identifier fields"

@@ -5,6 +5,10 @@
 import ast
 import pathlib
 
+from tests.architecture._ast_support import (  # private-import-allow: test-suite-internal helper
+    parse_module,
+)
+
 _CLI_PKG = pathlib.Path(__file__).parents[2] / "src" / "smartbroker_plus_sdk" / "_cli"
 
 _DELETED_FILES = [
@@ -38,7 +42,7 @@ def _imported_names(tree: ast.Module) -> frozenset[str]:
 
 
 def _source(filename: str) -> ast.Module:
-    return ast.parse((_CLI_PKG / filename).read_text())
+    return parse_module(_CLI_PKG / filename)
 
 
 def test_no_cmd_module_imports_register_detail_renderer() -> None:
@@ -67,7 +71,7 @@ def test_all_cmd_modules_import_listview() -> None:
 
 def test_output_module_exports_listview_render_helpers() -> None:
     output_path = _CLI_PKG / "_output.py"
-    tree = ast.parse(output_path.read_text())
+    tree = parse_module(output_path)
     top_level_names = {
         node.name
         for node in ast.walk(tree)

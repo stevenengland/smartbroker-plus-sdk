@@ -185,7 +185,12 @@ def call_pytest_short(argv: list[str]) -> dict[str, str]:
     cmd = _compose_cmd(argv, has_targets)
 
     pytest_run = subprocess.run(  # noqa: S603
-        cmd, check=False, capture_output=True, text=True
+        cmd,
+        check=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
 
     lines = (pytest_run.stdout + pytest_run.stderr).splitlines()

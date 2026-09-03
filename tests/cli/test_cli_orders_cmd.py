@@ -1096,7 +1096,7 @@ class TestPlaceOrder:
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
 
         fake_orders = _FakeOrdersPlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
@@ -1155,7 +1155,7 @@ class TestPlaceOrder:
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
 
         fake_orders = _FakeOrdersPlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
@@ -1183,7 +1183,7 @@ class TestPlaceOrder:
 
     def test_confirm_n_aborts_without_placing(self, runner: Any, tmp_path: Any) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
 
         fake_orders = _FakeOrdersPlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
@@ -1210,7 +1210,7 @@ class TestPlaceOrder:
 
     def test_yes_flag_skips_prompt_and_places(self, runner: Any, tmp_path: Any) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
 
         fake_orders = _FakeOrdersPlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
@@ -1238,7 +1238,7 @@ class TestPlaceOrder:
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
 
         stub_unavailable_order_authorisation(orders_cmd_mod)
 
@@ -1260,7 +1260,7 @@ class TestPlaceOrder:
         self, runner: Any, tmp_path: Any
     ) -> None:
         bad_file = tmp_path / "bad.json"
-        bad_file.write_text(json.dumps({"someOtherKey": "value"}))
+        bad_file.write_text(json.dumps({"someOtherKey": "value"}), encoding="utf-8")
 
         stub_order_authorisation(orders_cmd_mod, "tok-123")
 
@@ -1309,7 +1309,7 @@ class TestPlaceOrder:
         from smartbroker_plus_sdk import ValidationError
 
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
 
         fake_orders = _FakeOrdersPlace(_make_order(42))
         when(fake_orders).place(...).thenRaise(
@@ -1649,7 +1649,7 @@ class TestPlaceConfirmPromptPortfolioRendering:
         self, runner: Any, tmp_path: Any, monkeypatch: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
         monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
 
         fake_orders = _FakeOrdersPlace(_make_order(42))
@@ -1672,7 +1672,7 @@ class TestPlaceConfirmPromptPortfolioRendering:
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
 
         fake_orders = _FakeOrdersPlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
@@ -1701,7 +1701,7 @@ class TestPlaceConfirmPromptPortfolioRendering:
         self, runner: Any, tmp_path: Any
     ) -> None:
         calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()))
+        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
 
         fake_orders = _FakeOrdersPlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)

@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -55,7 +56,9 @@ def _named(path: Path) -> str:
 
 def _devcontainer_python_minor() -> str:
     """Read the Python minor version pinned by the devcontainer image."""
-    match = re.search(r"FROM\s+\S*python:(\d+\.\d+)", DOCKERFILE.read_text())
+    match = re.search(
+        r"FROM\s+\S*python:(\d+\.\d+)", DOCKERFILE.read_text(encoding="utf-8")
+    )
     if not match:
         sys.exit(f"could not find a 'FROM ...python:X.Y' line in {DOCKERFILE}")
     return match.group(1)
@@ -109,12 +112,12 @@ def check() -> int:
     with tempfile.TemporaryDirectory() as scratch:
         scratch_file = Path(scratch) / "constraints.txt"
         if CONSTRAINTS.exists():
-            scratch_file.write_text(CONSTRAINTS.read_text())
+            shutil.copyfile(CONSTRAINTS, scratch_file)
         _compile(scratch_file)
-        fresh = scratch_file.read_text().replace(
+        fresh = scratch_file.read_text(encoding="utf-8").replace(
             scratch_file.as_posix(), _named(CONSTRAINTS)
         )
-    committed = CONSTRAINTS.read_text() if CONSTRAINTS.exists() else ""
+    committed = CONSTRAINTS.read_text(encoding="utf-8") if CONSTRAINTS.exists() else ""
     if fresh == committed:
         return 0
     print(

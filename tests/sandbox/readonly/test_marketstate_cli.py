@@ -31,6 +31,8 @@ def test_marketstate_crypto_prices_cli() -> None:
         env=env,
         timeout=30,
         check=False,
+        encoding="utf-8",
+        errors="replace",
     )
 
     assert result.returncode == 0, f"stdout={result.stdout!r}\nstderr={result.stderr!r}"

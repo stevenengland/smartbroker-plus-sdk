@@ -15,5 +15,7 @@ def test_main_module_execution() -> None:
         [sys.executable, "-m", "smartbroker_plus_sdk"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     assert result.returncode == 0

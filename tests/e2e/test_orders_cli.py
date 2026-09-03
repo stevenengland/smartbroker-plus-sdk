@@ -246,7 +246,7 @@ def test_orders_place_confirm_prompt_annotates_env_sourced_portfolio(
     )
     assert calc.returncode == 0, f"stdout={calc.stdout!r}\nstderr={calc.stderr!r}"
     calc_path = tmp_path / "calc.json"
-    calc_path.write_text(calc.stdout)
+    calc_path.write_text(calc.stdout, encoding="utf-8")
 
     placed = cli_runner(
         "orders",
@@ -286,7 +286,7 @@ def test_orders_place_confirm_prompt_omits_env_annotation_for_flag(
     )
     assert calc.returncode == 0, f"stdout={calc.stdout!r}\nstderr={calc.stderr!r}"
     calc_path = tmp_path / "calc.json"
-    calc_path.write_text(calc.stdout)
+    calc_path.write_text(calc.stdout, encoding="utf-8")
 
     placed = cli_runner(
         "orders",

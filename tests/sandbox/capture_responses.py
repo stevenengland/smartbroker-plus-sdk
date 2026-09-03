@@ -251,12 +251,12 @@ def write_redacted_corpus(
         stem = _classify_endpoint(raw_file.name)
         if stem is None:
             continue
-        payload = json.loads(raw_file.read_text())
+        payload = json.loads(raw_file.read_text(encoding="utf-8"))
         redacted = redact_urls(redact(payload, config), url_templates)
         model_dir.mkdir(parents=True, exist_ok=True)
         dest = model_dir / f"{stem}.json"
         rendered = json.dumps(redacted, indent=2, sort_keys=True)
-        dest.write_text(f"{rendered}\n")
+        dest.write_text(f"{rendered}\n", encoding="utf-8")
         written.append(dest)
     return written
 
@@ -352,14 +352,14 @@ def write_error_corpus(
     """
     dest_dir = corpus_root / _ERRORS_FAMILY
     for raw_file in sorted(raw_dir.glob("*.json")):
-        payload = json.loads(raw_file.read_text())
+        payload = json.loads(raw_file.read_text(encoding="utf-8"))
         if _error_message_key(payload) != message_key:
             continue
         redacted = redact_urls(redact(payload, config), url_templates)
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / f"{message_key}.json"
         rendered = json.dumps(redacted, indent=2, sort_keys=True)
-        dest.write_text(f"{rendered}\n")
+        dest.write_text(f"{rendered}\n", encoding="utf-8")
         return dest
     return None
 
@@ -412,12 +412,12 @@ def write_readonly_v2_list_corpus(
     for raw_file in sorted(raw_dir.glob("*.json")):
         if not _is_v2_list_file(raw_file.name, scope):
             continue
-        payload = json.loads(raw_file.read_text())
+        payload = json.loads(raw_file.read_text(encoding="utf-8"))
         redacted = redact_urls(redact(payload, config), url_templates)
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / f"GET_orders_{scope}.json"
         rendered = json.dumps(redacted, indent=2, sort_keys=True)
-        dest.write_text(f"{rendered}\n")
+        dest.write_text(f"{rendered}\n", encoding="utf-8")
         return dest
     return None
 
@@ -467,12 +467,12 @@ def write_readonly_tradeability_turbo_corpus(
     for raw_file in sorted(raw_dir.glob("*.json")):
         if not _is_tradeability_file(raw_file.name):
             continue
-        payload = json.loads(raw_file.read_text())
+        payload = json.loads(raw_file.read_text(encoding="utf-8"))
         redacted = redact_urls(redact(payload, config), url_templates)
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = dest_dir / "GET_tradeability_check.json"
         rendered = json.dumps(redacted, indent=2, sort_keys=True)
-        dest.write_text(f"{rendered}\n")
+        dest.write_text(f"{rendered}\n", encoding="utf-8")
         return dest
     return None
 

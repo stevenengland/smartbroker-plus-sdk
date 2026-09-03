@@ -31,7 +31,7 @@ CODE_TESTING_WORKFLOW = (
 
 
 def _workflow_jobs() -> Dict[str, Any]:
-    workflow = yaml.safe_load(CODE_TESTING_WORKFLOW.read_text())
+    workflow = yaml.safe_load(CODE_TESTING_WORKFLOW.read_text(encoding="utf-8"))
     return workflow["jobs"]
 
 
@@ -45,7 +45,7 @@ def _skip_python_minor_guard() -> None:  # pyright: ignore[reportUnusedFunction]
 
 
 def _write_drifted_lock(output_file: Path) -> None:
-    output_file.write_text("# not what is committed\n")
+    output_file.write_text("# not what is committed\n", encoding="utf-8")
 
 
 def _write_committed_lock_under_the_scratch_path(output_file: Path) -> None:
@@ -55,9 +55,10 @@ def _write_committed_lock_under_the_scratch_path(output_file: Path) -> None:
     header records the ``--output-file`` it was given, so an up-to-date lock is
     only recognised as one after the path is normalised back.
     """
-    committed = lock.CONSTRAINTS.read_text()
+    committed = lock.CONSTRAINTS.read_text(encoding="utf-8")
     output_file.write_text(
-        committed.replace(lock._named(lock.CONSTRAINTS), output_file.as_posix())
+        committed.replace(lock._named(lock.CONSTRAINTS), output_file.as_posix()),
+        encoding="utf-8",
     )
 
 

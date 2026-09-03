@@ -77,6 +77,7 @@ def governed_files() -> list[pathlib.Path]:
         text=True,
         encoding=_ENCODING,
         check=True,
+        errors="replace",
     )
     return sorted(pathlib.Path(name) for name in listed.stdout.split())
 
