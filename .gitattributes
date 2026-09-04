@@ -1,0 +1,5 @@
+# Shell scripts are run by bash on every platform, including a Windows host
+# executing the devcontainer's initializeCommand. bash fails on the first line
+# of a CRLF script, so these keep Unix line endings wherever they are checked
+# out, whatever core.autocrlf says locally.
+*.sh text eol=lf

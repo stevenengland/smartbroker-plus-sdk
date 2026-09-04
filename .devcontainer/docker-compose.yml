@@ -8,8 +8,6 @@ services:
         https_proxy: ${https_proxy:-}
     volumes:
       - ..:/workspaces/smartbroker-sdk:cached
-      - claude-config:/home/vscode/.claude
-      - copilot-config:/home/vscode/.copilot
       - vscode-server:/home/vscode/.vscode-server
     extra_hosts:
       - host.docker.internal:host-gateway
@@ -21,9 +19,5 @@ services:
 # attaches and reuses the existing volume. Left as managed (not `external: true`)
 # so the volumes are auto-created on first run.
 volumes:
-  claude-config:
-    name: claude-config
-  copilot-config:
-    name: copilot-config
   vscode-server:
     name: vscode-server

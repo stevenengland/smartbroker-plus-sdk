@@ -1,5 +1,6 @@
 {
   "name": "Python 3.12",
+  "initializeCommand": "bash .devcontainer/init-override.sh",
   "dockerComposeFile": ["docker-compose.yml", "docker-compose.override.yml"],
   "service": "devcontainer",
   "workspaceFolder": "/workspaces/smartbroker-sdk",
@@ -13,11 +14,9 @@
     "ghcr.io/devcontainers/features/git:latest": {},
     "ghcr.io/devcontainers/features/github-cli:latest": {},
     "ghcr.io/devcontainers/features/docker-outside-of-docker:latest": {},
-    "ghcr.io/devcontainers/features/node:latest": {},
-    "ghcr.io/devcontainers/features/copilot-cli:latest": {}
+    "ghcr.io/devcontainers/features/node:latest": {}
   },
 
-  // Use 'postCreateCommand' to run commands after the container is created.
   "postCreateCommand": ".devcontainer/post-create.sh",
 
   "customizations": {
@@ -30,17 +29,7 @@
         "ms-python.pytest",
         "ms-python.mypy-type-checker",
         "ms-python.vscode-pylance",
-        "github.copilot",
-        "github.copilot-chat",
-        "anthropic.claude-code",
-        // ── Platform-specific (init_project.sh replaces) ──
-        // GitLab:
-        "gitlab.gitlab-workflow"
-        // GitHub:
-        // "github.vscode-pull-request-github"
-
-        // ── Optional (init_project.sh can add) ──
-        // "mermaidchart.vscode-mermaid-chart"
+        "github.vscode-pull-request-github"
       ]
     }
   },

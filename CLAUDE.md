@@ -17,7 +17,8 @@ Driving `sbplus` against a live sandbox or production environment: read
 ## Environment
 
 Devcontainer. Deps preinstalled in system Python. Use `pip`. No
-`venv`/`pipx`/`uv`/`poetry` inside container.
+`venv`/`pipx`/`uv`/`poetry` for work inside the container. A checkout
+outside it follows the System Python section of @docs/development.md.
 
 ## Commands
 

@@ -2,8 +2,8 @@
 FROM mcr.microsoft.com/devcontainers/python:3.12-bookworm
 
 # Pre-seed so Docker initializes the volume with correct ownership
-RUN mkdir -p /home/vscode/.vscode-server /home/vscode/.claude /home/vscode/.copilot \
-    && chown -R vscode:vscode /home/vscode/.vscode-server /home/vscode/.claude /home/vscode/.copilot
+RUN mkdir -p /home/vscode/.vscode-server \
+    && chown -R vscode:vscode /home/vscode/.vscode-server
 
 # Set environment variables
 ENV PYTHONUNBUFFERED=1

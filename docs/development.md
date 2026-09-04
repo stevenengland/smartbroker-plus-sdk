@@ -7,6 +7,36 @@
 3. Wait for the container to build and `post-create.sh` to complete
 4. You're ready — pre-commit hooks, linters, and tests are pre-configured
 
+## System Python (Without VS Code)
+
+The dev container is a convenience, not a gate. Everything the container does
+after it starts is four commands, and they work the same on a plain checkout
+with Python 3.11 or newer on the path.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements/dev.txt -c requirements/constraints.txt
+python -m pip install -e . --no-deps
+python -m pre_commit install
+python ./tools/checks.py --short
+python ./tools/tests.py --short
+```
+
+The virtual environment is the one thing the container does not need, because
+the container *is* the isolation. Outside it, create one — the project's own
+rule against `venv` applies to work done inside the container, not to a
+checkout on your own machine.
+
+Two capabilities do not come with this path. The end-to-end tier (`--e2e`,
+`--all`) needs Docker, and `rg` — which the repository's search guidance
+assumes — is a separate install. Neither blocks the unit tier or the checks
+above.
+
+`tests/architecture/test_documented_bootstrap_matches_post_create.py` compares
+the block above with `.devcontainer/post-create.sh`, so an install step added
+to one and not the other fails the suite.
+
 ## OAuth Callback in the Dev Container
 
 Any command that needs a browser login — `sbplus auth login`, or a command

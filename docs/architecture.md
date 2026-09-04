@@ -96,4 +96,3 @@ notice — do not import from tests outside their own module, examples, or docs.
 | `unasync.py` | Generate sync `_X.py` twins from their `_X_async.py` sources (runner + inline config). `--check` fails if any twin is stale; wired as a pre-commit hook and CI gate. See [`docs/decisions/unasync-for-sync-async-parity.md`](decisions/unasync-for-sync-async-parity.md). |
 | `build.py` | Build sdist + wheel and run twine check. |
 | `hydrate_vendor_docs.sh` | Check out the vendor documentation mirror into the gitignored `docs/api_official/_vendor/` (local only, reads `SB_VENDOR_DOCS_REMOTE`). |
-| `init_project.sh`, `setup_bare_metal.sh` | Setup helpers. |

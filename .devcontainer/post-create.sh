@@ -18,7 +18,3 @@ python -m pip install -r requirements/dev.txt -c requirements/constraints.txt
 python -m pip install -e . --no-deps
 python -m pre_commit install
 
-# ── Platform-specific (init_project.sh keeps only the relevant one) ──
-# GitHub: gh is installed via devcontainer feature
-
-.devcontainer/install-skills.sh
