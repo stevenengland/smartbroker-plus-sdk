@@ -452,3 +452,95 @@ class TestNewValidationSubclasses:
     def test_caught_by_except_validation_error(self, exc_class: type) -> None:
         with pytest.raises(ValidationError):
             raise exc_class()
+
+
+class TestMappedExceptionCarriesTheWireStatus:
+    """Every exception the mapping builds says which status was on the wire."""
+
+    @pytest.mark.parametrize(
+        ("message_key", "status", "expected_class"), _MESSAGE_KEY_CASES
+    )
+    def test_keyed_refusal_carries_the_response_status(
+        self, message_key: str, status: int, expected_class: type
+    ) -> None:
+        resp = _resp(
+            status, {"status": status, "properties": {"messageKey": message_key}}
+        )
+
+        exc = exception_for_response(resp)
+
+        assert exc.__class__ is expected_class
+        assert exc.status_code == status
+
+    @pytest.mark.parametrize(("status_code", "expected_class"), _STATUS_CASES)
+    def test_status_derived_class_with_a_problem_body_carries_the_status(
+        self, status_code: int, expected_class: type
+    ) -> None:
+        resp = _resp(status_code, {"status": status_code, "title": "t"})
+
+        exc = exception_for_response(resp)
+
+        assert isinstance(exc, expected_class)
+        assert exc.problem_detail is not None
+        assert exc.status_code == status_code
+
+    @pytest.mark.parametrize(("status_code", "expected_class"), _STATUS_CASES)
+    def test_status_derived_class_without_a_problem_body_carries_the_status(
+        self, status_code: int, expected_class: type
+    ) -> None:
+        resp = _resp(status_code)
+
+        exc = exception_for_response(resp)
+
+        assert isinstance(exc, expected_class)
+        assert exc.problem_detail is None
+        assert exc.status_code == status_code
+
+    @pytest.mark.parametrize(("status_code", "expected_class"), _STATUS_CASES)
+    def test_status_only_builder_carries_its_status(
+        self, status_code: int, expected_class: type
+    ) -> None:
+        exc = exception_for_status(status_code)
+
+        assert isinstance(exc, expected_class)
+        assert exc.status_code == status_code
+
+    def test_5xx_gateway_page_carries_the_status(self) -> None:
+        request = httpx.Request("GET", "/")
+        resp = httpx.Response(502, text="<html>Bad Gateway</html>", request=request)
+
+        exc = exception_for_response(resp)
+
+        assert isinstance(exc, ServerError)
+        assert exc.problem_detail is None
+        assert exc.status_code == 502
+
+    def test_5xx_with_an_unread_body_carries_the_status(self) -> None:
+        request = httpx.Request("GET", "https://api.test/resource")
+        resp = httpx.Response(503, content=iter([b'{"status": 503}']), request=request)
+        resp.close()
+
+        exc = exception_for_response(resp)
+
+        assert isinstance(exc, ServerError)
+        assert exc.problem_detail is None
+        assert exc.status_code == 503
+
+    def test_keyed_refusal_on_a_5xx_keeps_the_server_side_status(self) -> None:
+        resp = _resp(
+            500, {"status": 500, "properties": {"messageKey": "REQUEST_ERROR"}}
+        )
+
+        exc = exception_for_response(resp)
+
+        assert exc.__class__ is PriceQueryFailedError
+        assert exc.status_code == 500
+
+    def test_wire_status_wins_over_the_status_the_document_claims(self) -> None:
+        resp = _resp(502, {"status": 500, "title": "Internal Server Error"})
+
+        exc = exception_for_response(resp)
+
+        assert exc.status_code == 502
+        assert exc.problem_detail is not None
+        assert exc.problem_detail.status == 500

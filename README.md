@@ -131,7 +131,7 @@ asyncio.run(main())
 All SDK errors extend `SmartbrokerApiError`:
 
 ```
-SmartbrokerApiError
+SmartbrokerApiError           # every member has .status_code — the response's HTTP status, or None
 ├── AuthenticationError       # HTTP 401 — invalid/expired credentials
 ├── AuthorizationError        # HTTP 403 — insufficient permissions
 ├── NotFoundError             # HTTP 404 — resource does not exist
@@ -142,7 +142,7 @@ SmartbrokerApiError
 ├── PriceQueryFailedError     # messageKey: REQUEST_ERROR — no live price; cause unknown
 ├── ServerError               # HTTP 5xx — vendor server-side failure
 ├── TwoFactorError            # 2FA token flow failed (timeout, rejection)
-├── RetryExhaustedError       # all retry attempts exhausted
+├── RetryExhaustedError       # all retry attempts exhausted; .last_error is the final attempt's error
 ├── NetworkError              # request never reached a response
 └── ResponseParseError        # 2xx body was not JSON, or not the expected shape
 ```
@@ -215,6 +215,50 @@ except SmartbrokerApiError as e:
     if e.problem_detail is not None:
         print(e.problem_detail.detail)
 ```
+
+### Reading how a failed call ended
+
+Every exception carries `status_code`: the HTTP status of the response it was
+built from, or `None` when no response produced it. It is the status on the
+wire, so a `ServerError` says which `5xx` arrived even when the body was a
+gateway page rather than a problem document. `problem_detail.status` is what
+the body *claims*; behind an intermediary the two can differ, and both stay
+readable.
+
+Safe requests (`GET`, `HEAD`, `OPTIONS`) are retried on a `ServerError` or a
+retryable `NetworkError`. When the retries run out the SDK raises
+`RetryExhaustedError`, whose `last_error` is the exception the final attempt
+raised — always present, and the same object as `__cause__`:
+
+```python
+from smartbroker_plus_sdk.exceptions import (
+    NetworkError,
+    RetryExhaustedError,
+    ServerError,
+)
+
+try:
+    client.marketstate.get_crypto_prices(...)
+except RetryExhaustedError as exhausted:
+    final = exhausted.last_error
+    if isinstance(final, ServerError):
+        print(f"The vendor faulted on the last attempt: HTTP {final.status_code}")
+    elif isinstance(final, NetworkError):
+        print("The last attempt never got an answer")
+```
+
+`RetryExhaustedError` delegates nothing: its own `status_code` is `None` and
+its `message_key` and `problem_detail` are empty, so read all three off
+`last_error`. Only the final attempt is kept. A request that is not retried —
+any other method — raises its `ServerError` or `NetworkError` directly, and
+`status_code` is read off that the same way.
+
+`ServerError` is not the set of all `5xx` responses. A keyed refusal is
+classified by its `messageKey` first, so a `5xx` carrying a mapped key
+arrives as that key's class, and the token endpoint keeps every error in the
+authentication family. Carrying the status changes neither which class is
+raised nor which failures are retried — to ask whether the answer was a
+`5xx`, read `status_code`, not the class.
 
 ## 2FA Tokens
 

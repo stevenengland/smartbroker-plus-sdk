@@ -52,7 +52,12 @@ _EXIT_CODE_CASES = [
     (ValidationError("invalid"), 4),
     (sdk_exc.ServerError("server error"), 5),
     (sdk_exc.TwoFactorError("2fa failed", cause=sdk_exc.TwoFactorCause.UNKNOWN), 6),
-    (sdk_exc.RetryExhaustedError("retries"), 7),
+    (
+        sdk_exc.RetryExhaustedError(
+            "retries", last_error=sdk_exc.ServerError("server error")
+        ),
+        7,
+    ),
     (sdk_exc.NetworkError("connect failed"), 8),
     (sdk_exc.ResponseParseError("unusable body", status_code=200), 9),
     (sdk_exc.PriceQueryFailedError("no live price"), 10),
@@ -736,6 +741,134 @@ class TestSessionInvalidCauseRendering:
         assert propagated.cause == SessionInvalidCause.SERVER_SESSION_REVOKED
         assert "Session Expired" in console.export_text()
         assert code == 2
+
+
+_EXHAUSTED_HEADLINE = "Retry Exhausted: All 3 retries exhausted"
+
+
+def _exhausted(final: sdk_exc.SmartbrokerApiError) -> sdk_exc.RetryExhaustedError:
+    return sdk_exc.RetryExhaustedError("All 3 retries exhausted", last_error=final)
+
+
+def _lines(output: str) -> list[str]:
+    return [line.rstrip() for line in output.splitlines()]
+
+
+class TestRetryExhaustedNamesItsFinalError:
+    """An exhausted retry says how the last attempt ended."""
+
+    @pytest.mark.parametrize(
+        ("final", "expected_line"),
+        [
+            pytest.param(
+                sdk_exc.ServerError("HTTP 503", status_code=503),
+                "  last error: Server Error: HTTP 503",
+                id="server-fault",
+            ),
+            pytest.param(
+                sdk_exc.NetworkError("GET /quotes failed: timed out"),
+                "  last error: Network Error: GET /quotes failed: timed out",
+                id="transport-failure",
+            ),
+        ],
+    )
+    def test_final_error_line_sits_directly_beneath_the_headline(
+        self, final: sdk_exc.SmartbrokerApiError, expected_line: str
+    ) -> None:
+        code, output = _run_handler_with_verbose(_exhausted(final), verbose=0)
+
+        lines = _lines(output)
+        assert lines[lines.index(_EXHAUSTED_HEADLINE) + 1] == expected_line
+        assert code == 7
+
+    def test_final_error_message_is_shown_as_written(self) -> None:
+        final = sdk_exc.ServerError("upstream said [bold]down[/bold]")
+
+        _, output = _run_handler_with_verbose(_exhausted(final), verbose=0)
+
+        assert "  last error: Server Error: upstream said [bold]down[/bold]" in _lines(
+            output
+        )
+
+    def test_other_errors_gain_no_final_error_line(self) -> None:
+        exc = sdk_exc.ServerError("HTTP 503", status_code=503)
+
+        code, output = _run_handler_with_verbose(exc, verbose=0)
+
+        assert "last error:" not in output
+        assert code == 5
+
+
+_STATUS_LINE_CASES = [
+    pytest.param(
+        sdk_exc.ServerError("HTTP 503", status_code=503),
+        "  status: 503",
+        id="no-problem-body",
+    ),
+    pytest.param(
+        sdk_exc.ServerError(
+            problem_detail=ProblemDetail(status=500, title="Internal Server Error"),
+            status_code=502,
+        ),
+        "  status: 502",
+        id="wire-status-over-the-documents",
+    ),
+    pytest.param(
+        ValidationError(problem_detail=ProblemDetail(status=400, title="Bad Request")),
+        "  status: 400",
+        id="document-status-as-fallback",
+    ),
+    pytest.param(
+        _exhausted(sdk_exc.ServerError("HTTP 503", status_code=503)),
+        "  status: 503",
+        id="exhausted-retry-shows-the-final-errors",
+    ),
+]
+
+
+class TestVerboseStatusLine:
+    """``-v`` shows the status for every error that has one."""
+
+    @pytest.mark.parametrize(("exc", "expected_line"), _STATUS_LINE_CASES)
+    def test_status_line_shows_the_wire_status(
+        self, exc: sdk_exc.SmartbrokerApiError, expected_line: str
+    ) -> None:
+        _, output = _run_handler_with_verbose(exc, verbose=1)
+
+        assert expected_line in _lines(output)
+
+    def test_documents_status_is_not_shown_beside_the_wire_status(self) -> None:
+        exc = sdk_exc.ServerError(
+            problem_detail=ProblemDetail(status=500, title="Internal Server Error"),
+            status_code=502,
+        )
+
+        _, output = _run_handler_with_verbose(exc, verbose=1)
+
+        status_lines = [line for line in _lines(output) if line.startswith("  status:")]
+        assert status_lines == ["  status: 502"]
+
+    def test_status_line_needs_verbose(self) -> None:
+        exc = sdk_exc.ServerError("HTTP 503", status_code=503)
+
+        _, output = _run_handler_with_verbose(exc, verbose=0)
+
+        assert "status:" not in output
+
+    @pytest.mark.parametrize(
+        "exc",
+        [
+            sdk_exc.NetworkError("GET /quotes failed: timed out"),
+            _exhausted(sdk_exc.NetworkError("GET /quotes failed: timed out")),
+        ],
+        ids=["transport-failure", "exhausted-on-a-transport-failure"],
+    )
+    def test_no_status_line_when_no_status_exists(
+        self, exc: sdk_exc.SmartbrokerApiError
+    ) -> None:
+        _, output = _run_handler_with_verbose(exc, verbose=1)
+
+        assert "status:" not in output
 
 
 # --- _reauth_oauth + 2FA retry contract ---

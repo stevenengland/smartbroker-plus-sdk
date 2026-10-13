@@ -220,14 +220,14 @@ def _constructible_from_problem_detail(exc_class: type[SmartbrokerApiError]) -> 
     """Whether the polymorphic factory can build *exc_class* on its own.
 
     The factory is declared over ``type[SmartbrokerApiError]`` and passes
-    nothing but a message or a problem detail. A subclass that requires
-    any further argument narrows the signature its base class accepts,
-    and the resulting ``TypeError`` is invisible to the type checkers.
+    nothing but a message or a problem detail, plus the response status.
+    A subclass that requires any further argument narrows the signature
+    its base class accepts, and the resulting ``TypeError`` is invisible to the type checkers.
     """
     detail = ProblemDetail(title="probe", status=400)
     try:
-        exc_class(problem_detail=detail)
-        exc_class("probe")
+        exc_class(problem_detail=detail, status_code=detail.status)
+        exc_class("probe", status_code=detail.status)
     except TypeError:
         return False
     return True

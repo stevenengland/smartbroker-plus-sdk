@@ -124,16 +124,16 @@ def exception_for_response(response: httpx.Response) -> SmartbrokerApiError:
     Returns:
         The appropriate SDK exception (not raised — caller must raise).
     """
+    status_code = response.status_code
     problem = parse_problem_detail(response)
     if problem and problem.message_key:
         exc_class = _MESSAGE_KEY_MAP.get(problem.message_key)
         if exc_class is not None:
-            return exc_class(problem_detail=problem)
+            return exc_class(problem_detail=problem, status_code=status_code)
+    status_class = exception_class_for_status(status_code)
     if problem:
-        return exception_class_for_status(response.status_code)(problem_detail=problem)
-    return exception_class_for_status(response.status_code)(
-        f"HTTP {response.status_code}"
-    )
+        return status_class(problem_detail=problem, status_code=status_code)
+    return status_class(f"HTTP {status_code}", status_code=status_code)
 
 
 def exception_for_status(
@@ -150,4 +150,4 @@ def exception_for_status(
         The appropriate SDK exception (not raised — caller must raise).
     """
     exc_class = exception_class_for_status(status_code)
-    return exc_class(message or f"HTTP {status_code}")
+    return exc_class(message or f"HTTP {status_code}", status_code=status_code)

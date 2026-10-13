@@ -139,6 +139,15 @@ carries the code as `message_key`, `None` for a keyless refusal, so a caller
 reads the refusal's identity without reaching into the problem body. `httpx`
 and stdlib exceptions must never leak past the public surface.
 
+The **wire status** is the HTTP status of the response an exception was built
+from. Every member of the hierarchy exposes it as `status_code`, `None` when
+no response produced the exception. It is distinct from the `status` field a
+problem document carries — see *Flagged ambiguities*.
+
+The **final attempt** is the last request the SDK sends for a retried call
+before it gives up. Its error is exposed as `last_error` on
+`RetryExhaustedError`, and it is the only attempt whose outcome is kept.
+
 ## Observability
 
 Cross-ref: [`docs/logging.md`](logging.md).
@@ -214,6 +223,16 @@ heartbeat**.
   supported way to tell apart every refusal the typed classes do not, and the
   partial map is affirmed as permanent in
   [`exposed-message-key-over-exhaustive-refusal-classes.md`](decisions/exposed-message-key-over-exhaustive-refusal-classes.md).
+- **"Status" is overloaded on an error.** It may mean the **wire status** —
+  the HTTP status of the response, `status_code` on the exception — or the
+  `status` field an RFC 9457 problem document claims for itself,
+  `problem_detail.status`. They agree when the vendor answers directly and
+  can differ when an intermediary answers for it or relays a body under a
+  status of its own. Neither is corrected to match the other. Say **wire
+  status** for the first and *the document's status* for the second; a bare
+  "status" on an exception means the wire status. Both are unrelated to an
+  order's `status`. The choice is recorded in
+  [`exposed-wire-status-and-final-attempt-over-cause-chains.md`](decisions/exposed-wire-status-and-final-attempt-over-cause-chains.md).
 - **"Tradeable" is overloaded — permission is not fillability.**
   **Tradeability**'s `tradeable` / `authorized` flags answer *may this
   customer trade this instrument here*. They do not answer *would an order

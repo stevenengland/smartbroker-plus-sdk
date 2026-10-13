@@ -39,6 +39,7 @@ from smartbroker_plus_sdk.exceptions import (
     TwoFactorTokenExpiredError,
 )
 from smartbroker_plus_sdk import ProblemDetail
+from smartbroker_plus_sdk.exceptions import SessionInvalidCause, SessionInvalidError
 
 _ALL_EXCEPTION_SUBCLASSES = (
     AuthenticationError,
@@ -151,7 +152,9 @@ class TestTransportAndParseMembers:
     def test_parse_error_carries_the_status(self) -> None:
         error = ResponseParseError("unparseable body", status_code=200)
 
-        assert error.status_code == 200
+        status: int = error.status_code
+
+        assert status == 200
         assert str(error) == "unparseable body"
 
     def test_network_error_is_retryable_by_default(self) -> None:
@@ -306,6 +309,82 @@ def _construct_with_positional_detail(
 ) -> None:
     """Pass the problem detail positionally, as the base signature allows."""
     exc_class("2FA token rejected", detail)
+
+
+class TestBaseExceptionExposesTheWireStatus:
+    """``status_code`` is the response's own status, or ``None`` without one."""
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            SmartbrokerApiError("no response"),
+            NetworkError("connect failed"),
+            TwoFactorError("2fa failed", cause=TwoFactorCause.UNKNOWN),
+        ],
+        ids=["base", "NetworkError", "TwoFactorError"],
+    )
+    def test_status_defaults_to_none(self, error: SmartbrokerApiError) -> None:
+        assert error.status_code is None
+
+    def test_status_is_carried_when_named(self) -> None:
+        error = ServerError("HTTP 503", status_code=503)
+
+        assert error.status_code == 503
+        assert str(error) == "HTTP 503"
+
+    def test_status_is_not_read_from_the_problem_document(self) -> None:
+        problem = ProblemDetail(status=500, title="Upstream")
+
+        error = ServerError(problem_detail=problem)
+
+        assert error.status_code is None
+        assert problem.status == 500
+
+    def test_session_invalid_error_exposes_the_status_beside_its_cause(
+        self,
+    ) -> None:
+        error = SessionInvalidError(
+            "invalid_grant: Session not active",
+            cause=SessionInvalidCause.SERVER_SESSION_REVOKED,
+            status_code=400,
+        )
+
+        assert error.status_code == 400
+        assert error.cause is SessionInvalidCause.SERVER_SESSION_REVOKED
+
+    def test_parse_error_still_requires_its_status(self) -> None:
+        with pytest.raises(TypeError):
+            _construct_from_message_alone(ResponseParseError)
+
+
+class TestRetryExhaustedErrorCarriesTheFinalAttempt:
+    """last_error is the final attempt's error; nothing is delegated."""
+
+    def test_construction_without_a_final_error_is_rejected(self) -> None:
+        with pytest.raises(TypeError):
+            _construct_from_message_alone(RetryExhaustedError)
+
+    def test_final_error_is_carried_on_the_error(self) -> None:
+        final = ServerError("HTTP 503", status_code=503)
+
+        error = RetryExhaustedError("All 3 retries exhausted", last_error=final)
+
+        assert error.last_error is final
+        assert str(error) == "All 3 retries exhausted"
+
+    def test_nothing_is_delegated_from_the_final_error(self) -> None:
+        problem = ProblemDetail(
+            status=503,
+            title="Unavailable",
+            properties={"messageKey": "REQUEST_ERROR"},
+        )
+        final = ServerError(problem_detail=problem, status_code=503)
+
+        error = RetryExhaustedError("All 3 retries exhausted", last_error=final)
+
+        assert error.status_code is None
+        assert error.message_key is None
+        assert error.problem_detail is None
 
 
 class TestTwoFactorErrorCause:

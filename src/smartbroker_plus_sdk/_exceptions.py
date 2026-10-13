@@ -120,14 +120,25 @@ class SmartbrokerApiError(Exception):
             vendor said *about* the refusal — the title, the detail, the
             status and the field-level violations — and stays the route
             to all of that.
+        status_code: The HTTP status of the response this exception was
+            built from, or ``None`` when no response produced it — a
+            transport failure, an exhausted retry, and the two-factor
+            errors, which the SDK raises from its own reading of the
+            flow. It is the status on the wire, never the one a problem
+            body claims: ``problem_detail.status`` keeps that, and the
+            two can disagree behind an intermediary. See
+            ``docs/decisions/exposed-wire-status-and-final-attempt-over-cause-chains.md``.
     """
 
     def __init__(
         self,
         message: str = "",
         problem_detail: Optional[ProblemDetail] = None,
+        *,
+        status_code: Optional[int] = None,
     ) -> None:
         self.problem_detail = problem_detail
+        self.status_code = status_code
         if not message and problem_detail:
             parts = []
             if problem_detail.title:
@@ -253,7 +264,8 @@ class SessionInvalidError(AuthenticationError):
 
     Typically surfaces as a Keycloak ``400 invalid_grant`` from the
     refresh-token exchange. The ``cause`` attribute classifies the
-    underlying reason.
+    underlying reason, and ``status_code`` carries the status the token
+    endpoint answered with.
     """
 
     def __init__(
@@ -262,8 +274,11 @@ class SessionInvalidError(AuthenticationError):
         *,
         cause: SessionInvalidCause,
         problem_detail: Optional[ProblemDetail] = None,
+        status_code: Optional[int] = None,
     ) -> None:
-        super().__init__(message, problem_detail=problem_detail)
+        super().__init__(
+            message, problem_detail=problem_detail, status_code=status_code
+        )
         self.cause = cause
 
 
@@ -332,7 +347,24 @@ class InteractiveApprovalRequired(TwoFactorError):
 
 
 class RetryExhaustedError(SmartbrokerApiError):
-    """Raised when all retry attempts have been exhausted."""
+    """Raised when all retry attempts have been exhausted.
+
+    Carries nothing of its own beyond the message: ``status_code``,
+    ``message_key`` and ``problem_detail`` stay empty, and every fact
+    about how the request ended is read from ``last_error``.
+
+    Attributes:
+        last_error: The SDK exception the final attempt raised. Never
+            ``None``, and the same object as ``__cause__``. Today it is
+            a :class:`ServerError` or a :class:`NetworkError`; it is
+            typed as the base class so that retrying a further class
+            later is not a breaking change. Earlier attempts are not
+            kept.
+    """
+
+    def __init__(self, message: str = "", *, last_error: SmartbrokerApiError) -> None:
+        super().__init__(message)
+        self.last_error = last_error
 
 
 class NetworkError(SmartbrokerApiError):
@@ -378,6 +410,8 @@ class ResponseParseError(SmartbrokerApiError):
         status_code: The HTTP status the unusable body arrived with.
     """
 
+    status_code: int
+
     def __init__(
         self,
         message: str = "",
@@ -385,5 +419,6 @@ class ResponseParseError(SmartbrokerApiError):
         status_code: int,
         problem_detail: Optional[ProblemDetail] = None,
     ) -> None:
-        super().__init__(message, problem_detail=problem_detail)
-        self.status_code = status_code
+        super().__init__(
+            message, problem_detail=problem_detail, status_code=status_code
+        )

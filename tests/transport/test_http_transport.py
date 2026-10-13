@@ -21,6 +21,7 @@ from smartbroker_plus_sdk import (
     ResponseParseError,
     RetryExhaustedError,
     ServerError,
+    SmartbrokerApiError,
 )
 from smartbroker_plus_sdk._transport._auth_policy import (
     ApiKeyBearerPolicy,
@@ -1271,6 +1272,253 @@ class TestRetrySafeMethods:
         assert slept[0] == 1
         assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
         assert _retry_warnings(caplog)
+
+
+class TestPathsThatAreNeverRetried:
+    """What ends a request without spending the retry budget keeps its shape.
+
+    A non-safe method raises the response's own error on the first
+    attempt, and a transport failure a replay cannot fix is raised as
+    itself on whichever attempt meets it. Neither is wrapped in
+    ``RetryExhaustedError``.
+    """
+
+    def test_non_safe_method_raises_its_server_error_with_the_status(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_error(503))
+
+        with pytest.raises(ServerError) as exc_info:
+            _b2b_transport(raw, retry=_no_delay_policy(3)).request(
+                "POST", _URL, response_model=SampleModel
+            )
+
+        assert exc_info.value.status_code == 503
+        verify(raw, times=1).request(...)
+
+    @pytest.mark.asyncio()
+    async def test_async_non_safe_method_raises_its_server_error_with_the_status(
+        self,
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(_make_error(503))
+
+        with pytest.raises(ServerError) as exc_info:
+            await _async_b2b_transport(raw, retry=_no_delay_policy(3)).request(
+                "POST", _URL, response_model=SampleModel
+            )
+
+        assert exc_info.value.status_code == 503
+        verify(raw, times=1).request(...)
+
+    def test_deterministic_failure_on_the_final_attempt_is_raised_unwrapped(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        unsupported = httpx.UnsupportedProtocol("unsupported protocol")
+        when(raw).request(...).thenRaise(
+            httpx.ConnectError("connect failed")
+        ).thenRaise(unsupported)
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(NetworkError) as exc_info:
+                _b2b_transport(raw, retry=_no_delay_policy(1)).request(
+                    "GET", _URL, response_model=SampleModel
+                )
+
+        assert exc_info.value.retryable is False
+        assert exc_info.value.__cause__ is unsupported
+        verify(raw, times=2).request(...)
+
+    @pytest.mark.asyncio()
+    async def test_async_deterministic_failure_on_the_final_attempt_is_raised_unwrapped(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        unsupported = httpx.UnsupportedProtocol("unsupported protocol")
+        when(raw).request(...).thenRaise(
+            httpx.ConnectError("connect failed")
+        ).thenRaise(unsupported)
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(NetworkError) as exc_info:
+                await _async_b2b_transport(raw, retry=_no_delay_policy(1)).request(
+                    "GET", _URL, response_model=SampleModel
+                )
+
+        assert exc_info.value.retryable is False
+        assert exc_info.value.__cause__ is unsupported
+        verify(raw, times=2).request(...)
+
+
+class TestSuccessOnTheLastPermittedAttempt:
+    """A request that recovers on its final attempt returns its result.
+
+    With two retries there are three attempts. Two fail, the third
+    succeeds: the result comes back, after one pause per retry.
+    """
+
+    def test_result_of_the_final_attempt_is_returned(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(
+            _make_error(500), _make_error(502), _make_sync_ok()
+        )
+        pauses: list[float] = []
+        when(time).sleep(...).thenAnswer(lambda delay: pauses.append(delay))
+
+        with caplog.at_level(logging.WARNING):
+            result = _b2b_transport(raw, retry=_no_delay_policy(2)).request(
+                "GET", _URL, response_model=SampleModel
+            )
+
+        assert result.name == "test"
+        verify(raw, times=3).request(...)
+        assert len(pauses) == 2
+
+    @pytest.mark.asyncio()
+    async def test_async_result_of_the_final_attempt_is_returned(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(
+            _make_error(500), _make_error(502), _make_sync_ok()
+        )
+        pauses: list[float] = []
+
+        async def record_pause(delay: float) -> None:
+            pauses.append(delay)
+
+        when(asyncio).sleep(...).thenAnswer(record_pause)
+
+        with caplog.at_level(logging.WARNING):
+            result = await _async_b2b_transport(raw, retry=_no_delay_policy(2)).request(
+                "GET", _URL, response_model=SampleModel
+            )
+
+        assert result.name == "test"
+        verify(raw, times=3).request(...)
+        assert len(pauses) == 2
+
+
+# How every attempt of a doomed safe request ends. mockito stubs the sync
+# and the async client the same way, so one table drives both transports.
+_StubAttempts = Callable[[Any], None]
+
+
+def _ends_on_a_503(raw: Any) -> None:
+    when(raw).request(...).thenReturn(_make_error(503))
+
+
+def _never_answers(raw: Any) -> None:
+    when(raw).request(...).thenRaise(httpx.ConnectError("connect failed"))
+
+
+def _faults_then_times_out(raw: Any) -> None:
+    when(raw).request(...).thenReturn(_make_error(503)).thenRaise(
+        httpx.ReadTimeout("read timed out")
+    )
+
+
+def _times_out_then_faults(raw: Any) -> None:
+    when(raw).request(...).thenRaise(
+        httpx.ReadTimeout("read timed out"), httpx.ReadTimeout("read timed out")
+    ).thenReturn(_make_error(503))
+
+
+def _faults_with_rising_statuses(raw: Any) -> None:
+    when(raw).request(...).thenReturn(
+        _make_error(500), _make_error(502), _make_error(503)
+    )
+
+
+# (how the attempts end, retries allowed, class and status of the final error)
+_FINAL_ATTEMPT_CASES = [
+    pytest.param(_ends_on_a_503, 2, ServerError, 503, id="5xx"),
+    pytest.param(_never_answers, 2, NetworkError, None, id="transport-failure"),
+    pytest.param(_faults_then_times_out, 2, NetworkError, None, id="5xx-then-timeouts"),
+    pytest.param(_times_out_then_faults, 2, ServerError, 503, id="timeouts-then-5xx"),
+    pytest.param(_faults_with_rising_statuses, 2, ServerError, 503, id="500-502-503"),
+    pytest.param(_ends_on_a_503, 0, ServerError, 503, id="zero-retries"),
+]
+
+
+class TestExhaustionExposesTheFinalAttempt:
+    """``last_error`` is the final attempt's error and the exception's cause.
+
+    Earlier attempts leave no trace: a run that met a ``5xx`` and then
+    only timeouts reports the timeout, and a run of ``500``, ``502``,
+    ``503`` reports the ``503``. Every run makes one attempt more than
+    it has retries and pauses once per retry — so none at all when no
+    retry is allowed.
+    """
+
+    @pytest.mark.parametrize(
+        ("stub_attempts", "max_retries", "final_class", "final_status"),
+        _FINAL_ATTEMPT_CASES,
+    )
+    def test_last_error_is_the_final_attempts_error(
+        self,
+        caplog: pytest.LogCaptureFixture,
+        stub_attempts: _StubAttempts,
+        max_retries: int,
+        final_class: type[SmartbrokerApiError],
+        final_status: int | None,
+    ) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        stub_attempts(raw)
+        pauses: list[float] = []
+        when(time).sleep(...).thenAnswer(lambda delay: pauses.append(delay))
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(RetryExhaustedError) as exc_info:
+                _b2b_transport(raw, retry=_no_delay_policy(max_retries)).request(
+                    "GET", _URL, response_model=SampleModel
+                )
+
+        final = exc_info.value.last_error
+        assert isinstance(final, final_class)
+        assert final.status_code == final_status
+        assert final is exc_info.value.__cause__
+        assert str(exc_info.value) == f"All {max_retries} retries exhausted"
+        verify(raw, times=max_retries + 1).request(...)
+        assert len(pauses) == max_retries
+
+    @pytest.mark.asyncio()
+    @pytest.mark.parametrize(
+        ("stub_attempts", "max_retries", "final_class", "final_status"),
+        _FINAL_ATTEMPT_CASES,
+    )
+    async def test_async_last_error_is_the_final_attempts_error(
+        self,
+        caplog: pytest.LogCaptureFixture,
+        stub_attempts: _StubAttempts,
+        max_retries: int,
+        final_class: type[SmartbrokerApiError],
+        final_status: int | None,
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        stub_attempts(raw)
+        pauses: list[float] = []
+
+        async def record_pause(delay: float) -> None:
+            pauses.append(delay)
+
+        when(asyncio).sleep(...).thenAnswer(record_pause)
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(RetryExhaustedError) as exc_info:
+                await _async_b2b_transport(
+                    raw, retry=_no_delay_policy(max_retries)
+                ).request("GET", _URL, response_model=SampleModel)
+
+        final = exc_info.value.last_error
+        assert isinstance(final, final_class)
+        assert final.status_code == final_status
+        assert final is exc_info.value.__cause__
+        assert str(exc_info.value) == f"All {max_retries} retries exhausted"
+        verify(raw, times=max_retries + 1).request(...)
+        assert len(pauses) == max_retries
 
 
 # ── Retry logging — locked WARNING format (issue #302) ─────────────────────────

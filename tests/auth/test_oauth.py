@@ -6,7 +6,8 @@ import logging
 import re
 import secrets
 import time
-from typing import cast
+from collections.abc import Callable
+from typing import Any, cast
 from urllib.parse import parse_qs, urlsplit
 
 import httpx
@@ -874,3 +875,123 @@ class TestBuildAuthorizeUrl:
             f"&state={state}"
             f"&scope=openid"
         )
+
+
+# A token-endpoint call, applied to either client flavour: the sync call
+# returns its result and the async one an awaitable, so one table drives both.
+_EndpointCall = Callable[[Any], Any]
+
+
+def _exchange(oauth: Any) -> Any:
+    return oauth.exchange_authorization_code("code", "https://r.co", "v")
+
+
+def _refresh(oauth: Any) -> Any:
+    return oauth.refresh_access_token()
+
+
+def _logout(oauth: Any) -> Any:
+    return oauth.logout()
+
+
+_ENDPOINT_ERROR_CASES = [
+    pytest.param(
+        _exchange,
+        400,
+        {"error": "invalid_grant", "error_description": "Code not valid"},
+        AuthorizationCodeRejectedError,
+        id="refused-code",
+    ),
+    pytest.param(
+        _refresh,
+        400,
+        {"error": "invalid_grant", "error_description": "Session not active"},
+        SessionInvalidError,
+        id="dead-session",
+    ),
+    pytest.param(
+        _exchange,
+        401,
+        {"error": "unauthorized_client"},
+        AuthenticationError,
+        id="other-token-error",
+    ),
+    pytest.param(
+        _logout,
+        400,
+        {"error": "invalid_request"},
+        AuthenticationError,
+        id="failed-logout",
+    ),
+    pytest.param(
+        _refresh,
+        503,
+        {"error": "temporarily_unavailable"},
+        AuthenticationError,
+        id="token-endpoint-5xx",
+    ),
+]
+
+
+class TestTokenEndpointErrorCarriesTheStatus:
+    """Every member the OAuth mapping returns says which status arrived.
+
+    Classification is untouched: a ``5xx`` from the token endpoint is
+    still an ``AuthenticationError``, and now a recognisable one.
+    """
+
+    @pytest.mark.parametrize(
+        ("call", "status", "body", "expected"), _ENDPOINT_ERROR_CASES
+    )
+    def test_error_response_carries_the_endpoint_status(
+        self,
+        call: _EndpointCall,
+        status: int,
+        body: dict[str, str],
+        expected: type[AuthenticationError],
+    ) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw)
+        when(raw).post(...).thenReturn(httpx.Response(status, json=body))
+
+        with pytest.raises(AuthenticationError) as caught:
+            call(oauth)
+
+        assert caught.value.__class__ is expected
+        assert caught.value.status_code == status
+
+    @pytest.mark.asyncio()
+    @pytest.mark.parametrize(
+        ("call", "status", "body", "expected"), _ENDPOINT_ERROR_CASES
+    )
+    async def test_async_error_response_carries_the_endpoint_status(
+        self,
+        call: _EndpointCall,
+        status: int,
+        body: dict[str, str],
+        expected: type[AuthenticationError],
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw)
+        when(raw).post(...).thenReturn(httpx.Response(status, json=body))
+
+        with pytest.raises(AuthenticationError) as caught:
+            await call(oauth)
+
+        assert caught.value.__class__ is expected
+        assert caught.value.status_code == status
+
+    def test_a_dead_session_exposes_the_status_beside_its_cause(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw)
+        dead_session = {
+            "error": "invalid_grant",
+            "error_description": "Session not active",
+        }
+        when(raw).post(...).thenReturn(httpx.Response(400, json=dead_session))
+
+        with pytest.raises(SessionInvalidError) as caught:
+            oauth.refresh_access_token()
+
+        assert caught.value.status_code == 400
+        assert caught.value.cause is SessionInvalidCause.SERVER_SESSION_REVOKED

@@ -258,3 +258,27 @@ class TestCallerRaisesForStatus:
             await oauth.refresh_access_token()
 
         assert not isinstance(caught.value, ValidationError)
+
+    def test_unreadable_body_still_carries_the_status(self) -> None:
+        """The body is gone by the time the hook's error is translated."""
+        raw = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw)
+        when(raw).post(...).thenRaise(_status_error(503))
+
+        with pytest.raises(AuthenticationError) as caught:
+            oauth.refresh_access_token()
+
+        assert caught.value.status_code == 503
+        assert str(caught.value) == "HTTP 503"
+
+    @pytest.mark.asyncio()
+    async def test_async_unreadable_body_still_carries_the_status(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw)
+        when(raw).post(...).thenRaise(_status_error(503))
+
+        with pytest.raises(AuthenticationError) as caught:
+            await oauth.refresh_access_token()
+
+        assert caught.value.status_code == 503
+        assert str(caught.value) == "HTTP 503"

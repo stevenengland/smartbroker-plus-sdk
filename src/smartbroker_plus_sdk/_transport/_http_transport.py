@@ -12,6 +12,7 @@ from smartbroker_plus_sdk._exceptions import (
     NetworkError,
     RetryExhaustedError,
     ServerError,
+    SmartbrokerApiError,
 )
 from smartbroker_plus_sdk._error_mapping import exception_for_response
 from smartbroker_plus_sdk._transport._auth_policy import AsyncAuthPolicy, AuthPolicy
@@ -64,6 +65,26 @@ def _log_retry(policy: RetryPolicy, attempt: int, delay: float, exc: Exception) 
     )
 
 
+def _exhausted(
+    policy: RetryPolicy, method: str, path: str, final: SmartbrokerApiError
+) -> RetryExhaustedError:
+    """Report the spent retry budget and build the error that says so.
+
+    Args:
+        policy: The retry policy in force.
+        method: HTTP method of the request.
+        path: URL path of the request.
+        final: The failure the final attempt raised.
+
+    Returns:
+        The exhaustion error carrying ``final`` as its ``last_error``.
+    """
+    logger.warning(_LOG_RETRY_EXHAUSTED, method, path, policy.max_retries + 1)
+    return RetryExhaustedError(
+        f"All {policy.max_retries} retries exhausted", last_error=final
+    )
+
+
 def _pause_before_retry(policy: RetryPolicy, attempt: int, exc: Exception) -> None:
     """Back off before the next attempt, or give up on this failure.
 
@@ -77,8 +98,6 @@ def _pause_before_retry(policy: RetryPolicy, attempt: int, exc: Exception) -> No
     """
     if not _should_retry(exc):
         raise exc
-    if attempt >= policy.max_retries:
-        return
     delay = _backoff_delay(policy, attempt)
     _log_retry(policy, attempt, delay, exc)
     time.sleep(delay)
@@ -99,8 +118,6 @@ async def _apause_before_retry(
     """
     if not _should_retry(exc):
         raise exc
-    if attempt >= policy.max_retries:
-        return
     delay = _backoff_delay(policy, attempt)
     _log_retry(policy, attempt, delay, exc)
     await asyncio.sleep(delay)
@@ -347,22 +364,17 @@ class HttpTransport:
             raise exception_for_response(response)
 
     def _run_with_retry(self, method: str, path: str, fn: Callable[[], _Ret]) -> _Ret:
-        last_exc: Exception | None = None
-        for attempt in range(self._retry_policy.max_retries + 1):
+        for attempt in range(self._retry_policy.max_retries):
             try:
                 return fn()
             except _RETRYABLE_EXCEPTIONS as exc:
-                last_exc = exc
                 _pause_before_retry(self._retry_policy, attempt, exc)
-        logger.warning(
-            _LOG_RETRY_EXHAUSTED,
-            method,
-            path,
-            self._retry_policy.max_retries + 1,
-        )
-        raise RetryExhaustedError(
-            f"All {self._retry_policy.max_retries} retries exhausted"
-        ) from last_exc
+        try:
+            return fn()
+        except _RETRYABLE_EXCEPTIONS as final:
+            if not _should_retry(final):
+                raise
+            raise _exhausted(self._retry_policy, method, path, final) from final
 
 
 class AsyncHttpTransport:
@@ -611,21 +623,16 @@ class AsyncHttpTransport:
     async def _arun_with_retry(
         self, method: str, path: str, fn: Callable[[], Awaitable[_Ret]]
     ) -> _Ret:
-        last_exc: Exception | None = None
-        for attempt in range(self._retry_policy.max_retries + 1):
+        for attempt in range(self._retry_policy.max_retries):
             try:
                 return await fn()  # noqa: WPS476
             except _RETRYABLE_EXCEPTIONS as exc:
-                last_exc = exc
                 await _apause_before_retry(  # noqa: WPS476
                     self._retry_policy, attempt, exc
                 )
-        logger.warning(
-            _LOG_RETRY_EXHAUSTED,
-            method,
-            path,
-            self._retry_policy.max_retries + 1,
-        )
-        raise RetryExhaustedError(
-            f"All {self._retry_policy.max_retries} retries exhausted"
-        ) from last_exc
+        try:
+            return await fn()
+        except _RETRYABLE_EXCEPTIONS as final:
+            if not _should_retry(final):
+                raise
+            raise _exhausted(self._retry_policy, method, path, final) from final

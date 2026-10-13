@@ -203,14 +203,17 @@ def _oauth_error_for(response: httpx.Response, grant: str = "") -> SmartbrokerAp
     error, description = _read_oauth_error_body(response)
     parts = [part for part in (error, description) if part]
     message = ": ".join(parts) if parts else f"HTTP {response.status_code}"
+    status_code = response.status_code
     if error == _INVALID_GRANT:
         if grant == _AUTHORIZATION_CODE_GRANT:
-            return AuthorizationCodeRejectedError(message)
+            return AuthorizationCodeRejectedError(message, status_code=status_code)
         if grant == _REFRESH_TOKEN_GRANT:
             return SessionInvalidError(
-                message, cause=_classify_refresh_rejection(description)
+                message,
+                cause=_classify_refresh_rejection(description),
+                status_code=status_code,
             )
-    return AuthenticationError(message)
+    return AuthenticationError(message, status_code=status_code)
 
 
 def _raise_for_oauth_error(response: httpx.Response, grant: str = "") -> None:

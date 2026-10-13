@@ -4,7 +4,7 @@ import contextlib
 import functools
 import logging
 import sys
-from typing import Any, Callable, TypeVar
+from typing import Any, Callable, Optional, TypeVar
 
 import typer
 from rich.console import Console
@@ -155,6 +155,33 @@ def _label_for(exc: BaseException) -> str:
     return _presentation_for(_LABELS, exc, "Error")
 
 
+def _status_for(exc: SmartbrokerApiError) -> Optional[int]:
+    """Return the HTTP status worth showing for *exc*, if it has one.
+
+    An exhausted retry has no status of its own, so its final attempt's
+    is used. The wire status wins; the problem document's status is the
+    fallback for an exception built without one.
+
+    Args:
+        exc: The SDK exception being rendered.
+
+    Returns:
+        The status to display, or ``None`` when there is none.
+    """
+    source = exc.last_error if isinstance(exc, RetryExhaustedError) else exc
+    if source.status_code is not None:
+        return source.status_code
+    if source.problem_detail:
+        return source.problem_detail.status
+    return None
+
+
+def _render_last_error(final: SmartbrokerApiError) -> None:
+    """Print how the final attempt of an exhausted retry ended."""
+    message = escape(str(final) or repr(final))
+    _err.print(f"  last error: {_label_for(final)}: {message}")
+
+
 def _render_error(exc: BaseException, verbose: int = 0) -> None:
     if isinstance(exc, NotConfiguredError) and not isinstance(
         exc, CliConfigurationError
@@ -170,10 +197,14 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
     else:
         message = str(exc) or repr(exc)
     _err.print(f"\n[bold red]{label}:[/bold red] {message}")
+    if isinstance(exc, RetryExhaustedError):
+        _render_last_error(exc.last_error)
     if isinstance(exc, SessionInvalidError) and verbose >= 1:
         _err.print(f"  [dim]cause:[/dim] {exc.cause.value}")
-    if isinstance(exc, SmartbrokerApiError) and exc.problem_detail:
-        pd = exc.problem_detail
+    if not isinstance(exc, SmartbrokerApiError):
+        return
+    pd = exc.problem_detail
+    if pd:
         if pd.message_key:
             _err.print(f"  message key: {escape(pd.message_key)}")
         violations = _extract_violations(pd)
@@ -181,11 +212,13 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
             _err.print("  violations:")
             for attr, msg in violations:
                 _err.print(f"    {attr}: {msg}")
-        if verbose >= 1:
-            if pd.status:
-                _err.print(f"  [dim]status:[/dim] {pd.status}")
-            if pd.detail:
-                _err.print(f"  [dim]detail:[/dim] {pd.detail}")
+    if verbose < 1:
+        return
+    status = _status_for(exc)
+    if status is not None:
+        _err.print(f"  [dim]status:[/dim] {status}")
+    if pd and pd.detail:
+        _err.print(f"  [dim]detail:[/dim] {pd.detail}")
 
 
 def _stdin_is_tty() -> bool:
