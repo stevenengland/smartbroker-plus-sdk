@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0 - 2026-10-27
+
+### 0.15.0
+
+* No changes
+
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.14.0...0.15.0
+
 ## 0.13.0 - 2026-09-02
 
 ### 0.13.0
@@ -89,7 +97,6 @@
 #### Features
 - feat(auth): add CachedToken.from_token_response converter (#<!---->569) @stevenengland (old#570)
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.7.0...0.8.0
-
 ## 0.7.0 - 2026-06-19
 
 ### 0.7.0
