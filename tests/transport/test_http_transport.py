@@ -6,7 +6,7 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Callable, MutableMapping
+from collections.abc import Awaitable, Callable, MutableMapping
 from typing import Any, cast
 
 import httpx
@@ -1769,6 +1769,38 @@ _SAFE_METHOD_CALLS = [
 ]
 
 
+_AUTH_STEP_FAILURES = [
+    pytest.param(
+        lambda: ServerError("HTTP 503", status_code=503),
+        ServerError,
+        id="server-error",
+    ),
+    pytest.param(
+        lambda: httpx.ReadTimeout("token endpoint timed out"),
+        NetworkError,
+        id="timeout",
+    ),
+]
+
+
+def _failing_source(raised: Exception, calls: list[int]) -> Callable[[], str]:
+    def token_source() -> str:
+        calls.append(1)
+        raise raised
+
+    return token_source
+
+
+def _afailing_source(
+    raised: Exception, calls: list[int]
+) -> Callable[[], Awaitable[str]]:
+    async def token_source() -> str:
+        calls.append(1)
+        raise raised
+
+    return token_source
+
+
 class TestAuthStepIsNotReplayed:
     """The retry loop replays the request it judged safe, never the auth step.
 
@@ -1777,95 +1809,54 @@ class TestAuthStepIsNotReplayed:
     safe, so whatever the auth step raises propagates once.
     """
 
+    @pytest.mark.parametrize(("make_failure", "expected"), _AUTH_STEP_FAILURES)
     @pytest.mark.parametrize("call", _SAFE_METHOD_CALLS)
-    def test_auth_step_server_error_propagates_once(self, call: Any) -> None:
+    def test_auth_step_failure_propagates_once(
+        self,
+        call: Any,
+        make_failure: Callable[[], Exception],
+        expected: type[SmartbrokerApiError],
+    ) -> None:
+        raised = make_failure()
         auth_calls: list[int] = []
-
-        def token_source() -> str:
-            auth_calls.append(1)
-            raise ServerError("HTTP 503", status_code=503)
-
         raw = cast(httpx.Client, mock(httpx.Client))
         transport = HttpTransport(
             client=raw,
-            auth=BearerOnlyPolicy(token_source),
+            auth=BearerOnlyPolicy(_failing_source(raised, auth_calls)),
             retry_policy=_no_delay_policy(3),
         )
 
-        with pytest.raises(ServerError) as caught:
+        with pytest.raises(expected) as caught:
             call(transport)
 
-        assert caught.value.status_code == 503
+        assert raised in (caught.value, caught.value.__cause__)
+        assert getattr(caught.value, "retryable", True) is True
         assert len(auth_calls) == 1
         verify(raw, times=0).request(...)
 
     @pytest.mark.asyncio()
+    @pytest.mark.parametrize(("make_failure", "expected"), _AUTH_STEP_FAILURES)
     @pytest.mark.parametrize("call", _SAFE_METHOD_CALLS)
-    async def test_async_auth_step_server_error_propagates_once(
-        self, call: Any
+    async def test_async_auth_step_failure_propagates_once(
+        self,
+        call: Any,
+        make_failure: Callable[[], Exception],
+        expected: type[SmartbrokerApiError],
     ) -> None:
+        raised = make_failure()
         auth_calls: list[int] = []
-
-        async def token_source() -> str:
-            auth_calls.append(1)
-            raise ServerError("HTTP 503", status_code=503)
-
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         transport = AsyncHttpTransport(
             client=raw,
-            auth=AsyncBearerOnlyPolicy(token_source),
+            auth=AsyncBearerOnlyPolicy(_afailing_source(raised, auth_calls)),
             retry_policy=_no_delay_policy(3),
         )
 
-        with pytest.raises(ServerError) as caught:
+        with pytest.raises(expected) as caught:
             await call(transport)
 
-        assert caught.value.status_code == 503
-        assert len(auth_calls) == 1
-        verify(raw, times=0).request(...)
-
-    def test_auth_step_timeout_propagates_once(self) -> None:
-        auth_calls: list[int] = []
-
-        def token_source() -> str:
-            auth_calls.append(1)
-            raise httpx.ReadTimeout("token endpoint timed out")
-
-        raw = cast(httpx.Client, mock(httpx.Client))
-        transport = HttpTransport(
-            client=raw,
-            auth=BearerOnlyPolicy(token_source),
-            retry_policy=_no_delay_policy(3),
-        )
-
-        with pytest.raises(NetworkError) as caught:
-            transport.request("GET", _URL, response_model=SampleModel)
-
-        assert caught.value.retryable is True
-        assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
-        assert len(auth_calls) == 1
-        verify(raw, times=0).request(...)
-
-    @pytest.mark.asyncio()
-    async def test_async_auth_step_timeout_propagates_once(self) -> None:
-        auth_calls: list[int] = []
-
-        async def token_source() -> str:
-            auth_calls.append(1)
-            raise httpx.ReadTimeout("token endpoint timed out")
-
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        transport = AsyncHttpTransport(
-            client=raw,
-            auth=AsyncBearerOnlyPolicy(token_source),
-            retry_policy=_no_delay_policy(3),
-        )
-
-        with pytest.raises(NetworkError) as caught:
-            await transport.request("GET", _URL, response_model=SampleModel)
-
-        assert caught.value.retryable is True
-        assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
+        assert raised in (caught.value, caught.value.__cause__)
+        assert getattr(caught.value, "retryable", True) is True
         assert len(auth_calls) == 1
         verify(raw, times=0).request(...)
 

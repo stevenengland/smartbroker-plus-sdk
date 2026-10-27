@@ -81,7 +81,7 @@ arrives, and does not try to.
   instead of `TwoFactorAuthFailedError`.
 - A refresh failure that is not a `5xx` is still attributed to the 2FA token
   on a guarded request, because the cascade catches `AuthenticationError`
-  across both bearer preparation and the send. This is a known gap; the fix is
-  to apply that recovery only to the protected request's own rejection, and it
-  is tracked separately.
+  across both bearer preparation and the send. This is a known gap, accepted
+  for now and not tracked by an issue; the fix is to apply that recovery only
+  to the protected request's own rejection.
 - The refresh grant itself is not retried.

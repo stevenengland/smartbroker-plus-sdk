@@ -85,39 +85,60 @@ def _exhausted(
     )
 
 
-def _pause_before_retry(policy: RetryPolicy, attempt: int, exc: Exception) -> None:
-    """Back off before the next attempt, or give up on this failure.
+def _give_up_unless_replayable(
+    policy: RetryPolicy, method: str, path: str, attempt: int, exc: SmartbrokerApiError
+) -> None:
+    """Raise the error a failed attempt ends the request with, if it ends it.
 
     Args:
         policy: The retry policy in force.
+        method: HTTP method of the request.
+        path: URL path of the request.
         attempt: Zero-based index of the attempt that just failed.
         exc: The failure that attempt raised.
 
     Raises:
-        Exception: ``exc`` itself, when replaying it cannot help.
+        SmartbrokerApiError: ``exc`` itself, for an unsafe method or a failure
+            replaying cannot help.
+        RetryExhaustedError: When the failed attempt was the last one.
     """
-    if not _should_retry(exc):
+    if method not in _SAFE_METHODS or not _should_retry(exc):
         raise exc
+    if attempt == policy.max_retries:
+        raise _exhausted(policy, method, path, exc) from exc
+
+
+def _pause_before_retry(
+    policy: RetryPolicy, method: str, path: str, attempt: int, exc: SmartbrokerApiError
+) -> None:
+    """Back off before the next attempt, or give up on this failure.
+
+    Args:
+        policy: The retry policy in force.
+        method: HTTP method of the request.
+        path: URL path of the request.
+        attempt: Zero-based index of the attempt that just failed.
+        exc: The failure that attempt raised.
+    """
+    _give_up_unless_replayable(policy, method, path, attempt, exc)
     delay = _backoff_delay(policy, attempt)
     _log_retry(policy, attempt, delay, exc)
     time.sleep(delay)
 
 
 async def _apause_before_retry(
-    policy: RetryPolicy, attempt: int, exc: Exception
+    policy: RetryPolicy, method: str, path: str, attempt: int, exc: SmartbrokerApiError
 ) -> None:
     """Await the backoff before the next attempt, or give up on this failure.
 
     Args:
         policy: The retry policy in force.
+        method: HTTP method of the request.
+        path: URL path of the request.
         attempt: Zero-based index of the attempt that just failed.
         exc: The failure that attempt raised.
-
-    Raises:
-        Exception: ``exc`` itself, when replaying it cannot help.
     """
-    if not _should_retry(exc):
-        raise exc
+    _give_up_unless_replayable(policy, method, path, attempt, exc)
     delay = _backoff_delay(policy, attempt)
     _log_retry(policy, attempt, delay, exc)
     await asyncio.sleep(delay)
@@ -215,15 +236,6 @@ class HttpTransport:
             RetryExhaustedError: When all retries for a safe method are spent.
             SmartbrokerApiError: On any non-retryable HTTP error.
         """
-        if method not in _SAFE_METHODS:
-            return self._attempt(
-                method,
-                path,
-                response_model=response_model,
-                json_body=json_body,
-                query_params=query_params,
-                authorized=_authorize(self._auth, method, path, headers),
-            )
         return self._run_with_retry(
             method,
             path,
@@ -263,14 +275,6 @@ class HttpTransport:
             RetryExhaustedError: When all retries for a safe method are spent.
             SmartbrokerApiError: On any non-retryable HTTP error.
         """
-        if method not in _SAFE_METHODS:
-            return self._attempt_list(
-                method,
-                path,
-                response_model=response_model,
-                query_params=query_params,
-                authorized=_authorize(self._auth, method, path, headers),
-            )
         return self._run_with_retry(
             method,
             path,
@@ -301,11 +305,6 @@ class HttpTransport:
         Raises:
             SmartbrokerApiError: On any HTTP error response.
         """
-        if method not in _SAFE_METHODS:
-            self._attempt_void(
-                method, path, authorized=_authorize(self._auth, method, path, headers)
-            )
-            return
         self._run_with_retry(
             method,
             path,
@@ -426,19 +425,14 @@ class HttpTransport:
         headers: Optional[dict[str, str]],
         fn: Callable[[dict[str, str]], _Ret],
     ) -> _Ret:
-        for attempt in range(self._retry_policy.max_retries):
+        attempt = 0
+        while True:
             authorized = _authorize(self._auth, method, path, headers)
             try:
                 return fn(authorized)
             except _RETRYABLE_EXCEPTIONS as exc:
-                _pause_before_retry(self._retry_policy, attempt, exc)
-        authorized = _authorize(self._auth, method, path, headers)
-        try:
-            return fn(authorized)
-        except _RETRYABLE_EXCEPTIONS as final:
-            if not _should_retry(final):
-                raise
-            raise _exhausted(self._retry_policy, method, path, final) from final
+                _pause_before_retry(self._retry_policy, method, path, attempt, exc)
+            attempt += 1
 
 
 class AsyncHttpTransport:
@@ -488,15 +482,6 @@ class AsyncHttpTransport:
             RetryExhaustedError: When all retries for a safe method are spent.
             SmartbrokerApiError: On any non-retryable HTTP error.
         """
-        if method not in _SAFE_METHODS:
-            return await self._attempt(
-                method,
-                path,
-                response_model=response_model,
-                json_body=json_body,
-                query_params=query_params,
-                authorized=await _aauthorize(self._auth, method, path, headers),
-            )
         return await self._arun_with_retry(  # noqa: WPS476
             method,
             path,
@@ -536,14 +521,6 @@ class AsyncHttpTransport:
             RetryExhaustedError: When all retries for a safe method are spent.
             SmartbrokerApiError: On any non-retryable HTTP error.
         """
-        if method not in _SAFE_METHODS:
-            return await self._attempt_list(
-                method,
-                path,
-                response_model=response_model,
-                query_params=query_params,
-                authorized=await _aauthorize(self._auth, method, path, headers),
-            )
         return await self._arun_with_retry(  # noqa: WPS476
             method,
             path,
@@ -574,13 +551,6 @@ class AsyncHttpTransport:
         Raises:
             SmartbrokerApiError: On any HTTP error response.
         """
-        if method not in _SAFE_METHODS:
-            await self._attempt_void(
-                method,
-                path,
-                authorized=await _aauthorize(self._auth, method, path, headers),
-            )
-            return
         await self._arun_with_retry(
             method,
             path,
@@ -701,7 +671,8 @@ class AsyncHttpTransport:
         headers: Optional[dict[str, str]],
         fn: Callable[[dict[str, str]], Awaitable[_Ret]],
     ) -> _Ret:
-        for attempt in range(self._retry_policy.max_retries):
+        attempt = 0
+        while True:
             authorized = await _aauthorize(  # noqa: WPS476
                 self._auth, method, path, headers
             )
@@ -709,12 +680,6 @@ class AsyncHttpTransport:
                 return await fn(authorized)  # noqa: WPS476
             except _RETRYABLE_EXCEPTIONS as exc:
                 await _apause_before_retry(  # noqa: WPS476
-                    self._retry_policy, attempt, exc
+                    self._retry_policy, method, path, attempt, exc
                 )
-        authorized = await _aauthorize(self._auth, method, path, headers)
-        try:
-            return await fn(authorized)
-        except _RETRYABLE_EXCEPTIONS as final:
-            if not _should_retry(final):
-                raise
-            raise _exhausted(self._retry_policy, method, path, final) from final
+            attempt += 1

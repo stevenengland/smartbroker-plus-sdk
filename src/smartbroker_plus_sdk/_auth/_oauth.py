@@ -388,7 +388,7 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
 
         Raises:
             AuthenticationError: If no tokens are stored or logout fails.
-            ServerError: If the token endpoint answers with a 5xx status.
+            ServerError: If the logout endpoint answers with a 5xx status.
             NetworkError: If the logout endpoint could not be reached.
         """
         req = prepare_logout(self._client_id, self._access_token, self._refresh_token)

@@ -186,26 +186,32 @@ class TestOAuthErrorEdgeCases:
     """Edge cases for OAuth error response parsing."""
 
     @pytest.mark.parametrize(
-        ("status_code", "body", "expected_pattern"),
+        ("status_code", "body", "expected", "expected_pattern"),
         [
-            (400, "not json at all", "HTTP 400"),
-            (401, '{"error": "unauthorized"}', "unauthorized"),
+            (400, "not json at all", AuthenticationError, "HTTP 400"),
+            (401, '{"error": "unauthorized"}', AuthenticationError, "unauthorized"),
             (
                 400,
                 '{"error": "bad", "error_description": "details"}',
+                AuthenticationError,
                 "bad: details",
             ),
+            (500, '["unexpected_array"]', ServerError, "HTTP 500"),
+            (502, "{}", ServerError, "HTTP 502"),
         ],
         ids=[
             "non-json-body",
             "error-only",
             "error-with-description",
+            "non-dict-json",
+            "empty-json-object",
         ],
     )
     def test_error_response_parsing(
         self,
         status_code: int,
         body: str,
+        expected: type[SmartbrokerApiError],
         expected_pattern: str,
     ) -> None:
         raw_client = cast(httpx.Client, mock(httpx.Client))
@@ -218,42 +224,11 @@ class TestOAuthErrorEdgeCases:
 
         oauth = make_oauth_client(raw_client)
         with pytest.raises(
-            AuthenticationError,
-            match=re.escape(expected_pattern),
-        ):
+            SmartbrokerApiError, match=re.escape(expected_pattern)
+        ) as caught:
             oauth.exchange_authorization_code("c", "u", "v")
 
-    @pytest.mark.parametrize(
-        ("status_code", "body", "expected_pattern"),
-        [
-            (500, '["unexpected_array"]', "HTTP 500"),
-            (502, "{}", "HTTP 502"),
-        ],
-        ids=[
-            "non-dict-json",
-            "empty-json-object",
-        ],
-    )
-    def test_server_fault_response_parsing(
-        self,
-        status_code: int,
-        body: str,
-        expected_pattern: str,
-    ) -> None:
-        raw_client = cast(httpx.Client, mock(httpx.Client))
-        response = httpx.Response(
-            status_code,
-            content=body.encode(),
-            headers={"content-type": "application/json"},
-        )
-        when(raw_client).post(...).thenReturn(response)
-
-        oauth = make_oauth_client(raw_client)
-        with pytest.raises(
-            ServerError,
-            match=re.escape(expected_pattern),
-        ):
-            oauth.exchange_authorization_code("c", "u", "v")
+        assert caught.value.__class__ is expected
 
 
 # ── Sync: Refresh ──

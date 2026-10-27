@@ -245,7 +245,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
 
         Raises:
             AuthenticationError: If no tokens are stored or logout fails.
-            ServerError: If the token endpoint answers with a 5xx status.
+            ServerError: If the logout endpoint answers with a 5xx status.
         """
         self._oauth.logout()
 
@@ -463,7 +463,7 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
 
         Raises:
             AuthenticationError: If no tokens are stored or logout fails.
-            ServerError: If the token endpoint answers with a 5xx status.
+            ServerError: If the logout endpoint answers with a 5xx status.
         """
         await self._oauth.logout()
 
