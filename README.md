@@ -255,10 +255,14 @@ any other method — raises its `ServerError` or `NetworkError` directly, and
 
 `ServerError` is not the set of all `5xx` responses. A keyed refusal is
 classified by its `messageKey` first, so a `5xx` carrying a mapped key
-arrives as that key's class, and the token endpoint keeps every error in the
-authentication family. Carrying the status changes neither which class is
-raised nor which failures are retried — to ask whether the answer was a
-`5xx`, read `status_code`, not the class.
+arrives as that key's class. A token-endpoint `5xx` arrives as `ServerError`
+like any other endpoint's, unless its body says `invalid_grant`. Carrying the
+status changes neither which class is raised nor which failures are retried —
+to ask whether the answer was a `5xx`, read `status_code`, not the class.
+
+Only the request itself is retried. A failure while resolving auth — a
+bearer refresh that meets a `5xx` or times out, for example — is raised once
+and never replayed by the transport.
 
 ## 2FA Tokens
 

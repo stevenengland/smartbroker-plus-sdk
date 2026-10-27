@@ -18,8 +18,10 @@ from smartbroker_plus_sdk._auth._oauth import build_authorize_url
 from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
     AuthorizationCodeRejectedError,
+    ServerError,
     SessionInvalidCause,
     SessionInvalidError,
+    SmartbrokerApiError,
 )
 from .conftest import (
     authenticated_async_client,
@@ -187,21 +189,17 @@ class TestOAuthErrorEdgeCases:
         ("status_code", "body", "expected_pattern"),
         [
             (400, "not json at all", "HTTP 400"),
-            (500, '["unexpected_array"]', "HTTP 500"),
             (401, '{"error": "unauthorized"}', "unauthorized"),
             (
                 400,
                 '{"error": "bad", "error_description": "details"}',
                 "bad: details",
             ),
-            (502, "{}", "HTTP 502"),
         ],
         ids=[
             "non-json-body",
-            "non-dict-json",
             "error-only",
             "error-with-description",
-            "empty-json-object",
         ],
     )
     def test_error_response_parsing(
@@ -221,6 +219,38 @@ class TestOAuthErrorEdgeCases:
         oauth = make_oauth_client(raw_client)
         with pytest.raises(
             AuthenticationError,
+            match=re.escape(expected_pattern),
+        ):
+            oauth.exchange_authorization_code("c", "u", "v")
+
+    @pytest.mark.parametrize(
+        ("status_code", "body", "expected_pattern"),
+        [
+            (500, '["unexpected_array"]', "HTTP 500"),
+            (502, "{}", "HTTP 502"),
+        ],
+        ids=[
+            "non-dict-json",
+            "empty-json-object",
+        ],
+    )
+    def test_server_fault_response_parsing(
+        self,
+        status_code: int,
+        body: str,
+        expected_pattern: str,
+    ) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        response = httpx.Response(
+            status_code,
+            content=body.encode(),
+            headers={"content-type": "application/json"},
+        )
+        when(raw_client).post(...).thenReturn(response)
+
+        oauth = make_oauth_client(raw_client)
+        with pytest.raises(
+            ServerError,
             match=re.escape(expected_pattern),
         ):
             oauth.exchange_authorization_code("c", "u", "v")
@@ -927,8 +957,50 @@ _ENDPOINT_ERROR_CASES = [
         _refresh,
         503,
         {"error": "temporarily_unavailable"},
-        AuthenticationError,
+        ServerError,
         id="token-endpoint-5xx",
+    ),
+    pytest.param(
+        _exchange,
+        500,
+        {"error": "server_error"},
+        ServerError,
+        id="exchange-5xx",
+    ),
+    pytest.param(
+        _logout,
+        502,
+        {"error": "bad_gateway"},
+        ServerError,
+        id="logout-5xx",
+    ),
+    pytest.param(
+        _refresh,
+        429,
+        {"error": "slow_down"},
+        AuthenticationError,
+        id="too-many-requests-stays-authentication",
+    ),
+    pytest.param(
+        _refresh,
+        408,
+        {"error": "request_timeout"},
+        AuthenticationError,
+        id="request-timeout-stays-authentication",
+    ),
+    pytest.param(
+        _refresh,
+        503,
+        {"error": "invalid_grant", "error_description": "Session not active"},
+        SessionInvalidError,
+        id="dead-session-under-5xx",
+    ),
+    pytest.param(
+        _exchange,
+        500,
+        {"error": "invalid_grant", "error_description": "Code not valid"},
+        AuthorizationCodeRejectedError,
+        id="refused-code-under-5xx",
     ),
 ]
 
@@ -936,8 +1008,9 @@ _ENDPOINT_ERROR_CASES = [
 class TestTokenEndpointErrorCarriesTheStatus:
     """Every member the OAuth mapping returns says which status arrived.
 
-    Classification is untouched: a ``5xx`` from the token endpoint is
-    still an ``AuthenticationError``, and now a recognisable one.
+    A ``5xx`` is a ``ServerError``, ``invalid_grant`` keeps its
+    grant-specific member whatever the status, and any other error
+    stays an ``AuthenticationError``.
     """
 
     @pytest.mark.parametrize(
@@ -948,13 +1021,13 @@ class TestTokenEndpointErrorCarriesTheStatus:
         call: _EndpointCall,
         status: int,
         body: dict[str, str],
-        expected: type[AuthenticationError],
+        expected: type[SmartbrokerApiError],
     ) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         oauth = authenticated_sync_client(raw)
         when(raw).post(...).thenReturn(httpx.Response(status, json=body))
 
-        with pytest.raises(AuthenticationError) as caught:
+        with pytest.raises(SmartbrokerApiError) as caught:
             call(oauth)
 
         assert caught.value.__class__ is expected
@@ -969,13 +1042,13 @@ class TestTokenEndpointErrorCarriesTheStatus:
         call: _EndpointCall,
         status: int,
         body: dict[str, str],
-        expected: type[AuthenticationError],
+        expected: type[SmartbrokerApiError],
     ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         oauth = await authenticated_async_client(raw)
         when(raw).post(...).thenReturn(httpx.Response(status, json=body))
 
-        with pytest.raises(AuthenticationError) as caught:
+        with pytest.raises(SmartbrokerApiError) as caught:
             await call(oauth)
 
         assert caught.value.__class__ is expected
@@ -995,3 +1068,75 @@ class TestTokenEndpointErrorCarriesTheStatus:
 
         assert caught.value.status_code == 400
         assert caught.value.cause is SessionInvalidCause.SERVER_SESSION_REVOKED
+
+
+_SERVER_FAULTS = [
+    pytest.param(
+        503,
+        b"<html><body>Down for maintenance</body></html>",
+        {"content-type": "text/html"},
+        id="html-maintenance-page",
+    ),
+    pytest.param(502, b"", {}, id="no-body"),
+]
+
+
+class TestTokenEndpointServerFault:
+    """A token-endpoint 5xx is a server fault, not a refused credential.
+
+    Every other endpoint raises ``ServerError`` for a ``5xx``; the token
+    endpoint does too, so a caller can tell an outage from a dead
+    session by class.
+    """
+
+    @pytest.mark.parametrize(("status", "content", "headers"), _SERVER_FAULTS)
+    def test_refresh_server_fault_is_a_server_error(
+        self, status: int, content: bytes, headers: dict[str, str]
+    ) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw)
+        when(raw).post(...).thenReturn(
+            httpx.Response(status, content=content, headers=headers)
+        )
+
+        with pytest.raises(ServerError) as caught:
+            oauth.refresh_access_token()
+
+        assert caught.value.status_code == status
+        assert str(caught.value) == f"HTTP {status}"
+
+    @pytest.mark.asyncio()
+    @pytest.mark.parametrize(("status", "content", "headers"), _SERVER_FAULTS)
+    async def test_async_refresh_server_fault_is_a_server_error(
+        self, status: int, content: bytes, headers: dict[str, str]
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw)
+        when(raw).post(...).thenReturn(
+            httpx.Response(status, content=content, headers=headers)
+        )
+
+        with pytest.raises(ServerError) as caught:
+            await oauth.refresh_access_token()
+
+        assert caught.value.status_code == status
+        assert str(caught.value) == f"HTTP {status}"
+
+    def test_server_fault_keeps_the_oauth_message(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw)
+        when(raw).post(...).thenReturn(
+            httpx.Response(
+                503,
+                json={
+                    "error": "temporarily_unavailable",
+                    "error_description": "maintenance",
+                },
+            )
+        )
+
+        with pytest.raises(ServerError) as caught:
+            oauth.refresh_access_token()
+
+        assert str(caught.value) == "temporarily_unavailable: maintenance"
+        assert caught.value.status_code == 503

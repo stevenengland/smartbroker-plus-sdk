@@ -3,16 +3,24 @@
 # Exercises internal transport layer; retains internal imports per
 # public-surface exception rule (see issue #45).
 
-from typing import Awaitable, Callable, Optional
+from typing import Awaitable, Callable, Optional, cast
 
+import httpx
 import pytest
 from mockito import captor, mock, verify, when
 
 from smartbroker_plus_sdk import (
+    AsyncOAuthClient,
     AsyncTwoFactorClient,
     AuthenticationError,
+    OAuthClient,
+    ServerError,
     TwoFactorAuthFailedError,
     TwoFactorClient,
+)
+from smartbroker_plus_sdk._transport._auth_policy import (
+    AsyncNoAuthPolicy,
+    NoAuthPolicy,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
@@ -348,3 +356,96 @@ class TestAsyncCascade:
             await guard.request_void("DELETE", _PATH)
 
         verify(http, times=1).request_void(...)
+
+
+_TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
+_EXPIRED_ON_ARRIVAL = {
+    "access_token": "issued-access",
+    "refresh_token": "issued-refresh",
+    "expires_in": 0,
+    "token_type": "Bearer",
+}
+_MAINTENANCE_PAGE = httpx.Response(
+    503,
+    content=b"<html><body>Down for maintenance</body></html>",
+    headers={"content-type": "text/html"},
+)
+
+
+def _oauth_needing_refresh(raw: httpx.Client) -> OAuthClient:
+    when(raw).post(...).thenReturn(httpx.Response(200, json=_EXPIRED_ON_ARRIVAL))
+    oauth = OAuthClient(
+        client=raw,
+        token_url=_TOKEN_URL,
+        client_id="test_client",
+        client_secret="test_secret",  # pragma: allowlist secret
+    )
+    oauth.exchange_authorization_code("code", "https://r.co", "v")
+    when(raw).post(...).thenReturn(_MAINTENANCE_PAGE)
+    return oauth
+
+
+async def _async_oauth_needing_refresh(raw: httpx.AsyncClient) -> AsyncOAuthClient:
+    when(raw).post(...).thenReturn(httpx.Response(200, json=_EXPIRED_ON_ARRIVAL))
+    oauth = AsyncOAuthClient(
+        client=raw,
+        token_url=_TOKEN_URL,
+        client_id="test_client",
+        client_secret="test_secret",  # pragma: allowlist secret
+    )
+    await oauth.exchange_authorization_code("code", "https://r.co", "v")
+    when(raw).post(...).thenReturn(_MAINTENANCE_PAGE)
+    return oauth
+
+
+class TestLazyRefreshServerFault:
+    """A token-endpoint outage during the lazy refresh is not a 2FA failure.
+
+    The guard resolves the bearer inside the guarded attempt, so the
+    cascade sees whatever the refresh raised. A 5xx there is a ServerError
+    and passes the cascade untouched instead of being blamed on the 2FA
+    token.
+    """
+
+    def test_server_fault_during_lazy_refresh_is_a_server_error(self, unstub):
+        token_raw = cast(httpx.Client, mock(httpx.Client))
+        api_raw = cast(httpx.Client, mock(httpx.Client))
+        oauth = _oauth_needing_refresh(token_raw)
+        guard = _make_guard(
+            HttpTransport(client=api_raw, auth=NoAuthPolicy()),
+            TwoFactorCascade(
+                bearer_is_stale=oauth.bearer_is_stale,
+                bearer_refresher=oauth.refresh_access_token,
+            ),
+            bearer_source=oauth.get_valid_access_token,
+        )
+
+        with pytest.raises(ServerError) as caught:
+            guard.request_void("DELETE", _PATH)
+
+        assert caught.value.status_code == 503
+        verify(token_raw, times=2).post(...)  # the code exchange, then one refresh
+        verify(api_raw, times=0).request(...)
+
+    @pytest.mark.asyncio()
+    async def test_async_server_fault_during_lazy_refresh_is_a_server_error(
+        self, unstub
+    ):
+        token_raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        api_raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await _async_oauth_needing_refresh(token_raw)
+        guard = _make_async_guard(
+            AsyncHttpTransport(client=api_raw, auth=AsyncNoAuthPolicy()),
+            AsyncTwoFactorCascade(
+                bearer_is_stale=oauth.bearer_is_stale,
+                bearer_refresher=oauth.refresh_access_token,
+            ),
+            bearer_source=oauth.get_valid_access_token,
+        )
+
+        with pytest.raises(ServerError) as caught:
+            await guard.request_void("DELETE", _PATH)
+
+        assert caught.value.status_code == 503
+        verify(token_raw, times=2).post(...)  # the code exchange, then one refresh
+        verify(api_raw, times=0).request(...)

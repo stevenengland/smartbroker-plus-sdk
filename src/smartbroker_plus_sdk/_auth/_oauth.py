@@ -28,6 +28,7 @@ from smartbroker_plus_sdk._exceptions import (
     AuthenticationError,
     SmartbrokerApiError,
     AuthorizationCodeRejectedError,
+    ServerError,
     SessionInvalidCause,
     SessionInvalidError,
 )
@@ -185,8 +186,9 @@ def _oauth_error_for(response: httpx.Response, grant: str = "") -> SmartbrokerAp
     answer a dead session with :class:`ValidationError`.
 
     Under such a hook, though, ``httpx`` has closed the response before
-    the exception escapes, so the body is gone and the classification
-    degrades from the member to the family: every error becomes a plain
+    the exception escapes, so the body is gone. A ``5xx`` is still a
+    :class:`ServerError`, because the status survives, but every other
+    error degrades from the member to the family: a plain
     :class:`AuthenticationError`. The family is what keeps a caller's
     handling correct, but the CLI's session-expired recovery is keyed
     on :class:`SessionInvalidError` specifically and will not fire.
@@ -200,7 +202,9 @@ def _oauth_error_for(response: httpx.Response, grant: str = "") -> SmartbrokerAp
         :class:`AuthorizationCodeRejectedError` on ``invalid_grant``
         from the authorization-code grant,
         :class:`SessionInvalidError` on ``invalid_grant`` from the
-        refresh grant, else :class:`AuthenticationError`.
+        refresh grant — checked first, so it wins over the status —
+        :class:`ServerError` on any other ``5xx``, else
+        :class:`AuthenticationError`.
     """
     error, description = _read_oauth_error_body(response)
     parts = [part for part in (error, description) if part]
@@ -215,6 +219,8 @@ def _oauth_error_for(response: httpx.Response, grant: str = "") -> SmartbrokerAp
                 cause=_classify_refresh_rejection(description),
                 status_code=status_code,
             )
+    if response.is_server_error:
+        return ServerError(message, status_code=status_code)
     return AuthenticationError(message, status_code=status_code)
 
 
@@ -305,6 +311,7 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
 
         Raises:
             AuthenticationError: If no tokens are available or refresh fails.
+            ServerError: If the token endpoint answers with a 5xx status.
         """
         if self.is_token_expired:
             self.refresh_access_token()
@@ -330,6 +337,7 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
 
         Raises:
             AuthenticationError: If the token exchange fails.
+            ServerError: If the token endpoint answers with a 5xx status.
             NetworkError: If the token endpoint could not be reached.
             ResponseParseError: If the response body is unusable.
         """
@@ -359,6 +367,7 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
 
         Raises:
             AuthenticationError: If no refresh token is stored or refresh fails.
+            ServerError: If the token endpoint answers with a 5xx status.
             NetworkError: If the token endpoint could not be reached.
             ResponseParseError: If the response body is unusable.
         """
@@ -379,6 +388,7 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
 
         Raises:
             AuthenticationError: If no tokens are stored or logout fails.
+            ServerError: If the token endpoint answers with a 5xx status.
             NetworkError: If the logout endpoint could not be reached.
         """
         req = prepare_logout(self._client_id, self._access_token, self._refresh_token)

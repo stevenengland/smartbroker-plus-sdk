@@ -56,10 +56,12 @@ corrected.
 
 The centralized response mapping passes the response status to every
 exception it builds, keyed or status-derived, with a problem body or without.
-The OAuth error mapping does the same for the token and logout endpoints,
-where classification is otherwise unchanged: every error response there still
-maps into the authentication family, so a token-endpoint `5xx` is an
-`AuthenticationError` that now says which `5xx` it was.
+The OAuth error mapping does the same for the token and logout endpoints.
+When this record was written, classification there was otherwise unchanged
+and a token-endpoint `5xx` was an `AuthenticationError`; that question was
+later answered by
+[the retry-scope record](retry-replays-only-the-request.md): a token-endpoint
+`5xx` is now a `ServerError`, and it is still not retried.
 
 Exceptions that no response produced carry `None`: `NetworkError`,
 `RetryExhaustedError` itself, and the two-factor errors, which the SDK raises
@@ -134,10 +136,11 @@ exits with its own code whatever the final error was.
 - "Status" now has two meanings on an exception. The glossary names them
   *wire status* and the document's status and flags the ambiguity.
 - `ServerError` is still not the set of all `5xx` responses: a keyed refusal
-  on a `5xx` keeps its key's class, and a token-endpoint `5xx` is still an
-  authentication failure and is not retried. Carrying the status changes
-  neither classification nor retry eligibility; a consumer that means "any
-  `5xx`" reads `status_code`. Whether a token-endpoint `5xx` should become a
-  `ServerError` is a separate question.
+  on a `5xx` keeps its key's class. Carrying the status changes neither
+  classification nor retry eligibility; a consumer that means "any `5xx`"
+  reads `status_code`. Whether a token-endpoint `5xx` should become a
+  `ServerError` was answered later by
+  [the retry-scope record](retry-replays-only-the-request.md): it is one now,
+  and it is still not retried.
 - A request for a status-specific exception class, or for a per-class status
   attribute, is answered by this record: the status is a value on the base.

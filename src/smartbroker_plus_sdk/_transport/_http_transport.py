@@ -123,6 +123,52 @@ async def _apause_before_retry(
     await asyncio.sleep(delay)
 
 
+def _authorize(
+    auth: AuthPolicy,
+    method: str,
+    path: str,
+    extra_headers: Optional[dict[str, str]],
+) -> dict[str, str]:
+    """Resolve the headers one attempt sends, auth applied.
+
+    Args:
+        auth: The auth policy to apply.
+        method: HTTP method of the request.
+        path: URL path of the request.
+        extra_headers: Caller headers the policy adds to.
+
+    Returns:
+        A fresh header dict; the policy mutates it in place.
+    """
+    built: dict[str, str] = dict(extra_headers or {})
+    with translating(method, path):
+        auth.apply(built)
+    return built
+
+
+async def _aauthorize(
+    auth: AsyncAuthPolicy,
+    method: str,
+    path: str,
+    extra_headers: Optional[dict[str, str]],
+) -> dict[str, str]:
+    """Await the headers one attempt sends, auth applied.
+
+    Args:
+        auth: The auth policy to apply.
+        method: HTTP method of the request.
+        path: URL path of the request.
+        extra_headers: Caller headers the policy adds to.
+
+    Returns:
+        A fresh header dict; the policy mutates it in place.
+    """
+    built: dict[str, str] = dict(extra_headers or {})
+    with translating(method, path):
+        await auth.apply(built)
+    return built
+
+
 class HttpTransport:
     """Sync HTTP transport for the Smartbroker+ API.
 
@@ -176,18 +222,19 @@ class HttpTransport:
                 response_model=response_model,
                 json_body=json_body,
                 query_params=query_params,
-                headers=headers,
+                authorized=_authorize(self._auth, method, path, headers),
             )
         return self._run_with_retry(
             method,
             path,
-            lambda: self._attempt(
+            headers,
+            lambda authorized: self._attempt(
                 method,
                 path,
                 response_model=response_model,
                 json_body=json_body,
                 query_params=query_params,
-                headers=headers,
+                authorized=authorized,
             ),
         )
 
@@ -222,17 +269,18 @@ class HttpTransport:
                 path,
                 response_model=response_model,
                 query_params=query_params,
-                headers=headers,
+                authorized=_authorize(self._auth, method, path, headers),
             )
         return self._run_with_retry(
             method,
             path,
-            lambda: self._attempt_list(
+            headers,
+            lambda authorized: self._attempt_list(
                 method,
                 path,
                 response_model=response_model,
                 query_params=query_params,
-                headers=headers,
+                authorized=authorized,
             ),
         )
 
@@ -254,10 +302,15 @@ class HttpTransport:
             SmartbrokerApiError: On any HTTP error response.
         """
         if method not in _SAFE_METHODS:
-            self._attempt_void(method, path, headers=headers)
+            self._attempt_void(
+                method, path, authorized=_authorize(self._auth, method, path, headers)
+            )
             return
         self._run_with_retry(
-            method, path, lambda: self._attempt_void(method, path, headers=headers)
+            method,
+            path,
+            headers,
+            lambda authorized: self._attempt_void(method, path, authorized=authorized),
         )
 
     def request_raw(
@@ -293,23 +346,26 @@ class HttpTransport:
             SmartbrokerApiError: On a transport failure, or when the
                 caller's client raised for the response status.
         """
-        return self._dispatch(method, path, headers, json_body=json_body)
+        return self._send(
+            method,
+            path,
+            _authorize(self._auth, method, path, headers),
+            json_body=json_body,
+        )
 
-    def _dispatch(
+    def _send(
         self,
         method: str,
         path: str,
-        extra_headers: Optional[dict[str, str]],
+        authorized: dict[str, str],
         json_body: Optional[object] = None,
         query_params: QueryParams = None,
     ) -> httpx.Response:
-        built: dict[str, str] = dict(extra_headers or {})
         logger.debug(_LOG_REQUEST, method, path)
         with translating(method, path):
-            self._auth.apply(built)
             start = time.perf_counter()
             response = self._client.request(
-                method, path, headers=built, json=json_body, params=query_params
+                method, path, headers=authorized, json=json_body, params=query_params
             )
         elapsed_ms = round((time.perf_counter() - start) * 1000)
         logger.debug(
@@ -329,10 +385,10 @@ class HttpTransport:
         response_model: type[ModelT],
         json_body: Optional[object],
         query_params: QueryParams,
-        headers: Optional[dict[str, str]],
+        authorized: dict[str, str],
     ) -> ModelT:
-        response = self._dispatch(
-            method, path, headers, json_body=json_body, query_params=query_params
+        response = self._send(
+            method, path, authorized, json_body=json_body, query_params=query_params
         )
         if response.is_error:
             raise exception_for_response(response)
@@ -345,9 +401,9 @@ class HttpTransport:
         *,
         response_model: type[ModelT],
         query_params: QueryParams,
-        headers: Optional[dict[str, str]],
+        authorized: dict[str, str],
     ) -> list[ModelT]:
-        response = self._dispatch(method, path, headers, query_params=query_params)
+        response = self._send(method, path, authorized, query_params=query_params)
         if response.is_error:
             raise exception_for_response(response)
         return deserialize_list(response, response_model)
@@ -357,20 +413,28 @@ class HttpTransport:
         method: str,
         path: str,
         *,
-        headers: Optional[dict[str, str]],
+        authorized: dict[str, str],
     ) -> None:
-        response = self._dispatch(method, path, headers)
+        response = self._send(method, path, authorized)
         if response.is_error:
             raise exception_for_response(response)
 
-    def _run_with_retry(self, method: str, path: str, fn: Callable[[], _Ret]) -> _Ret:
+    def _run_with_retry(
+        self,
+        method: str,
+        path: str,
+        headers: Optional[dict[str, str]],
+        fn: Callable[[dict[str, str]], _Ret],
+    ) -> _Ret:
         for attempt in range(self._retry_policy.max_retries):
+            authorized = _authorize(self._auth, method, path, headers)
             try:
-                return fn()
+                return fn(authorized)
             except _RETRYABLE_EXCEPTIONS as exc:
                 _pause_before_retry(self._retry_policy, attempt, exc)
+        authorized = _authorize(self._auth, method, path, headers)
         try:
-            return fn()
+            return fn(authorized)
         except _RETRYABLE_EXCEPTIONS as final:
             if not _should_retry(final):
                 raise
@@ -431,18 +495,19 @@ class AsyncHttpTransport:
                 response_model=response_model,
                 json_body=json_body,
                 query_params=query_params,
-                headers=headers,
+                authorized=await _aauthorize(self._auth, method, path, headers),
             )
         return await self._arun_with_retry(  # noqa: WPS476
             method,
             path,
-            lambda: self._attempt(
+            headers,
+            lambda authorized: self._attempt(
                 method,
                 path,
                 response_model=response_model,
                 json_body=json_body,
                 query_params=query_params,
-                headers=headers,
+                authorized=authorized,
             ),
         )
 
@@ -477,17 +542,18 @@ class AsyncHttpTransport:
                 path,
                 response_model=response_model,
                 query_params=query_params,
-                headers=headers,
+                authorized=await _aauthorize(self._auth, method, path, headers),
             )
         return await self._arun_with_retry(  # noqa: WPS476
             method,
             path,
-            lambda: self._attempt_list(
+            headers,
+            lambda authorized: self._attempt_list(
                 method,
                 path,
                 response_model=response_model,
                 query_params=query_params,
-                headers=headers,
+                authorized=authorized,
             ),
         )
 
@@ -509,10 +575,17 @@ class AsyncHttpTransport:
             SmartbrokerApiError: On any HTTP error response.
         """
         if method not in _SAFE_METHODS:
-            await self._attempt_void(method, path, headers=headers)
+            await self._attempt_void(
+                method,
+                path,
+                authorized=await _aauthorize(self._auth, method, path, headers),
+            )
             return
         await self._arun_with_retry(
-            method, path, lambda: self._attempt_void(method, path, headers=headers)
+            method,
+            path,
+            headers,
+            lambda authorized: self._attempt_void(method, path, authorized=authorized),
         )
 
     async def request_raw(
@@ -548,23 +621,26 @@ class AsyncHttpTransport:
             SmartbrokerApiError: On a transport failure, or when the
                 caller's client raised for the response status.
         """
-        return await self._dispatch(method, path, headers, json_body=json_body)
+        return await self._send(
+            method,
+            path,
+            await _aauthorize(self._auth, method, path, headers),
+            json_body=json_body,
+        )
 
-    async def _dispatch(
+    async def _send(
         self,
         method: str,
         path: str,
-        extra_headers: Optional[dict[str, str]],
+        authorized: dict[str, str],
         json_body: Optional[object] = None,
         query_params: QueryParams = None,
     ) -> httpx.Response:
-        built: dict[str, str] = dict(extra_headers or {})
         logger.debug(_LOG_REQUEST, method, path)
         with translating(method, path):
-            await self._auth.apply(built)
             start = time.perf_counter()
             response = await self._client.request(
-                method, path, headers=built, json=json_body, params=query_params
+                method, path, headers=authorized, json=json_body, params=query_params
             )
         elapsed_ms = round((time.perf_counter() - start) * 1000)
         logger.debug(
@@ -584,10 +660,10 @@ class AsyncHttpTransport:
         response_model: type[ModelT],
         json_body: Optional[object],
         query_params: QueryParams,
-        headers: Optional[dict[str, str]],
+        authorized: dict[str, str],
     ) -> ModelT:
-        response = await self._dispatch(
-            method, path, headers, json_body=json_body, query_params=query_params
+        response = await self._send(
+            method, path, authorized, json_body=json_body, query_params=query_params
         )
         if response.is_error:
             raise exception_for_response(response)
@@ -600,11 +676,9 @@ class AsyncHttpTransport:
         *,
         response_model: type[ModelT],
         query_params: QueryParams,
-        headers: Optional[dict[str, str]],
+        authorized: dict[str, str],
     ) -> list[ModelT]:
-        response = await self._dispatch(
-            method, path, headers, query_params=query_params
-        )
+        response = await self._send(method, path, authorized, query_params=query_params)
         if response.is_error:
             raise exception_for_response(response)
         return deserialize_list(response, response_model)
@@ -614,24 +688,32 @@ class AsyncHttpTransport:
         method: str,
         path: str,
         *,
-        headers: Optional[dict[str, str]],
+        authorized: dict[str, str],
     ) -> None:
-        response = await self._dispatch(method, path, headers)
+        response = await self._send(method, path, authorized)
         if response.is_error:
             raise exception_for_response(response)
 
     async def _arun_with_retry(
-        self, method: str, path: str, fn: Callable[[], Awaitable[_Ret]]
+        self,
+        method: str,
+        path: str,
+        headers: Optional[dict[str, str]],
+        fn: Callable[[dict[str, str]], Awaitable[_Ret]],
     ) -> _Ret:
         for attempt in range(self._retry_policy.max_retries):
+            authorized = await _aauthorize(  # noqa: WPS476
+                self._auth, method, path, headers
+            )
             try:
-                return await fn()  # noqa: WPS476
+                return await fn(authorized)  # noqa: WPS476
             except _RETRYABLE_EXCEPTIONS as exc:
                 await _apause_before_retry(  # noqa: WPS476
                     self._retry_policy, attempt, exc
                 )
+        authorized = await _aauthorize(self._auth, method, path, headers)
         try:
-            return await fn()
+            return await fn(authorized)
         except _RETRYABLE_EXCEPTIONS as final:
             if not _should_retry(final):
                 raise

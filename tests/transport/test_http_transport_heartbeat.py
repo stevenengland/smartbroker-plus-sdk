@@ -1,7 +1,7 @@
 """Unit tests for the HTTP heartbeat line emitted by the transport layer.
 
 Exercises the concise ``HTTP {METHOD} {path} -> {status} ({elapsed_ms} ms)``
-line that ``HttpTransport._dispatch`` and ``AsyncHttpTransport._dispatch``
+line that ``HttpTransport._send`` and ``AsyncHttpTransport._send``
 log at DEBUG level. Verifies the path-only rule (no scheme, host, query
 or fragment) and the integer-millisecond latency formatting.
 """

@@ -185,3 +185,44 @@ class TestAuthRefreshRealClientFactory:
         stored = FileTokenCache(tmp_path).load(_NAMED_KEY)
         assert stored is not None
         assert stored.access_token == "fresh-access"
+
+
+def _token_endpoint_down(
+    recorded: list[httpx.Request],
+) -> Callable[[httpx.Request], httpx.Response]:
+    def _handler(request: httpx.Request) -> httpx.Response:
+        recorded.append(request)
+        if request.url.path.endswith("/openid-connect/token"):
+            return httpx.Response(
+                503,
+                content=b"<html><body>Down for maintenance</body></html>",
+                headers={"content-type": "text/html"},
+            )
+        return httpx.Response(500, json={"unexpected": str(request.url)})
+
+    return _handler
+
+
+class TestAuthRefreshTokenEndpointServerFault:
+    def test_refresh_exits_with_the_server_error_code(
+        self, runner: Any, tmp_path: Path
+    ) -> None:
+        FileTokenCache(tmp_path).save(_NAMED_KEY, _expired_bearer_with_approved_2fa())
+        _seed_prefs(tmp_path, _NAMED_KEY, alias="named")
+        recorded: list[httpx.Request] = []
+        mock_client = httpx.Client(
+            base_url=_BASE_URL,
+            transport=httpx.MockTransport(_token_endpoint_down(recorded)),
+        )
+        when(client_factory_mod)._build_cli_httpx_client(...).thenReturn(mock_client)
+
+        result = runner.invoke(
+            app,
+            ["--cache-dir", str(tmp_path), "auth", "refresh", "named"],
+        )
+
+        assert result.exit_code == 5
+        token_posts = [
+            req for req in recorded if req.url.path.endswith("/openid-connect/token")
+        ]
+        assert len(token_posts) == 1

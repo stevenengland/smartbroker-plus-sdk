@@ -1748,3 +1748,300 @@ class TestResponseTimingLog:
             _bearer_transport(raw).request("GET", _URL, response_model=SampleModel)
 
         assert _response_log_ms(caplog) == round(_ROUND_TRIP_SECONDS * 1000)
+
+
+def _get_one(transport: Any) -> Any:
+    return transport.request("GET", _URL, response_model=SampleModel)
+
+
+def _get_list(transport: Any) -> Any:
+    return transport.request_list("GET", _URL, response_model=SampleModel)
+
+
+def _get_void(transport: Any) -> Any:
+    return transport.request_void("GET", _URL)
+
+
+_SAFE_METHOD_CALLS = [
+    pytest.param(_get_one, id="request"),
+    pytest.param(_get_list, id="request_list"),
+    pytest.param(_get_void, id="request_void"),
+]
+
+
+class TestAuthStepIsNotReplayed:
+    """The retry loop replays the request it judged safe, never the auth step.
+
+    Resolving auth can reach the token endpoint (a lazy bearer refresh).
+    Replaying the attempt would replay that POST too, which nobody judged
+    safe, so whatever the auth step raises propagates once.
+    """
+
+    @pytest.mark.parametrize("call", _SAFE_METHOD_CALLS)
+    def test_auth_step_server_error_propagates_once(self, call: Any) -> None:
+        auth_calls: list[int] = []
+
+        def token_source() -> str:
+            auth_calls.append(1)
+            raise ServerError("HTTP 503", status_code=503)
+
+        raw = cast(httpx.Client, mock(httpx.Client))
+        transport = HttpTransport(
+            client=raw,
+            auth=BearerOnlyPolicy(token_source),
+            retry_policy=_no_delay_policy(3),
+        )
+
+        with pytest.raises(ServerError) as caught:
+            call(transport)
+
+        assert caught.value.status_code == 503
+        assert len(auth_calls) == 1
+        verify(raw, times=0).request(...)
+
+    @pytest.mark.asyncio()
+    @pytest.mark.parametrize("call", _SAFE_METHOD_CALLS)
+    async def test_async_auth_step_server_error_propagates_once(
+        self, call: Any
+    ) -> None:
+        auth_calls: list[int] = []
+
+        async def token_source() -> str:
+            auth_calls.append(1)
+            raise ServerError("HTTP 503", status_code=503)
+
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        transport = AsyncHttpTransport(
+            client=raw,
+            auth=AsyncBearerOnlyPolicy(token_source),
+            retry_policy=_no_delay_policy(3),
+        )
+
+        with pytest.raises(ServerError) as caught:
+            await call(transport)
+
+        assert caught.value.status_code == 503
+        assert len(auth_calls) == 1
+        verify(raw, times=0).request(...)
+
+    def test_auth_step_timeout_propagates_once(self) -> None:
+        auth_calls: list[int] = []
+
+        def token_source() -> str:
+            auth_calls.append(1)
+            raise httpx.ReadTimeout("token endpoint timed out")
+
+        raw = cast(httpx.Client, mock(httpx.Client))
+        transport = HttpTransport(
+            client=raw,
+            auth=BearerOnlyPolicy(token_source),
+            retry_policy=_no_delay_policy(3),
+        )
+
+        with pytest.raises(NetworkError) as caught:
+            transport.request("GET", _URL, response_model=SampleModel)
+
+        assert caught.value.retryable is True
+        assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
+        assert len(auth_calls) == 1
+        verify(raw, times=0).request(...)
+
+    @pytest.mark.asyncio()
+    async def test_async_auth_step_timeout_propagates_once(self) -> None:
+        auth_calls: list[int] = []
+
+        async def token_source() -> str:
+            auth_calls.append(1)
+            raise httpx.ReadTimeout("token endpoint timed out")
+
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        transport = AsyncHttpTransport(
+            client=raw,
+            auth=AsyncBearerOnlyPolicy(token_source),
+            retry_policy=_no_delay_policy(3),
+        )
+
+        with pytest.raises(NetworkError) as caught:
+            await transport.request("GET", _URL, response_model=SampleModel)
+
+        assert caught.value.retryable is True
+        assert isinstance(caught.value.__cause__, httpx.ReadTimeout)
+        assert len(auth_calls) == 1
+        verify(raw, times=0).request(...)
+
+    def test_request_failure_is_still_replayed_with_auth_per_attempt(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        auth_calls: list[int] = []
+        bearers = iter(["tok-1", "tok-2", "tok-3"])
+
+        def token_source() -> str:
+            auth_calls.append(1)
+            return next(bearers)
+
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_error(503))
+        transport = HttpTransport(
+            client=raw,
+            auth=BearerOnlyPolicy(token_source),
+            retry_policy=_no_delay_policy(2),
+        )
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(RetryExhaustedError) as caught:
+                transport.request("GET", _URL, response_model=SampleModel)
+
+        assert len(auth_calls) == 3
+        verify(raw, times=3).request(...)
+        for bearer in ("tok-1", "tok-2", "tok-3"):
+            verify(raw, times=1).request(
+                "GET",
+                _URL,
+                headers={"Authorization": f"Bearer {bearer}"},
+                json=None,
+                params=None,
+            )
+        assert isinstance(caught.value.last_error, ServerError)
+        assert caught.value.last_error.status_code == 503
+
+    @pytest.mark.asyncio()
+    async def test_async_request_failure_is_still_replayed_with_auth_per_attempt(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        auth_calls: list[int] = []
+        bearers = iter(["tok-1", "tok-2", "tok-3"])
+
+        async def token_source() -> str:
+            auth_calls.append(1)
+            return next(bearers)
+
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(_make_error(503))
+        transport = AsyncHttpTransport(
+            client=raw,
+            auth=AsyncBearerOnlyPolicy(token_source),
+            retry_policy=_no_delay_policy(2),
+        )
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(RetryExhaustedError) as caught:
+                await transport.request("GET", _URL, response_model=SampleModel)
+
+        assert len(auth_calls) == 3
+        verify(raw, times=3).request(...)
+        for bearer in ("tok-1", "tok-2", "tok-3"):
+            verify(raw, times=1).request(
+                "GET",
+                _URL,
+                headers={"Authorization": f"Bearer {bearer}"},
+                json=None,
+                params=None,
+            )
+        assert isinstance(caught.value.last_error, ServerError)
+        assert caught.value.last_error.status_code == 503
+
+    @pytest.mark.parametrize(
+        "max_retries",
+        [
+            pytest.param(1, id="on-the-final-attempt"),
+            pytest.param(3, id="inside-the-retry-loop"),
+        ],
+    )
+    def test_auth_failure_after_a_failed_send_propagates_unwrapped(
+        self, max_retries: int, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        auth_calls: list[int] = []
+
+        def token_source() -> str:
+            auth_calls.append(1)
+            if len(auth_calls) > 1:
+                raise ServerError("HTTP 503", status_code=503)
+            return "tok-1"
+
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).request(...).thenReturn(_make_error(502))
+        transport = HttpTransport(
+            client=raw,
+            auth=BearerOnlyPolicy(token_source),
+            retry_policy=_no_delay_policy(max_retries),
+        )
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(ServerError) as caught:
+                transport.request("GET", _URL, response_model=SampleModel)
+
+        assert caught.value.status_code == 503
+        assert len(auth_calls) == 2
+        verify(raw, times=1).request(...)
+
+    @pytest.mark.asyncio()
+    @pytest.mark.parametrize(
+        "max_retries",
+        [
+            pytest.param(1, id="on-the-final-attempt"),
+            pytest.param(3, id="inside-the-retry-loop"),
+        ],
+    )
+    async def test_async_auth_failure_after_a_failed_send_propagates_unwrapped(
+        self, max_retries: int, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        auth_calls: list[int] = []
+
+        async def token_source() -> str:
+            auth_calls.append(1)
+            if len(auth_calls) > 1:
+                raise ServerError("HTTP 503", status_code=503)
+            return "tok-1"
+
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).request(...).thenReturn(_make_error(502))
+        transport = AsyncHttpTransport(
+            client=raw,
+            auth=AsyncBearerOnlyPolicy(token_source),
+            retry_policy=_no_delay_policy(max_retries),
+        )
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(ServerError) as caught:
+                await transport.request("GET", _URL, response_model=SampleModel)
+
+        assert caught.value.status_code == 503
+        assert len(auth_calls) == 2
+        verify(raw, times=1).request(...)
+
+    def test_auth_failure_with_no_retries_propagates_unwrapped(self) -> None:
+        def token_source() -> str:
+            raise ServerError("HTTP 503", status_code=503)
+
+        raw = cast(httpx.Client, mock(httpx.Client))
+        transport = HttpTransport(
+            client=raw,
+            auth=BearerOnlyPolicy(token_source),
+            retry_policy=_no_delay_policy(0),
+        )
+
+        with pytest.raises(ServerError) as caught:
+            transport.request("GET", _URL, response_model=SampleModel)
+
+        assert caught.value.status_code == 503
+        verify(raw, times=0).request(...)
+
+    @pytest.mark.asyncio()
+    async def test_async_auth_failure_with_no_retries_propagates_unwrapped(
+        self,
+    ) -> None:
+        async def token_source() -> str:
+            raise ServerError("HTTP 503", status_code=503)
+
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        transport = AsyncHttpTransport(
+            client=raw,
+            auth=AsyncBearerOnlyPolicy(token_source),
+            retry_policy=_no_delay_policy(0),
+        )
+
+        with pytest.raises(ServerError) as caught:
+            await transport.request("GET", _URL, response_model=SampleModel)
+
+        assert caught.value.status_code == 503
+        verify(raw, times=0).request(...)

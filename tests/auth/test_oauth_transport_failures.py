@@ -12,6 +12,7 @@ from smartbroker_plus_sdk import (
     AuthenticationError,
     AuthorizationCodeRejectedError,
     NetworkError,
+    ServerError,
     SessionInvalidCause,
     SessionInvalidError,
     ValidationError,
@@ -259,26 +260,47 @@ class TestCallerRaisesForStatus:
 
         assert not isinstance(caught.value, ValidationError)
 
-    def test_unreadable_body_still_carries_the_status(self) -> None:
+    def test_unreadable_5xx_body_is_a_server_error(self) -> None:
         """The body is gone by the time the hook's error is translated."""
         raw = cast(httpx.Client, mock(httpx.Client))
         oauth = authenticated_sync_client(raw)
         when(raw).post(...).thenRaise(_status_error(503))
 
-        with pytest.raises(AuthenticationError) as caught:
+        with pytest.raises(ServerError) as caught:
             oauth.refresh_access_token()
 
         assert caught.value.status_code == 503
         assert str(caught.value) == "HTTP 503"
 
     @pytest.mark.asyncio()
-    async def test_async_unreadable_body_still_carries_the_status(self) -> None:
+    async def test_async_unreadable_5xx_body_is_a_server_error(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         oauth = await authenticated_async_client(raw)
         when(raw).post(...).thenRaise(_status_error(503))
 
-        with pytest.raises(AuthenticationError) as caught:
+        with pytest.raises(ServerError) as caught:
             await oauth.refresh_access_token()
 
         assert caught.value.status_code == 503
         assert str(caught.value) == "HTTP 503"
+
+    def test_exchange_hook_5xx_is_a_server_error(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        when(raw).post(...).thenRaise(_status_error(502))
+        oauth = make_oauth_client(raw)
+
+        with pytest.raises(ServerError) as caught:
+            oauth.exchange_authorization_code("code", "https://r.co", "v")
+
+        assert caught.value.status_code == 502
+
+    @pytest.mark.asyncio()
+    async def test_async_exchange_hook_5xx_is_a_server_error(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        when(raw).post(...).thenRaise(_status_error(502))
+        oauth = make_async_oauth_client(raw)
+
+        with pytest.raises(ServerError) as caught:
+            await oauth.exchange_authorization_code("code", "https://r.co", "v")
+
+        assert caught.value.status_code == 502

@@ -205,6 +205,10 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
 
         Returns:
             The token response from the authorization server.
+
+        Raises:
+            AuthenticationError: If the token exchange fails.
+            ServerError: If the token endpoint answers with a 5xx status.
         """
         return self._oauth.exchange_authorization_code(
             code,
@@ -217,6 +221,10 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
 
         Returns:
             The new token response from the authorization server.
+
+        Raises:
+            AuthenticationError: If no refresh token is stored or refresh fails.
+            ServerError: If the token endpoint answers with a 5xx status.
         """
         return self._oauth.refresh_access_token()
 
@@ -228,6 +236,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
 
         Raises:
             AuthenticationError: If no tokens are available or refresh fails.
+            ServerError: If the token endpoint answers with a 5xx status.
         """
         return self._oauth.get_valid_access_token()
 
@@ -236,6 +245,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
 
         Raises:
             AuthenticationError: If no tokens are stored or logout fails.
+            ServerError: If the token endpoint answers with a 5xx status.
         """
         self._oauth.logout()
 
@@ -413,6 +423,10 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
 
         Returns:
             The token response from the authorization server.
+
+        Raises:
+            AuthenticationError: If the token exchange fails.
+            ServerError: If the token endpoint answers with a 5xx status.
         """
         return await self._oauth.exchange_authorization_code(
             code,
@@ -425,6 +439,10 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
 
         Returns:
             The new token response from the authorization server.
+
+        Raises:
+            AuthenticationError: If no refresh token is stored or refresh fails.
+            ServerError: If the token endpoint answers with a 5xx status.
         """
         return await self._oauth.refresh_access_token()
 
@@ -436,6 +454,7 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
 
         Raises:
             AuthenticationError: If no tokens are available or refresh fails.
+            ServerError: If the token endpoint answers with a 5xx status.
         """
         return await self._oauth.get_valid_access_token()
 
@@ -444,6 +463,7 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
 
         Raises:
             AuthenticationError: If no tokens are stored or logout fails.
+            ServerError: If the token endpoint answers with a 5xx status.
         """
         await self._oauth.logout()
 

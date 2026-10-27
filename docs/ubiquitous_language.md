@@ -147,6 +147,9 @@ problem document carries — see *Flagged ambiguities*.
 The **final attempt** is the last request the SDK sends for a retried call
 before it gives up. Its error is exposed as `last_error` on
 `RetryExhaustedError`, and it is the only attempt whose outcome is kept.
+Resolving auth before each attempt is not part of what is replayed: a failure
+there, such as a bearer refresh meeting a `5xx`, is raised once as itself. See
+[`retry-replays-only-the-request.md`](decisions/retry-replays-only-the-request.md).
 
 ## Observability
 
