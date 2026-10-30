@@ -14,6 +14,7 @@ from .._models._common import OrderModel as OrderModel
 from .._models._common import OrderStateScope as OrderStateScope
 from .._models._common import OrderState as OrderState
 from .._models._common import SortDirection as SortDirection
+from .._models._common import StatusDetail as StatusDetail
 from .._models._common import TrailingStopType as TrailingStopType
 from .._models._common import ValidityType as ValidityType
 from .._models._modifications import (
@@ -61,6 +62,7 @@ __all__ = [
     "OrderDirectionInput",
     "OrderModel",
     "OrderState",
+    "StatusDetail",
     "ValidityType",
     "TrailingStopType",
     "SortDirection",

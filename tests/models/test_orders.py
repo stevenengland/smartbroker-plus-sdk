@@ -24,10 +24,8 @@ from smartbroker_plus_sdk import (
     OrderState,
     Orders,
 )
-from smartbroker_plus_sdk import TrailingStopType, ValidityType
-
-# StatusDetail has no public counterpart; retained as internal import per public-surface exception rule (see issue #45).
-from smartbroker_plus_sdk._models._common import StatusDetail
+from smartbroker_plus_sdk import StatusDetail, TrailingStopType, ValidityType
+from smartbroker_plus_sdk import trading
 from tests._order_fixtures import (  # private-import-allow: test-suite-internal helper
     depot_booking_json,
 )
@@ -435,7 +433,10 @@ class TestOrder:
         raw = _order_json()
         raw["statusDetail"] = "CANCELLATION_REQUESTED"
         order = Order.model_validate(raw)
-        assert order.status_detail == StatusDetail.CANCELLATION_REQUESTED
+        assert order.status_detail is StatusDetail.CANCELLATION_REQUESTED
+
+    def test_status_detail_is_one_enum_on_both_public_paths(self) -> None:
+        assert trading.StatusDetail is StatusDetail
 
     def test_trailing_stop_loss_order_fields(self) -> None:
         raw = _order_json()

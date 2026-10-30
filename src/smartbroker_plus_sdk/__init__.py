@@ -102,6 +102,7 @@ from ._models._common import OrderState as OrderState
 from ._models._common import PaginatedResponse as PaginatedResponse
 from ._models._common import ProblemDetail as ProblemDetail
 from ._models._common import SortDirection as SortDirection
+from ._models._common import StatusDetail as StatusDetail
 from ._models._common import TrailingStopType as TrailingStopType
 from ._models._common import TransactionSortField as TransactionSortField
 from ._models._common import TransactionDateMode as TransactionDateMode
@@ -237,6 +238,7 @@ __all__ = [
     "InstrumentType",
     "AssetQuotation",
     "OrderState",
+    "StatusDetail",
     "TrailingStopType",
     "SortDirection",
     "OrderDirectionFilter",

@@ -72,6 +72,7 @@ EXPECTED_SYMBOLS = frozenset(
         "InstrumentType",
         "AssetQuotation",
         "OrderState",
+        "StatusDetail",
         "TrailingStopType",
         "SortDirection",
         "OrderDirectionFilter",

@@ -11,6 +11,7 @@ EXPECTED_SYMBOLS = frozenset(
         "OrderDirectionInput",
         "OrderModel",
         "OrderState",
+        "StatusDetail",
         "ValidityType",
         "TrailingStopType",
         "SortDirection",
