@@ -3,7 +3,6 @@
 import contextlib
 import dataclasses
 import logging
-import sys
 import time
 from typing import NoReturn
 
@@ -33,6 +32,7 @@ from smartbroker_plus_sdk._cli._client_factory import (
 )
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli import _credential as credential_mod
+from smartbroker_plus_sdk._cli import _prompts as prompts_mod
 from smartbroker_plus_sdk._cli._credential import (
     Credential,
     CredentialEntry,
@@ -162,7 +162,7 @@ def _pick_existing_or_new(cli_ctx: CliContext, stores: _AuthStores) -> bool:
     choice = select_credential(entries)
     if choice == "new":
         return False
-    _activate_or_pkce(cli_ctx, choice, stores)
+    _activate_or_pkce(cli_ctx, choice, stores, targeted=False)
     return True
 
 
@@ -185,7 +185,7 @@ def _maybe_replace_env_credential(
     requested_id = cli_ctx.client_id or existing_entry.client_id
     if requested_id == existing_entry.client_id:
         print_success(f"{environment} already configured — activating instead.")
-        _activate_or_pkce(cli_ctx, existing_entry, stores)
+        _activate_or_pkce(cli_ctx, existing_entry, stores, targeted=True)
         return True
     confirmed = typer.confirm(
         f"{environment.capitalize()} credential already exists"
@@ -414,7 +414,7 @@ def login(  # noqa: WPS231
 
 def _can_prompt(cli_ctx: CliContext) -> bool:
     """Whether this run may offer the user a prompt at all."""
-    return not cli_ctx.non_interactive and sys.stdin.isatty()
+    return not cli_ctx.non_interactive and prompts_mod.stdin_is_tty()
 
 
 def _run_pkce(
@@ -549,9 +549,22 @@ def _resolve_entry_endpoints(entry: CredentialEntry) -> AuthEndpoints:
 
 
 def _activate_or_pkce(
-    cli_ctx: CliContext, entry: CredentialEntry, stores: _AuthStores
+    cli_ctx: CliContext,
+    entry: CredentialEntry,
+    stores: _AuthStores,
+    *,
+    targeted: bool,
 ) -> None:
-    """Activate entry: use cached tokens if valid, refresh if stale, PKCE on failure."""
+    """Activate entry: use cached tokens if valid, refresh if stale, PKCE on failure.
+
+    Args:
+        cli_ctx: The CLI context, carrying any supplied client secret.
+        entry: The credential to activate.
+        stores: The token, active-pointer and preferences stores.
+        targeted: Whether the caller named this credential (``--env``) rather
+            than picking it from the list. Only a targeted fallback considers
+            the supplied secret; a picked one uses its cached secret or prompts.
+    """
     cache = stores.cache
     token = cache.load(entry.cache_key)
     if token is not None and not token.is_expired():
@@ -566,10 +579,19 @@ def _activate_or_pkce(
             return
 
     endpoints = _resolve_entry_endpoints(entry)
-    if token and token.client_secret:
-        secret = token.client_secret
+    cached_secret = token.client_secret if token else None
+    if targeted:
+        # Supplied before cached: a rotated secret is one reason the refresh failed.
+        known_secret = cli_ctx.client_secret or cached_secret
     else:
-        secret = ""
+        # A picker choice is unscoped: the supplied secret may belong to another client.
+        known_secret = cached_secret
+    secret = prompt_if_missing(
+        known_secret,
+        "Client secret",
+        secret=True,
+        interactive=not cli_ctx.non_interactive,
+    )
     pkce_ctx = dataclasses.replace(cli_ctx, client_secret=secret)
     credential = Credential(base_url=entry.base_url, client_id=entry.client_id)
     _run_pkce(pkce_ctx, credential, endpoints, cache)

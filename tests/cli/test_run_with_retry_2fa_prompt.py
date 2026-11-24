@@ -7,7 +7,7 @@ import typer
 from mockito import when as mwhen
 
 import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
-import smartbroker_plus_sdk._cli._error_handler as error_handler_mod
+import smartbroker_plus_sdk._cli._prompts as prompts_mod
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
@@ -16,7 +16,7 @@ from smartbroker_plus_sdk import TwoFactorAuthFailedError, TwoFactorTokenExpired
 
 @contextmanager
 def _fake_tty(is_tty: bool) -> Generator[None, None, None]:
-    mwhen(error_handler_mod)._stdin_is_tty().thenReturn(is_tty)
+    mwhen(prompts_mod).stdin_is_tty().thenReturn(is_tty)
     yield
 
 

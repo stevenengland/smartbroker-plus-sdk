@@ -3,7 +3,6 @@
 import contextlib
 import functools
 import logging
-import sys
 from typing import Any, Callable, Optional, TypeVar
 
 import typer
@@ -16,6 +15,7 @@ from smartbroker_plus_sdk._auth._oauth import (
     generate_code_verifier,
 )
 from smartbroker_plus_sdk._cli import _client_factory as _factory
+from smartbroker_plus_sdk._cli import _prompts
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 from smartbroker_plus_sdk._cli._environments import resolve_redirect_uri
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
@@ -221,11 +221,6 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
         _err.print(f"  [dim]detail:[/dim] {pd.detail}")
 
 
-def _stdin_is_tty() -> bool:
-    """Return True when stdin is a real terminal (guards interactive retries)."""
-    return sys.stdin.isatty()
-
-
 def _persist_session_if_active() -> None:
     session = _factory.get_active_session()
     if session is None:
@@ -261,7 +256,7 @@ def _reauth_oauth() -> None:
         redirect_uri=redirect_uri,
         state=state,
         auth_url=auth_url,
-        interactive=not cli_ctx.non_interactive and _stdin_is_tty(),
+        interactive=not cli_ctx.non_interactive and _prompts.stdin_is_tty(),
     )
     token_response = client.exchange_authorization_code(
         code=code,
@@ -305,7 +300,7 @@ def _offer_two_factor_retry(non_interactive: bool) -> bool:
     """
     if not TWO_FACTOR_ENABLED:
         return False
-    if not _stdin_is_tty() or non_interactive:
+    if not _prompts.stdin_is_tty() or non_interactive:
         _err.print(_NON_INTERACTIVE_TWO_FACTOR_MESSAGE)
         return False
     return typer.confirm("Start a fresh 2FA flow?")
@@ -328,7 +323,7 @@ def _run_with_retry(
     try:
         return func(*args, **kwargs)
     except SessionInvalidError:
-        if not _stdin_is_tty():
+        if not _prompts.stdin_is_tty():
             raise
         _reauth_oauth()
     except (TwoFactorAuthFailedError, TwoFactorTokenExpiredError):

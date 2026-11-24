@@ -35,11 +35,22 @@ def select_credential(
     return "new"
 
 
+def stdin_is_tty() -> bool:
+    """Return True when stdin is a real terminal.
+
+    The one probe every CLI prompt path asks, so a test can stub it in a
+    single place; ``CliRunner`` swaps ``sys.stdin`` and would otherwise hide
+    the interactive branches.
+    """
+    return sys.stdin.isatty()
+
+
 def prompt_if_missing(
     current: str | None,
     label: str,
     *,
     secret: bool = False,
+    interactive: bool = True,
 ) -> str:
     """Return *current* if truthy, else prompt interactively or raise.
 
@@ -47,16 +58,18 @@ def prompt_if_missing(
         current: The current value (flag or env).
         label: Human-readable label for the prompt.
         secret: Whether to hide input.
+        interactive: Whether the run allows prompting at all; ``False``
+            raises on a missing value even on a TTY.
 
     Returns:
         The resolved non-empty string.
 
     Raises:
-        typer.BadParameter: If non-TTY and value is missing.
+        typer.BadParameter: If the value is missing and no prompt is allowed.
     """
     if current:
         return current
-    if sys.stdin.isatty():
+    if interactive and stdin_is_tty():
         answer: str = typer.prompt(label, hide_input=secret)
         return answer
     raise typer.BadParameter(f"{label} is required (set via flag or env)")

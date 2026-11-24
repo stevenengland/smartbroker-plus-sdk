@@ -16,6 +16,7 @@ from rich.console import Console
 
 import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
 import smartbroker_plus_sdk._cli._error_handler as error_handler_mod
+import smartbroker_plus_sdk._cli._prompts as prompts_mod
 from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk import ActiveCredential
 from smartbroker_plus_sdk import ActiveCredentialStore
@@ -251,8 +252,8 @@ def cmd_succeed_after_client(ctx: typer.Context) -> None:
 
 @contextmanager
 def _fake_tty(is_tty: bool) -> Generator[None, None, None]:
-    """Mock _stdin_is_tty() in the error_handler module to return *is_tty*."""
-    mwhen(error_handler_mod)._stdin_is_tty().thenReturn(is_tty)
+    """Stub the shared tty probe to return *is_tty*."""
+    mwhen(prompts_mod).stdin_is_tty().thenReturn(is_tty)
     yield
 
 
