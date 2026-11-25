@@ -34,6 +34,8 @@ _CUSTOMER_NAME = "<CUSTOMER_NAME>"
 _IBAN = "<IBAN>"
 _TOKEN = "<TOKEN>"
 _FREE_TEXT = "<FREE_TEXT>"
+_REQUEST_PATH = "<REQUEST_PATH>"
+_UUID = "<UUID>"
 _UNKNOWN = "<REDACTED>"
 
 PLACEHOLDERS: Mapping[str, str] = MappingProxyType(
@@ -65,6 +67,7 @@ PLACEHOLDERS: Mapping[str, str] = MappingProxyType(
         "comment2": _FREE_TEXT,
         "comment3": _FREE_TEXT,
         "comment4": _FREE_TEXT,
+        "instance": _REQUEST_PATH,
     }
 )
 
@@ -175,7 +178,6 @@ PUBLIC_FIELDS = frozenset(
         "iat",
         "id",
         "includedInAmount",
-        "instance",
         "instrumentType",
         "internalTransactionId",
         "isCancellable",
@@ -290,15 +292,43 @@ PUBLIC_FIELDS = frozenset(
     )
 )
 
+# Operator-exported identifiers, keyed by the shape group that masks them.
 _ENV_IDENTIFIERS: Mapping[str, str] = MappingProxyType(
     {
-        "SMARTBROKER_PORTFOLIO": _PORTFOLIO_ID,
-        "SMARTBROKER_ACCOUNT": _ACCOUNT_ID,
+        "portfolio": "SMARTBROKER_PORTFOLIO",
+        "account": "SMARTBROKER_ACCOUNT",
     }
 )
 
-_IBAN_PATTERN = re.compile(r"\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b")
-_LONG_DIGITS_PATTERN = re.compile(r"\b\d{8,}\b")
+# ``iat`` and ``exp`` mirror the JSON verdict. ``expiry`` has no JSON
+# counterpart: it is the ``Refreshed. New expiry:`` line of ``auth 2fa
+# refresh``, which only ever reaches the filter as text.
+_EPOCH_LABELS = ("iat", "exp", "expiry")
+# What the 2FA output puts between a label and its epoch: spaces, a colon,
+# or a table rule. No slash, so a path segment named like a label exempts
+# nothing; no newline, so a label never vouches for the next line.
+_EPOCH_SEPARATOR = "[ \t:|\u2502]*"
+
+_UUID_SHAPE = (
+    r"(?P<uuid>\b(?i:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b)"
+)
+_IBAN_SHAPE = r"(?P<iban>\b[A-Z]{2}\d{2}[A-Z0-9]{10,30}\b)"
+_EPOCH_SHAPE = (
+    rf"(?P<epoch>\b(?:{'|'.join(_EPOCH_LABELS)})\b{_EPOCH_SEPARATOR}\d{{10}}\b)"
+)
+_DIGITS_SHAPE = r"(?P<digits>\b\d{8,}\b)"
+
+# The one shape kept as matched; every other shape is masked.
+_KEPT_SHAPE = "epoch"
+_SHAPE_PLACEHOLDERS: Mapping[str, str] = MappingProxyType(
+    {
+        "uuid": _UUID,
+        "iban": _IBAN,
+        "portfolio": _PORTFOLIO_ID,
+        "account": _ACCOUNT_ID,
+        "digits": _ACCOUNT_NUMBER,
+    }
+)
 
 _MASK_ID_HELP = (
     "Mask every bare 'id' key, for payload shapes the sibling rules "
@@ -406,7 +436,7 @@ def _redact_indexed_entry(
         The redacted structure, or a shape-scrubbed string.
     """
     if isinstance(entry, str):
-        return scrub_text(entry)
+        return scrub_text(entry, keep_epochs=False)
     return redact(entry, config)
 
 
@@ -424,27 +454,64 @@ def _mask_id_requested(argv: Sequence[str]) -> bool:
     return bool(parser.parse_args(argv).mask_id)
 
 
-def scrub_text(text: str) -> str:
+def scrub_text(text: str, *, keep_epochs: bool = True) -> str:
     """Scrub identifier-shaped tokens out of arbitrary text.
 
-    Used for input that is not JSON — chiefly captured stderr, where the
-    CLI's own error messages quote the identifier that failed. Matching
-    by shape is best-effort by nature; JSON input takes the exact
-    field-name path in :func:`redact` instead.
+    Used for input that is not JSON — captured stderr, where the CLI's
+    own error messages quote the identifier that failed, and commands
+    that print text whatever ``-o`` says. Matching by shape is
+    best-effort by nature; JSON input takes the exact field-name path in
+    :func:`redact` instead. A recognised shape is masked whole and named
+    by its shape, since its meaning cannot be known from the text.
+
+    Every shape is matched in one pass over the original text, so a
+    shape matched first cannot be broken up by a later one; where two
+    could start at the same place, the earlier alternative wins.
 
     Args:
         text: Arbitrary text to scrub.
+        keep_epochs: Whether a ten-digit epoch straight after an ``iat``,
+            ``exp`` or ``expiry`` label survives. Only the 2FA commands'
+            own output earns that; a string inside a JSON body does not.
 
     Returns:
         The text with recognised identifier shapes replaced.
     """
-    scrubbed = text
-    for env_name, placeholder in _ENV_IDENTIFIERS.items():
-        literal = os.environ.get(env_name, "")
-        if literal:
-            scrubbed = scrubbed.replace(literal, placeholder)
-    scrubbed = _IBAN_PATTERN.sub(_IBAN, scrubbed)
-    return _LONG_DIGITS_PATTERN.sub(_ACCOUNT_NUMBER, scrubbed)
+    return _text_shapes(keep_epochs=keep_epochs).sub(_placeholder_for, text)
+
+
+def _placeholder_for(match: re.Match[str]) -> str:
+    """Name the shape a match belongs to, failing closed.
+
+    Args:
+        match: A match of the plain-text shapes.
+
+    Returns:
+        The match itself for the labelled epoch, the shape's placeholder
+        otherwise, and ``<REDACTED>`` for a shape that has none.
+    """
+    if match.lastgroup == _KEPT_SHAPE:
+        return match[0]
+    return _SHAPE_PLACEHOLDERS.get(match.lastgroup or "", _UNKNOWN)
+
+
+def _text_shapes(*, keep_epochs: bool) -> re.Pattern[str]:
+    """Compile the plain-text shapes, in order of precedence.
+
+    Args:
+        keep_epochs: Whether to include the labelled-epoch exemption.
+
+    Returns:
+        One pattern whose named groups are the keys of the placeholders.
+    """
+    literals = [
+        f"(?P<{group}>{re.escape(literal)})"
+        for group, env_name in _ENV_IDENTIFIERS.items()
+        if (literal := os.environ.get(env_name, ""))
+    ]
+    epochs = [_EPOCH_SHAPE] if keep_epochs else []
+    shapes = [_UUID_SHAPE, _IBAN_SHAPE, *literals, *epochs, _DIGITS_SHAPE]
+    return re.compile("|".join(shapes))
 
 
 def _write(text: str) -> None:

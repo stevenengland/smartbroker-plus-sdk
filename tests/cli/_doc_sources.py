@@ -32,6 +32,7 @@ _SHELL_TAIL = re.compile(r"\s+>|\s+2>")
 _BACKTICKED = re.compile(r"`([^`]+)`")
 _PIPE = re.compile(r"\\?\|")
 _USAGE_NOTATION = re.compile(r"\s\[[^\]]*\]")
+_ENV_ASSIGNMENTS = re.compile(r"^(?:[A-Z_][A-Z0-9_]*=\S*\s+)+")
 
 _PYTHON_FENCE = "```python"
 _FENCE = "```"
@@ -130,23 +131,28 @@ class Invocation(NamedTuple):
 
 
 def invocations() -> Iterator[Invocation]:
-    """Yield every ``sbplus`` command written in the governed markdown."""
-    for path in governed_files():
-        yield from _invocations_in(path)
-
-
-def _invocations_in(path: pathlib.Path) -> Iterator[Invocation]:
-    """Yield the documented commands written in one markdown file.
+    """Yield every ``sbplus`` command written in the governed markdown.
 
     A command is documented wherever it is readable as one: at the start of
     a line in a code block, inside backticks in prose or a table cell, and
     on either side of a pipeline. A reader copies all three.
     """
-    lines = read_lines(path)
-    for index, line in enumerate(lines):
-        for written in _commands_written_on(lines, index, line):
-            for stage in _pipeline_stages(written):
-                yield Invocation(path, index + 1, stage)
+    for written in written_commands():
+        for stage in _pipeline_stages(written.command):
+            yield Invocation(written.path, written.line, stage)
+
+
+def written_commands() -> Iterator[Invocation]:
+    """Yield every documented ``sbplus`` command line as a reader copies it.
+
+    Unlike :func:`invocations`, the command keeps its environment prefix,
+    redirections and pipeline, so a test can judge how it is run.
+    """
+    for path in governed_files():
+        lines = read_lines(path)
+        for index, line in enumerate(lines):
+            for written in _commands_written_on(lines, index, line):
+                yield Invocation(path, index + 1, written)
 
 
 def _commands_written_on(
@@ -155,18 +161,28 @@ def _commands_written_on(
     line: str,
 ) -> Iterator[str]:
     """Yield the command texts one line carries, continuations joined."""
-    if line.strip().startswith(_PROMPT):
+    if _is_command(line):
         yield _joined_from(lines, index)
         return
     for span in _BACKTICKED.findall(line):
-        if span.strip().startswith(_PROMPT):
+        if _is_command(span):
             yield span.strip()
+
+
+def _is_command(text: str) -> bool:
+    """Report whether text runs the CLI, environment assignments aside."""
+    return _without_env(text).startswith(_PROMPT)
+
+
+def _without_env(text: str) -> str:
+    """Drop the ``NAME=value`` assignments a shell command may lead with."""
+    return _ENV_ASSIGNMENTS.sub("", text.strip())
 
 
 def _pipeline_stages(command: str) -> Iterator[str]:
     """Yield each stage of a shell pipeline that invokes the CLI."""
     for stage in _PIPE.split(command):
-        stripped = stage.strip()
+        stripped = _without_env(stage)
         if stripped.startswith(_PROMPT):
             yield stripped
 

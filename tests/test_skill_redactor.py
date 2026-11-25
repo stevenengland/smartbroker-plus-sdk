@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import os
 import pkgutil
+import re
 import subprocess
 import sys
 from importlib import import_module
@@ -27,6 +28,16 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = _REPO_ROOT / "skills" / "sbplus" / "redact.py"
 _CORPUS = _REPO_ROOT / "docs" / "api_official" / "captured_responses"
 _SENTINEL = "UNREDACTED-VALUE"
+_PROBLEM_BODY = {
+    "type": "about:blank",
+    "title": "Not Found",
+    "status": 404,
+    "detail": "Order not found.",
+    "instance": "/b2b/api/v1/portfolios/1234567890/orders/9",
+    "properties": {"messageKey": "ORDER_NOT_FOUND"},
+}
+
+_TOKEN_ID = "3f2a9c1e-5b7d-4e0a-9c3b-1d2e3f4a5b6c"
 
 
 def _load_filter() -> Any:
@@ -198,6 +209,35 @@ class TestMapValuedFields:
 
         assert redacted == {"properties": {"vendorHint": "see <IBAN>"}}
 
+    def test_labelled_epoch_in_the_extension_bag_is_still_masked(self) -> None:
+        """The epoch exemption is for 2FA command output, not vendor strings."""
+        payload = {"properties": {"vendorHint": "exp: 1767229200"}}
+
+        redacted = _redact_json(payload)
+
+        assert redacted == {"properties": {"vendorHint": "exp: <ACCOUNT_NUMBER>"}}
+
+
+class TestProblemDetailsInstance:
+    """A problem body's ``instance`` is the request path, ids and all.
+
+    The path embeds whatever identifiers the request addressed, and the
+    filter cannot enumerate which segments those are, so the member is
+    masked whole. ``title``, ``detail`` and ``messageKey`` still carry
+    the diagnosis.
+    """
+
+    def test_instance_is_masked_with_no_fragment_of_the_path_left(self) -> None:
+        redacted = _redact_json(_PROBLEM_BODY)
+
+        assert redacted["instance"] == "<REQUEST_PATH>"
+        assert "1234567890" not in json.dumps(redacted)
+
+    def test_the_rest_of_the_problem_body_survives(self) -> None:
+        redacted = _redact_json(_PROBLEM_BODY)
+
+        assert redacted == {**_PROBLEM_BODY, "instance": "<REQUEST_PATH>"}
+
 
 class TestFailsClosed:
     """An unrecognised field is masked, not passed through.
@@ -298,6 +338,111 @@ class TestNonJsonFallback:
 
         assert result.returncode == 0, f"stderr={result.stderr!r}"
         assert result.stdout == "No portfolio with id <PORTFOLIO_ID> found.\n"
+
+
+class TestPlainTextShapes:
+    """Plain text is matched by shape, and a shape is masked whole.
+
+    The text path cannot know what a UUID means, so it names the shape
+    rather than guessing at a meaning, and it never leaves a fragment
+    behind for a later rule to half-mask.
+    """
+
+    def test_lower_case_uuid_is_masked_whole(self) -> None:
+        result = _run("id: 3f2a9c1e-5b7d-4e0a-9c3b-1d2e3f4a5b6c\n")
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert result.stdout == "id: <UUID>\n"
+
+    def test_upper_case_uuid_is_masked_whole(self) -> None:
+        result = _run("id: 3F2A9C1E-5B7D-4E0A-9C3B-1D2E3F4A5B6C\n")
+
+        assert result.stdout == "id: <UUID>\n"
+
+    def test_all_digit_uuid_is_not_split_by_the_digit_run_rule(self) -> None:
+        result = _run("id: 11111111-2222-3333-4444-555555555555\n")
+
+        assert result.stdout == "id: <UUID>\n"
+
+    def test_uuid_is_masked_whole_when_an_exported_literal_overlaps_it(self) -> None:
+        result = _run(
+            f"id: {_TOKEN_ID}\n",
+            env={"SMARTBROKER_ACCOUNT": _TOKEN_ID.rsplit("-", 1)[1]},
+        )
+
+        assert result.stdout == "id: <UUID>\n"
+
+    def test_unlabelled_long_digit_run_is_still_masked(self) -> None:
+        result = _run("issued 1767225600 by the server\n")
+
+        assert result.stdout == "issued <ACCOUNT_NUMBER> by the server\n"
+
+
+class TestTextShapesFailClosed:
+    """A matched shape is masked unless it is the one shape meant to survive.
+
+    A shape added without a placeholder would otherwise print what it
+    matched — and, matched first, shadow the digit-run rule as well.
+    """
+
+    def test_a_shape_without_a_placeholder_is_masked(self) -> None:
+        match = re.fullmatch(r"(?P<unregistered>\d{8,})", "1234567890")
+        assert match is not None
+
+        assert _filter._placeholder_for(match) == "<REDACTED>"
+
+    def test_the_labelled_epoch_is_the_shape_kept_as_matched(self) -> None:
+        match = re.fullmatch(r"(?P<epoch>exp: \d{10})", "exp: 1767229200")
+        assert match is not None
+
+        assert _filter._placeholder_for(match) == "exp: 1767229200"
+
+
+class TestTwoFactorCommandOutput:
+    """What ``sbplus auth 2fa`` prints is text, whatever ``-o`` says.
+
+    The token id must not reach the agent, but the epochs it needs to
+    judge expiry are not identifiers: the JSON path keeps ``iat`` and
+    ``exp`` by name, and the text path agrees for the same labels.
+    """
+
+    def test_create_output_masks_the_token_id(self) -> None:
+        result = _run(f"id: {_TOKEN_ID}\nstatus: PENDING\n")
+
+        assert result.stdout == "id: <UUID>\nstatus: PENDING\n"
+
+    def test_status_table_masks_the_id_and_keeps_the_epochs(self) -> None:
+        rows = (
+            "\u2502 2FA id             \u2502 {id} \u2502\n"
+            "\u2502 2FA status         \u2502 APPROVED   \u2502\n"
+            "\u2502 2FA iat            \u2502 1767225600 \u2502\n"
+            "\u2502 2FA exp            \u2502 1767229200 \u2502\n"
+        )
+
+        result = _run(rows.format(id=_TOKEN_ID))
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert result.stdout == rows.format(id="<UUID>")
+
+    def test_refresh_output_keeps_the_new_expiry(self) -> None:
+        result = _run("Refreshed. New expiry: 1767229200\n")
+
+        assert result.stdout == "Refreshed. New expiry: 1767229200\n"
+
+    def test_a_run_longer_than_an_epoch_after_a_label_stays_masked(self) -> None:
+        result = _run("exp: 1767229200123\n")
+
+        assert result.stdout == "exp: <ACCOUNT_NUMBER>\n"
+
+    def test_a_label_and_digits_on_separate_lines_stay_masked(self) -> None:
+        result = _run("exp:\n1767229200\n")
+
+        assert result.stdout == "exp:\n<ACCOUNT_NUMBER>\n"
+
+    def test_a_label_as_a_path_segment_does_not_exempt_the_next_one(self) -> None:
+        result = _run("GET /tokens/expiry/1767229200 failed\n")
+
+        assert result.stdout == "GET /tokens/expiry/<ACCOUNT_NUMBER> failed\n"
 
 
 class TestBareIdHeuristic:

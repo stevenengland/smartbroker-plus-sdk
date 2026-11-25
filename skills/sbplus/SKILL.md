@@ -83,9 +83,25 @@ in the environment — you never handle one directly.
 token, approved by the operator in their banking app:
 
 ```bash
-sbplus auth 2fa create --wait   # mint, then poll up to 300 s for APPROVED
-sbplus auth 2fa status          # bearer + 2FA state
+# mint, then poll up to 300 s for APPROVED
+COLUMNS=200 sbplus auth 2fa create --wait 2>/tmp/sbplus.err | python3 "$SKILL/redact.py"; echo "exit ${PIPESTATUS[0]}"
+# bearer + 2FA state
+COLUMNS=200 sbplus auth 2fa status 2>/tmp/sbplus.err | python3 "$SKILL/redact.py"; echo "exit ${PIPESTATUS[0]}"
 ```
+
+These print text whatever `-o` says. The filter masks the token id as
+`<UUID>` and keeps the `iat` / `exp` / expiry epochs, so you can still
+judge how long the token has left. Two parts of the recipe are not
+optional:
+
+- `COLUMNS=200` keeps the token id on one line. The output is rendered
+  for the console width, and a narrow one wraps the id across lines or
+  cuts it short in the status table; the filter only recognises a whole
+  UUID, so the pieces would come through unmasked.
+- `echo "exit ${PIPESTATUS[0]}"` reports `sbplus`'s own exit code,
+  which the pipe would otherwise replace with the filter's. A non-zero
+  code — 6 when `--wait` times out — means reading `/tmp/sbplus.err`
+  through the filter before the next command overwrites it.
 
 Without an APPROVED token, guarded commands exit 6. That is the operator's
 cue, not an error to work around.
@@ -128,7 +144,7 @@ priced order, `place` consumes that response verbatim from a file, and
 both need an APPROVED 2FA token in the cache:
 
 ```bash
-sbplus auth 2fa create --wait
+COLUMNS=200 sbplus auth 2fa create --wait 2>/tmp/sbplus.err | python3 "$SKILL/redact.py"; echo "exit ${PIPESTATUS[0]}"
 
 sbplus -o json orders calculate \
   --isin DE0007100000 --exchange GAT --direction buy --units 1 \
@@ -161,8 +177,11 @@ Masked: account numbers of every spelling (`accountNumber`,
 `custodyAccountNumber`, `customerNumber`, `counterPartyAccountNumber`,
 …), `iban`, every name field including `accountName` and `portfolioName`,
 `accountId` / `customerId` / `profileId` / `deviceId`, the OAuth token
-fields, and free-text booking fields (`bookingText`, `comment1`–`4`)
-because that is where a counterparty's name lands on a bank statement.
+fields, free-text booking fields (`bookingText`, `comment1`–`4`)
+because that is where a counterparty's name lands on a bank statement,
+and an error body's `instance` (`<REQUEST_PATH>`) because the request
+path embeds the identifiers it addressed — `title`, `detail` and
+`messageKey` still tell you what went wrong.
 
 Kept, because you need them to act and they identify nobody: order `id`
 and `number`, `isin`, `exchange`, `units`, prices, fees, `status`, dates,
@@ -185,9 +204,14 @@ If a field you expected comes back `<REDACTED>`, that is the filter
 working, not breaking. Say so and ask the operator rather than reaching
 for `--no-` anything.
 
-One weakness to respect: the plain-text path used for captured stderr
-matches by shape, not by field name, so it is far weaker than the JSON
-path. Prefer `-o json` whenever there is a choice.
+One weakness to respect: the plain-text path — used for captured
+stderr and for commands that print text whatever `-o` says, such as
+`auth 2fa` — matches by shape, not by field name, so it is far weaker
+than the JSON path. It masks a recognised shape whole and names the
+shape rather than guessing its meaning: any UUID becomes `<UUID>`, an
+IBAN `<IBAN>`, and a run of eight or more digits `<ACCOUNT_NUMBER>` —
+unless it is a ten-digit epoch straight after an `iat`, `exp` or
+`expiry` label. Prefer `-o json` whenever there is a choice.
 
 Never quote a masked value in prose even if you somehow saw one, and
 never write one into a file, commit message or issue.

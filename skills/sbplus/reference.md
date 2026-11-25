@@ -95,7 +95,7 @@ variants, and `--trailing-stop` with `--trailing-stop-type`
 | 3 | Not found | The identifier does not exist in this environment. |
 | 4 | Validation | The request was malformed; check required options for the order model. |
 | 5 | Server error | Vendor-side. Retry once, then report. |
-| 6 | 2FA required or stale | `sbplus auth 2fa create --wait`, and ask the operator to approve. |
+| 6 | 2FA required or stale | Run the 2FA recipe in SKILL.md with `create --wait`, and ask the operator to approve. |
 | 7 | Retries exhausted | Usually a slow sandbox. Raise `--timeout` and retry once. |
 | 8 | Network | Connectivity; not something to work around. |
 | 9 | Response parse | The API returned an unexpected shape. Report it. |
@@ -105,13 +105,16 @@ variants, and `--trailing-stop` with `--trailing-stop-type`
 ## The 401 cascade
 
 A guarded command can fail for two different reasons that look alike. The
-bearer token and the 2FA token expire independently.
+bearer token and the 2FA token expire independently. Every `2fa` fix
+below means the 2FA recipe in SKILL.md — piped through the filter, with
+the console widened — never a bare `auth 2fa` call, which prints
+the token id unmasked.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Exit 6, no prompt | 2FA token stale or invalid, `--non-interactive` set | `sbplus auth 2fa create` |
-| Exit 6 straight after `2fa create` | The bearer is also expired | `sbplus auth login`, then `sbplus auth 2fa create` |
-| `No cached 2FA token. Run 'sbplus auth 2fa create' first.` | `2fa refresh` called before `create` | `sbplus auth 2fa create` |
+| Exit 6, no prompt | 2FA token stale or invalid, `--non-interactive` set | The 2FA recipe, `create` |
+| Exit 6 straight after `2fa create` | The bearer is also expired | `sbplus auth login`, then the 2FA recipe, `create` |
+| `No cached 2FA token. Run 'sbplus auth 2fa create' first.` | `2fa refresh` called before `create` | The 2FA recipe, `create` |
 | Interactive prompt "Start a fresh 2FA flow?" | 2FA failure without `--non-interactive` | Run `2fa create` yourself instead of answering blind |
 | Browser hangs on `127.0.0.1:8765/callback` (sand) or `127.0.0.1:9442/reachme` (prod), then `Authorization timed out` | Login opened a browser; the callback port is not reaching the listener | Hand this back to the operator — it is a port-forwarding problem on their machine |
 
@@ -135,6 +138,7 @@ replaced with `<REDACTED>`.**
 | `customerName`, `counterPartyName`, `firstName`, `lastName`, `accountName`, `portfolioName` | `<CUSTOMER_NAME>` |
 | `access_token`, `refresh_token`, `token` | `<TOKEN>` |
 | `bookingText`, `comment1`–`comment4` | `<FREE_TEXT>` |
+| `instance` (problem-details request path) | `<REQUEST_PATH>` |
 | `id` on a portfolio-shaped object | `<PORTFOLIO_ID>` |
 | `value` on a `key`/`value` detail pair | `<FREE_TEXT>` |
 | `id`, `number` on an order | kept |
@@ -166,8 +170,22 @@ index — so a vendor field added to `_models/` forces a decision instead
 of appearing in a transcript or silently erasing a payload. Both lists
 live in the skill, not the SDK, so the filter stays standalone.
 
-In plain-text mode — used for captured stderr, and for anything that is
-not JSON — the filter has no field names to work from. It replaces the
-literal values of `SMARTBROKER_PORTFOLIO` and `SMARTBROKER_ACCOUNT`
-wherever they appear, plus IBAN-shaped tokens and runs of eight or more
-digits. That is much weaker than the JSON path. Prefer `-o json`.
+`instance` is masked whole rather than scrubbed segment by segment: the
+request path embeds whatever identifiers the request addressed, and the
+filter cannot enumerate which segments those are. `title`, `detail`,
+`status`, `type` and `messageKey` still carry the diagnosis.
+
+In plain-text mode — used for captured stderr, for commands such as
+`auth 2fa` that print text whatever `-o` says, and for anything else
+that is not JSON — the filter has no field names to work from. It
+replaces the literal values of `SMARTBROKER_PORTFOLIO` and
+`SMARTBROKER_ACCOUNT` wherever they appear, then masks each recognised
+shape whole and names it by its shape, since its meaning cannot be known
+from the text: IBAN-shaped tokens become `<IBAN>`, UUIDs of either case
+`<UUID>`, and runs of eight or more digits `<ACCOUNT_NUMBER>`. One
+exemption mirrors the JSON verdict on `iat` and `exp`: a ten-digit epoch
+straight after an `iat`, `exp` or `expiry` label — separated from it only
+by spaces, a colon or a table rule, on the same line — survives, so the
+2FA token's issue and expiry times stay readable. An unlabelled digit run
+is still masked, and so is a labelled one inside a JSON string such as a
+`properties` value: the exemption is for the 2FA commands' own text. That is much weaker than the JSON path. Prefer `-o json`.
