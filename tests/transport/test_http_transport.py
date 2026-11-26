@@ -24,12 +24,8 @@ from smartbroker_plus_sdk import (
     SmartbrokerApiError,
 )
 from smartbroker_plus_sdk._transport._auth_policy import (
-    ApiKeyBearerPolicy,
-    AsyncApiKeyBearerPolicy,
     AsyncBearerOnlyPolicy,
-    AsyncNoAuthPolicy,
     BearerOnlyPolicy,
-    NoAuthPolicy,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
@@ -40,7 +36,6 @@ from smartbroker_plus_sdk._transport._http_transport import (
 from smartbroker_plus_sdk._transport._retry import RetryPolicy
 from tests.transport.conftest import SampleModel
 
-_API_KEY = "test-api-key"
 _BEARER = "test-bearer-token"
 _URL = "/api/v1/test"
 _ABSOLUTE_URL = "https://other.host/v1/resource"
@@ -49,10 +44,6 @@ _ACCOUNT_NUMBER = "DE0001234567"  # pragma: allowlist secret
 _IDENTIFIED_URL = (
     f"/b2b/api/v1/portfolios/{_PORTFOLIO_ID}/account/{_ACCOUNT_NUMBER}/positions"
 )
-_EXPECTED_B2B_HEADERS = {
-    "Authorization": f"Bearer {_BEARER}",
-    "X-API-KEY": _API_KEY,
-}
 _EXPECTED_BEARER_HEADERS = {"Authorization": f"Bearer {_BEARER}"}
 _ERROR_CASES = [
     pytest.param(400, Exception, id="400"),
@@ -110,33 +101,25 @@ def _make_error(status: int) -> httpx.Response:
     )
 
 
-def _b2b_transport(
+def _bearer_transport(
     raw: httpx.Client, retry: RetryPolicy | None = None
 ) -> HttpTransport:
     return HttpTransport(
         client=raw,
-        auth=ApiKeyBearerPolicy(_API_KEY, _BEARER),
+        auth=BearerOnlyPolicy(_BEARER),
         retry_policy=retry,
     )
 
 
-def _bearer_transport(raw: httpx.Client) -> HttpTransport:
-    return HttpTransport(client=raw, auth=BearerOnlyPolicy(_BEARER))
-
-
-def _async_b2b_transport(
+def _async_bearer_transport(
     raw: httpx.AsyncClient,
     retry: RetryPolicy | None = None,
 ) -> AsyncHttpTransport:
     return AsyncHttpTransport(
         client=raw,
-        auth=AsyncApiKeyBearerPolicy(_API_KEY, _BEARER),
+        auth=AsyncBearerOnlyPolicy(_BEARER),
         retry_policy=retry,
     )
-
-
-def _async_bearer_transport(raw: httpx.AsyncClient) -> AsyncHttpTransport:
-    return AsyncHttpTransport(client=raw, auth=AsyncBearerOnlyPolicy(_BEARER))
 
 
 # An entry-point call, applied to either transport flavour. The sync
@@ -221,119 +204,12 @@ _UNRETRIED_CASES = [
 
 
 class TestAuthHeaders:
-    def test_b2b_policy_injects_both_headers(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        _b2b_transport(raw).request("GET", _URL, response_model=SampleModel)
-        verify(raw).request(
-            "GET", _URL, headers=_EXPECTED_B2B_HEADERS, json=None, params=None
-        )
-
     def test_bearer_only_policy_injects_one_header(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).request(...).thenReturn(_make_sync_ok())
         _bearer_transport(raw).request("GET", _URL, response_model=SampleModel)
         verify(raw).request(
             "GET", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
-        )
-
-    def test_policy_respects_caller_auth_header(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        _b2b_transport(raw).request(
-            "GET",
-            _URL,
-            response_model=SampleModel,
-            headers={"Authorization": "Bearer injected-by-caller"},
-        )
-        verify(raw).request(
-            "GET",
-            _URL,
-            headers={
-                "Authorization": "Bearer injected-by-caller",
-                "X-API-KEY": _API_KEY,
-            },
-            json=None,
-            params=None,
-        )
-
-    def test_bearer_only_policy_respects_caller_auth_header(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        _bearer_transport(raw).request(
-            "GET",
-            _URL,
-            response_model=SampleModel,
-            headers={"Authorization": "Bearer injected-by-caller"},
-        )
-        verify(raw).request(
-            "GET",
-            _URL,
-            headers={"Authorization": "Bearer injected-by-caller"},
-            json=None,
-            params=None,
-        )
-
-    @pytest.mark.asyncio()
-    async def test_async_bearer_only_policy_respects_caller_auth_header(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        await _async_bearer_transport(raw).request(
-            "GET",
-            _URL,
-            response_model=SampleModel,
-            headers={"Authorization": "Bearer injected-by-caller"},
-        )
-        verify(raw).request(
-            "GET",
-            _URL,
-            headers={"Authorization": "Bearer injected-by-caller"},
-            json=None,
-            params=None,
-        )
-
-    def test_policy_respects_a_lowercased_caller_auth_header(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        _bearer_transport(raw).request(
-            "GET",
-            _URL,
-            response_model=SampleModel,
-            headers={"authorization": "Bearer injected-by-caller"},
-        )
-        verify(raw).request(
-            "GET",
-            _URL,
-            headers={"authorization": "Bearer injected-by-caller"},
-            json=None,
-            params=None,
-        )
-
-    @pytest.mark.asyncio()
-    async def test_async_policy_respects_a_lowercased_caller_auth_header(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        await _async_bearer_transport(raw).request(
-            "GET",
-            _URL,
-            response_model=SampleModel,
-            headers={"authorization": "Bearer injected-by-caller"},
-        )
-        verify(raw).request(
-            "GET",
-            _URL,
-            headers={"authorization": "Bearer injected-by-caller"},
-            json=None,
-            params=None,
-        )
-
-    @pytest.mark.asyncio()
-    async def test_async_b2b_policy_injects_both_headers(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        await _async_b2b_transport(raw).request("GET", _URL, response_model=SampleModel)
-        verify(raw).request(
-            "GET", _URL, headers=_EXPECTED_B2B_HEADERS, json=None, params=None
         )
 
     @pytest.mark.asyncio()
@@ -347,51 +223,6 @@ class TestAuthHeaders:
             "GET", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
         )
 
-    def test_b2b_policy_none_key_omits_x_api_key_header(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        HttpTransport(
-            client=raw,
-            auth=ApiKeyBearerPolicy(None, _BEARER),
-        ).request("GET", _URL, response_model=SampleModel)
-        verify(raw).request(
-            "GET", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
-        )
-
-    @pytest.mark.asyncio()
-    async def test_async_b2b_policy_none_key_omits_x_api_key_header(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        await AsyncHttpTransport(
-            client=raw,
-            auth=AsyncApiKeyBearerPolicy(None, _BEARER),
-        ).request("GET", _URL, response_model=SampleModel)
-        verify(raw).request(
-            "GET", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
-        )
-
-
-# ── NoAuthPolicy ──────────────────────────────────────────────────────────────
-
-
-class TestNoAuthPolicy:
-    def test_no_auth_policy_sends_empty_headers(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        HttpTransport(client=raw, auth=NoAuthPolicy()).request(
-            "GET", _URL, response_model=SampleModel
-        )
-        verify(raw).request("GET", _URL, headers={}, json=None, params=None)
-
-    @pytest.mark.asyncio()
-    async def test_async_no_auth_policy_sends_empty_headers(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        await AsyncHttpTransport(client=raw, auth=AsyncNoAuthPolicy()).request(
-            "GET", _URL, response_model=SampleModel
-        )
-        verify(raw).request("GET", _URL, headers={}, json=None, params=None)
-
 
 # ── Callable token source ─────────────────────────────────────────────────────
 
@@ -402,13 +233,13 @@ class TestCallableTokenSource:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).request(...).thenReturn(_make_sync_ok())
         transport = HttpTransport(
-            client=raw, auth=ApiKeyBearerPolicy(_API_KEY, lambda: next(tokens))
+            client=raw, auth=BearerOnlyPolicy(lambda: next(tokens))
         )
         transport.request("GET", _URL, response_model=SampleModel)
         verify(raw).request(
             "GET",
             _URL,
-            headers={"Authorization": "Bearer first", "X-API-KEY": _API_KEY},
+            headers={"Authorization": "Bearer first"},
             json=None,
             params=None,
         )
@@ -421,13 +252,13 @@ class TestCallableTokenSource:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenReturn(_make_sync_ok())
         transport = AsyncHttpTransport(
-            client=raw, auth=AsyncApiKeyBearerPolicy(_API_KEY, async_token)
+            client=raw, auth=AsyncBearerOnlyPolicy(async_token)
         )
         await transport.request("GET", _URL, response_model=SampleModel)
         verify(raw).request(
             "GET",
             _URL,
-            headers={"Authorization": "Bearer async-tok", "X-API-KEY": _API_KEY},
+            headers={"Authorization": "Bearer async-tok"},
             json=None,
             params=None,
         )
@@ -440,20 +271,20 @@ class TestRequestDeserialization:
     def test_returns_deserialized_model(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).request(...).thenReturn(_make_sync_ok({"name": "hello", "value": 7}))
-        result = _b2b_transport(raw).request("GET", _URL, response_model=SampleModel)
+        result = _bearer_transport(raw).request("GET", _URL, response_model=SampleModel)
         assert result.name == "hello"
         assert result.value == 7
 
     def test_passes_json_body(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).request(...).thenReturn(_make_sync_ok())
-        _b2b_transport(raw).request(
+        _bearer_transport(raw).request(
             "POST", _URL, response_model=SampleModel, json_body={"key": "val"}
         )
         verify(raw).request(
             "POST",
             _URL,
-            headers=_EXPECTED_B2B_HEADERS,
+            headers=_EXPECTED_BEARER_HEADERS,
             json={"key": "val"},
             params=None,
         )
@@ -461,13 +292,13 @@ class TestRequestDeserialization:
     def test_passes_query_params(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).request(...).thenReturn(_make_sync_ok())
-        _b2b_transport(raw).request(
+        _bearer_transport(raw).request(
             "GET", _URL, response_model=SampleModel, query_params={"q": "1"}
         )
         verify(raw).request(
             "GET",
             _URL,
-            headers=_EXPECTED_B2B_HEADERS,
+            headers=_EXPECTED_BEARER_HEADERS,
             json=None,
             params={"q": "1"},
         )
@@ -476,7 +307,7 @@ class TestRequestDeserialization:
     async def test_async_returns_deserialized_model(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenReturn(_make_sync_ok({"name": "async", "value": 3}))
-        result = await _async_b2b_transport(raw).request(
+        result = await _async_bearer_transport(raw).request(
             "GET", _URL, response_model=SampleModel
         )
         assert result.name == "async"
@@ -485,20 +316,28 @@ class TestRequestDeserialization:
     def test_absolute_url_passthrough(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).request(...).thenReturn(_make_sync_ok())
-        _b2b_transport(raw).request("GET", _ABSOLUTE_URL, response_model=SampleModel)
+        _bearer_transport(raw).request("GET", _ABSOLUTE_URL, response_model=SampleModel)
         verify(raw).request(
-            "GET", _ABSOLUTE_URL, headers=_EXPECTED_B2B_HEADERS, json=None, params=None
+            "GET",
+            _ABSOLUTE_URL,
+            headers=_EXPECTED_BEARER_HEADERS,
+            json=None,
+            params=None,
         )
 
     @pytest.mark.asyncio()
     async def test_async_absolute_url_passthrough(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenReturn(_make_sync_ok())
-        await _async_b2b_transport(raw).request(
+        await _async_bearer_transport(raw).request(
             "GET", _ABSOLUTE_URL, response_model=SampleModel
         )
         verify(raw).request(
-            "GET", _ABSOLUTE_URL, headers=_EXPECTED_B2B_HEADERS, json=None, params=None
+            "GET",
+            _ABSOLUTE_URL,
+            headers=_EXPECTED_BEARER_HEADERS,
+            json=None,
+            params=None,
         )
 
 
@@ -512,7 +351,7 @@ class TestRequestList:
         when(raw).request(...).thenReturn(
             httpx.Response(200, json=data, request=httpx.Request("GET", _URL))
         )
-        result = _b2b_transport(raw).request_list(
+        result = _bearer_transport(raw).request_list(
             "GET", _URL, response_model=SampleModel
         )
         assert len(result) == 2
@@ -525,7 +364,7 @@ class TestRequestList:
         when(raw).request(...).thenReturn(
             httpx.Response(200, json=data, request=httpx.Request("GET", _URL))
         )
-        result = await _async_b2b_transport(raw).request_list(
+        result = await _async_bearer_transport(raw).request_list(
             "GET", _URL, response_model=SampleModel
         )
         assert len(result) == 1
@@ -541,16 +380,16 @@ class TestRequestVoid:
         when(raw).request(...).thenReturn(
             httpx.Response(204, request=httpx.Request("DELETE", _URL))
         )
-        _b2b_transport(raw).request_void("DELETE", _URL)
+        _bearer_transport(raw).request_void("DELETE", _URL)
         verify(raw).request(
-            "DELETE", _URL, headers=_EXPECTED_B2B_HEADERS, json=None, params=None
+            "DELETE", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
         )
 
     def test_raises_on_error(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
         when(raw).request(...).thenReturn(_make_error(404))
         with pytest.raises(NotFoundError):
-            _b2b_transport(raw).request_void("DELETE", _URL)
+            _bearer_transport(raw).request_void("DELETE", _URL)
 
     @pytest.mark.asyncio()
     async def test_async_succeeds_on_2xx(self) -> None:
@@ -558,14 +397,14 @@ class TestRequestVoid:
         when(raw).request(...).thenReturn(
             httpx.Response(204, request=httpx.Request("DELETE", _URL))
         )
-        await _async_b2b_transport(raw).request_void("DELETE", _URL)
+        await _async_bearer_transport(raw).request_void("DELETE", _URL)
 
     @pytest.mark.asyncio()
     async def test_async_raises_on_error(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         when(raw).request(...).thenReturn(_make_error(401))
         with pytest.raises(AuthenticationError):
-            await _async_b2b_transport(raw).request_void("DELETE", _URL)
+            await _async_bearer_transport(raw).request_void("DELETE", _URL)
 
     def test_void_retries_get_on_server_error(
         self, caplog: pytest.LogCaptureFixture
@@ -577,7 +416,7 @@ class TestRequestVoid:
         )
         policy = _no_delay_policy(2)
         with caplog.at_level(logging.WARNING):
-            _b2b_transport(raw, retry=policy).request_void("GET", _URL)
+            _bearer_transport(raw, retry=policy).request_void("GET", _URL)
         assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
         assert _retry_warnings(caplog)
 
@@ -592,7 +431,7 @@ class TestRequestVoid:
         )
         policy = _no_delay_policy(2)
         with caplog.at_level(logging.WARNING):
-            await _async_b2b_transport(raw, retry=policy).request_void("GET", _URL)
+            await _async_bearer_transport(raw, retry=policy).request_void("GET", _URL)
         assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
         assert _retry_warnings(caplog)
 
@@ -609,7 +448,7 @@ class TestErrorMapping:
         when(raw).request(...).thenReturn(_make_error(status_code))
         with pytest.raises(exc_class):
             # Use POST to bypass retry logic
-            _b2b_transport(raw).request("POST", _URL, response_model=SampleModel)
+            _bearer_transport(raw).request("POST", _URL, response_model=SampleModel)
 
     @pytest.mark.asyncio()
     @pytest.mark.parametrize(("status_code", "exc_class"), _ERROR_CASES)
@@ -620,7 +459,7 @@ class TestErrorMapping:
         when(raw).request(...).thenReturn(_make_error(status_code))
         with pytest.raises(exc_class):
             # Use POST to bypass retry logic
-            await _async_b2b_transport(raw).request(
+            await _async_bearer_transport(raw).request(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -646,7 +485,7 @@ class TestTransportFailureTranslation:
         when(raw).request(...).thenRaise(raised)
 
         with pytest.raises(NetworkError) as exc_info:
-            call(_b2b_transport(raw))
+            call(_bearer_transport(raw))
 
         assert exc_info.value.__cause__ is raised
 
@@ -659,7 +498,7 @@ class TestTransportFailureTranslation:
         when(raw).request(...).thenRaise(raised)
 
         with pytest.raises(NetworkError) as exc_info:
-            await call(_async_b2b_transport(raw))
+            await call(_async_bearer_transport(raw))
 
         assert exc_info.value.__cause__ is raised
 
@@ -671,7 +510,7 @@ class TestTransportFailureTranslation:
         when(raw).request(...).thenRaise(raised)
 
         with pytest.raises(NetworkError) as exc_info:
-            _b2b_transport(raw).request_raw("POST", _URL)
+            _bearer_transport(raw).request_raw("POST", _URL)
 
         assert exc_info.value.__cause__ is raised
 
@@ -684,7 +523,7 @@ class TestTransportFailureTranslation:
         when(raw).request(...).thenRaise(raised)
 
         with pytest.raises(NetworkError) as exc_info:
-            await _async_b2b_transport(raw).request_raw("POST", _URL)
+            await _async_bearer_transport(raw).request_raw("POST", _URL)
 
         assert exc_info.value.__cause__ is raised
 
@@ -693,7 +532,7 @@ class TestTransportFailureTranslation:
         when(raw).request(...).thenRaise(_CONNECT_FAILED)
 
         with pytest.raises(NetworkError) as exc_info:
-            _b2b_transport(raw).request_raw("POST", "http://[::1")
+            _bearer_transport(raw).request_raw("POST", "http://[::1")
 
         assert exc_info.value.__cause__ is _CONNECT_FAILED
 
@@ -725,7 +564,7 @@ class TestTransportFailureTranslation:
         when(raw).request(...).thenRaise(_CONNECT_FAILED)
 
         with pytest.raises(NetworkError) as exc_info:
-            _b2b_transport(raw).request_raw("POST", _IDENTIFIED_URL)
+            _bearer_transport(raw).request_raw("POST", _IDENTIFIED_URL)
 
         message = str(exc_info.value)
         assert _PORTFOLIO_ID not in message
@@ -738,7 +577,7 @@ class TestTransportFailureTranslation:
         when(raw).request(...).thenRaise(_CONNECT_FAILED)
 
         with pytest.raises(NetworkError) as exc_info:
-            await _async_b2b_transport(raw).request_raw("POST", _IDENTIFIED_URL)
+            await _async_bearer_transport(raw).request_raw("POST", _IDENTIFIED_URL)
 
         message = str(exc_info.value)
         assert _PORTFOLIO_ID not in message
@@ -749,7 +588,7 @@ class TestTransportFailureTranslation:
         when(raw).request(...).thenRaise(httpx.ConnectError("connect failed"))
 
         with pytest.raises(NetworkError):
-            _b2b_transport(raw, retry=_no_delay_policy(3)).request(
+            _bearer_transport(raw, retry=_no_delay_policy(3)).request(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -761,7 +600,7 @@ class TestTransportFailureTranslation:
         when(raw).request(...).thenRaise(httpx.ConnectError("connect failed"))
 
         with pytest.raises(NetworkError):
-            await _async_b2b_transport(raw, retry=_no_delay_policy(3)).request(
+            await _async_bearer_transport(raw, retry=_no_delay_policy(3)).request(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -775,7 +614,7 @@ class TestTransportFailureTranslation:
         when(raw).request(...).thenRaise(raised)
 
         with pytest.raises(NetworkError):
-            _b2b_transport(raw, retry=_no_delay_policy(2)).request(
+            _bearer_transport(raw, retry=_no_delay_policy(2)).request(
                 "GET", _URL, response_model=SampleModel
             )
 
@@ -790,7 +629,7 @@ class TestTransportFailureTranslation:
         when(raw).request(...).thenRaise(raised)
 
         with pytest.raises(NetworkError):
-            await _async_b2b_transport(raw, retry=_no_delay_policy(2)).request(
+            await _async_bearer_transport(raw, retry=_no_delay_policy(2)).request(
                 "GET", _URL, response_model=SampleModel
             )
 
@@ -805,7 +644,7 @@ class TestTransportFailureTranslation:
 
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError):
-                _b2b_transport(raw, retry=_no_delay_policy(2)).request(
+                _bearer_transport(raw, retry=_no_delay_policy(2)).request(
                     "GET", _URL, response_model=SampleModel
                 )
 
@@ -821,7 +660,7 @@ class TestTransportFailureTranslation:
 
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError) as exc_info:
-                _b2b_transport(raw, retry=_no_delay_policy(2)).request(
+                _bearer_transport(raw, retry=_no_delay_policy(2)).request(
                     "GET", _URL, response_model=SampleModel
                 )
 
@@ -839,7 +678,7 @@ class TestTransportFailureTranslation:
 
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError) as exc_info:
-                await _async_b2b_transport(raw, retry=_no_delay_policy(2)).request(
+                await _async_bearer_transport(raw, retry=_no_delay_policy(2)).request(
                     "GET", _URL, response_model=SampleModel
                 )
 
@@ -901,7 +740,7 @@ class TestResponseBearingClientError:
         when(raw).request(...).thenRaise(_status_error(status))
 
         with pytest.raises(expected):
-            _b2b_transport(raw, retry=_no_delay_policy(0)).request(
+            _bearer_transport(raw, retry=_no_delay_policy(0)).request(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -914,7 +753,7 @@ class TestResponseBearingClientError:
         when(raw).request(...).thenRaise(_status_error(status))
 
         with pytest.raises(expected):
-            await _async_b2b_transport(raw, retry=_no_delay_policy(0)).request(
+            await _async_bearer_transport(raw, retry=_no_delay_policy(0)).request(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -923,7 +762,7 @@ class TestResponseBearingClientError:
         when(raw).request(...).thenRaise(_status_error(404))
 
         with pytest.raises(NotFoundError):
-            _b2b_transport(raw, retry=_no_delay_policy(2)).request(
+            _bearer_transport(raw, retry=_no_delay_policy(2)).request(
                 "GET", _URL, response_model=SampleModel
             )
 
@@ -935,7 +774,7 @@ class TestResponseBearingClientError:
         when(raw).request(...).thenRaise(_status_error(404))
 
         with pytest.raises(NotFoundError):
-            await _async_b2b_transport(raw, retry=_no_delay_policy(2)).request(
+            await _async_bearer_transport(raw, retry=_no_delay_policy(2)).request(
                 "GET", _URL, response_model=SampleModel
             )
 
@@ -949,7 +788,7 @@ class TestResponseBearingClientError:
 
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError) as exc_info:
-                _b2b_transport(raw, retry=_no_delay_policy(2)).request(
+                _bearer_transport(raw, retry=_no_delay_policy(2)).request(
                     "GET", _URL, response_model=SampleModel
                 )
 
@@ -966,7 +805,7 @@ class TestResponseBearingClientError:
         when(raw).request(...).thenRaise(_unread_status_error(status))
 
         with pytest.raises(expected):
-            _b2b_transport(raw, retry=_no_delay_policy(0)).request(
+            _bearer_transport(raw, retry=_no_delay_policy(0)).request(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -976,7 +815,7 @@ class TestResponseBearingClientError:
         when(raw).request(...).thenRaise(_unread_status_error(404))
 
         with pytest.raises(NotFoundError):
-            await _async_b2b_transport(raw, retry=_no_delay_policy(0)).request(
+            await _async_bearer_transport(raw, retry=_no_delay_policy(0)).request(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -985,7 +824,7 @@ class TestResponseBearingClientError:
         when(raw).request(...).thenRaise(_unread_status_error(404))
 
         with pytest.raises(NotFoundError) as exc_info:
-            _b2b_transport(raw).request_raw("GET", _URL)
+            _bearer_transport(raw).request_raw("GET", _URL)
 
         assert exc_info.value.problem_detail is None
 
@@ -994,7 +833,7 @@ class TestResponseBearingClientError:
         when(raw).request(...).thenRaise(_status_error(401))
 
         with pytest.raises(AuthenticationError):
-            _b2b_transport(raw).request_raw("GET", _URL)
+            _bearer_transport(raw).request_raw("GET", _URL)
 
 
 # ── Unusable success bodies ───────────────────────────────────────────────────
@@ -1028,7 +867,7 @@ class TestUnusableSuccessBody:
         when(raw).request(...).thenReturn(_make_body(body))
 
         with pytest.raises(ResponseParseError) as exc_info:
-            _b2b_transport(raw).request("POST", _URL, response_model=SampleModel)
+            _bearer_transport(raw).request("POST", _URL, response_model=SampleModel)
 
         assert exc_info.value.status_code == 200
         assert exc_info.value.__cause__ is not None
@@ -1043,7 +882,9 @@ class TestUnusableSuccessBody:
         when(raw).request(...).thenReturn(_make_body(body))
 
         with pytest.raises(ResponseParseError) as exc_info:
-            _b2b_transport(raw).request_list("POST", _URL, response_model=SampleModel)
+            _bearer_transport(raw).request_list(
+                "POST", _URL, response_model=SampleModel
+            )
 
         assert exc_info.value.status_code == 200
         assert exc_info.value.__cause__ is not None
@@ -1054,7 +895,9 @@ class TestUnusableSuccessBody:
         when(raw).request(...).thenReturn(_make_body("{}"))
 
         with pytest.raises(ResponseParseError) as exc_info:
-            _b2b_transport(raw).request_list("POST", _URL, response_model=SampleModel)
+            _bearer_transport(raw).request_list(
+                "POST", _URL, response_model=SampleModel
+            )
 
         assert exc_info.value.status_code == 200
 
@@ -1071,7 +914,7 @@ class TestUnusableSuccessBody:
         when(raw).request(...).thenReturn(_make_body(body))
 
         with pytest.raises(ResponseParseError) as exc_info:
-            await _async_b2b_transport(raw).request(
+            await _async_bearer_transport(raw).request(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -1089,7 +932,7 @@ class TestUnusableSuccessBody:
         when(raw).request(...).thenReturn(_make_body(body))
 
         with pytest.raises(ResponseParseError) as exc_info:
-            await _async_b2b_transport(raw).request_list(
+            await _async_bearer_transport(raw).request_list(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -1102,7 +945,7 @@ class TestUnusableSuccessBody:
         when(raw).request(...).thenReturn(_make_body("{}"))
 
         with pytest.raises(ResponseParseError) as exc_info:
-            await _async_b2b_transport(raw).request_list(
+            await _async_bearer_transport(raw).request_list(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -1113,7 +956,7 @@ class TestUnusableSuccessBody:
         when(raw).request(...).thenReturn(_make_body(_NOT_JSON_BODY))
 
         with pytest.raises(ResponseParseError):
-            _b2b_transport(raw, retry=_no_delay_policy(3)).request(
+            _bearer_transport(raw, retry=_no_delay_policy(3)).request(
                 "GET", _URL, response_model=SampleModel
             )
 
@@ -1135,7 +978,7 @@ class TestRetrySafeMethods:
         )
         policy = _no_delay_policy(3)
         with caplog.at_level(logging.WARNING):
-            result = _b2b_transport(raw, retry=policy).request(
+            result = _bearer_transport(raw, retry=policy).request(
                 "GET", _URL, response_model=SampleModel
             )
         assert result.name == "test"
@@ -1150,7 +993,7 @@ class TestRetrySafeMethods:
         policy = _no_delay_policy(2)
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError):
-                _b2b_transport(raw, retry=policy).request(
+                _bearer_transport(raw, retry=policy).request(
                     "GET", _URL, response_model=SampleModel
                 )
         assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
@@ -1161,7 +1004,7 @@ class TestRetrySafeMethods:
         when(raw).request(...).thenReturn(_make_error(500))
         policy = _no_delay_policy(3)
         with pytest.raises(ServerError):
-            _b2b_transport(raw, retry=policy).request(
+            _bearer_transport(raw, retry=policy).request(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -1185,7 +1028,7 @@ class TestRetrySafeMethods:
         when(raw).request(...).thenAnswer(fake_request)
         policy = _no_delay_policy(3)
         with caplog.at_level(logging.WARNING):
-            result = await _async_b2b_transport(raw, retry=policy).request(
+            result = await _async_bearer_transport(raw, retry=policy).request(
                 "GET", _URL, response_model=SampleModel
             )
         assert result.name == "test"
@@ -1198,7 +1041,7 @@ class TestRetrySafeMethods:
         when(raw).request(...).thenReturn(_make_error(500))
         policy = _no_delay_policy(3)
         with pytest.raises(ServerError):
-            await _async_b2b_transport(raw, retry=policy).request(
+            await _async_bearer_transport(raw, retry=policy).request(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -1209,7 +1052,7 @@ class TestRetrySafeMethods:
         slept: list[float] = []
         when(time).sleep(...).thenAnswer(lambda d: slept.append(d))
         with caplog.at_level(logging.WARNING):
-            _b2b_transport(raw, retry=policy).request(
+            _bearer_transport(raw, retry=policy).request(
                 "GET", _URL, response_model=SampleModel
             )
         assert len(slept) == 1
@@ -1225,7 +1068,7 @@ class TestRetrySafeMethods:
         policy = _no_delay_policy(1)
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError) as exc_info:
-                _b2b_transport(raw, retry=policy).request(
+                _bearer_transport(raw, retry=policy).request(
                     "GET", _URL, response_model=SampleModel
                 )
         assert isinstance(exc_info.value.__cause__, ServerError)
@@ -1241,7 +1084,7 @@ class TestRetrySafeMethods:
         policy = _no_delay_policy(1)
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError) as exc_info:
-                await _async_b2b_transport(raw, retry=policy).request(
+                await _async_bearer_transport(raw, retry=policy).request(
                     "GET", _URL, response_model=SampleModel
                 )
         assert isinstance(exc_info.value.__cause__, ServerError)
@@ -1265,7 +1108,7 @@ class TestRetrySafeMethods:
 
         when(asyncio).sleep(...).thenAnswer(mock_sleep)
         with caplog.at_level(logging.WARNING):
-            await _async_b2b_transport(raw, retry=policy).request(
+            await _async_bearer_transport(raw, retry=policy).request(
                 "GET", _URL, response_model=SampleModel
             )
         assert len(slept) == 1
@@ -1288,7 +1131,7 @@ class TestPathsThatAreNeverRetried:
         when(raw).request(...).thenReturn(_make_error(503))
 
         with pytest.raises(ServerError) as exc_info:
-            _b2b_transport(raw, retry=_no_delay_policy(3)).request(
+            _bearer_transport(raw, retry=_no_delay_policy(3)).request(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -1303,7 +1146,7 @@ class TestPathsThatAreNeverRetried:
         when(raw).request(...).thenReturn(_make_error(503))
 
         with pytest.raises(ServerError) as exc_info:
-            await _async_b2b_transport(raw, retry=_no_delay_policy(3)).request(
+            await _async_bearer_transport(raw, retry=_no_delay_policy(3)).request(
                 "POST", _URL, response_model=SampleModel
             )
 
@@ -1321,7 +1164,7 @@ class TestPathsThatAreNeverRetried:
 
         with caplog.at_level(logging.WARNING):
             with pytest.raises(NetworkError) as exc_info:
-                _b2b_transport(raw, retry=_no_delay_policy(1)).request(
+                _bearer_transport(raw, retry=_no_delay_policy(1)).request(
                     "GET", _URL, response_model=SampleModel
                 )
 
@@ -1341,7 +1184,7 @@ class TestPathsThatAreNeverRetried:
 
         with caplog.at_level(logging.WARNING):
             with pytest.raises(NetworkError) as exc_info:
-                await _async_b2b_transport(raw, retry=_no_delay_policy(1)).request(
+                await _async_bearer_transport(raw, retry=_no_delay_policy(1)).request(
                     "GET", _URL, response_model=SampleModel
                 )
 
@@ -1368,7 +1211,7 @@ class TestSuccessOnTheLastPermittedAttempt:
         when(time).sleep(...).thenAnswer(lambda delay: pauses.append(delay))
 
         with caplog.at_level(logging.WARNING):
-            result = _b2b_transport(raw, retry=_no_delay_policy(2)).request(
+            result = _bearer_transport(raw, retry=_no_delay_policy(2)).request(
                 "GET", _URL, response_model=SampleModel
             )
 
@@ -1392,9 +1235,9 @@ class TestSuccessOnTheLastPermittedAttempt:
         when(asyncio).sleep(...).thenAnswer(record_pause)
 
         with caplog.at_level(logging.WARNING):
-            result = await _async_b2b_transport(raw, retry=_no_delay_policy(2)).request(
-                "GET", _URL, response_model=SampleModel
-            )
+            result = await _async_bearer_transport(
+                raw, retry=_no_delay_policy(2)
+            ).request("GET", _URL, response_model=SampleModel)
 
         assert result.name == "test"
         verify(raw, times=3).request(...)
@@ -1472,7 +1315,7 @@ class TestExhaustionExposesTheFinalAttempt:
 
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError) as exc_info:
-                _b2b_transport(raw, retry=_no_delay_policy(max_retries)).request(
+                _bearer_transport(raw, retry=_no_delay_policy(max_retries)).request(
                     "GET", _URL, response_model=SampleModel
                 )
 
@@ -1508,7 +1351,7 @@ class TestExhaustionExposesTheFinalAttempt:
 
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError) as exc_info:
-                await _async_b2b_transport(
+                await _async_bearer_transport(
                     raw, retry=_no_delay_policy(max_retries)
                 ).request("GET", _URL, response_model=SampleModel)
 
@@ -1536,7 +1379,7 @@ class TestRetryWarningLogging:
         )
         policy = _no_delay_policy(3)
         with caplog.at_level(logging.WARNING):
-            _b2b_transport(raw, retry=policy).request(
+            _bearer_transport(raw, retry=policy).request(
                 "GET", _URL, response_model=SampleModel
             )
         warnings = _retry_warnings(caplog)
@@ -1558,7 +1401,7 @@ class TestRetryWarningLogging:
         )
         policy = _no_delay_policy(3)
         with caplog.at_level(logging.WARNING):
-            await _async_b2b_transport(raw, retry=policy).request(
+            await _async_bearer_transport(raw, retry=policy).request(
                 "GET", _URL, response_model=SampleModel
             )
         warnings = _retry_warnings(caplog)
@@ -1576,7 +1419,7 @@ class TestRetryWarningLogging:
         policy = RetryPolicy(max_retries=2, base_delay=1.5, max_delay=60.0)
         when(time).sleep(...).thenReturn(None)
         with caplog.at_level(logging.WARNING):
-            _b2b_transport(raw, retry=policy).request(
+            _bearer_transport(raw, retry=policy).request(
                 "GET", _URL, response_model=SampleModel
             )
         assert _retry_warnings(caplog) == ["retry 1/2 after 1500 ms (ServerError)"]
@@ -1589,7 +1432,7 @@ class TestRetryWarningLogging:
         policy = _no_delay_policy(2)
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError):
-                _b2b_transport(raw, retry=policy).request(
+                _bearer_transport(raw, retry=policy).request(
                     "GET", _URL, response_model=SampleModel
                 )
         exhausted = _exhausted_warnings(caplog)
@@ -1607,7 +1450,7 @@ class TestRetryWarningLogging:
         policy = _no_delay_policy(2)
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError):
-                await _async_b2b_transport(raw, retry=policy).request(
+                await _async_bearer_transport(raw, retry=policy).request(
                     "GET", _URL, response_model=SampleModel
                 )
         exhausted = _exhausted_warnings(caplog)
@@ -1624,7 +1467,7 @@ class TestRetryWarningLogging:
         policy = _no_delay_policy(1)
         with caplog.at_level(logging.WARNING, logger=""):
             with pytest.raises(RetryExhaustedError):
-                _b2b_transport(raw, retry=policy).request(
+                _bearer_transport(raw, retry=policy).request(
                     "GET", _URL, response_model=SampleModel
                 )
         assert _retry_warnings(caplog)
@@ -1639,7 +1482,7 @@ class TestRetryWarningLogging:
         policy = _no_delay_policy(1)
         with caplog.at_level(logging.WARNING, logger=""):
             with pytest.raises(RetryExhaustedError):
-                await _async_b2b_transport(raw, retry=policy).request(
+                await _async_bearer_transport(raw, retry=policy).request(
                     "GET", _URL, response_model=SampleModel
                 )
         assert _retry_warnings(caplog)

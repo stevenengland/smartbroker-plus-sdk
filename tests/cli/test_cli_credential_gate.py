@@ -16,6 +16,12 @@ from smartbroker_plus_sdk._cli._credential_gate import (
     require_any_credential,
 )
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
+from smartbroker_plus_sdk._cli._environments import (
+    Environment,
+    resolve_environment,
+)
+
+_SAND_ENDPOINTS = resolve_environment(Environment.SAND)
 
 _ZERO_MSG = "No credential configured. Run 'sbplus auth login' to get started."
 _INACTIVE_MSG = "No active credential. Run 'sbplus auth use <alias>' to select one."
@@ -106,20 +112,6 @@ class TestCliPortfoliosListEmptyCache:
         assert _ZERO_MSG in result.stderr
 
 
-class TestCliAuth2faStatusEmptyCache:
-    """sbplus auth 2fa status against an empty cache exits with status 2
-    and prints the zero-credential remediation message to stderr."""
-
-    def test_zero_credential_exit_2(self, runner: Any, tmp_path: Path) -> None:
-        from smartbroker_plus_sdk._cli._app import app
-
-        result = runner.invoke(
-            app, ["--cache-dir", str(tmp_path), "auth", "2fa", "status"]
-        )
-        assert result.exit_code == 2
-        assert _ZERO_MSG in result.stderr
-
-
 class TestCliPortfoliosListInactiveCredential:
     """sbplus portfolios list against a cache that contains credentials but
     no active pointer exits with status 2 and prints the inactive-credential
@@ -170,7 +162,9 @@ class TestCliAuthLoginEmptyCache:
             environment="sand",
             cache_dir=str(tmp_path),
         )
-        factory_mod.make_client_no_auth(ctx, credential)
+        factory_mod.make_client_no_auth(
+            credential, _SAND_ENDPOINTS, ctx.client_secret, ctx.timeout
+        )
 
 
 _AUTH_USE_ZERO_MSG = "No credentials to switch to. Run 'sbplus auth login' first."

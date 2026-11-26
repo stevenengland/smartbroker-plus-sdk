@@ -71,7 +71,7 @@ class TestVerboseOne:
     def test_sets_parent_logger_to_info(self) -> None:
         configure_cli_logging(1)
         # `-v` surfaces SDK INFO records (operator-meaningful events such
-        # as the 2FA mint hint, user aborts, PKCE fallback). The transport
+        # as user aborts and the PKCE fallback). The transport
         # child is independently DEBUG (concise access lines); full wire
         # dumps still require `-vv`.
         assert logging.getLogger(_PARENT_LOGGER).level == logging.INFO

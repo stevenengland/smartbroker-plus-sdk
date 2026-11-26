@@ -24,9 +24,7 @@ from smartbroker_plus_sdk._resources._order_modifications_async import (
     AsyncOrderModifications,
 )
 from tests.resources._order_builders import (  # private-import-allow: test-suite-internal helper
-    async_guarded_transport,
     async_order_modifications,
-    guarded_transport,
     sync_order_modifications,
 )
 from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
@@ -212,14 +210,13 @@ class TestCalculateModification:
 
 
 class TestModifyOrder:
-    def test_modifies_order_via_guarded_transport(self) -> None:
+    def test_modifies_order_via_the_bearer_transport(self) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
-        guarded = guarded_transport()
         order = Order.model_validate(_order_json())
         request = _make_modification_request(order)
-        when(guarded).request(...).thenReturn(Order.model_validate(_order_json()))
+        when(raw).request(...).thenReturn(_make_response(_order_json()))
 
-        result = sync_order_modifications(raw, guarded).modify_order(
+        result = sync_order_modifications(raw).modify_order(
             _PORTFOLIO, _ORDER_ID, request
         )
 
@@ -328,14 +325,13 @@ class TestAsyncCalculateModification:
 
 class TestAsyncModifyOrder:
     @pytest.mark.asyncio
-    async def test_modifies_order_via_guarded_transport(self) -> None:
+    async def test_modifies_order_via_the_bearer_transport(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        guarded = async_guarded_transport()
         order = Order.model_validate(_order_json())
         request = _make_modification_request(order)
-        when(guarded).request(...).thenReturn(Order.model_validate(_order_json()))
+        when(raw).request(...).thenReturn(_make_response(_order_json()))
 
-        result = await async_order_modifications(raw, guarded).modify_order(
+        result = await async_order_modifications(raw).modify_order(
             _PORTFOLIO, _ORDER_ID, request
         )
 

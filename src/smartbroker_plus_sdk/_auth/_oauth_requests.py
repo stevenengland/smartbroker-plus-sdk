@@ -29,11 +29,9 @@ class OAuthFormRequest:
 
     Attributes:
         form: The ``application/x-www-form-urlencoded`` body fields.
-        headers: Optional extra headers (e.g. the logout bearer header).
     """
 
     form: dict[str, str]
-    headers: Optional[dict[str, str]] = None
 
 
 def build_exchange_form(
@@ -70,11 +68,17 @@ def build_refresh_form(
 
 def build_logout_form(
     client_id: str,
+    client_secret: str,
     refresh_token: str,
 ) -> dict[str, str]:
-    """Build the form body for token revocation at the logout endpoint."""
+    """Build the form body that ends the session at the logout endpoint.
+
+    The client authenticates itself the way the token and refresh requests
+    do; a confidential client's logout is rejected without its secret.
+    """
     return {
         _KEY_CLIENT_ID: client_id,
+        _KEY_CLIENT_SECRET: client_secret,
         _KEY_REFRESH_TOKEN: refresh_token,
     }
 
@@ -114,18 +118,21 @@ def prepare_refresh(
 
 def prepare_logout(
     client_id: str,
-    access_token: Optional[str],
+    client_secret: str,
     refresh_token: Optional[str],
 ) -> OAuthFormRequest:
-    """Shape the logout POST, guarding on both stored tokens.
+    """Shape the logout POST, guarding on a stored refresh token.
+
+    No access token is needed: the refresh token names the session and the
+    client secret authenticates the caller, so an expired bearer still logs
+    out.
 
     Raises:
-        AuthenticationError: If either token is absent.
+        AuthenticationError: If no refresh token is stored.
     """
-    if not access_token or not refresh_token:
+    if not refresh_token:
         logger.warning("Logout attempted without tokens")
         raise AuthenticationError("No tokens available for logout")
     return OAuthFormRequest(
-        form=build_logout_form(client_id, refresh_token),
-        headers={"Authorization": f"Bearer {access_token}"},
+        form=build_logout_form(client_id, client_secret, refresh_token),
     )

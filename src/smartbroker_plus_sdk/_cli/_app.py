@@ -9,7 +9,6 @@ from smartbroker_plus_sdk._cli._account_transactions_cmd import account_transact
 from smartbroker_plus_sdk._cli._exchange_mapping_cmd import exchange_mapping_app
 from smartbroker_plus_sdk._cli._auth_cmd import auth_app
 from smartbroker_plus_sdk._cli._auth_refresh_cmd import refresh as auth_refresh
-from smartbroker_plus_sdk._cli._auth_two_factor_cmd import two_fa_app
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._cost_report_cmd import cost_report_app
 from smartbroker_plus_sdk._cli._environments import Environment
@@ -22,18 +21,8 @@ from smartbroker_plus_sdk._cli._portfolios_cmd import portfolios_app
 from smartbroker_plus_sdk._cli._positions_cmd import positions_app
 from smartbroker_plus_sdk._cli._profile_cmd import profile_app
 from smartbroker_plus_sdk._cli._tradeability_cmd import tradeability_app
-from smartbroker_plus_sdk._cli._transactions_cmd import transactions_app
-from smartbroker_plus_sdk._cli._wait_argv import normalise_bare_wait
 
-auth_app.add_typer(two_fa_app, name="2fa")
 auth_app.command()(auth_refresh)
-
-
-_API_KEY_DEPRECATION = (
-    "Warning: --api-key / SMARTBROKER_API_KEY is deprecated and ignored. "
-    "The API no longer accepts the X-API-KEY header, so the value is never "
-    "sent. The option will be removed in the next major release."
-)
 
 
 def _is_tty() -> bool:
@@ -71,7 +60,6 @@ app.add_typer(exchange_mapping_app, name="exchange-mapping")
 app.add_typer(orders_app, name="orders")
 app.add_typer(portfolios_app, name="portfolios")
 app.add_typer(positions_app, name="positions")
-app.add_typer(transactions_app, name="transactions")
 app.add_typer(tradeability_app, name="tradeability")
 app.add_typer(cost_report_app, name="cost-report")
 app.add_typer(health_app, name="health")
@@ -127,16 +115,6 @@ def main(
         help="Auth base URL override — normally derived from --env.",
         envvar="SMARTBROKER_AUTH_BASE_URL",
     ),
-    api_key: str = typer.Option(
-        "",
-        "--api-key",
-        help=(
-            "DEPRECATED and ignored — the API no longer accepts the "
-            "X-API-KEY header, so this value is never sent. Removed in the "
-            "next major release."
-        ),
-        envvar="SMARTBROKER_API_KEY",
-    ),
     client_id: str = typer.Option(
         "",
         "--client-id",
@@ -167,14 +145,16 @@ def main(
     non_interactive: bool = typer.Option(
         False,
         "--non-interactive",
-        help="Disable interactive prompts; exit non-zero on 2FA failure instead.",
+        help=(
+            "Disable interactive prompts and the automatic browser re-login:"
+            " an ended session exits 11 instead. An explicit 'auth login'"
+            " still opens a browser."
+        ),
         envvar="SMARTBROKER_NON_INTERACTIVE",
     ),
 ) -> None:
     """Global options for the Smartbroker+ CLI."""
     configure_cli_logging(verbose)
-    if api_key:
-        typer.echo(_API_KEY_DEPRECATION, err=True)
     output_source = ctx.get_parameter_source("output")
     if output_source is not None and output_source.name == "DEFAULT" and not _is_tty():
         output = OutputFormat.JSON
@@ -182,7 +162,6 @@ def main(
         base_url=base_url,
         environment=environment,
         auth_base_override=auth_base_override,
-        api_key=api_key,
         client_id=client_id,
         client_secret=client_secret,
         redirect_uri=redirect_uri,
@@ -195,15 +174,11 @@ def main(
 
 
 def run_cli(argv: Optional[Sequence[str]] = None) -> None:
-    """Invoke the CLI, applying argv preprocessing before Typer parses.
-
-    This is the single seam through which the CLI is entered, so that
-    rewrites such as the optional-value ``--wait`` apply identically to
-    the console script and to tests.
+    """Invoke the CLI; the single seam through which the console script enters.
 
     Args:
         argv: Command-line tokens excluding the program name; defaults to
             ``sys.argv[1:]``.
     """
-    raw = sys.argv[1:] if argv is None else argv
-    app(args=normalise_bare_wait(raw))
+    args = sys.argv[1:] if argv is None else list(argv)
+    app(args=args)

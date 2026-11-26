@@ -16,7 +16,7 @@ import pytest
 from mockito import when
 
 from smartbroker_plus_sdk._transport import _log_formatting as lf
-from smartbroker_plus_sdk._transport._auth_policy import ApiKeyBearerPolicy
+from smartbroker_plus_sdk._transport._auth_policy import BearerOnlyPolicy
 from smartbroker_plus_sdk._transport._http_transport import HttpTransport
 from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
 from smartbroker_plus_sdk._transport._retry import RetryPolicy
@@ -134,7 +134,7 @@ class TestRetryProducesPerAttemptDump:
         client = _client_with(inner)
         transport = HttpTransport(
             client=client,
-            auth=ApiKeyBearerPolicy("k", "tok"),
+            auth=BearerOnlyPolicy("tok"),
             retry_policy=RetryPolicy(max_retries=3, base_delay=0, max_delay=0),
         )
         with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):

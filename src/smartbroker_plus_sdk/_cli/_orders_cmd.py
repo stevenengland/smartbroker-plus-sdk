@@ -33,7 +33,6 @@ from smartbroker_plus_sdk._cli._output import (
     render_list,
 )
 from smartbroker_plus_sdk._cli._payload_loader import extract_order_data, load_payload
-from smartbroker_plus_sdk._cli._two_factor_resolver import resolve_two_factor_source
 from smartbroker_plus_sdk._exceptions import NotFoundError
 from smartbroker_plus_sdk.trading import (  # noqa: WPS235
     CalculatedOrder,
@@ -399,14 +398,9 @@ def place_order(
         ..., "--order-data-file", help="Calc response JSON file (- for stdin)."
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation prompt."),
-    two_fa_token: Optional[str] = typer.Option(
-        None, "--2fa-token", help="2FA token ID (bypasses cache lookup)."
-    ),
 ) -> None:
     """Place a basic order from a calculate response."""
     cli_ctx: CliContext = ctx.obj
-
-    tfa_source = resolve_two_factor_source(cli_ctx, override=two_fa_token)
 
     payload = load_payload(order_data_file)
     order_data = extract_order_data(payload)
@@ -426,7 +420,7 @@ def place_order(
         typer.echo("aborted by user")
         raise typer.Exit(0)
 
-    client = make_client(cli_ctx, two_factor_source=tfa_source)
+    client = make_client(cli_ctx)
     calculated_order = CalculatedOrder.model_validate(order_data)
     order = client.orders.place(portfolio, calculated_order)
     render_detail(cli_ctx, order, view=ORDER_VIEW)
@@ -438,14 +432,10 @@ def cancel_order(
     ctx: typer.Context,
     order_number: str = typer.Argument(help="Order number to cancel."),
     portfolio: str = portfolio_option(),
-    two_fa_token: Optional[str] = typer.Option(
-        None, "--2fa-token", help="2FA token ID (bypasses cache lookup)."
-    ),
 ) -> None:
-    """Cancel an open order using a cached APPROVED 2FA token."""
+    """Cancel an open order."""
     cli_ctx: CliContext = ctx.obj
-    tfa_source = resolve_two_factor_source(cli_ctx, override=two_fa_token)
-    client = make_client(cli_ctx, two_factor_source=tfa_source)
+    client = make_client(cli_ctx)
     client.orders.cancel(portfolio, order_number)
     render_detail(
         cli_ctx, _CancelledOrder(order_number=order_number), view=_CANCEL_VIEW

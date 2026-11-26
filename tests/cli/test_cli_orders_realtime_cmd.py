@@ -7,7 +7,6 @@ import smartbroker_plus_sdk._cli._orders_realtime_cmd as orders_realtime_cmd_mod
 
 from mockito import when
 from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._cli._two_factor_resolver import TWO_FACTOR_MISSING_POINTER
 from smartbroker_plus_sdk import (
     AssetQuotation,
     InstrumentType,
@@ -22,11 +21,6 @@ from smartbroker_plus_sdk import (
     CalculationRealtimeResponse,
     Order,
     RealtimeOrderRequest,
-)
-from tests.cli._two_factor_stubs import (  # private-import-allow: test-suite-internal helper
-    stub_order_authorisation,
-    stub_unavailable_order_authorisation,
-    verify_order_authorisation_resolved,
 )
 
 
@@ -326,7 +320,6 @@ class TestOrdersRealtimePlace:
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_realtime_cmd_mod, "tok-123")
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -356,7 +349,6 @@ class TestOrdersRealtimePlace:
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_realtime_cmd_mod, "tok-123")
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -387,7 +379,6 @@ class TestOrdersRealtimePlace:
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_realtime_cmd_mod, "tok-123")
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -413,7 +404,6 @@ class TestOrdersRealtimePlace:
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_realtime_cmd_mod, "tok-123")
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -434,42 +424,6 @@ class TestOrdersRealtimePlace:
         assert result.exit_code == 0
         assert fake_orders.call_count == 1
 
-    # Deliberate: these two name two-factor because the flag and its
-    # missing-token message ARE the assertion. The rest of this module
-    # takes its stub from tests.cli._two_factor_stubs and names nothing.
-    def test_2fa_token_override_passed_to_resolver(
-        self, runner: Any, tmp_path: Any
-    ) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(
-            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
-        )
-
-        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        stub_order_authorisation(orders_realtime_cmd_mod, "explicit-id")
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-                "--yes",
-                "--2fa-token",
-                "explicit-id",
-            ],
-        )
-
-        assert result.exit_code == 0
-        verify_order_authorisation_resolved(orders_realtime_cmd_mod)
-
     def test_confirm_n_aborts_without_placing(self, runner: Any, tmp_path: Any) -> None:
         calc_file = tmp_path / "calc.json"
         calc_file.write_text(
@@ -479,7 +433,6 @@ class TestOrdersRealtimePlace:
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_realtime_cmd_mod, "tok-123")
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -500,39 +453,11 @@ class TestOrdersRealtimePlace:
         assert "aborted by user" in result.output
         assert fake_orders.call_count == 0
 
-    def test_missing_2fa_exits_with_pointer_message(
-        self, runner: Any, tmp_path: Any
-    ) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(
-            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
-        )
-
-        stub_unavailable_order_authorisation(orders_realtime_cmd_mod)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-            ],
-        )
-
-        assert result.exit_code != 0
-        assert TWO_FACTOR_MISSING_POINTER in result.output
-
     def test_malformed_input_missing_order_data_key(
         self, runner: Any, tmp_path: Any
     ) -> None:
         bad_file = tmp_path / "bad.json"
         bad_file.write_text(json.dumps({"someOtherKey": "value"}), encoding="utf-8")
-
-        stub_order_authorisation(orders_realtime_cmd_mod, "tok-123")
 
         result = runner.invoke(
             app,
@@ -566,7 +491,6 @@ class TestOrdersRealtimePlace:
         )
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_realtime_cmd_mod, "tok-123")
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -709,7 +633,6 @@ class TestRealtimePlaceConfirmPromptPortfolioRendering:
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_realtime_cmd_mod, "tok-123")
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -733,7 +656,6 @@ class TestRealtimePlaceConfirmPromptPortfolioRendering:
         fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_realtime_cmd_mod, "tok-123")
         when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(

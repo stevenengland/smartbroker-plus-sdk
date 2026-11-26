@@ -8,6 +8,7 @@ import pytest
 import typer
 
 import smartbroker_plus_sdk._cli._auth_cmd as auth_cmd_mod
+import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
 import smartbroker_plus_sdk._cli._prompts as prompts_mod
 from mockito import mock, verify, when
 from smartbroker_plus_sdk import CachedToken
@@ -89,11 +90,14 @@ class TestPkceFallbackClientSecret:
         fake_client = mock(SmartbrokerClient)
         secrets_seen: list[str] = []
 
-        def build_client(cli_ctx: Any, _credential: Any) -> Any:
-            secrets_seen.append(cli_ctx.client_secret)
+        def build_client(
+            _credential: Any, _endpoints: Any, client_secret: str, _timeout: float
+        ) -> Any:
+            secrets_seen.append(client_secret)
             return fake_client
 
         when(auth_cmd_mod).make_client_no_auth(...).thenAnswer(build_client)
+        when(client_factory_mod).make_client_no_auth(...).thenAnswer(build_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
         if refresh_fails:

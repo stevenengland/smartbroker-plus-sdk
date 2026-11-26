@@ -1,13 +1,13 @@
 ---
 name: sbplus
-description: Drive the Smartbroker+ brokerage API through the sbplus CLI — portfolios, positions, orders, order modification, 2FA — without leaking account numbers, IBANs, portfolio ids or holder names into the transcript. Use for any Smartbroker+ or sbplus task, in the sandbox or in production.
+description: Drive the Smartbroker+ brokerage API through the sbplus CLI — portfolios, positions, orders, order modification — without leaking account numbers, IBANs, portfolio ids or holder names into the transcript. Use for any Smartbroker+ or sbplus task, in the sandbox or in production.
 ---
 
 # sbplus
 
 `sbplus` is the CLI of the Smartbroker+ Python SDK. It wraps a real
 brokerage account: portfolios, positions, orders, cost estimates and the
-2FA flow that guards anything which moves money.
+login session that authorises anything which moves money.
 
 Its responses carry account numbers, IBANs, portfolio ids and the account
 holder's name. Everything you print lands in a conversation transcript,
@@ -76,35 +76,16 @@ Base URLs and the OAuth authority follow from it.
 **Credentials.** `sbplus auth login` runs a browser PKCE flow and caches
 the token. `sbplus auth list` shows the cached credentials, and
 `sbplus auth use <alias>` switches the active one. `sbplus auth status`
-reports state, never token values. Tokens live in a cache directory, not
-in the environment — you never handle one directly.
+reports state, never token values, and shows when the login session
+ends. Tokens live in a cache directory, not in the environment — you
+never handle one directly.
 
-**2FA.** Placing, modifying and cancelling orders require a separate 2FA
-token, approved by the operator in their banking app:
-
-```bash
-# mint, then poll up to 300 s for APPROVED
-COLUMNS=200 sbplus auth 2fa create --wait 2>/tmp/sbplus.err | python3 "$SKILL/redact.py"; echo "exit ${PIPESTATUS[0]}"
-# bearer + 2FA state
-COLUMNS=200 sbplus auth 2fa status 2>/tmp/sbplus.err | python3 "$SKILL/redact.py"; echo "exit ${PIPESTATUS[0]}"
-```
-
-These print text whatever `-o` says. The filter masks the token id as
-`<UUID>` and keeps the `iat` / `exp` / expiry epochs, so you can still
-judge how long the token has left. Two parts of the recipe are not
-optional:
-
-- `COLUMNS=200` keeps the token id on one line. The output is rendered
-  for the console width, and a narrow one wraps the id across lines or
-  cuts it short in the status table; the filter only recognises a whole
-  UUID, so the pieces would come through unmasked.
-- `echo "exit ${PIPESTATUS[0]}"` reports `sbplus`'s own exit code,
-  which the pipe would otherwise replace with the filter's. A non-zero
-  code — 6 when `--wait` times out — means reading `/tmp/sbplus.err`
-  through the filter before the next command overwrites it.
-
-Without an APPROVED token, guarded commands exit 6. That is the operator's
-cue, not an error to work around.
+**Session end.** A login session ends at a fixed date that refreshing
+does not move. In its last seven days every command prints one notice
+to stderr; once it has ended, commands exit 11. Both are the operator's
+cue to run `sbplus auth logout`, then `sbplus auth login` — a browser
+flow, so not yours to run. Placing, modifying and cancelling orders need
+nothing beyond that session; there is no separate second-factor step.
 
 **Output.** `-o json` is what you want; the filter parses JSON exactly,
 where the text fallback can only guess by shape. `sbplus` already selects
@@ -139,13 +120,10 @@ sbplus -o json tradeability check --isin DE0007100000 2>/tmp/sbplus.err \
   | python3 "$SKILL/redact.py"
 ```
 
-Placing an order is a three-step round trip. `calculate` returns the
-priced order, `place` consumes that response verbatim from a file, and
-both need an APPROVED 2FA token in the cache:
+Placing an order is a round trip. `calculate` returns the priced order,
+and `place` consumes that response verbatim from a file:
 
 ```bash
-COLUMNS=200 sbplus auth 2fa create --wait 2>/tmp/sbplus.err | python3 "$SKILL/redact.py"; echo "exit ${PIPESTATUS[0]}"
-
 sbplus -o json orders calculate \
   --isin DE0007100000 --exchange GAT --direction buy --units 1 \
   --model limit --limit 40.00 \
@@ -160,7 +138,7 @@ Note the shape: the *unredacted* calculate response stays in a file,
 because `place` needs it byte-for-byte. Only the redacted copy is ever
 printed. Delete `/tmp/calc.json` when the round trip is done.
 
-Cancelling takes the order number and the same 2FA token:
+Cancelling takes the order number:
 
 ```bash
 sbplus orders cancel ORD0001 2>/tmp/sbplus.err | python3 "$SKILL/redact.py"
@@ -191,7 +169,7 @@ Two fields are decided by context rather than by name. A bare `id` is an
 order's handle on an order but a portfolio's primary key on a portfolio,
 so it is masked only when the object also carries `portfolioName`,
 `portfolioType` or `tradingAllowed`. A `value` is a price on a quote but
-free text on a TAN transaction detail, so it is masked only when the
+free text on a key/value detail pair, so it is masked only when the
 object also carries `key`. Pass `--mask-id` if you are looking at
 something unfamiliar and want the stricter reading.
 
@@ -205,9 +183,8 @@ working, not breaking. Say so and ask the operator rather than reaching
 for `--no-` anything.
 
 One weakness to respect: the plain-text path — used for captured
-stderr and for commands that print text whatever `-o` says, such as
-`auth 2fa` — matches by shape, not by field name, so it is far weaker
-than the JSON path. It masks a recognised shape whole and names the
+stderr and for commands that print text whatever `-o` says — matches
+by shape, not by field name, so it is far weaker than the JSON path. It masks a recognised shape whole and names the
 shape rather than guessing its meaning: any UUID becomes `<UUID>`, an
 IBAN `<IBAN>`, and a run of eight or more digits `<ACCOUNT_NUMBER>` —
 unless it is a ten-digit epoch straight after an `iat`, `exp` or
@@ -216,5 +193,6 @@ unless it is a ten-digit epoch straight after an `iat`, `exp` or
 Never quote a masked value in prose even if you somehow saw one, and
 never write one into a file, commit message or issue.
 
-See `reference.md` for the full command map, the exit-code table and the
-401-cascade troubleshooting steps.
+See `reference.md` for the full command map, the exit-code table and what
+to do when the session ends. Exit code 6 is retired in 1.0 and never
+reassigned.

@@ -27,7 +27,6 @@ _ORDER_ID = 7588880
 _DEPOT_BOOKING_ORDER_ID = 7588881
 _EXANTE_REQUEST_ID = "req-e2e-001"
 _TRADEABILITY_ISIN = "DE0007100000"
-_TRANSACTION_ID = "txn-e2e-001"
 _MODIFICATION_HISTORY_ENTRY_ID = 1001
 
 
@@ -352,34 +351,6 @@ def stub_check_tradeability(base_url: str, portfolio_id: str) -> None:
                     "tradeableReasons": [],
                 },
             },
-        },
-    }
-    httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)
-
-
-def stub_list_pending_transactions(base_url: str) -> None:
-    """Register GET /transaction-service/api/v1/transactions/me with fake transactions."""
-    # Bruno collection entry: 2FA_Auth/Get Pending Transactions.bru
-    mapping = {
-        "request": {
-            "method": "GET",
-            "urlPath": "/transaction-service/api/v1/transactions/me",
-        },
-        "response": {
-            "status": 200,
-            "headers": {"Content-Type": "application/json"},
-            "jsonBody": [
-                {
-                    "id": _TRANSACTION_ID,
-                    "profileId": "profile-e2e-001",
-                    "title": "Test Transaction",
-                    "calculatedTan": "123456",
-                    "details": [],
-                    "status": "PENDING",
-                    "mode": "VERIFICATION_CODE",
-                    "createdAt": "2024-01-01T10:00:00",
-                }
-            ],
         },
     }
     httpx.post(f"{base_url}/__admin/mappings", json=mapping, timeout=5.0)

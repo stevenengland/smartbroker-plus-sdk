@@ -11,10 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from smartbroker_plus_sdk._two_factor_migration import warn_two_factor_deprecated
-
 if TYPE_CHECKING:
-    from smartbroker_plus_sdk._auth._two_factor import TwoFactorClient
     from smartbroker_plus_sdk._resources._account_transactions import (
         AccountTransactions,
     )
@@ -32,9 +29,6 @@ if TYPE_CHECKING:
     from smartbroker_plus_sdk._resources._positions import Positions
     from smartbroker_plus_sdk._resources._profile import Profile
     from smartbroker_plus_sdk._resources._tradeability import Tradeability
-    from smartbroker_plus_sdk._resources._transactions import (
-        TransactionsResource,
-    )
 
 
 class _SyncClientResourcesMixin:  # noqa: WPS214
@@ -51,8 +45,6 @@ class _SyncClientResourcesMixin:  # noqa: WPS214
     _profile: Profile
     _health: Health
     _exchange_mapping: ExchangeMappingResource
-    _transactions: TransactionsResource
-    _two_factor: TwoFactorClient
 
     @property
     def orders(self) -> Orders:
@@ -108,22 +100,6 @@ class _SyncClientResourcesMixin:  # noqa: WPS214
     def exchange_mapping(self) -> ExchangeMappingResource:
         """Access the Exchange Mapping resource."""
         return self._exchange_mapping
-
-    @property
-    def transactions(self) -> TransactionsResource:
-        """Access the Transactions resource."""
-        return self._transactions
-
-    @property
-    def two_factor(self) -> TwoFactorClient:
-        """Access the TwoFactor resource.
-
-        Deprecated: the second factor moves into the login flow and this
-        resource is removed in 1.0. Access emits a ``DeprecationWarning``
-        once the migration switch is off.
-        """
-        warn_two_factor_deprecated()
-        return self._two_factor
 
 
 # Flavor-neutral alias that the entry-point client imports as its base,

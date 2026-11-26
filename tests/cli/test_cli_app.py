@@ -3,6 +3,7 @@
 from typing import Any
 
 import pytest
+import typer
 
 from smartbroker_plus_sdk._cli._app import app
 
@@ -22,6 +23,17 @@ def test_help_lists_global_options(runner: Any) -> None:
     assert "--cache-dir" in result.output
     assert "--verbose" in result.output or "-v" in result.output
     assert "--non-interactive" in result.output
+
+
+def test_non_interactive_help_promises_only_no_automatic_relogin() -> None:
+    """An explicit ``auth login`` still opens a browser under the flag."""
+    root = typer.main.get_command(app)
+    option = next(param for param in root.params if param.name == "non_interactive")
+    help_text = getattr(option, "help", None) or ""
+
+    assert "never open a browser" not in help_text
+    assert "re-login" in help_text
+    assert "'auth login' still opens a browser" in help_text
 
 
 def test_verbose_help_mentions_all_tiers_and_sbp_log(runner: Any) -> None:

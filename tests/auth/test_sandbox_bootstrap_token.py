@@ -1,23 +1,56 @@
 """Unit tests for the sandbox bootstrap-token persistence helper.
 
 The bootstrap flow rewrites the bearer cache entry after a successful
-PKCE exchange. Persistence must preserve any nested ``two_factor`` token
-that was attached on a previous run; otherwise the next sandbox
-operation has to re-prompt for a push approval.
+PKCE exchange, replacing the bearer pair and the session end over any
+existing entry.
 """
 
 from __future__ import annotations
 
 import time
 from pathlib import Path
+from typing import Optional
 
-from smartbroker_plus_sdk import CachedToken, FileTokenCache
-from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedTwoFactorToken
+import pytest
+
+from smartbroker_plus_sdk import CachedToken, FileTokenCache, TokenResponse
 from tests.sandbox.bootstrap_token import _persist_bootstrap_token
 
 _BASE_URL = "https://api.sand.example.com"
 _CLIENT_ID = "sandbox-client"
 _CACHE_KEY = f"{_BASE_URL}|{_CLIENT_ID}"
+_THIRTY_DAYS = 30 * 24 * 60 * 60
+# Clock drift between the exchange and the assertion.
+_TOLERANCE = 5
+
+
+def _fresh_login(refresh_expires_in: Optional[int] = _THIRTY_DAYS) -> TokenResponse:
+    return TokenResponse(
+        access_token="fresh_access",
+        refresh_token="fresh_refresh",
+        expires_in=180,
+        token_type="Bearer",
+        refresh_expires_in=refresh_expires_in,
+    )
+
+
+def _seed_stale(cache: FileTokenCache, refresh_expires_at: Optional[float]) -> None:
+    cache.save(
+        _CACHE_KEY,
+        CachedToken(
+            access_token="stale",
+            refresh_token="r_stale",
+            expires_at=time.time(),
+            refresh_expires_at=refresh_expires_at,
+            client_secret="prior-secret",
+        ),
+    )
+
+
+def _loaded(cache: FileTokenCache) -> CachedToken:
+    loaded = cache.load(_CACHE_KEY)
+    assert loaded is not None
+    return loaded
 
 
 class TestPersistBootstrapToken:
@@ -25,80 +58,62 @@ class TestPersistBootstrapToken:
         cache = FileTokenCache(tmp_path)
 
         _persist_bootstrap_token(
-            cache,
-            _CACHE_KEY,
-            access_token="fresh_access",
-            refresh_token="fresh_refresh",
-            expires_in=3600.0,
-            client_secret="sandbox-secret",
+            cache, _CACHE_KEY, _fresh_login(), client_secret="sandbox-secret"
         )
 
-        loaded = cache.load(_CACHE_KEY)
-        assert loaded is not None
+        loaded = _loaded(cache)
         assert loaded.access_token == "fresh_access"
         assert loaded.refresh_token == "fresh_refresh"
         assert loaded.client_secret == "sandbox-secret"
-        assert loaded.two_factor is None
 
-    def test_preserves_nested_two_factor_when_entry_exists(
-        self, tmp_path: Path
-    ) -> None:
+    def test_replaces_the_bearer_pair_when_entry_exists(self, tmp_path: Path) -> None:
         cache = FileTokenCache(tmp_path)
-        two_factor = CachedTwoFactorToken(
-            id="tf-456",
-            status="APPROVED",
-            iat=int(time.time()),
-            exp=int(time.time() + 1800),
-        )
-        cache.save(
-            _CACHE_KEY,
-            CachedToken(
-                access_token="stale",
-                refresh_token="r_stale",
-                expires_at=time.time(),
-                client_secret="prior-secret",
-                two_factor=two_factor,
-            ),
-        )
+        _seed_stale(cache, None)
 
         _persist_bootstrap_token(
-            cache,
-            _CACHE_KEY,
-            access_token="fresh_access",
-            refresh_token="fresh_refresh",
-            expires_in=3600.0,
-            client_secret="sandbox-secret",
+            cache, _CACHE_KEY, _fresh_login(), client_secret="sandbox-secret"
         )
 
-        loaded = cache.load(_CACHE_KEY)
-        assert loaded is not None
+        loaded = _loaded(cache)
         assert loaded.access_token == "fresh_access"
         assert loaded.refresh_token == "fresh_refresh"
         assert loaded.client_secret == "sandbox-secret"
-        assert loaded.two_factor == two_factor
 
     def test_keeps_prior_client_secret_when_caller_omits_one(
         self, tmp_path: Path
     ) -> None:
         cache = FileTokenCache(tmp_path)
-        cache.save(
-            _CACHE_KEY,
-            CachedToken(
-                access_token="stale",
-                refresh_token="r_stale",
-                expires_at=time.time(),
-                client_secret="prior-secret",
-            ),
+        _seed_stale(cache, None)
+
+        _persist_bootstrap_token(cache, _CACHE_KEY, _fresh_login())
+
+        assert _loaded(cache).client_secret == "prior-secret"
+
+    def test_records_the_new_session_end(self, tmp_path: Path) -> None:
+        cache = FileTokenCache(tmp_path)
+
+        _persist_bootstrap_token(cache, _CACHE_KEY, _fresh_login())
+
+        assert _loaded(cache).refresh_expires_at == pytest.approx(
+            time.time() + _THIRTY_DAYS, abs=_TOLERANCE
         )
 
-        _persist_bootstrap_token(
-            cache,
-            _CACHE_KEY,
-            access_token="fresh_access",
-            refresh_token="fresh_refresh",
-            expires_in=3600.0,
+    def test_replaces_the_previous_sessions_end(self, tmp_path: Path) -> None:
+        cache = FileTokenCache(tmp_path)
+        _seed_stale(cache, time.time() - 60)
+
+        _persist_bootstrap_token(cache, _CACHE_KEY, _fresh_login())
+
+        assert _loaded(cache).refresh_expires_at == pytest.approx(
+            time.time() + _THIRTY_DAYS, abs=_TOLERANCE
         )
 
-        loaded = cache.load(_CACHE_KEY)
-        assert loaded is not None
-        assert loaded.client_secret == "prior-secret"
+    def test_an_unreported_end_replaces_the_previous_one_with_unknown(
+        self, tmp_path: Path
+    ) -> None:
+        cache = FileTokenCache(tmp_path)
+        _seed_stale(cache, time.time() + 60)
+
+        _persist_bootstrap_token(cache, _CACHE_KEY, _fresh_login(None))
+
+        assert _loaded(cache).refresh_expires_at is None

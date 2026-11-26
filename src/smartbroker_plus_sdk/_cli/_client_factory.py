@@ -1,18 +1,24 @@
 """Client factory — constructs SmartbrokerClient from cached tokens."""
 
+import dataclasses
 import time
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from functools import partial
-from typing import Callable, Optional
+from typing import Optional
 
 import httpx
+import typer
 
 from smartbroker_plus_sdk import CachedToken
-from smartbroker_plus_sdk._auth._two_factor_token_source import TwoFactorTokenSource
 from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._credential import Credential, key_for
+from smartbroker_plus_sdk._cli._credential import (
+    Credential,
+    CredentialEntry,
+    key_for,
+)
 from smartbroker_plus_sdk._cli._credential_gate import require_active_credential
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
+from smartbroker_plus_sdk._cli._session_end import near_end_notice
 from smartbroker_plus_sdk._cli._credential_resolver import (
     build_file_cache,
     build_prefs_store,
@@ -27,7 +33,6 @@ from smartbroker_plus_sdk._cli._environments import (
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import AuthenticationError
 from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
-from smartbroker_plus_sdk._two_factor_migration import TWO_FACTOR_ENABLED
 
 
 def _build_cli_httpx_client(base_url: str, timeout: float) -> httpx.Client:
@@ -43,6 +48,14 @@ def _build_cli_httpx_client(base_url: str, timeout: float) -> httpx.Client:
         transport=LoggingTransport(httpx.HTTPTransport()),
     )
 
+
+_NO_STORED_ISSUER = (
+    "No authorization server is stored for this credential."
+    " Re-authenticate via 'auth login --env …' or 'auth login --auth-base-url …'."
+)
+_NO_CLIENT_SECRET = (
+    "No client secret is cached for this credential."  # pragma: allowlist secret
+)
 
 _Session = tuple[SmartbrokerClient, CliContext, Credential]
 _ActiveSession = Optional[_Session]
@@ -80,28 +93,33 @@ def get_active_session() -> _ActiveSession:
     return _active_session.get()
 
 
-def clear_active_session() -> None:
-    """Forget the most recent client session so post-command persist is a no-op.
+def open_session_scope() -> Token[_ActiveSession]:
+    """Start a command with no session of its own.
 
-    Used by ``auth logout`` after deleting the cache row — otherwise the
-    ``cli_error_handler`` ``finally`` block would re-persist the in-memory
-    tokens and resurrect the row we just deleted.
+    A session left over from an earlier command in the same process would
+    otherwise be persisted when this one exits, writing back a credential
+    this command may just have removed.
+
+    Returns:
+        The token that :func:`close_session_scope` restores from.
     """
-    _active_session.set(None)
+    return _active_session.set(None)
 
 
-def make_client(
-    ctx: CliContext,
-    two_factor_source: Optional[Callable[[str], str]] = None,
-) -> SmartbrokerClient:
+def close_session_scope(scope: Token[_ActiveSession]) -> None:
+    """End the command's session and restore whatever enclosed it.
+
+    Args:
+        scope: The token :func:`open_session_scope` returned.
+    """
+    _active_session.reset(scope)
+
+
+def make_client(ctx: CliContext) -> SmartbrokerClient:
     """Build an authenticated SmartbrokerClient from cached tokens.
 
     Args:
         ctx: The CLI context.
-        two_factor_source: Optional callable ``(bearer_token) -> token_id`` that
-            overrides the default cache-first ``TwoFactorTokenSource``. When
-            ``None`` the default source is used, unless the 2FA step is
-            switched off — then the client is left without a source at all.
 
     Returns:
         A SmartbrokerClient seeded with cached tokens.
@@ -129,84 +147,128 @@ def make_client(
     client = SmartbrokerClient(
         base_url=credential.base_url,
         token_url=endpoints.token_url,
-        api_key=ctx.api_key,
         client_id=credential.client_id,
         client_secret=client_secret,
         httpx_client=httpx_client,
     )
-    remaining = cached.expires_at - time.time()
+    now = time.time()
     client.set_credentials(
         access_token=cached.access_token,
         refresh_token=cached.refresh_token,
-        expires_in=max(remaining, 0),
+        expires_in=max(cached.expires_at - now, 0),
+        refresh_expires_at=cached.refresh_expires_at,
     )
-    if two_factor_source:
-        client.set_two_factor_source(two_factor_source)
-    elif TWO_FACTOR_ENABLED:
-        tfs = TwoFactorTokenSource(client.two_factor, cache, key)
-        client.set_two_factor_source(tfs.get)
+    _announce_near_end(client.refresh_expires_at, now)
     session = (client, ctx, credential)
     _active_session.set(session)
     client.register_credentials_hook(partial(_persist_rotation, session))
     return client
 
 
-def make_client_no_auth(ctx: CliContext, credential: Credential) -> SmartbrokerClient:
+def _announce_near_end(expires_at: Optional[float], now: float) -> None:
+    """Print the near-end notice to stderr; stdout stays the command's own."""
+    notice = near_end_notice(expires_at, now)
+    if notice is not None:
+        typer.echo(notice, err=True)
+
+
+def make_client_no_auth(
+    credential: Credential,
+    endpoints: AuthEndpoints,
+    client_secret: str,
+    timeout: float,
+) -> SmartbrokerClient:
     """Build a SmartbrokerClient without loading cached tokens.
 
     Args:
-        ctx: The CLI context.
-        credential: The resolved credential configuration.
+        credential: The credential to authenticate as.
+        endpoints: The authorization server that issues the credential.
+        client_secret: The client secret to authenticate with.
+        timeout: The HTTP timeout in seconds.
 
     Returns:
         A SmartbrokerClient without seeded tokens.
     """
-    endpoints = _resolve_endpoints_or_raise(ctx, credential=credential)
-    httpx_client = _build_cli_httpx_client(credential.base_url, ctx.timeout)
+    httpx_client = _build_cli_httpx_client(credential.base_url, timeout)
     return SmartbrokerClient(
         base_url=credential.base_url,
         token_url=endpoints.token_url,
-        api_key=ctx.api_key,
         client_id=credential.client_id,
-        client_secret=ctx.client_secret,
+        client_secret=client_secret,
         httpx_client=httpx_client,
     )
 
 
-def rebuild_cached_token(
-    previous: Optional[CachedToken],
-    *,
-    access_token: str,
-    refresh_token: str,
-    expires_at: float,
-    client_secret: Optional[str],
-) -> CachedToken:
-    """Assemble a CachedToken for a freshly-refreshed bearer.
-
-    The renewed bearer fields and ``client_secret`` come from the
-    caller; the nested ``two_factor`` snapshot is carried over from
-    ``previous`` when present. Both refresh-and-persist paths
-    (``refresh_bearer`` and ``persist_tokens``) funnel through here so
-    they cannot drift if ``CachedToken`` gains a nested field.
+def stored_endpoints(entry: CredentialEntry) -> AuthEndpoints:
+    """Return the authorization server stored for ``entry``.
 
     Args:
-        previous: The cache entry being replaced, or ``None`` when no
-            prior entry exists. Only its ``two_factor`` field is reused.
-        access_token: The renewed access token.
-        refresh_token: The renewed refresh token.
-        expires_at: Wall-clock expiry of the renewed access token.
-        client_secret: The OAuth client secret to persist, or ``None``.
+        entry: The cached credential.
 
     Returns:
-        A new ``CachedToken`` ready to be saved.
+        The endpoints of the server that issued the credential.
+
+    Raises:
+        CliConfigurationError: If no server is stored for it.
     """
-    return CachedToken(
-        access_token=access_token,
-        refresh_token=refresh_token,
-        expires_at=expires_at,
-        client_secret=client_secret,
-        two_factor=None if previous is None else previous.two_factor,
+    if entry.environment:
+        return resolve_environment(Environment(entry.environment))
+    if entry.auth_base_override:
+        return resolve_custom_environment(entry.auth_base_override)
+    raise CliConfigurationError(_NO_STORED_ISSUER)
+
+
+def make_cached_client(
+    entry: CredentialEntry,
+    token: CachedToken,
+    *,
+    supplied_secret: str,
+    timeout: float,
+) -> SmartbrokerClient:
+    """Build a client for a cached credential, seeded with its cached pair.
+
+    The one rule for where a cached credential's refresh token and secret
+    may go: only to the authorization server stored for it. The selector
+    globals (``--env``, ``--auth-base-url``) describe the command, not the
+    credential, so they never stand in for a missing one.
+
+    A supplied secret replaces the cached one for the active credential
+    only, as it does for every authenticated command, so a rotated secret
+    still works; it is never handed to another credential.
+
+    Args:
+        entry: The cached credential; ``is_active`` decides whether the
+            supplied secret applies.
+        token: The credential's cached token.
+        supplied_secret: The secret given on the command line or in the
+            environment, or an empty string.
+        timeout: The HTTP timeout in seconds.
+
+    Returns:
+        A client at the credential's own authorization server, its bearer
+        treated as expired.
+
+    Raises:
+        CliConfigurationError: If no client secret is known for ``entry``,
+            or no authorization server is stored for it.
+    """
+    secret = token.client_secret
+    if entry.is_active and supplied_secret:
+        secret = supplied_secret
+    if not secret:
+        raise CliConfigurationError(_NO_CLIENT_SECRET)
+    client = make_client_no_auth(
+        Credential(base_url=entry.base_url, client_id=entry.client_id),
+        stored_endpoints(entry),
+        secret,
+        timeout,
     )
+    client.set_credentials(
+        access_token=token.access_token,
+        refresh_token=token.refresh_token,
+        expires_in=0,
+    )
+    return client
 
 
 def persist_tokens(
@@ -215,6 +277,13 @@ def persist_tokens(
     credential: Credential,
 ) -> None:
     """Persist current in-memory tokens back to the cache.
+
+    While the client still holds the access token the cached row was seeded
+    from, no token response has arrived since, so the row is kept as stored
+    apart from the refresh token. Recomputing the access token's expiry from
+    the client's monotonic clock would shift it a little on every run. The
+    session end needs no such care: it is reseeded and read back as the same
+    absolute instant.
 
     Args:
         client: The client whose tokens to persist.
@@ -228,17 +297,22 @@ def persist_tokens(
 
     cache = build_file_cache(ctx)
     key = key_for(credential)
+    secret = client._oauth._client_secret or None
 
-    remaining_secs = (expires_at or 0) - time.monotonic()
-    wall_clock_expires = time.time() + max(remaining_secs, 0)
-    existing = cache.load(key)
-    token = rebuild_cached_token(
-        existing,
-        access_token=access_token,
-        refresh_token=refresh_token,
-        expires_at=wall_clock_expires,
-        client_secret=client._oauth._client_secret or None,
-    )
+    stored = cache.load(key)
+    if stored is not None and stored.access_token == access_token:
+        token = dataclasses.replace(
+            stored, refresh_token=refresh_token, client_secret=secret
+        )
+    else:
+        remaining_secs = (expires_at or 0) - time.monotonic()
+        token = CachedToken(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_at=time.time() + max(remaining_secs, 0),
+            refresh_expires_at=client.refresh_expires_at,
+            client_secret=secret,
+        )
     cache.save(key, token)
 
 
@@ -259,7 +333,7 @@ def _persist_rotation(
     The rotated pair is already current on the client by the time the hook
     fires, and ``persist_tokens`` snapshots the client, so the notified
     values are not read here: taking that one route to the cache is what
-    keeps the client secret and the nested 2FA snapshot intact.
+    keeps the client secret intact.
 
     Args:
         session: The client, CLI context and credential to persist for.

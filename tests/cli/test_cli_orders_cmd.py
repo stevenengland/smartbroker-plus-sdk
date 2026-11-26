@@ -31,11 +31,6 @@ from tests.cli._help_assertions import (  # private-import-allow: test-suite-int
     assert_help_documents,
     assert_help_omits,
 )
-from tests.cli._two_factor_stubs import (  # private-import-allow: test-suite-internal helper
-    stub_order_authorisation,
-    stub_unavailable_order_authorisation,
-    verify_order_authorisation_resolved,
-)
 
 
 def _make_order(order_id: int) -> Order:
@@ -1101,7 +1096,6 @@ class TestPlaceOrder:
         fake_orders = _FakeOrdersPlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_cmd_mod, "tok-123")
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -1128,7 +1122,6 @@ class TestPlaceOrder:
         fake_orders = _FakeOrdersPlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_cmd_mod, "tok-123")
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -1148,39 +1141,6 @@ class TestPlaceOrder:
         assert result.exit_code == 0
         assert fake_orders.call_count == 1
 
-    # Deliberate: these two name two-factor because the flag and its
-    # missing-token message ARE the assertion. The rest of this module
-    # takes its stub from tests.cli._two_factor_stubs and names nothing.
-    def test_2fa_token_override_passed_to_resolver(
-        self, runner: Any, tmp_path: Any
-    ) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
-
-        fake_orders = _FakeOrdersPlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        stub_order_authorisation(orders_cmd_mod, "explicit-id")
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-                "--yes",
-                "--2fa-token",
-                "explicit-id",
-            ],
-        )
-
-        assert result.exit_code == 0
-        verify_order_authorisation_resolved(orders_cmd_mod)
-
     def test_confirm_n_aborts_without_placing(self, runner: Any, tmp_path: Any) -> None:
         calc_file = tmp_path / "calc.json"
         calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
@@ -1188,7 +1148,6 @@ class TestPlaceOrder:
         fake_orders = _FakeOrdersPlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_cmd_mod, "tok-123")
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -1215,7 +1174,6 @@ class TestPlaceOrder:
         fake_orders = _FakeOrdersPlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_cmd_mod, "tok-123")
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -1234,35 +1192,11 @@ class TestPlaceOrder:
         assert result.exit_code == 0
         assert fake_orders.call_count == 1
 
-    def test_missing_2fa_exits_with_pointer_message(
-        self, runner: Any, tmp_path: Any
-    ) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
-
-        stub_unavailable_order_authorisation(orders_cmd_mod)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-            ],
-        )
-
-        assert result.exit_code == 2
-
     def test_malformed_input_missing_order_data_key(
         self, runner: Any, tmp_path: Any
     ) -> None:
         bad_file = tmp_path / "bad.json"
         bad_file.write_text(json.dumps({"someOtherKey": "value"}), encoding="utf-8")
-
-        stub_order_authorisation(orders_cmd_mod, "tok-123")
 
         result = runner.invoke(
             app,
@@ -1283,8 +1217,6 @@ class TestPlaceOrder:
         raw = json.dumps(_make_raw_calc_response())
 
         fake_orders = _FakeOrdersPlace(_make_order(42))
-
-        stub_order_authorisation(orders_cmd_mod, "tok-123")
 
         result = runner.invoke(
             app,
@@ -1317,7 +1249,6 @@ class TestPlaceOrder:
         )
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_cmd_mod, "tok-123")
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -1346,7 +1277,6 @@ class TestCancelOrder:
         fake_orders = _FakeOrdersCancel()
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_cmd_mod, "tok-123")
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         # "7881447" is the order *number*; the distinct integer id (7875347)
@@ -1379,7 +1309,6 @@ class TestCancelOrder:
             fake_orders = _FakeOrdersCancel()
             fake_client = _FakeClient(fake_orders)
 
-            stub_order_authorisation(orders_cmd_mod, "tok-123")
             when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
             result = runner.invoke(
@@ -1655,7 +1584,6 @@ class TestPlaceConfirmPromptPortfolioRendering:
         fake_orders = _FakeOrdersPlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_cmd_mod, "tok-123")
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -1677,7 +1605,6 @@ class TestPlaceConfirmPromptPortfolioRendering:
         fake_orders = _FakeOrdersPlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_cmd_mod, "tok-123")
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(
@@ -1706,7 +1633,6 @@ class TestPlaceConfirmPromptPortfolioRendering:
         fake_orders = _FakeOrdersPlace(_make_order(42))
         fake_client = _FakeClient(fake_orders)
 
-        stub_order_authorisation(orders_cmd_mod, "tok-123")
         when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
 
         result = runner.invoke(

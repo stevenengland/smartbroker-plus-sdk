@@ -17,11 +17,10 @@ from smartbroker_plus_sdk._transport._http_transport import (
     HttpTransport,
 )
 from smartbroker_plus_sdk._transport._auth_policy import (
-    ApiKeyBearerPolicy,
-    AsyncApiKeyBearerPolicy,
+    AsyncBearerOnlyPolicy,
+    BearerOnlyPolicy,
 )
 from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
-    API_KEY,
     BEARER,
     default_headers,
 )
@@ -72,7 +71,7 @@ class _SyncAdapter:
         raw = mock(httpx.Client)
         when(raw).request(...).thenReturn(_make_response(_cost_report_json()))
         self.resource = CostReports(
-            HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
+            HttpTransport(client=raw, auth=BearerOnlyPolicy(BEARER)),
         )
         self.raw_client = raw
 
@@ -91,9 +90,7 @@ class _AsyncAdapter:
             _make_response(_cost_report_json()),
         )
         self.resource = AsyncCostReports(
-            AsyncHttpTransport(
-                client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)
-            ),
+            AsyncHttpTransport(client=raw, auth=AsyncBearerOnlyPolicy(BEARER)),
         )
         self.raw_client = raw
 
@@ -149,6 +146,6 @@ class TestCostReportsResource:
 def test_get_cost_estimation_is_coroutine() -> None:
     raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
     resource = AsyncCostReports(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER))
+        AsyncHttpTransport(client=raw, auth=AsyncBearerOnlyPolicy(BEARER))
     )
     assert inspect.iscoroutinefunction(resource.get_cost_estimation)

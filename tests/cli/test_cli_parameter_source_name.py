@@ -20,9 +20,6 @@ import smartbroker_plus_sdk._cli._app as app_mod
 import smartbroker_plus_sdk._cli._error_handler as error_handler_mod
 import smartbroker_plus_sdk._cli._orders_cmd as orders_cmd_mod
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
-from tests.cli._two_factor_stubs import (  # private-import-allow: test-suite-internal helper
-    stub_order_authorisation,
-)
 
 _MAIN_DEFAULTS: dict[str, Any] = dict(
     cache_dir=None,
@@ -30,7 +27,6 @@ _MAIN_DEFAULTS: dict[str, Any] = dict(
     base_url="",
     environment="",
     auth_base_override="",
-    api_key="",
     client_id="",
     client_secret="",
     redirect_uri="http://127.0.0.1:8765/callback",
@@ -71,7 +67,6 @@ class TestPortfolioEnvironmentSourceByName:
         when(ctx).get_parameter_source("portfolio").thenReturn(
             SimpleNamespace(name="ENVIRONMENT")
         )
-        stub_order_authorisation(orders_cmd_mod)
         when(orders_cmd_mod).load_payload("x.json").thenReturn({})
         order_data = object()
         when(orders_cmd_mod).extract_order_data(...).thenReturn(order_data)
@@ -84,7 +79,6 @@ class TestPortfolioEnvironmentSourceByName:
                 portfolio="P1",
                 order_data_file="x.json",
                 yes=False,
-                two_fa_token=None,
             )
 
         verify(orders_cmd_mod).confirm_place(

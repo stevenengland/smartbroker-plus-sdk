@@ -37,7 +37,7 @@ captured:
 - The four other resting models (`stop_loss`, `stop_limit`, `oco`,
   `trailing_stop_loss`) carry `sell/` only, captured via the same
   MARKET-BUY → resting-SELL → cancel → MARKET-SELL bracket.
-- `stop_market` carries `buy/` only, captured on the readonly, no-2FA,
+- `stop_market` carries `buy/` only, captured on the readonly,
   no-placement `calculate` path (a SELL stop-market needs an existing
   holding; the BUY calculate returns a clean `orderData` without one,
   matching how `market/buy` and `limit/buy` are captured). Driven by the
@@ -205,7 +205,7 @@ six-figure minimum: the documented and Bruno-referenced ISINs
 (`DE0007100000`, `US0378331005`, `XC000A2YY6Q6`) all have trivial
 minimums, and off-list ISINs return HTTP 404 `ASSET_NOT_FOUND` (the same
 narrow resolvable-asset wall the turbo-cert note hit above). There is no
-lever to lower buying power, so the no-2FA `calculate` path returns a
+lever to lower buying power, so the no-placement `calculate` path returns a
 successful `orderData` instead of the error and the provocation seam
 (`capture_error_mininvamount`) writes nothing. The committed-fixture and
 typed-exception mapping for this key are therefore guarded by the
@@ -597,9 +597,9 @@ The `[url_redaction]` table lists the vendor OpenAPI spec files
 (repo-relative paths under the hydrated `docs/api_official/_vendor/`,
 which is not distributed with this repository — see
 [`docs/development.md`](../../development.md)). The list is split by
-how load-bearing each spec is: `required_spec_files` holds the B2B and
-transaction-service specs, and `optional_spec_files` holds the
-token-service spec, which the vendor is retiring. Every
+how load-bearing each spec is: `required_spec_files` holds the B2B
+spec, and `optional_spec_files` holds the specs of
+an API the vendor is retiring — none at present. Every
 `paths:` entry is compiled to a suffix-anchored regex with named
 capture groups per `{paramName}` segment; every string scalar in the
 response is rewritten so each captured segment becomes an uppercase

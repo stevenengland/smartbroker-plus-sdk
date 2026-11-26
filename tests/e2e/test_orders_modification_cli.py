@@ -113,8 +113,6 @@ def test_orders_modify_confirm_prompt_annotates_env_sourced_portfolio(
         _ORDER_NUMBER,
         "--order-data-file",
         str(modify_path),
-        "--2fa-token",
-        "tok-e2e",
         extra_env={"SMARTBROKER_PORTFOLIO": _PORTFOLIO_ID},
     )
 
@@ -139,8 +137,6 @@ def test_orders_modify_confirm_prompt_omits_env_annotation_for_flag(
         _PORTFOLIO_ID,
         "--order-data-file",
         str(modify_path),
-        "--2fa-token",
-        "tok-e2e",
     )
 
     output = placed.stdout + placed.stderr

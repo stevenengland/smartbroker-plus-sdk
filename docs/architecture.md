@@ -12,7 +12,7 @@ Compact module map for orientation. Deep details live in code and docstrings.
 | `smartbroker_plus_sdk.trading` | Type-only slice: orders, modifications, positions | `Order`, `Orders`, `OrdersV2`, `OrderRequest`, `OrderListFilters`, `PositionListFilters`, models and enums |
 | `smartbroker_plus_sdk.market` | Type-only slice: market state and tradeability | `Marketstate`, `Tradeability`, models |
 | `smartbroker_plus_sdk.account` | Type-only slice: portfolios, cost reports, transactions, profile | `Portfolio`, `CostReport`, `AccountTransactions`, models |
-| `smartbroker_plus_sdk.exceptions` | Public error hierarchy | `SmartbrokerApiError` and subclasses, including `SessionInvalidError` (with `SessionInvalidCause`), `TwoFactorError` (with `TwoFactorCause`), `TwoFactorTokenExpiredError` |
+| `smartbroker_plus_sdk.exceptions` | Public error hierarchy | `SmartbrokerApiError` and subclasses, including `SessionInvalidError` (with `SessionInvalidCause`) |
 
 Everything else (leading underscore) is **internal** and may change without
 notice — do not import from tests outside their own module, examples, or docs.
@@ -25,8 +25,9 @@ notice — do not import from tests outside their own module, examples, or docs.
 | `_auth/_active_credential/` | Active-credential selection and persistence. |
 | `_auth/_credential_prefs/` | Per-credential environment + alias preferences; lazy migration of legacy `alias=None` rows. |
 | `_cli/_credential.py` | `Credential` / `CredentialEntry`, `ReservedCredential` enum + `RESERVED_BASE_URLS` map, alias validation / derivation / stringification helpers (`display_label`, `display_long`). |
-| `_auth/_token_cache/` | File-backed token store (`CachedToken`, `FileTokenCache`). |
-| `_auth/_two_factor_token_source.py` | `TwoFactorTokenSource` + `AsyncTwoFactorTokenSource`: cache-first deep module; wraps `TwoFactorClient` + `TokenCache` behind a single `.get(bearer)` entry point. |
+| `_auth/_token_cache/` | File-backed token store (`CachedToken`, `FileTokenCache`), schema v3; also persists the session expiry. |
+| `_auth/_session_expiry.py` | Session expiry: turns `refresh_expires_in` into an absolute instant, holds the seven-day threshold shared with the CLI, and logs the rate-limited near-end `WARNING`. |
+| `_cli/_session_end.py` | How the CLI words the session end: the `auth status` line and the stderr notice in the last seven days. |
 | `_client.py` | `SmartbrokerClient` + `AsyncSmartbrokerClient` entry-point clients. |
 | `_models/` | Pydantic v2 response/request models per domain (one file per domain). |
 | `_resources/` | Per-endpoint resource classes (sync + async, one file per domain). |
@@ -46,18 +47,15 @@ notice — do not import from tests outside their own module, examples, or docs.
   `DO NOT EDIT` header). Edit the source, run the generator, commit
   both. The top-level client classes in `_client.py` stay hand-written.
   See [`docs/decisions/unasync-for-sync-async-parity.md`](decisions/unasync-for-sync-async-parity.md).
-- **Cache-first 2FA wire-up:** the CLI factory installs `TwoFactorTokenSource.get` (or
-  the async variant) on `TwoFactorGuardedHttpTransport` via
-  `SmartbrokerClient.set_two_factor_source`; the guarded transport calls this source
-  per request when building headers. The source returns a cached token when it is
-  `APPROVED` and has more than the 5-minute safety margin left; otherwise it
-  refreshes via `PATCH` or mints a new token. `get(..., force_refresh=True)` is an
-  optional per-call override that skips only the cached-return branch and enters the
-  same refresh path regardless of remaining lifetime — no new module, service or
-  public method. SDK consumers who want the same behaviour call
-  `set_two_factor_source` themselves; without it, the guarded transport falls back to
-  per-request minting via `TwoFactorClient.acquire_approved_token`. See
-  [`docs/two_factor_tokens.md`](two_factor_tokens.md).
+- **One bearer transport:** every resource, the order and order-modification
+  resources included, sends through the client's single bearer transport. The
+  OAuth client refreshes the access token before a request once it is inside
+  the 60-second safety margin, so no request is replayed after a 401.
+- **Session expiry:** the OAuth client records the fixed session end from
+  every token response and exposes it as `refresh_expires_at`; an ended
+  session raises `SessionInvalidError`, which the CLI maps to exit code 11.
+  See [`docs/session_lifetime.md`](session_lifetime.md) and
+  [`docs/decisions/absolute-session-lifetime-from-the-token-endpoint.md`](decisions/absolute-session-lifetime-from-the-token-endpoint.md).
 - **Curated sub-namespaces:** `trading/`, `market/`, `account/` are public type-only slices
   re-exporting models/enums/filters by domain. Resource classes stay internal.
 - **Re-export idiom:** `from ._x._y import Z as Z` in `__init__.py` and sub-namespace

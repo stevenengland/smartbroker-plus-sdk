@@ -12,7 +12,7 @@ from urllib.request import urlopen
 
 import pytest
 import typer
-from mockito import mock, verify, when
+from mockito import ANY, mock, verify, when
 
 import smartbroker_plus_sdk._cli._oauth_browser as browser_mod
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
@@ -59,6 +59,26 @@ def _probe_until_listening(port: int, deadline: float = 5.0) -> None:
                 return
         time.sleep(0.01)
     raise AssertionError(f"callback server never listened on {port}")
+
+
+class TestCallbackWait:
+    def test_the_default_wait_covers_the_login_approval_ticket(self) -> None:
+        # Given a login that types credentials and then approves in the app
+        when(webbrowser).open(...).thenReturn(True)
+        when(browser_mod).monotonic().thenReturn(1000.0)
+        when(browser_mod)._serve_until_resolved(...).thenReturn(None)
+        port = _reserve_port()
+
+        # When the browser flow starts without an explicit timeout
+        with pytest.raises(AuthenticationError):
+            wait_for_authorization_code(
+                redirect_uri=f"http://127.0.0.1:{port}/callback",
+                state="the-state",
+                auth_url="http://example.com/auth",
+            )
+
+        # Then the callback deadline lies 300 seconds out
+        verify(browser_mod)._serve_until_resolved(ANY, ANY, 1300.0)
 
 
 class TestLoopbackValidation:

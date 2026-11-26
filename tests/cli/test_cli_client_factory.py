@@ -1,19 +1,15 @@
 """Tests for _client_factory — verifies context options reach the httpx client."""
 
+import json
 import time
 from pathlib import Path
 
 import httpx
 import pytest
-from mockito import mock, verify, when
+from mockito import when
 
 import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
-from smartbroker_plus_sdk import (
-    CachedToken,
-    FileTokenCache,
-    SmartbrokerClient,
-    TwoFactorTokenSource,
-)
+from smartbroker_plus_sdk import CachedToken, FileTokenCache
 from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferences,
     CredentialPreferencesStore,
@@ -23,10 +19,11 @@ from smartbroker_plus_sdk._cli._credential import Credential
 from smartbroker_plus_sdk._cli._credential_resolver import build_prefs_store
 from smartbroker_plus_sdk._cli._client_factory import make_client_no_auth
 from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._environments import Environment, resolve_environment
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 
-_SWITCH = "TWO_FACTOR_ENABLED"
 _BASE = "http://api.example.com"
+_SAND_ENDPOINTS = resolve_environment(Environment.SAND)
 _CLIENT_ID = "test-client"
 _SAND_TOKEN_URL = (
     "https://auth.sand.paas.winning.wocio.de/realms/smartbroker"
@@ -57,17 +54,23 @@ def _make_account() -> Credential:
 class TestMakeClientNoAuthTimeout:
     def test_default_timeout_is_propagated(self) -> None:
         ctx = _make_ctx(timeout=30)
-        client = make_client_no_auth(ctx, _make_account())
+        client = make_client_no_auth(
+            _make_account(), _SAND_ENDPOINTS, ctx.client_secret, ctx.timeout
+        )
         assert client._httpx.timeout.read == 30
 
     def test_custom_timeout_is_propagated(self) -> None:
         ctx = _make_ctx(timeout=60)
-        client = make_client_no_auth(ctx, _make_account())
+        client = make_client_no_auth(
+            _make_account(), _SAND_ENDPOINTS, ctx.client_secret, ctx.timeout
+        )
         assert client._httpx.timeout.read == 60
 
     def test_token_url_derived_from_environment(self) -> None:
         ctx = _make_ctx()
-        client = make_client_no_auth(ctx, _make_account())
+        client = make_client_no_auth(
+            _make_account(), _SAND_ENDPOINTS, ctx.client_secret, ctx.timeout
+        )
         assert client._oauth._token_url == _SAND_TOKEN_URL
 
 
@@ -173,7 +176,9 @@ class TestPersistTokens:
             cache_dir=str(tmp_path),
         )
         account = _make_account()
-        client = make_client_no_auth(ctx, account)
+        client = make_client_no_auth(
+            account, _SAND_ENDPOINTS, ctx.client_secret, ctx.timeout
+        )
         client._oauth.seed_tokens("acc", "ref", expires_in=300)
 
         client_factory_mod.persist_tokens(client, ctx, account)
@@ -182,41 +187,35 @@ class TestPersistTokens:
         assert cached is not None
         assert cached.client_secret == "my-secret"
 
-    def test_preserves_existing_two_factor_token(self, tmp_path: Path) -> None:
-        from smartbroker_plus_sdk._auth._token_cache._cached_token import (
-            CachedTwoFactorToken,
-        )
-
+    def test_drops_a_stale_two_factor_record_on_persist(self, tmp_path: Path) -> None:
         ctx = CliContext(
             base_url=_BASE,
             environment="sand",
             client_id=_CLIENT_ID,
             cache_dir=str(tmp_path),
         )
-        existing = CachedToken(
+        key = f"{_BASE}|{_CLIENT_ID}"
+        stale = CachedToken(
             access_token="old-access",
             refresh_token="old-refresh",
             expires_at=time.time() + 3600,
-            two_factor=CachedTwoFactorToken(
-                id="tok-id",
-                status="APPROVED",
-                iat=1,
-                exp=2,
-            ),
+        ).to_dict()
+        stale["two_factor"] = {"id": "tok-id", "status": "APPROVED", "iat": 1, "exp": 2}
+        (tmp_path / "tokens.json").write_text(
+            json.dumps({key: stale}), encoding="utf-8"
         )
-        FileTokenCache(tmp_path).save(f"{_BASE}|{_CLIENT_ID}", existing)
 
         account = _make_account()
-        client = make_client_no_auth(ctx, account)
+        client = make_client_no_auth(
+            account, _SAND_ENDPOINTS, ctx.client_secret, ctx.timeout
+        )
         client._oauth.seed_tokens("acc", "ref", expires_in=300)
         client_factory_mod.persist_tokens(client, ctx, account)
 
-        cached = FileTokenCache(tmp_path).load(f"{_BASE}|{_CLIENT_ID}")
-        assert cached is not None
-        assert cached.access_token == "acc"
-        assert cached.two_factor is not None
-        assert cached.two_factor.id == "tok-id"
-        assert cached.two_factor.status == "APPROVED"
+        on_disk = json.loads((tmp_path / "tokens.json").read_text(encoding="utf-8"))
+        assert on_disk[key]["access_token"] == "acc"
+        assert on_disk[key]["schema_version"] == 3
+        assert "two_factor" not in on_disk[key]
 
     def test_does_not_persist_empty_client_secret(self, tmp_path: Path) -> None:
         ctx = CliContext(
@@ -227,7 +226,9 @@ class TestPersistTokens:
             cache_dir=str(tmp_path),
         )
         account = _make_account()
-        client = make_client_no_auth(ctx, account)
+        client = make_client_no_auth(
+            account, _SAND_ENDPOINTS, ctx.client_secret, ctx.timeout
+        )
         client._oauth.seed_tokens("acc", "ref", expires_in=300)
 
         client_factory_mod.persist_tokens(client, ctx, account)
@@ -311,57 +312,6 @@ class TestMakeClientTokenUrl:
         assert client._oauth._token_url == _SENTINEL_ENDPOINTS.token_url
 
 
-class TestMakeClientWiresTwoFactorSource:
-    """US1: a long-running CLI session reuses a single 2FA approval.
-
-    `make_client` must install a cache-first ``TwoFactorTokenSource`` on
-    the guarded HTTP transport so that subsequent guarded calls consult
-    the cache instead of minting a fresh 2FA token per request.
-    """
-
-    def _seed_cache_with_two_factor(
-        self,
-        tmp_path: Path,
-        token_id: str,
-    ) -> FileTokenCache:
-        from smartbroker_plus_sdk._auth._token_cache._cached_token import (
-            CachedTwoFactorToken,
-        )
-
-        cache = FileTokenCache(tmp_path)
-        cache.save(
-            f"{_BASE}|{_CLIENT_ID}",
-            CachedToken(
-                access_token="acc",
-                refresh_token="ref",
-                expires_at=time.time() + 3600,
-                two_factor=CachedTwoFactorToken(
-                    id=token_id,
-                    status="APPROVED",
-                    iat=int(time.time()),
-                    exp=int(time.time()) + 3600,
-                ),
-            ),
-        )
-        when(client_factory_mod).require_active_credential(...).thenReturn(cache)
-        when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
-            _SENTINEL_ENDPOINTS,
-        )
-        when(client_factory_mod).resolve_credential(...).thenReturn(_make_account())
-        return cache
-
-    def test_make_client_installs_cache_first_two_factor_source(
-        self, tmp_path: Path
-    ) -> None:
-        self._seed_cache_with_two_factor(tmp_path, "cached-2fa-id")
-
-        client = client_factory_mod.make_client(_make_ctx())
-
-        source = client._http_guard._two_factor_source
-        assert source is not None
-        assert source("any-bearer") == "cached-2fa-id"
-
-
 class TestMakeClientPersistsImplicitRotation:
     """The CLI subscribes as credential owner, so a mid-command rotation lands.
 
@@ -443,52 +393,3 @@ class TestMakeClientPersistsImplicitRotation:
         second.refresh_access_token()
 
         assert presented == ["rotated-refresh"]
-
-
-def _disable_two_factor(monkeypatch: pytest.MonkeyPatch) -> None:
-    factory = client_factory_mod
-    monkeypatch.setattr(factory, _SWITCH, False)  # mockito-allow: module attr
-
-
-class TestMakeClientWhenTwoFactorDisabled:
-    """The migration switch keeps the factory from building a 2FA source."""
-
-    def _seed_cache(self, tmp_path: Path) -> None:
-        cache = FileTokenCache(tmp_path)
-        cache.save(
-            f"{_BASE}|{_CLIENT_ID}",
-            CachedToken(
-                access_token="acc",
-                refresh_token="ref",
-                expires_at=time.time() + 3600,
-            ),
-        )
-        when(client_factory_mod).require_active_credential(...).thenReturn(cache)
-        when(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
-            _SENTINEL_ENDPOINTS,
-        )
-        when(client_factory_mod).resolve_credential(...).thenReturn(_make_account())
-
-    def test_make_client_builds_no_cache_first_two_factor_source(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _disable_two_factor(monkeypatch)
-        self._seed_cache(tmp_path)
-        when(client_factory_mod).TwoFactorTokenSource(...).thenReturn(
-            mock(TwoFactorTokenSource),
-        )
-
-        client_factory_mod.make_client(_make_ctx())
-
-        verify(client_factory_mod, times=0).TwoFactorTokenSource(...)
-
-    def test_make_client_installs_nothing_on_the_client(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        _disable_two_factor(monkeypatch)
-        self._seed_cache(tmp_path)
-        when(SmartbrokerClient).set_two_factor_source(...).thenReturn(None)
-
-        client_factory_mod.make_client(_make_ctx())
-
-        verify(SmartbrokerClient, times=0).set_two_factor_source(...)

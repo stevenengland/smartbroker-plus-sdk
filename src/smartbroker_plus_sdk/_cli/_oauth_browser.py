@@ -12,7 +12,7 @@ import typer
 from smartbroker_plus_sdk._cli._oauth_callback_server import OAuthCallbackServer
 from smartbroker_plus_sdk._exceptions import AuthenticationError
 
-_CALLBACK_TIMEOUT = 120.0
+_CALLBACK_TIMEOUT = 300.0
 _MANUAL_OFFER_DELAY = 10.0
 _SERVE_SLICE = 0.25
 _LOOPBACK_HOSTS = frozenset(("127.0.0.1", "localhost", "::1"))

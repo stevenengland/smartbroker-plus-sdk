@@ -3,35 +3,36 @@
 Domain glossary for the Smartbroker+ B2B SDK.
 
 > **Triage rule:** when SDK and vendor docs disagree on a name, the vendor
-> wins. Sources: the vendor's B2B API documentation and the b2b, token-service
-> and transaction-service swagger specs. Vendor material is not distributed
-> with this repository; see [`docs/development.md`](development.md) for how to
-> hydrate it.
+> wins. Sources: the vendor's B2B API documentation and the b2b swagger spec
+> (before 1.0 also the retired token-service and transaction-service specs).
+> Vendor material is not distributed with this repository; see
+> [`docs/development.md`](development.md) for how to hydrate it.
 > Sub-namespaces map to [`docs/architecture.md`](architecture.md).
 
 ## Identity & access
 
 | Term              | Definition                                                                                                          |
 | ----------------- | ------------------------------------------------------------------------------------------------------------------- |
-| **Partner**       | A B2B integrator onboarded with `client_id` + `api_key`; consumes the SDK on behalf of customers.                   |
+| **Partner**       | A B2B integrator onboarded with an OAuth2 `client_id` (and `client_secret`); consumes the SDK on behalf of customers. |
 | **Customer**      | The end user holding accounts and portfolios at Smartbroker+.                                                       |
 | **Access token**  | Short-lived OAuth2 bearer (Authorization Code + PKCE).                                                              |
 | **Refresh token** | OAuth2 credential that mints a new access token without re-login.                                                   |
-| **API key**       | Static partner credential sent in `X-API-KEY` on every B2B call. Distinct from the access token.                    |
-| **2FA token**     | UUID issued by `token-service`, sent as `X-2FA-Token` to authorize order-modifying calls. **Not** an OAuth token. Minted by `POST /token-service/api/v1/`; starts `PENDING`, transitions to `APPROVED` via the **approval window**. The SDK caches it nested on the bearer-token store. |
-| **Bearer token**  | OAuth2 access token from Keycloak; synonym for **Access token** in prose. Use *bearer token* in 2FA-related docs where the token type must be unambiguous. |
-| **Approval window** | Interval between token creation (`iat`) and expiry (`exp`) during which the token-service status can move from `PENDING` to `APPROVED`. The CLI `--wait` flag blocks within this window. |
-| **Safety margin** | Preemptive-refresh threshold: 5 min (`300 s`) for the 2FA token, 60 s for the bearer. A token within its safety margin is treated as stale by the cache-first source. The boundary is inclusive: exactly `300 s` remaining is already stale, so only *more than* the margin serves from cache. |
-| **Cache-first 2FA source** | `TwoFactorTokenSource` / `AsyncTwoFactorTokenSource`; the source callback that returns the cached 2FA token when it is `APPROVED` and outside its safety margin, refreshing or minting otherwise. |
-| **Forced refresh** | `get(..., force_refresh=True)` on the cache-first 2FA source: bypasses the cached-return branch so an approved token enters the refresh path whatever its remaining lifetime. An attempt, not a guarantee — a rejected or unknown token still falls back to a mint. Incompatible with `pre_approved_token_id`. |
-| **401 cascade**   | The local-state-first decision flow on guarded endpoints: check bearer staleness → optionally refresh bearer → retry once. Raises `TwoFactorAuthFailedError` when the 401 persists after this resolution. |
+| **Bearer token**  | OAuth2 access token from Keycloak; synonym for **Access token** in prose. Use *bearer token* where the transport's `Authorization: Bearer` header is meant. |
+| **Session**       | One login: the server-side state an Authorization Code + PKCE login opens in the browser, and the **Refresh token** that carries it. It authorises every call, orders included. It ends at its **Session expiry**, or earlier when `sbplus auth logout` ends it on the server. A second login while the browser session is still open joins that session rather than starting a new one. |
+| **Session expiry** | The fixed instant a **Session** ends: 30 days after the login that opened it. Refreshing does not move it. The token endpoint reports the time left as `refresh_expires_in`; the SDK stores it as `refresh_expires_at` (Unix epoch seconds, `None` when unknown) and warns in the last seven days. Once passed, a refresh raises `SessionInvalidError` and the CLI exits 11. |
+| **Login approval** | The second factor inside the login: after the credentials, Smartbroker+ asks the **Customer** to approve the login in its app (bound once by SMS). Part of the OAuth flow, not a token the SDK handles. |
+| **Safety margin** | Preemptive-refresh threshold for the **Access token**: 60 s. A token within its safety margin is refreshed before the next request, for every resource. |
 | **Credential**    | A `(base_url, client_id, alias?)` triple plus its persisted OAuth tokens. The CLI's first-class auth-layer concept; never refer to it as an *account* (that term is reserved for the trading-account semantic below). |
 | **Alias**         | The user-facing identifier of a **Credential**. Lowercase ASCII, `[a-z0-9._-]{1,32}`. Displayed by `sbplus auth list` and accepted as the positional argument by `auth use` / `refresh` / `status` / `logout`. |
 | **Reserved alias** | A short canonical name (`sand`, `prod`) tied to a canonical base URL via `RESERVED_BASE_URLS`. Reserved aliases cannot be claimed by custom-URL logins. New environments (`qa`, `test`, …) are added by extending `ReservedCredential` + the map. |
 
+What an operator does about a **Session** — seeing its end, the warning, the
+recovery — is in [`session_lifetime.md`](session_lifetime.md).
+
 Avoid: *user* (use **Customer**), *bearer/JWT/MFA/OTP* (use the precise term),
 *session token* (the OAuth pair already covers it), *auth account* / *login
-account* (use **Credential**; *account* is the trading concept below).
+account* (use **Credential**; *account* is the trading concept below), *2FA*
+for the second factor (use **Login approval**).
 
 ## Portfolios & accounts
 
@@ -77,7 +78,7 @@ Avoid: *symbol/ticker/WKN* for **ISIN**, *market/venue* for **Exchange**,
 Cross-ref: `smartbroker_plus_sdk.trading`.
 
 An **Order** is a customer's instruction to trade an instrument. Lifecycle:
-**Calculate** → **Create** (2FA) → state transitions
+**Calculate** → **Create** → state transitions
 (`OPEN` → `EXECUTED` | `CANCELLED`).
 
 | Term                | Definition                                                                                                              |
@@ -86,7 +87,7 @@ An **Order** is a customer's instruction to trade an instrument. Lifecycle:
 | **Order model**     | The *kind* of order: `MARKET`, `LIMIT`, `STOP_MARKET`, `STOP_LIMIT`, `TRAILING_STOP_LOSS`, `ONE_CANCELS_THE_OTHER` (OCO). |
 | **Validity type**   | `GOOD_FOR_THE_DAY`, `GOOD_THIS_MONTH(_PLUS_ONE)`, `GOOD_TILL_CANCELLED`, `GOOD_FOR_DATE`, and `UNDEFINED` (see `docs/api_official/documentation_issues.md`). |
 | **Calculate**       | Pre-flight pricing (basic or realtime) returning calculated order data + fees. Required before create.                  |
-| **Create**          | Submission of an order using the calculated payload. Requires 2FA token.                                                |
+| **Create**          | Submission of an order using the calculated payload. Authorised by the **Session**.                                      |
 | **Exante request ID** | Server correlation ID (`exanteRequestid`) tying a calculation to its create or modify follow-up.                      |
 | **Order listing**   | `list()` returns one of two models by requested capability: **`Orders`** (V1, plain entries) or **`OrdersV2`** (V2, entries plus `partial_execution_summaries`). Asking for partial-execution data implies V2; callers never pass a version. |
 
@@ -109,7 +110,7 @@ Cross-ref: `smartbroker_plus_sdk.trading`.
 
 A modification follows: **Get modification properties** (lists changeable
 fields and allowed values) → **Calculate modification** (yields a fresh
-**exante request ID**) → **Modify** (requires 2FA token). The fresh exante
+**exante request ID**) → **Modify**. The fresh exante
 ID matters: reusing the original create's ID will be rejected.
 
 A **Modification history** records past modification requests on an order,
@@ -176,24 +177,25 @@ heartbeat**.
 - A **Position** belongs to one account inside a **Portfolio** and references one **Instrument** (by **ISIN**).
 - An **Order** targets one **Instrument** on one **Exchange** within one **Portfolio**.
 - **Calculate** and **Modify-calculate** each issue an **Exante request ID** that the matching create/modify must echo.
-- A **2FA token** is required for **Create** and **Modify**; it is independent of the OAuth **Access token**.
+- A **Session** authorises every call, **Create** and **Modify** included; there is no separate order token.
 
 ## Example dialogue
 
 > **Dev:** "When the customer hits Buy, do we send the request straight to **Create**?"
 > **Domain expert:** "No — always **Calculate** first. The server returns calculated order data carrying an **exante request ID**. **Create** echoes that payload back; without the calc, the create is rejected."
-> **Dev:** "And the 2FA token only matters at create-time?"
-> **Domain expert:** "Right. **Calculate** only needs the OAuth **Access token** and the **API key**. **Create** and **Modify** also need an `X-2FA-Token`."
+> **Dev:** "Does **Create** need anything beyond the login?"
+> **Domain expert:** "No. The customer approved the login in the app, and that **Session** covers **Calculate**, **Create** and **Modify** alike. It does end, though — 30 days after the login — so plan the next one before the **Session expiry**."
 > **Dev:** "If the customer wants to bump the **limit price** on an `OPEN` order?"
-> **Domain expert:** "Get **modification properties** to confirm `canChangeLimit`, then **calculate modification** for a fresh exante request ID, then **modify** with the 2FA token. Don't reuse the original create's exante ID."
+> **Domain expert:** "Get **modification properties** to confirm `canChangeLimit`, then **calculate modification** for a fresh exante request ID, then **modify**. Don't reuse the original create's exante ID."
 > **Dev:** "What about a Bitcoin order?"
 > **Domain expert:** "**Instrument type** is `CRYPTO`, you must pass the **Crypto account** number, and `custodyCountry` is `DE_CRYPTO`. The ISINs are the `XC…` ones."
 
 ## Flagged ambiguities
 
-- **"Token" is overloaded.** Two unrelated tokens — the OAuth2 **Access
-  token** and the **2FA token** (`X-2FA-Token`) — coexist in the auth flow.
-  Always qualify in prose.
+- **"Token" is overloaded.** The OAuth pair holds two tokens with very
+  different lifetimes: the **Access token** lives minutes, the **Refresh
+  token** lives until the **Session expiry**. Always qualify in prose; for
+  the 30-day end say **Session expiry**, not *token expiry*.
 - **"Account" is overloaded.** Cash, security, and crypto accounts each have
   their own number; `customerNumber` and `custodyAccountNumber` are also
   surfaced. Prefer the qualified term over bare "account".
@@ -202,11 +204,11 @@ heartbeat**.
   model** in prose.
 - **Units vs numbers.** Vendor docs canonicalize on `units`; `numbers`
   appears on some calculated payloads as a synonym. Use **Units**.
-- **"Transaction" is about to overload.** Today's account transaction is a
-  cash booking. The `transaction-service` API defines a separate
-  *approval-workflow* transaction (`PENDING`/`APPROVED`/`DENIED`/`TIMED_OUT`)
-  reachable via `transactionId` on the 2FA-approval response. Disambiguate
-  before adding that surface.
+- **"Transaction" means account transaction.** An account transaction is a
+  cash booking. The retired `transaction-service` API defined a separate
+  *approval-workflow* transaction (`PENDING`/`APPROVED`/`DENIED`/`TIMED_OUT`);
+  the SDK dropped that client in 1.0, when the second factor moved into the
+  login.
 - **`OrderDirection` carries non-trade postings.** The enum lists
   `INTEREST`, `SEPADEBITENTRY`, etc. On a real **Order**, only `BUY`/`SELL`
   apply.
@@ -268,7 +270,6 @@ Terms used by the sandbox test suite (`tests/sandbox/`).
 | Term                  | Definition                                                                                                                                                                                |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Mutating tier**     | `tests/sandbox/mutating/` — opt-in tier that creates, modifies, and cancels real orders against a dedicated portfolio (`SB_SANDBOX_MUTATING_PORTFOLIO_ID`). Not collected by CI. Distinct from `reachability` (token cascade only) and `readonly` (no state change). |
-| **2FA token source**  | The `tests/sandbox/_two_factor_source.py` module. Parallel to `_token_source.py` for the access token: env-var → cache → mint cascade with cache-eviction-on-401 semantics. Refreshes via `PATCH /token-service/api/v1/{id}` when within the safety margin. |
 | **OrderDescriptor**   | Shared dataclass family under `tests/sandbox/mutating/_descriptors.py` describing one canonical happy-path case per **Order model** (`MarketDescriptor`, `LimitDescriptor`, `TrailingStopDescriptor`, …). Each test file exposes a module-level `CREATE_DESCRIPTORS: list[OrderDescriptor]`; appending to the list adds a case. |
 | **MarketDescriptor**  | The `MARKET` flavour of **OrderDescriptor**; carries the asset, exchange, direction, units, and (for crypto) custody-country + account-number needed to build a `MARKET` calculate payload. |
 | **cleanup_registry**  | Session-scoped pytest fixture in the mutating tier. Tests register each created order by **both** its id and its number; on session teardown the fixture cancels every registered order by **number** (the identifier the DELETE endpoint requires) and reconciles still-open orders by **id**. Cancel is idempotent (404 tolerated); cleanup errors are logged and never mask the original test failure. |
@@ -295,6 +296,6 @@ For code-to-domain navigation only — not for use in prose.
 | `Fee`                         | Fee                                               |
 | `RestAccountTransaction`      | Account transaction (cash booking)                |
 | `TokenResponse`               | OAuth token pair                                  |
-| `Token`                       | 2FA token                                         |
+| `SessionInvalidError`         | Session ended (past its **Session expiry**, or revoked) |
 | `ProblemDetail`               | RFC 9457 error envelope                           |
 | `SmartbrokerApiError`         | Public error root                                 |

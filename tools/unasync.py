@@ -41,9 +41,6 @@ _GENERIC_TOKENS: dict[str, str] = {
     "AsyncClient": "Client",
     "AsyncBaseTransport": "BaseTransport",
     "AsyncHttpTransport": "HttpTransport",
-    "AsyncGuardedResourceMixin": "GuardedResourceMixin",
-    "AsyncTwoFactorGuardedHttpTransport": "TwoFactorGuardedHttpTransport",
-    "AsyncRefresher": "Refresher",
 }
 
 # Per-resource class renames; one entry is appended when each conversion
@@ -57,19 +54,14 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
     "AsyncMarketstate": "Marketstate",
     "AsyncExchangeMappingResource": "ExchangeMappingResource",
     "AsyncAccountTransactions": "AccountTransactions",
-    "AsyncTransactionsResource": "TransactionsResource",
     "AsyncCostReports": "CostReports",
     "AsyncTradeability": "Tradeability",
     "AsyncPortfolios": "Portfolios",
     "AsyncOrderModifications": "OrderModifications",
     "AsyncOrders": "Orders",
-    "AsyncTwoFactorClient": "TwoFactorClient",
-    "AsyncTwoFactorTokenSource": "TwoFactorTokenSource",
     "AsyncOAuthClient": "OAuthClient",
-    "AsyncTwoFactorProvider": "TwoFactorProvider",
-    "AsyncApiKeyBearerPolicy": "ApiKeyBearerPolicy",
+    "AsyncRefreshLock": "RefreshLock",
     "AsyncBearerOnlyPolicy": "BearerOnlyPolicy",
-    "AsyncNoAuthPolicy": "NoAuthPolicy",
     "_AsyncClientResourcesMixin": "_SyncClientResourcesMixin",
 }
 
@@ -78,7 +70,6 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
 # the generated ``_*`` twin instead. The class rename alone is not enough --
 # the module segment is itself a NAME token that has to be rewritten.
 _MODULE_PATH_TOKENS: dict[str, str] = {
-    "_two_factor_async": "_two_factor",
     "_orders_async": "_orders",
     "_portfolios_async": "_portfolios",
     "_positions_async": "_positions",
@@ -90,7 +81,6 @@ _MODULE_PATH_TOKENS: dict[str, str] = {
     "_profile_async": "_profile",
     "_health_async": "_health",
     "_exchange_mapping_async": "_exchange_mapping",
-    "_transactions_async": "_transactions",
 }
 
 TOKEN_REPLACEMENTS: dict[str, str] = {
@@ -130,10 +120,6 @@ PAIRS: list[tuple[str, str]] = [
         "src/smartbroker_plus_sdk/_resources/_account_transactions.py",
     ),
     (
-        "src/smartbroker_plus_sdk/_resources/_transactions_async.py",
-        "src/smartbroker_plus_sdk/_resources/_transactions.py",
-    ),
-    (
         "src/smartbroker_plus_sdk/_resources/_cost_report_async.py",
         "src/smartbroker_plus_sdk/_resources/_cost_report.py",
     ),
@@ -154,16 +140,8 @@ PAIRS: list[tuple[str, str]] = [
         "src/smartbroker_plus_sdk/_resources/_orders.py",
     ),
     (
-        "src/smartbroker_plus_sdk/_auth/_two_factor_token_source_async.py",
-        "src/smartbroker_plus_sdk/_auth/_two_factor_token_source.py",
-    ),
-    (
         "src/smartbroker_plus_sdk/_auth/_oauth_async.py",
         "src/smartbroker_plus_sdk/_auth/_oauth.py",
-    ),
-    (
-        "src/smartbroker_plus_sdk/_auth/_two_factor_async.py",
-        "src/smartbroker_plus_sdk/_auth/_two_factor.py",
     ),
     (
         "src/smartbroker_plus_sdk/_transport/_auth_policy_impls_async.py",

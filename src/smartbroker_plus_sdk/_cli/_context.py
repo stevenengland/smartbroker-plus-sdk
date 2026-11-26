@@ -13,7 +13,6 @@ class CliContext:
     base_url: str = ""
     environment: str = ""
     auth_base_override: str = ""
-    api_key: str = ""
     client_id: str = ""
     client_secret: str = ""
     redirect_uri: str = ""

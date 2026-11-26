@@ -7,17 +7,18 @@
 
 > *Typed Python SDK and CLI for the Smartbroker+ B2B API.*
 
-> [!WARNING]
-> **Alpha** — this is a pre-1.0 project: breaking changes may land in any
-> `0.x` release, anywhere in the public surface. Unofficial project, not
-> affiliated with Smartbroker+.
+> [!NOTE]
+> **1.0** — the public surface follows semantic versioning: breaking changes
+> land only in a new major release. Upgrading from 0.x? See
+> [docs/upgrading_to_1_0.md](docs/upgrading_to_1_0.md). Unofficial project,
+> not affiliated with Smartbroker+.
 
 ## Features
 
 - **OAuth2 Authorization Code + PKCE helpers** — full RFC 7636 implementation; the SDK handles token exchange, refresh, and revocation.
+- **Session lifetime tracking** — records when the 30-day login session ends, exposes it as `refresh_expires_at`, and warns in its last seven days. See [docs/session_lifetime.md](docs/session_lifetime.md).
 - **Sync and async parity** — `SmartbrokerClient` and `AsyncSmartbrokerClient` expose identical resource surfaces.
 - **Full B2B resource coverage** — orders, order modifications, portfolios, positions, account transactions, market state, tradeability, cost report, and profile.
-- **2FA token header support** — automatic `X-2fa-Token` injection for order-modifying endpoints.
 - **Typed end-to-end** — Pydantic v2 models throughout, ships `py.typed`.
 - **RFC 9457 error mapping** — HTTP problem details mapped to a typed exception hierarchy.
 - **Python 3.11+**
@@ -141,7 +142,6 @@ SmartbrokerApiError           # every member has .status_code — the response's
 │   └── BuyingPowerExceededError   # messageKey: BUYINGPOWER_EXCEEDED
 ├── PriceQueryFailedError     # messageKey: REQUEST_ERROR — no live price; cause unknown
 ├── ServerError               # HTTP 5xx — vendor server-side failure
-├── TwoFactorError            # 2FA token flow failed (timeout, rejection)
 ├── RetryExhaustedError       # all retry attempts exhausted; .last_error is the final attempt's error
 ├── NetworkError              # request never reached a response
 └── ResponseParseError        # 2xx body was not JSON, or not the expected shape
@@ -264,17 +264,6 @@ Only the request itself is retried. A failure while resolving auth — a
 bearer refresh that meets a `5xx` or times out, for example — is raised once
 and never replayed by the transport.
 
-## 2FA Tokens
-
-Order-modifying endpoints need an approved 2FA token. `TwoFactorTokenSource`
-serves one from the cache, refreshes it before it goes stale, and mints a
-fresh one — with a device approval — when there is nothing to refresh.
-`get(..., force_refresh=True)` rotates on demand.
-
-See [docs/two_factor_tokens.md](docs/two_factor_tokens.md) for the cache
-branches, the forced-refresh contract and its fallbacks, and the
-concurrency rules.
-
 ## CLI Quick Start
 
 Install the package and run the CLI with `sbplus`:
@@ -294,9 +283,25 @@ sbplus auth status
 sbplus portfolios list
 sbplus orders list --portfolio <portfolioId>
 
-# 4. Log out
+# 4. Log out — ends the session on the server, then removes the cached tokens
 sbplus auth logout
 ```
+
+The login waits up to five minutes for the browser to return, long enough to
+type your credentials and approve the login in the app.
+
+`sbplus auth logout` ends the server-side session of every credential it
+removes — the active one, `sbplus auth logout <alias>`, or all of them with
+`--all` — so the next `sbplus auth login` starts a fresh session. Each is
+revoked at the authorization server it logged in to, with its own cached
+client secret, whatever `--env` says. If the server refuses, or a credential
+cannot be revoked, the command says so on stderr and removes the credential
+locally anyway.
+
+A login session ends 30 days after the login that opened it, and refreshing
+does not extend it. `sbplus auth status` shows the end; in the last seven days
+every command prints a reminder on stderr, and once it has passed commands
+exit `11`. See [docs/session_lifetime.md](docs/session_lifetime.md).
 
 Use `--output` (or `-o`) to change the format: `table`, `wide`, `detail`,
 `json`. `table` is the default on a terminal; when stdout is redirected or
@@ -313,13 +318,12 @@ Increase log verbosity with `-v` (info), `-vv` (debug — full HTTP wire dump), 
 
 ### Placing an Order
 
-The `orders calculate` → `orders place` pipeline previews fees before committing:
+The `orders calculate` → `orders place` pipeline previews fees before
+committing. The login session authorises the order; there is no separate
+second-factor step.
 
 ```bash
-# 1. Approve a 2FA token (cached until expiry)
-sbplus auth 2fa create --wait
-
-# 2. Preview the order and capture the calc response
+# 1. Preview the order and capture the calc response
 sbplus -o json orders calculate \
   --portfolio <portfolioId> \
   --isin US0378331005 \
@@ -327,11 +331,11 @@ sbplus -o json orders calculate \
   --direction buy \
   --units 1 > calc.json
 
-# 3. Review fees, then place (prompts for confirmation)
+# 2. Review fees, then place (prompts for confirmation)
 sbplus orders place --portfolio <portfolioId> --order-data-file calc.json
 # About to place: BUY 1.0 US0378331005 @ EDG MARKET. Proceed? [y/N]:
 
-# One-liner via stdin (--yes skips the prompt, --2fa-token overrides cache)
+# One-liner via stdin (--yes skips the prompt)
 sbplus -o json orders calculate --portfolio <portfolioId> --isin US0378331005 \
   --exchange EDG --direction buy --units 1 \
   | sbplus orders place --portfolio <portfolioId> --order-data-file - --yes
@@ -354,7 +358,7 @@ sbplus -o json orders calculate --portfolio <portfolioId> --isin US0378331005 \
 | `SMARTBROKER_ACCOUNT` | `--account` | Default account number |
 | `SMARTBROKER_EXCHANGE` | `--exchange` | Default exchange (Coperitus code) |
 | `SMARTBROKER_PAGE_SIZE` | `--page-size` | Default page size for list commands |
-| `SMARTBROKER_NON_INTERACTIVE` | `--non-interactive` | Disable interactive prompts; guarded commands fail instead of asking |
+| `SMARTBROKER_NON_INTERACTIVE` | `--non-interactive` | Disable interactive prompts; a missing value fails instead of being asked for, and an ended session exits `11` instead of opening a browser to log in again. An explicit `sbplus auth login` still opens one |
 
 **Naming convention.** Environment variable names mirror their flag: drop
 the leading dashes, uppercase, replace `-` with `_`, and prefix with
@@ -387,10 +391,12 @@ in the place/modify flow.
 | `3` | Resource not found |
 | `4` | Validation error |
 | `5` | Server error |
-| `6` | 2FA required |
+| `6` | Retired in 1.0 — never reassigned |
 | `7` | Retry limit exhausted |
 | `8` | Network failure — the request never reached a response |
 | `9` | Response body could not be parsed or validated |
+| `10` | Price query failed — no live price was available |
+| `11` | Session expired — run `sbplus auth logout`, then `sbplus auth login` |
 | `130` | Interrupted (Ctrl-C) |
 
 ### Driving the CLI from an AI agent

@@ -1,14 +1,17 @@
 # 2FA CLI and Token Lifecycle
 
 **PRD:** #207  
-**Status:** locked
+**Status:** superseded in 1.0 by
+[`mfa-migration-away-from-token-service.md`](mfa-migration-away-from-token-service.md)
 
-> **Migration in progress.** The vendor is moving the second factor into the
-> login flow, which will retire the token-service lifecycle described here. See
-> [`mfa-migration-away-from-token-service.md`](mfa-migration-away-from-token-service.md)
-> for the migration decision and the register of vendor unknowns. The locked
-> choices below remain in force until the shared default is flipped; this
-> record moves to superseded at 1.0, not before.
+> **Superseded.** The vendor moved the second factor into the login flow and
+> retired the token-service. Release 1.0 (PRD #833) deleted the lifecycle
+> described here: the 2FA clients and token sources, the nested cache record,
+> the 401 cascade on guarded endpoints, `sbplus auth 2fa` and `--2fa-token`.
+> The login session now authorises orders on its own; its fixed end is
+> recorded in
+> [`absolute-session-lifetime-from-the-token-endpoint.md`](absolute-session-lifetime-from-the-token-endpoint.md).
+> The locked choices below are kept as history.
 
 ---
 
@@ -56,7 +59,7 @@ same refresh path. It is additive — the option is keyword-only and defaults to
 so the lifecycle above is unchanged for every existing caller. Forcing does not promise a
 successful `PATCH`; the 404 and empty-result mint fallbacks still apply, and combining it
 with `pre_approved_token_id` raises `TwoFactorError` with cause `INVALID_ARGUMENT` before
-any I/O. See [`docs/two_factor_tokens.md`](../two_factor_tokens.md).
+any I/O. See `docs/two_factor_tokens.md` (removed with the 2FA surface in 1.0).
 
 ### 3. Cascade order on 401 at guarded endpoints
 

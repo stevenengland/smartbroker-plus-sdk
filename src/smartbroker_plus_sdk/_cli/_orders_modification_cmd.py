@@ -1,7 +1,6 @@
 """Orders modification CLI sub-app — properties, history, calculate, modify."""
 
 import logging
-from typing import Optional
 
 import typer
 from rich.console import Console
@@ -20,7 +19,6 @@ from smartbroker_plus_sdk._cli._output import (
     render_list,
 )
 from smartbroker_plus_sdk._cli._payload_loader import load_payload
-from smartbroker_plus_sdk._cli._two_factor_resolver import resolve_two_factor_source
 from smartbroker_plus_sdk._models._modifications import (
     CalculatedModificationValuesResponse,
 )
@@ -277,15 +275,10 @@ def modify_order(
         ..., "--order-data-file", help="Modification request JSON file (- for stdin)."
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Skip confirmation prompt."),
-    two_fa_token: Optional[str] = typer.Option(
-        None, "--2fa-token", help="2FA token ID (bypasses cache lookup)."
-    ),
     portfolio: str = portfolio_option(),
 ) -> None:
-    """Modify an order using a cached APPROVED 2FA token."""
+    """Modify an order from a modification request."""
     cli_ctx: CliContext = ctx.obj
-
-    tfa_source = resolve_two_factor_source(cli_ctx, override=two_fa_token)
 
     payload = load_payload(order_data_file)
     request = ModificationRequest.model_validate(payload)
@@ -315,6 +308,6 @@ def modify_order(
             typer.echo("pass --yes to modify in a non-interactive context")
         raise typer.Exit(0)
 
-    client = make_client(cli_ctx, two_factor_source=tfa_source)
+    client = make_client(cli_ctx)
     order = client.order_modifications.modify_order(portfolio, order_id, request)
     render_detail(cli_ctx, order, view=ORDER_VIEW)

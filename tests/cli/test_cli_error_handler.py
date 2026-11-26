@@ -23,7 +23,6 @@ from smartbroker_plus_sdk import ActiveCredentialStore
 from smartbroker_plus_sdk._auth._oauth import build_authorize_url
 from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk import FileTokenCache
-from smartbroker_plus_sdk import TwoFactorClient
 from smartbroker_plus_sdk._cli._credential import Credential
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
@@ -37,13 +36,9 @@ from smartbroker_plus_sdk import (
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk import TokenResponse
-from smartbroker_plus_sdk._transport._http_transport import HttpTransport
-from smartbroker_plus_sdk._transport._two_factor_guard import (
-    TwoFactorGuardedHttpTransport,
-)
 from smartbroker_plus_sdk import exceptions as sdk_exc
 from smartbroker_plus_sdk import SessionInvalidCause, SessionInvalidError
-from smartbroker_plus_sdk import TwoFactorTokenExpiredError, ValidationError
+from smartbroker_plus_sdk import ValidationError
 from smartbroker_plus_sdk import ProblemDetail
 
 _EXIT_CODE_CASES = [
@@ -52,7 +47,6 @@ _EXIT_CODE_CASES = [
     (sdk_exc.NotFoundError("not found"), 3),
     (ValidationError("invalid"), 4),
     (sdk_exc.ServerError("server error"), 5),
-    (sdk_exc.TwoFactorError("2fa failed", cause=sdk_exc.TwoFactorCause.UNKNOWN), 6),
     (
         sdk_exc.RetryExhaustedError(
             "retries", last_error=sdk_exc.ServerError("server error")
@@ -62,6 +56,7 @@ _EXIT_CODE_CASES = [
     (sdk_exc.NetworkError("connect failed"), 8),
     (sdk_exc.ResponseParseError("unusable body", status_code=200), 9),
     (sdk_exc.PriceQueryFailedError("no live price"), 10),
+    (SessionInvalidError("ended", cause=SessionInvalidCause.UNKNOWN), 11),
     (sdk_exc.SmartbrokerApiError("generic"), 1),
     (KeyboardInterrupt(), 130),
 ]
@@ -416,7 +411,7 @@ class TestAutoReloginRetry:
         with _fake_tty(False):
             result = runner.invoke(app, [])
 
-        assert result.exit_code == 2
+        assert result.exit_code == 11
 
     def test_refresh_expiry_non_tty_renders_actionable_message(
         self, runner: Any
@@ -434,30 +429,7 @@ class TestAutoReloginRetry:
             result = runner.invoke(app, [])
 
         assert "Session Expired" in result.output
-        assert "sbplus auth login" in result.output
-
-    def test_2fa_expiry_retries_and_succeeds(self, runner: Any) -> None:
-        mwhen(client_factory_mod).get_active_session().thenReturn(None)
-        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
-
-        app = self._make_retry_app(TwoFactorTokenExpiredError("2fa expired"))
-        with _fake_tty(True):
-            result = runner.invoke(app, [], input="y\n")
-
-        assert result.exit_code == 0
-
-    def test_2fa_expiry_second_failure_exits(self, runner: Any) -> None:
-        mwhen(client_factory_mod).get_active_session().thenReturn(None)
-        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
-
-        app = self._make_retry_app(
-            TwoFactorTokenExpiredError("2fa expired"),
-            TwoFactorTokenExpiredError("still expired"),
-        )
-        with _fake_tty(True):
-            result = runner.invoke(app, [], input="y\n")
-
-        assert result.exit_code == 6
+        assert "sbplus auth login" in " ".join(result.output.split())
 
     def test_server_revoked_session_renders_session_expired_no_usage_block(
         self,
@@ -534,7 +506,7 @@ class TestAutoReloginRetry:
         assert "Usage:" not in result.output
         assert "No environment configured" not in result.output
         assert "Session Expired" in result.output
-        assert result.exit_code == 2
+        assert result.exit_code == 11
 
 
 @contextmanager
@@ -613,7 +585,7 @@ class TestOAuthServerReasonRendering:
         _, output = _run_handler_with_verbose(exc, verbose=0)
 
         # Then the log-in-again guidance stands, with the server's reason
-        assert "sbplus auth login" in output
+        assert "sbplus auth login" in " ".join(output.split())
         assert "(invalid_grant: Token is not active)" in output
 
     def test_bracketed_server_words_reach_the_user_as_written(self) -> None:
@@ -649,7 +621,7 @@ class TestOAuthServerReasonRendering:
 
         # Then no empty parentheses trail the guidance
         assert "()" not in output
-        assert "sbplus auth login" in output
+        assert "sbplus auth login" in " ".join(output.split())
 
 
 class TestSessionInvalidCauseRendering:
@@ -661,7 +633,7 @@ class TestSessionInvalidCauseRendering:
 
         assert "Session Expired" in output
         assert "cause:" not in output
-        assert code == 2
+        assert code == 11
 
     def test_panel_label_invariant_under_server_revoked_cause(self) -> None:
         exc = SessionInvalidError(
@@ -680,7 +652,7 @@ class TestSessionInvalidCauseRendering:
 
         assert "Session Expired" in output
         assert "cause: server_session_revoked" in output
-        assert code == 2
+        assert code == 11
 
     def test_verbose_appends_cause_hint_unknown(self) -> None:
         exc = SessionInvalidError("nope", cause=SessionInvalidCause.UNKNOWN)
@@ -701,7 +673,7 @@ class TestSessionInvalidCauseRendering:
         # Then the classified cause is shown
         assert "cause: refresh_jwt_expired" in output
 
-    def test_end_to_end_session_not_active_exits_2_with_cause(self) -> None:
+    def test_end_to_end_session_not_active_exits_11_with_cause(self) -> None:
         """Drive the real OAuth raise-site path for the refresh grant.
 
         ``_raise_for_oauth_error`` runs for real against a fake
@@ -709,7 +681,7 @@ class TestSessionInvalidCauseRendering:
         body. Verifies that
         ``SessionInvalidError(cause=SERVER_SESSION_REVOKED)`` propagates
         through ``cli_error_handler``, the panel says ``Session Expired``,
-        and the resulting exit code is ``2``.
+        and the resulting exit code is ``11``.
         """
         from smartbroker_plus_sdk._auth import _oauth as oauth_mod
 
@@ -741,7 +713,7 @@ class TestSessionInvalidCauseRendering:
         assert isinstance(propagated, SessionInvalidError)
         assert propagated.cause == SessionInvalidCause.SERVER_SESSION_REVOKED
         assert "Session Expired" in console.export_text()
-        assert code == 2
+        assert code == 11
 
 
 _EXHAUSTED_HEADLINE = "Retry Exhausted: All 3 retries exhausted"
@@ -872,7 +844,7 @@ class TestVerboseStatusLine:
         assert "status:" not in output
 
 
-# --- _reauth_oauth + 2FA retry contract ---
+# --- _reauth_oauth contract ---
 
 _reauth_auth_base = "http://api.example.com"
 _reauth_redirect = "http://127.0.0.1:8765/cb"
@@ -933,7 +905,7 @@ class TestReauthOauth:
         mwhen(client_factory_mod).get_active_session().thenReturn(None)
         error_handler_mod._reauth_oauth()  # must not raise
 
-    def test_drives_browser_exchange_set_credentials_and_persist(self) -> None:
+    def test_drives_browser_exchange_and_persist_without_a_reseed(self) -> None:
         client, cli_ctx, account = _make_reauth_session()
         mwhen(client_factory_mod).get_active_session().thenReturn(
             (client, cli_ctx, account),
@@ -957,11 +929,6 @@ class TestReauthOauth:
             redirect_uri=_reauth_redirect,
             code_verifier=_reauth_verifier,
         ).thenReturn(_make_token_response())
-        mwhen(client).set_credentials(
-            access_token="ACC",
-            refresh_token="REF",
-            expires_in=900,
-        ).thenReturn(None)
         mwhen(client_factory_mod).persist_tokens(client, cli_ctx, account).thenReturn(
             None
         )
@@ -973,11 +940,7 @@ class TestReauthOauth:
             redirect_uri=_reauth_redirect,
             code_verifier=_reauth_verifier,
         )
-        mv(client, times=1).set_credentials(
-            access_token="ACC",
-            refresh_token="REF",
-            expires_in=900,
-        )
+        mv(client, times=0).set_credentials(...)
         mv(client_factory_mod, times=1).persist_tokens(client, cli_ctx, account)
 
     def test_auth_url_derived_from_resolve_sentinel(self) -> None:
@@ -1053,54 +1016,6 @@ class TestReauthOauth:
         )
 
 
-def _make_2fa_retry_app(guard: TwoFactorGuardedHttpTransport) -> typer.Typer:
-    app = typer.Typer()
-
-    def cmd(_: typer.Context) -> None:  # noqa: WPS441
-        guard.request_void("DELETE", "/v1/x")
-
-    app.command()(cli_error_handler(cmd))
-    return app
-
-
-class TestRetryReacquires2faToken:
-    """End-to-end contract test for the 2FA branch of ``_run_with_retry``.
-
-    Slice (c)'s 2FA branch deliberately re-runs ``func`` without an explicit
-    2FA refresh call, on the assumption that the wrapped function will
-    naturally re-acquire a 2FA token through a guarded transport. This test
-    pins that contract using a real ``TwoFactorGuardedHttpTransport``: a
-    fresh ``acquire_approved_token`` must fire on the retry call.
-    """
-
-    def test_guard_acquires_new_2fa_token_on_each_retry_call(
-        self,
-        runner: Any,
-    ) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
-        two_fa = mock(TwoFactorClient)
-        mwhen(two_fa).acquire_approved_token("bearer-tok", ...).thenReturn(
-            "tok-1",
-        ).thenReturn("tok-2")
-        mwhen(http).request_void(...).thenRaise(
-            TwoFactorTokenExpiredError("expired"),
-        ).thenReturn(None)
-        mwhen(client_factory_mod).get_active_session().thenReturn(None)
-        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
-
-        guard = TwoFactorGuardedHttpTransport(
-            http=http,
-            two_factor=two_fa,
-            bearer_source=lambda: "bearer-tok",
-        )
-
-        with _fake_tty(True):
-            result = runner.invoke(_make_2fa_retry_app(guard), [], input="y\n")
-
-        assert result.exit_code == 0
-        mv(two_fa, times=2).acquire_approved_token("bearer-tok", ...)
-
-
 class TestTokenPersistAfterCommand:
     def test_tokens_persisted_after_successful_command(
         self,
@@ -1174,3 +1089,34 @@ class TestCliConfigurationErrorRendering:
         )
         assert "Configuration Error" not in result.output
         assert "some bare message" in result.output
+
+
+class TestSessionScope:
+    """Each decorated command persists only the session it opened itself."""
+
+    def test_a_session_left_by_an_earlier_command_is_not_persisted(self) -> None:
+        earlier = client_factory_mod._active_session.set(_make_reauth_session())
+        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+        try:
+            cli_error_handler(lambda: None)()
+        finally:
+            client_factory_mod._active_session.reset(earlier)
+
+        mv(client_factory_mod, times=0).persist_tokens(...)
+
+    def test_the_session_a_command_opens_is_persisted(self) -> None:
+        session = _make_reauth_session()
+        mwhen(client_factory_mod).persist_tokens(*session).thenReturn(None)
+
+        cli_error_handler(lambda: client_factory_mod._active_session.set(session))()
+
+        mv(client_factory_mod, times=1).persist_tokens(*session)
+
+    def test_the_session_a_command_opens_ends_with_the_command(self) -> None:
+        session = _make_reauth_session()
+        enclosing = client_factory_mod.get_active_session()
+        mwhen(client_factory_mod).persist_tokens(*session).thenReturn(None)
+
+        cli_error_handler(lambda: client_factory_mod._active_session.set(session))()
+
+        assert client_factory_mod.get_active_session() is enclosing

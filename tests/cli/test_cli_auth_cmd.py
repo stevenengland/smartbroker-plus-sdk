@@ -9,6 +9,11 @@ import pytest
 import smartbroker_plus_sdk._cli._auth_cmd as auth_cmd_mod
 from mockito import mock, verify, when
 from smartbroker_plus_sdk import ActiveCredential
+from smartbroker_plus_sdk._auth._credential_prefs import (
+    CredentialPreferences,
+    CredentialPreferencesStore,
+)
+from smartbroker_plus_sdk._cli._client_factory import stored_endpoints
 from smartbroker_plus_sdk._cli._credential import CredentialEntry
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 from smartbroker_plus_sdk import ActiveCredentialStore
@@ -42,6 +47,31 @@ def _setup_cache(cache_dir: Path) -> None:
     cache.save(_ACCOUNT_KEY, _fresh_token())
     store = ActiveCredentialStore(cache_dir)
     store.save(ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID))
+
+
+def _setup_revocable_cache(cache_dir: Path) -> None:
+    """Cache the active credential with what revoking it needs: a server and a secret."""
+    FileTokenCache(cache_dir).save(
+        _ACCOUNT_KEY,
+        CachedToken(
+            access_token="access",
+            refresh_token="refresh",
+            expires_at=time.time() + 3600,
+            client_secret="cached-secret",  # pragma: allowlist secret
+        ),
+    )
+    CredentialPreferencesStore(cache_dir).save(
+        _ACCOUNT_KEY,
+        CredentialPreferences(
+            schema_version=1,
+            environment="sand",
+            auth_base_override=None,
+            alias="sand",
+        ),
+    )
+    ActiveCredentialStore(cache_dir).save(
+        ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID)
+    )
 
 
 def _fake_token() -> TokenResponse:
@@ -122,9 +152,11 @@ class TestAuthLogout:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        _setup_cache(tmp_path)
+        _setup_revocable_cache(tmp_path)
         mock_client = mock(SmartbrokerClient)
-        when(auth_cmd_mod).make_client(...).thenReturn(mock_client)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(mock_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(mock_client)
+        when(mock_client).set_credentials(...).thenReturn(None)
         when(mock_client).logout().thenReturn(None)
 
         result = runner.invoke(
@@ -140,9 +172,11 @@ class TestAuthLogout:
         runner: Any,
         tmp_path: Path,
     ) -> None:
-        _setup_cache(tmp_path)
+        _setup_revocable_cache(tmp_path)
         mock_client = mock(SmartbrokerClient)
-        when(auth_cmd_mod).make_client(...).thenReturn(mock_client)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(mock_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(mock_client)
+        when(mock_client).set_credentials(...).thenReturn(None)
         when(mock_client).logout().thenRaise(Exception("server unavailable"))
 
         result = runner.invoke(
@@ -161,7 +195,9 @@ class TestAuthLogout:
     ) -> None:
         _setup_cache(tmp_path)
         mock_client = mock(SmartbrokerClient)
-        when(auth_cmd_mod).make_client(...).thenReturn(mock_client)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(mock_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(mock_client)
+        when(mock_client).set_credentials(...).thenReturn(None)
         when(mock_client).logout().thenReturn(None)
 
         runner.invoke(
@@ -204,7 +240,9 @@ class TestAuthLogout:
     ) -> None:
         _setup_cache(tmp_path)
         mock_client = mock(SmartbrokerClient)
-        when(auth_cmd_mod).make_client(...).thenReturn(mock_client)
+        when(auth_cmd_mod).make_client_no_auth(...).thenReturn(mock_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(mock_client)
+        when(mock_client).set_credentials(...).thenReturn(None)
         when(mock_client).logout().thenRaise(exception)
 
         result = runner.invoke(
@@ -239,6 +277,7 @@ class TestAuthLogin:
     ) -> None:
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -263,6 +302,7 @@ class TestAuthLogin:
             return "test-code"
 
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenAnswer(capture_manual)
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -289,6 +329,7 @@ class TestAuthLogin:
             return _fake_token()
 
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("pasted-code")
         when(fake_client).exchange_authorization_code(...).thenAnswer(capture_exchange)
 
@@ -314,6 +355,7 @@ class TestAuthLogin:
         tmp_path: Path,
     ) -> None:
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(mock(SmartbrokerClient))
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(mock(SmartbrokerClient))
         when(auth_cmd_mod).wait_for_authorization_code(...).thenRaise(
             Exception("browser closed")
         )
@@ -335,6 +377,7 @@ class TestAuthLogin:
             return "test-code"
 
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenAnswer(capture_url)
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -352,6 +395,7 @@ class TestAuthLogin:
         """Root-level --env also reaches the login command."""
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -390,6 +434,7 @@ class TestAuthLogin:
             return "test-code"
 
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenAnswer(capture_url)
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -429,6 +474,7 @@ class TestAuthLogin:
         """Standard mode (no --base-url, no --auth-base-url) prompts for env; empty input uses prod default."""
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -461,6 +507,7 @@ class TestAuthLogin:
 
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -503,6 +550,7 @@ class TestAuthLogin:
         auth_base = "https://sso.example.com/realms/myapp"
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -541,6 +589,7 @@ class TestAuthLogin:
         """Consent prompt appears on first login (cache empty) and includes tokens.json path."""
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -565,6 +614,7 @@ class TestAuthLogin:
 
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -589,6 +639,7 @@ class TestAuthLogin:
         _setup_cache(tmp_path)
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -662,6 +713,7 @@ class TestAuthLogin:
     ) -> None:
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("test-code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -852,6 +904,7 @@ class TestAuthLoginPicker:
         self._setup_one_account(tmp_path)
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -875,6 +928,7 @@ class TestAuthLoginPicker:
         self._setup_one_account(tmp_path, active=True)
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -894,6 +948,7 @@ class TestAuthLoginPicker:
         """0 cached accounts → no picker, goes to standard onboarding."""
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -967,6 +1022,7 @@ class TestAuthLoginPicker:
 
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(fake_client).set_credentials(...).thenReturn(None)
         when(fake_client).refresh_access_token().thenReturn(_fake_token())
 
@@ -1014,6 +1070,7 @@ class TestAuthLoginPicker:
 
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(fake_client).set_credentials(...).thenReturn(None)
         when(fake_client).refresh_access_token().thenRaise(Exception("refresh failed"))
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
@@ -1116,6 +1173,7 @@ class TestAuthLoginPicker:
 
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -1153,6 +1211,7 @@ class TestAuthLoginPicker:
         auth_base = "https://sso.example.com/realms/myapp"
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 
@@ -1236,9 +1295,9 @@ class TestCliAuthUseAccountsNoActivePointer:
         assert store.load() is not None
 
 
-class TestResolveEntryEndpointsRaisesCliConfigurationError:
-    """``_resolve_entry_endpoints`` raises ``CliConfigurationError`` when an
-    entry has neither ``environment`` nor ``auth_base_override`` set."""
+class TestStoredEndpointsRaisesCliConfigurationError:
+    """``stored_endpoints`` raises ``CliConfigurationError`` when an entry
+    has neither ``environment`` nor ``auth_base_override`` set."""
 
     def _entry_without_config(self) -> CredentialEntry:
         return CredentialEntry(
@@ -1253,8 +1312,10 @@ class TestResolveEntryEndpointsRaisesCliConfigurationError:
 
     def test_raises_cli_configuration_error(self) -> None:
         with pytest.raises(CliConfigurationError) as excinfo:
-            auth_cmd_mod._resolve_entry_endpoints(self._entry_without_config())
-        assert "No environment configured for this credential" in str(excinfo.value)
+            stored_endpoints(self._entry_without_config())
+        assert "No authorization server is stored for this credential" in str(
+            excinfo.value
+        )
 
 
 class TestLoginRedirectUriDefaults:
@@ -1286,6 +1347,7 @@ class TestLoginRedirectUriDefaults:
             return "test-code"
 
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(auth_cmd_mod).wait_for_authorization_code(...).thenAnswer(capture)
         when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
 

@@ -1,5 +1,6 @@
 """Tests for CachedToken dataclass."""
 
+import inspect
 import time
 
 import pytest
@@ -111,12 +112,14 @@ def _token_response(
     access_token: str = "access",
     refresh_token: str = "refresh",
     expires_in: int = 3600,
+    refresh_expires_in: int | None = None,
 ) -> TokenResponse:
     return TokenResponse(
         access_token=access_token,
         refresh_token=refresh_token,
         expires_in=expires_in,
         token_type="Bearer",
+        refresh_expires_in=refresh_expires_in,
     )
 
 
@@ -128,22 +131,38 @@ class TestFromTokenResponse:
         assert token.access_token == "access"
         assert token.refresh_token == "refresh"
 
-    def test_client_secret_and_refresh_expires_at_pass_through(self) -> None:
-        refresh_expires_at = 1_700_003_600.0
+    def test_client_secret_passes_through(self) -> None:
         token = CachedToken.from_token_response(
             _token_response(),
             now=lambda: 1_000_000_000.0,
             client_secret="secret_value",
-            refresh_expires_at=refresh_expires_at,
         )
         assert token.client_secret == "secret_value"
-        assert token.refresh_expires_at == refresh_expires_at
+
+    def test_refresh_expires_at_is_now_plus_refresh_expires_in(self) -> None:
+        token = CachedToken.from_token_response(
+            _token_response(refresh_expires_in=2_592_000),
+            now=lambda: 1_000_000_000.0,
+        )
+        assert token.refresh_expires_at == 1_000_000_000.0 + 2_592_000
+
+    def test_a_zero_refresh_expires_in_leaves_the_session_expiry_unknown(
+        self,
+    ) -> None:
+        token = CachedToken.from_token_response(
+            _token_response(refresh_expires_in=0),
+            now=lambda: 1_000_000_000.0,
+        )
+        assert token.refresh_expires_at is None
+
+    def test_the_session_expiry_is_no_longer_a_keyword(self) -> None:
+        parameters = inspect.signature(CachedToken.from_token_response).parameters
+        assert "refresh_expires_at" not in parameters
 
     def test_omitted_optionals_fall_through_to_defaults(self) -> None:
         token = CachedToken.from_token_response(
             _token_response(), now=lambda: 1_000_000_000.0
         )
-        assert token.two_factor is None
         assert token.refresh_expires_at is None
         assert token.client_secret is None
         assert token.schema_version == _make_token().schema_version

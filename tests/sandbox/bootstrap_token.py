@@ -24,17 +24,20 @@ Optional env vars:
 
 from __future__ import annotations
 
-import dataclasses
 import getpass
 import os
 import sys
-import time
 from pathlib import Path
 from typing import Optional
 
 import httpx
 
-from smartbroker_plus_sdk import CachedToken, FileTokenCache, SmartbrokerClient
+from smartbroker_plus_sdk import (
+    CachedToken,
+    FileTokenCache,
+    SmartbrokerClient,
+    TokenResponse,
+)
 from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier
 from smartbroker_plus_sdk._auth._oauth import build_authorize_url
 from smartbroker_plus_sdk import Environment, resolve_environment
@@ -134,12 +137,7 @@ def bootstrap(
 
     cache = FileTokenCache(cache_dir)
     _persist_bootstrap_token(
-        cache,
-        cache_key,
-        access_token=token_response.access_token,
-        refresh_token=token_response.refresh_token or "",
-        expires_in=token_response.expires_in,
-        client_secret=client_secret,
+        cache, cache_key, token_response, client_secret=client_secret
     )
 
     print(f"Bootstrap complete. Tokens cached at {cache_dir / 'tokens.json'}")
@@ -148,52 +146,34 @@ def bootstrap(
 def _persist_bootstrap_token(
     cache: FileTokenCache,
     cache_key: str,
+    token_response: TokenResponse,
     *,
-    access_token: str,
-    refresh_token: str,
-    expires_in: float,
     client_secret: str = "",
 ) -> None:
-    """Persist freshly-bootstrapped tokens, preserving any nested 2FA.
+    """Persist a fresh login over any existing entry.
 
-    Re-running PKCE rotates the bearer pair but does not invalidate a
-    previously-approved 2FA snapshot — the token-service objects are
-    independent. Merging onto an existing entry keeps subsequent sandbox
-    operations from re-prompting for push approval; ``load_sandbox_two_factor_token``
-    will evict the 2FA on its own if status drifts or it expires.
+    The bearer pair and the session end come from the login's token
+    response, so a previous session's end never outlives it; a client
+    secret already stored on the entry is kept when this run supplies none.
 
     Args:
         cache: File-backed bearer cache.
         cache_key: Bearer cache key (``base_url|client_id``).
-        access_token: Freshly minted access token from the token exchange.
-        refresh_token: Freshly minted refresh token, or empty string when
-            the server omitted one.
-        expires_in: Seconds until ``access_token`` expires.
+        token_response: The token endpoint's answer to the code exchange.
         client_secret: OAuth2 client secret used during the exchange.
             Persisted so the CLI's later refresh path (which loads this
             same cache entry) can authenticate against the confidential
             client; without it the refresh POST hits Keycloak with an
             empty secret and returns ``unauthorized_client``.
     """
-    expires_at = time.time() + expires_in
-    stored_secret = client_secret or None
     existing = cache.load(cache_key)
-    if existing is None:
-        token = CachedToken(
-            access_token=access_token,
-            refresh_token=refresh_token,
-            expires_at=expires_at,
-            client_secret=stored_secret,
-        )
-    else:
-        token = dataclasses.replace(
-            existing,
-            access_token=access_token,
-            refresh_token=refresh_token,
-            expires_at=expires_at,
-            client_secret=stored_secret or existing.client_secret,
-        )
-    cache.save(cache_key, token)
+    prior_secret = None if existing is None else existing.client_secret
+    cache.save(
+        cache_key,
+        CachedToken.from_token_response(
+            token_response, client_secret=client_secret or prior_secret
+        ),
+    )
 
 
 def _read_client_secret(env: dict[str, str]) -> str:

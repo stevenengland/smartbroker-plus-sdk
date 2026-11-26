@@ -163,7 +163,6 @@ def cli_runner(
         env["SMARTBROKER_ENV"] = "sand"
         env["SMARTBROKER_AUTH_BASE_URL"] = seeded_wiremock
         env["SMARTBROKER_CLIENT_SECRET"] = "e2e-secret"
-        env["SMARTBROKER_API_KEY"] = "e2e-api-key"
         env["SMARTBROKER_CACHE_DIR"] = str(tmp_path)
         # SMARTBROKER_BASE_URL / SMARTBROKER_CLIENT_ID are the global
         # selectors that PRD #397 (slice #405) hard-rejects on the

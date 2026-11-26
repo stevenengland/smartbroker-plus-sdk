@@ -8,7 +8,9 @@ Common gotchas when using the Smartbroker+ Python SDK.
 
 **Symptom:** `AuthenticationError: invalid_grant` is raised when calling any authenticated resource after a period of inactivity.
 
-**Cause:** OAuth2 refresh tokens have a limited lifetime. Once expired the token endpoint rejects them with `invalid_grant`. This also happens when the same refresh token is used more than once (some IdP configurations are single-use).
+**Cause:** The refresh token ends with the login session: 30 days after the login that opened it, whatever the refreshes in between. Once that end has passed the token endpoint rejects it with `invalid_grant`, which the SDK raises as `SessionInvalidError` (a subclass of `AuthenticationError`) and the CLI reports as exit code 11. The server can also end the session earlier, and the same rejection happens when one refresh token is used twice (some IdP configurations are single-use).
+
+`client.refresh_expires_at` tells you the end in advance, and the SDK logs a `WARNING` in the last seven days. Logging in again inside the still-open browser session keeps the old end date; log out first. See [`session_lifetime.md`](session_lifetime.md).
 
 **Fix:**
 
@@ -25,61 +27,6 @@ except AuthenticationError:
     client.exchange_authorization_code(code=..., redirect_uri=..., code_verifier=...)
     orders = client.orders.list(portfolio_id="...")
 ```
-
----
-
-## Missing `X-2fa-Token` Header
-
-**Symptom:** `TwoFactorError` or HTTP 403 / `2FA_REQUIRED` when placing or modifying orders.
-
-**Cause:** Order-modifying endpoints require a second-factor token injected as the `X-2fa-Token` request header. Calling these endpoints without a valid 2FA token is rejected by the API.
-
-**Fix:** Install a `TwoFactorTokenSource` on the client. The source owns the
-token's whole lifecycle — it serves a cached approved token, refreshes one that
-is about to go stale, and mints a fresh one (with a device approval) when there
-is nothing usable to refresh. The guarded transport then adds the header to
-every write call; no write method takes a token argument.
-
-```python
-from smartbroker_plus_sdk import (
-    FileTokenCache,
-    TwoFactorClient,
-    TwoFactorTokenSource,
-    resolve_cache_dir,
-)
-
-source = TwoFactorTokenSource(
-    client=TwoFactorClient(...),
-    cache=FileTokenCache(resolve_cache_dir()),
-    cache_key=f"{base_url}|{client_id}",
-)
-client.set_two_factor_source(source.get)
-client.orders.place(...)
-```
-
-The cache key decides which cached token the source serves. `sbplus` stores its
-entries under `{base_url}|{client_id}` — the alias you gave the credential is
-deliberately not part of it — so a source that wants the token
-`sbplus auth 2fa create` approved has to use that same string. Any other key,
-including a friendly profile name, addresses a different row and mints a fresh
-token (with a fresh device approval) instead.
-
-See [two_factor_tokens.md](two_factor_tokens.md) for the cache-first branches,
-forced refreshes and the async twin.
-
----
-
-## 2FA Token Stuck in `PENDING` Status
-
-**Symptom:** The 2FA token never transitions from `PENDING` to `APPROVED`; the SDK keeps polling until `RetryExhaustedError` is raised.
-
-**Cause:** The Smartbroker+ mobile app did not receive or display the push notification. This can happen when the app is in the background, push permissions are revoked, or the device has no internet access.
-
-**Fix:**
-
-1. Ensure the Smartbroker+ app is open and has a network connection.
-2. Check that push notifications are enabled for the app in device settings.
-3. If the notification has already expired, re-initiate 2FA to generate a new token.
 
 ---
 

@@ -1,7 +1,6 @@
-"""Assert that no secrets appear in INFO log records across all four promoted INFO paths."""
+"""Assert that no secrets appear in INFO log records across the promoted INFO paths."""
 
 import logging
-from pathlib import Path
 from typing import cast
 
 import httpx
@@ -60,7 +59,7 @@ def _no_secrets_in_info(records: list[logging.LogRecord]) -> None:
 
 
 class TestRedactionAfterInfoPromotions:
-    """No secrets appear in any INFO record across all four promoted paths."""
+    """No secrets appear in any INFO record across the promoted paths."""
 
     def test_exchange_info_contains_no_secrets(
         self, caplog: pytest.LogCaptureFixture
@@ -105,32 +104,3 @@ class TestRedactionAfterInfoPromotions:
             oauth.logout()
 
         _no_secrets_in_info(caplog.records)
-
-    def test_two_factor_mint_info_contains_no_secrets(
-        self, caplog: pytest.LogCaptureFixture, tmp_path: Path
-    ) -> None:
-        two_factor_client = cast(sdk.TwoFactorClient, mock(sdk.TwoFactorClient))
-        cache = sdk.FileTokenCache(tmp_path)
-        source = sdk.TwoFactorTokenSource(
-            client=two_factor_client,
-            cache=cache,
-            cache_key="test_profile",
-            interactive=True,
-        )
-
-        pending_token = sdk.ApprovalRequiredError(
-            token=sdk.Token(iat=0, exp=9999999999)
-        )
-        when(two_factor_client).create_token(...).thenReturn(pending_token)
-
-        with caplog.at_level(logging.INFO):
-            with pytest.raises(sdk.TwoFactorError):
-                source.get(_FAKE_ACCESS_TOKEN)
-
-        _no_secrets_in_info(caplog.records)
-        info_messages = [
-            r.getMessage() for r in caplog.records if r.levelno == logging.INFO
-        ]
-        assert any(
-            "2FA" in msg or "approval" in msg for msg in info_messages
-        ), "Expected 2FA mint INFO record to be present"

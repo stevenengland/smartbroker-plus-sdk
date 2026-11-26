@@ -1,7 +1,5 @@
 """Tests for the SDK exception hierarchy."""
 
-from typing import Union
-
 import pytest
 
 from smartbroker_plus_sdk.exceptions import (
@@ -28,15 +26,7 @@ from smartbroker_plus_sdk.exceptions import (
     NetworkError,
     ResponseParseError,
     SmartbrokerApiError,
-    TwoFactorError,
     ValidationError,
-)
-from smartbroker_plus_sdk.exceptions import (
-    InteractiveApprovalRequired,
-    TwoFactorApprovalTimeoutError,
-    TwoFactorAuthFailedError,
-    TwoFactorCause,
-    TwoFactorTokenExpiredError,
 )
 from smartbroker_plus_sdk import ProblemDetail
 from smartbroker_plus_sdk.exceptions import SessionInvalidCause, SessionInvalidError
@@ -56,32 +46,10 @@ _ALL_EXCEPTION_SUBCLASSES = (
     NumbersNotAllowedError,
     PriceQueryFailedError,
     ServerError,
-    TwoFactorError,
     RetryExhaustedError,
     NetworkError,
     ResponseParseError,
 )
-
-# Every member pins its own cause as a default, so each is callable with
-# nothing but a message — which the cause-requiring base class is not.
-PinnedCauseError = Union[
-    type[TwoFactorTokenExpiredError],
-    type[TwoFactorApprovalTimeoutError],
-    type[TwoFactorAuthFailedError],
-    type[InteractiveApprovalRequired],
-]
-
-# The one roster of the 2FA hierarchy: catchability, default pinning and
-# cause overrides all parametrize over it, so a new subclass cannot reach
-# one of those and miss the others.
-_TWO_FACTOR_SUBCLASSES: list[PinnedCauseError] = [
-    TwoFactorTokenExpiredError,
-    TwoFactorApprovalTimeoutError,
-    TwoFactorAuthFailedError,
-    InteractiveApprovalRequired,
-]
-
-_TWO_FACTOR_SUBCLASS_IDS = [exc.__name__ for exc in _TWO_FACTOR_SUBCLASSES]
 
 
 class TestExceptionInheritance:
@@ -304,13 +272,6 @@ def _construct_from_message_alone(exc_class: type[SmartbrokerApiError]) -> None:
     exc_class("no cause named")
 
 
-def _construct_with_positional_detail(
-    exc_class: type[SmartbrokerApiError], detail: ProblemDetail
-) -> None:
-    """Pass the problem detail positionally, as the base signature allows."""
-    exc_class("2FA token rejected", detail)
-
-
 class TestBaseExceptionExposesTheWireStatus:
     """``status_code`` is the response's own status, or ``None`` without one."""
 
@@ -319,9 +280,8 @@ class TestBaseExceptionExposesTheWireStatus:
         [
             SmartbrokerApiError("no response"),
             NetworkError("connect failed"),
-            TwoFactorError("2fa failed", cause=TwoFactorCause.UNKNOWN),
         ],
-        ids=["base", "NetworkError", "TwoFactorError"],
+        ids=["base", "NetworkError"],
     )
     def test_status_defaults_to_none(self, error: SmartbrokerApiError) -> None:
         assert error.status_code is None
@@ -385,88 +345,3 @@ class TestRetryExhaustedErrorCarriesTheFinalAttempt:
         assert error.status_code is None
         assert error.message_key is None
         assert error.problem_detail is None
-
-
-class TestTwoFactorErrorCause:
-    """The 2FA hierarchy classifies its reason through a typed attribute."""
-
-    def test_construction_without_a_cause_is_rejected(self) -> None:
-        with pytest.raises(TypeError):
-            _construct_from_message_alone(TwoFactorError)
-
-    def test_named_cause_is_carried_on_the_error(self) -> None:
-        error = TwoFactorError(
-            "Device-bound token requires approval",
-            cause=TwoFactorCause.DEVICE_APPROVAL_REQUIRED,
-        )
-
-        assert error.cause is TwoFactorCause.DEVICE_APPROVAL_REQUIRED
-
-    @pytest.mark.parametrize(
-        ("exc_class", "expected_cause"),
-        zip(
-            _TWO_FACTOR_SUBCLASSES,
-            [
-                TwoFactorCause.TOKEN_EXPIRED,
-                TwoFactorCause.APPROVAL_TIMEOUT,
-                TwoFactorCause.AUTH_FAILED,
-                TwoFactorCause.INTERACTIVE_APPROVAL_REQUIRED,
-            ],
-        ),
-        ids=_TWO_FACTOR_SUBCLASS_IDS,
-    )
-    def test_subclass_pins_its_own_cause_by_default(
-        self, exc_class: PinnedCauseError, expected_cause: TwoFactorCause
-    ) -> None:
-        assert exc_class("boom").cause is expected_cause
-
-    @pytest.mark.parametrize(
-        "exc_class", _TWO_FACTOR_SUBCLASSES, ids=_TWO_FACTOR_SUBCLASS_IDS
-    )
-    def test_a_pinned_subclass_cause_is_still_overridable(
-        self, exc_class: PinnedCauseError
-    ) -> None:
-        error = exc_class("boom", cause=TwoFactorCause.UNKNOWN)
-
-        assert error.cause is TwoFactorCause.UNKNOWN
-
-    def test_problem_detail_is_carried_when_named(self) -> None:
-        detail = ProblemDetail(title="rejected", status=401)
-
-        error = TwoFactorError(
-            "2FA token rejected",
-            cause=TwoFactorCause.TOKEN_REJECTED,
-            problem_detail=detail,
-        )
-
-        assert error.problem_detail is detail
-
-    def test_problem_detail_is_no_longer_positional(self) -> None:
-        detail = ProblemDetail(title="rejected", status=401)
-
-        with pytest.raises(TypeError):
-            _construct_with_positional_detail(TwoFactorError, detail)
-
-
-class TestTwoFactorCatchability:
-    """Adding a cause does not disturb the catch surface callers rely on."""
-
-    @pytest.mark.parametrize(
-        "exc_class",
-        _TWO_FACTOR_SUBCLASSES,
-        ids=_TWO_FACTOR_SUBCLASS_IDS,
-    )
-    def test_subclass_is_caught_by_the_base(self, exc_class: PinnedCauseError) -> None:
-        with pytest.raises(TwoFactorError):
-            raise exc_class("boom")
-
-    @pytest.mark.parametrize(
-        "exc_class",
-        _TWO_FACTOR_SUBCLASSES,
-        ids=_TWO_FACTOR_SUBCLASS_IDS,
-    )
-    def test_subclass_is_caught_by_its_own_name(
-        self, exc_class: PinnedCauseError
-    ) -> None:
-        with pytest.raises(exc_class):
-            raise exc_class("boom")

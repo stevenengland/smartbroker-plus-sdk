@@ -59,6 +59,11 @@ distinct services.
 qualifier — "account transaction" vs "approval transaction" — rather
 than renaming either type.
 
+**Update (2026-11-25).** The vendor retired the transaction service when
+the second factor moved into the login, and SDK 1.0 removes its client
+and the `Transaction` models. The entry stays as a record; only the
+account transaction remains in the SDK.
+
 ## Pagination query parameters: `pageOffset` and `pageSize`
 
 Discovered while implementing the positions list endpoint (PR #200).

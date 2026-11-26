@@ -11,33 +11,15 @@ from collections.abc import MutableMapping
 from typing import Protocol
 
 from smartbroker_plus_sdk._transport._auth_policy_impls import (
-    ApiKeyBearerPolicy as ApiKeyBearerPolicy,
-)
-from smartbroker_plus_sdk._transport._auth_policy_impls import (
     BearerOnlyPolicy as BearerOnlyPolicy,
-)
-from smartbroker_plus_sdk._transport._auth_policy_impls import (
-    NoAuthPolicy as NoAuthPolicy,
-)
-from smartbroker_plus_sdk._transport._auth_policy_impls_async import (
-    AsyncApiKeyBearerPolicy as AsyncApiKeyBearerPolicy,
 )
 from smartbroker_plus_sdk._transport._auth_policy_impls_async import (
     AsyncBearerOnlyPolicy as AsyncBearerOnlyPolicy,
 )
-from smartbroker_plus_sdk._transport._auth_policy_impls_async import (
-    AsyncNoAuthPolicy as AsyncNoAuthPolicy,
-)
 
 
 class AuthPolicy(Protocol):
-    """Augments outbound request headers with authentication credentials.
-
-    A policy that sets ``Authorization`` must leave an already-present one
-    alone: a caller that supplied the header has credentials bound to it
-    that the policy cannot see. See ``_apply_bearer`` in
-    ``_auth_policy_impls_async.py`` for the pairing this protects.
-    """
+    """Augments outbound request headers with authentication credentials."""
 
     def apply(self, headers: MutableMapping[str, str]) -> None:
         """Inject auth headers into the given mapping.
@@ -48,11 +30,7 @@ class AuthPolicy(Protocol):
 
 
 class AsyncAuthPolicy(Protocol):
-    """Async variant of AuthPolicy for coroutine-based token sources.
-
-    Carries the same pre-set ``Authorization`` contract as
-    :class:`AuthPolicy`.
-    """
+    """Async variant of AuthPolicy for coroutine-based token sources."""
 
     async def apply(self, headers: MutableMapping[str, str]) -> None:
         """Inject auth headers asynchronously into the given mapping.

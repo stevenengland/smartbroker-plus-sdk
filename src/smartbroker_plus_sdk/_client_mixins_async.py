@@ -9,10 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from smartbroker_plus_sdk._two_factor_migration import warn_two_factor_deprecated
-
 if TYPE_CHECKING:
-    from smartbroker_plus_sdk._auth._two_factor_async import AsyncTwoFactorClient
     from smartbroker_plus_sdk._resources._account_transactions_async import (
         AsyncAccountTransactions,
     )
@@ -30,9 +27,6 @@ if TYPE_CHECKING:
     from smartbroker_plus_sdk._resources._positions_async import AsyncPositions
     from smartbroker_plus_sdk._resources._profile_async import AsyncProfile
     from smartbroker_plus_sdk._resources._tradeability_async import AsyncTradeability
-    from smartbroker_plus_sdk._resources._transactions_async import (
-        AsyncTransactionsResource,
-    )
 
 
 class _AsyncClientResourcesMixin:  # noqa: WPS214
@@ -49,8 +43,6 @@ class _AsyncClientResourcesMixin:  # noqa: WPS214
     _profile: AsyncProfile
     _health: AsyncHealth
     _exchange_mapping: AsyncExchangeMappingResource
-    _transactions: AsyncTransactionsResource
-    _two_factor: AsyncTwoFactorClient
 
     @property
     def orders(self) -> AsyncOrders:
@@ -106,22 +98,6 @@ class _AsyncClientResourcesMixin:  # noqa: WPS214
     def exchange_mapping(self) -> AsyncExchangeMappingResource:
         """Access the Exchange Mapping resource."""
         return self._exchange_mapping
-
-    @property
-    def transactions(self) -> AsyncTransactionsResource:
-        """Access the Transactions resource."""
-        return self._transactions
-
-    @property
-    def two_factor(self) -> AsyncTwoFactorClient:
-        """Access the TwoFactor resource.
-
-        Deprecated: the second factor moves into the login flow and this
-        resource is removed in 1.0. Access emits a ``DeprecationWarning``
-        once the migration switch is off.
-        """
-        warn_two_factor_deprecated()
-        return self._two_factor
 
 
 # Flavor-neutral alias that the entry-point client imports as its base,

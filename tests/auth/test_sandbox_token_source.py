@@ -10,7 +10,6 @@ import time
 from pathlib import Path
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
-from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedTwoFactorToken
 from tests.sandbox._token_source import (  # private-import-allow: test-suite-internal helper
     REFRESH_SKEW_SECONDS,
     SandboxTokenSource,
@@ -154,34 +153,3 @@ class TestPersistRefreshed:
         assert loaded.access_token == "new_access"
         assert loaded.refresh_token == "new_refresh"
         assert loaded.expires_at > time.time() + 3000
-
-    def test_preserves_nested_two_factor_when_refreshing_bearer(
-        self, tmp_path: Path
-    ) -> None:
-        cache = FileTokenCache(tmp_path)
-        two_factor = CachedTwoFactorToken(
-            id="tf-123",
-            status="APPROVED",
-            iat=int(time.time()),
-            exp=int(time.time() + 1800),
-        )
-        seeded = CachedToken(
-            access_token="old",
-            refresh_token="r_old",
-            expires_at=time.time(),
-            two_factor=two_factor,
-        )
-        cache.save(_CACHE_KEY, seeded)
-        source = SandboxTokenSource(
-            cached=seeded,
-            cache=cache,
-            cache_key=_CACHE_KEY,
-        )
-
-        persist_refreshed(source, "new_access", "new_refresh", expires_in=3600.0)
-
-        loaded = cache.load(_CACHE_KEY)
-        assert loaded is not None
-        assert loaded.access_token == "new_access"
-        assert loaded.refresh_token == "new_refresh"
-        assert loaded.two_factor == two_factor

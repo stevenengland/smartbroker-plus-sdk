@@ -253,13 +253,14 @@ class TestFailsClosed:
 
         assert redacted == {"taxIdentificationNumber": "<REDACTED>"}
 
-    def test_free_text_transaction_detail_is_masked_by_its_key_sibling(self) -> None:
+    def test_free_text_detail_value_is_masked_by_its_key_sibling(self) -> None:
+        """No model emits ``key`` any more, so it is unclassified and masked too."""
         payload = {"key": "Empfänger", "value": "Erika Mustermann", "type": "TEXT"}
 
         redacted = _redact_json(payload)
 
         assert redacted == {
-            "key": "Empfänger",
+            "key": "<REDACTED>",
             "value": "<FREE_TEXT>",
             "type": "TEXT",
         }
@@ -399,11 +400,11 @@ class TestTextShapesFailClosed:
 
 
 class TestTwoFactorCommandOutput:
-    """What ``sbplus auth 2fa`` prints is text, whatever ``-o`` says.
+    """What earlier releases' ``sbplus auth 2fa`` printed is text.
 
-    The token id must not reach the agent, but the epochs it needs to
-    judge expiry are not identifiers: the JSON path keeps ``iat`` and
-    ``exp`` by name, and the text path agrees for the same labels.
+    An installed filter outlives the SDK version it shipped with, so it
+    still meets that output: the token id must not reach the agent, but
+    the epochs beside it are not identifiers.
     """
 
     def test_create_output_masks_the_token_id(self) -> None:

@@ -176,8 +176,9 @@ class _FakeMarkerItem:
 class TestSandboxMarkers:
     def test_timeout_marker_is_func_only(self, monkeypatch):
         """The per-test 60s timeout is scoped func_only so a session
-        fixture (which mints a 2FA token by polling for human push
-        approval) runs setup uncapped instead of being killed at 60s."""
+        fixture (which may fall back to an in-process browser login that
+        waits for the operator) runs setup uncapped instead of being killed
+        at 60s."""
         # mockito.patch wraps non-callable module attrs; monkeypatch needed.
         attr = "_env_absent"
         monkeypatch.setattr(sandbox_conftest, attr, False)  # mockito-allow: module attr

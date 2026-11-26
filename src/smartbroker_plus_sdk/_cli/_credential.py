@@ -79,6 +79,38 @@ def key_for(credential: Credential) -> str:
     return f"{credential.base_url}|{credential.client_id}"
 
 
+def entry_for(
+    cache_key: str,
+    prefs: Optional[CredentialPreferences],
+    active_key: Optional[str],
+) -> CredentialEntry:
+    """Return the entry for ``cache_key``: the one reader of the key format.
+
+    The key is parsed here and nowhere else, and whether the row is the
+    active credential is decided here from ``active_key`` rather than
+    patched onto an entry by each caller. A row without a preferences row
+    carries no alias and no stored authorization server.
+
+    Args:
+        cache_key: A key in the ``key_for`` format.
+        prefs: The row's preferences, or ``None`` when none are stored.
+        active_key: The active credential's cache key, if any.
+
+    Returns:
+        The entry describing the cached row.
+    """
+    base_url, _, client_id = cache_key.partition("|")
+    return CredentialEntry(
+        cache_key=cache_key,
+        base_url=base_url,
+        client_id=client_id,
+        alias=None if prefs is None else prefs.alias,
+        environment=None if prefs is None else prefs.environment,
+        auth_base_override=None if prefs is None else prefs.auth_base_override,
+        is_active=cache_key == active_key,
+    )
+
+
 def validate_alias(name: str) -> None:
     """Raise ``ValueError`` if ``name`` is not a valid credential alias.
 
@@ -166,11 +198,15 @@ def display_long(entry: CredentialEntry) -> str:
     return f"{alias} ({entry.client_id} @ {entry.base_url})"
 
 
-class UnknownAliasError(LookupError):
+class AliasResolutionError(LookupError):
+    """An alias does not resolve to a cached credential."""
+
+
+class UnknownAliasError(AliasResolutionError):
     """No cached credential carries the requested alias."""
 
 
-class ReservedAliasUncachedError(LookupError):
+class ReservedAliasUncachedError(AliasResolutionError):
     """A reserved alias resolves to a canonical base URL with no cached row."""
 
 
@@ -183,23 +219,11 @@ class _StoresLike(Protocol):
     def prefs(self) -> _PrefsLike: ...
 
 
-def _entry_from_prefs_row(
-    cache_key: str,
-    prefs: CredentialPreferences,
+def resolve_alias(
+    alias: str,
+    stores: _StoresLike,
+    active_key: Optional[str] = None,
 ) -> CredentialEntry:
-    base_url, _, client_id = cache_key.partition("|")
-    return CredentialEntry(
-        cache_key=cache_key,
-        base_url=base_url,
-        client_id=client_id,
-        alias=prefs.alias,
-        environment=prefs.environment,
-        auth_base_override=prefs.auth_base_override,
-        is_active=False,
-    )
-
-
-def resolve_alias(alias: str, stores: _StoresLike) -> CredentialEntry:
     """Resolve ``alias`` to a cached credential entry.
 
     Reserved aliases (``sand``, ``prod``) are looked up by canonical base
@@ -213,11 +237,11 @@ def resolve_alias(alias: str, stores: _StoresLike) -> CredentialEntry:
     Args:
         alias: User-typed alias from ``sbplus auth use <alias>``.
         stores: Carrier exposing ``prefs.load_all() -> dict[key, prefs]``.
+        active_key: The active credential's cache key, if the caller needs
+            ``is_active`` to be decided; it is ``False`` without one.
 
     Returns:
-        The matching ``CredentialEntry``. The ``is_active`` flag is set
-        to ``False``; callers that need an active marker compose it
-        from the active store separately.
+        The matching ``CredentialEntry``, built by :func:`entry_for`.
 
     Raises:
         ReservedAliasUncachedError: ``alias`` is a member of
@@ -237,7 +261,7 @@ def resolve_alias(alias: str, stores: _StoresLike) -> CredentialEntry:
         for key, prefs in rows.items():
             base_url, _, _ = key.partition("|")
             if base_url == canonical:
-                return _entry_from_prefs_row(key, prefs)
+                return entry_for(key, prefs, active_key)
         raise ReservedAliasUncachedError(
             f"Reserved alias {alias!r} resolves to {canonical} "
             "but no matching credential is cached. "
@@ -246,7 +270,7 @@ def resolve_alias(alias: str, stores: _StoresLike) -> CredentialEntry:
 
     for key, prefs in rows.items():
         if prefs.alias is not None and prefs.alias == alias:
-            return _entry_from_prefs_row(key, prefs)
+            return entry_for(key, prefs, active_key)
 
     raise UnknownAliasError(
         f"No credential aliased {alias!r}. "

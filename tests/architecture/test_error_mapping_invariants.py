@@ -20,7 +20,7 @@ from smartbroker_plus_sdk import (
     SmartbrokerApiError,
 )
 from smartbroker_plus_sdk import StopLimitTooLowError, ValidationError
-from smartbroker_plus_sdk import ProblemDetail, SessionInvalidError, TwoFactorError
+from smartbroker_plus_sdk import ProblemDetail, SessionInvalidError
 from smartbroker_plus_sdk._error_mapping import (
     _MESSAGE_KEY_MAP,
     _STATUS_CODE_EXCEPTION_MAP,
@@ -56,8 +56,6 @@ _PERMITTED_CALLERS = frozenset(
     {
         "_transport/_translation.py",
         "_transport/_http_transport.py",
-        "_auth/_two_factor.py",
-        "_auth/_two_factor_async.py",
     }
 )
 
@@ -246,12 +244,5 @@ class TestFactoryConstructibility:
     ) -> None:
         assert _constructible_from_problem_detail(exc_class)
 
-    @pytest.mark.parametrize(
-        "exc_class",
-        [SessionInvalidError, TwoFactorError],
-        ids=["SessionInvalidError", "TwoFactorError"],
-    )
-    def test_a_cause_requiring_class_is_rejected(
-        self, exc_class: type[SmartbrokerApiError]
-    ) -> None:
-        assert not _constructible_from_problem_detail(exc_class)
+    def test_a_cause_requiring_class_is_rejected(self) -> None:
+        assert not _constructible_from_problem_detail(SessionInvalidError)

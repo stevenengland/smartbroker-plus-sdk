@@ -74,10 +74,28 @@ class TestOAuthLogout:
 
         verify(raw_client).post(
             LOGOUT_URL,
-            headers={"Authorization": "Bearer new_access"},
             data={
                 "client_id": CLIENT_ID,
+                "client_secret": CLIENT_SECRET,
                 "refresh_token": "new_refresh",
+            },
+        )
+
+    def test_logout_does_not_need_a_valid_access_token(self) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = make_oauth_client(raw_client)
+        oauth.seed_tokens("stale_access", "live_refresh", expires_in=0)
+        when(raw_client).post(...).thenReturn(httpx.Response(204))
+
+        oauth.logout()
+
+        verify(raw_client, times=1).post(...)
+        verify(raw_client).post(
+            LOGOUT_URL,
+            data={
+                "client_id": CLIENT_ID,
+                "client_secret": CLIENT_SECRET,
+                "refresh_token": "live_refresh",
             },
         )
 
@@ -124,9 +142,9 @@ class TestOAuthLogout:
 
         verify(raw_client).post(
             custom_logout,
-            headers={"Authorization": "Bearer new_access"},
             data={
                 "client_id": CLIENT_ID,
+                "client_secret": CLIENT_SECRET,
                 "refresh_token": "new_refresh",
             },
         )
@@ -194,6 +212,25 @@ class TestAsyncOAuthLogout:
         assert "Refresh attempted without refresh token" in caplog.text
 
     @pytest.mark.asyncio()
+    async def test_logout_does_not_need_a_valid_access_token(self) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = make_async_oauth_client(raw_client)
+        oauth.seed_tokens("stale_access", "live_refresh", expires_in=0)
+        when(raw_client).post(...).thenReturn(httpx.Response(204))
+
+        await oauth.logout()
+
+        verify(raw_client, times=1).post(...)
+        verify(raw_client).post(
+            LOGOUT_URL,
+            data={
+                "client_id": CLIENT_ID,
+                "client_secret": CLIENT_SECRET,
+                "refresh_token": "live_refresh",
+            },
+        )
+
+    @pytest.mark.asyncio()
     async def test_logout_raises_without_tokens(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -244,9 +281,9 @@ class TestAsyncOAuthLogout:
 
         verify(raw_client).post(
             custom_logout,
-            headers={"Authorization": "Bearer new_access"},
             data={
                 "client_id": CLIENT_ID,
+                "client_secret": CLIENT_SECRET,
                 "refresh_token": "new_refresh",
             },
         )

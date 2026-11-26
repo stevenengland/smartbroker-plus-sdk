@@ -22,10 +22,16 @@ from smartbroker_plus_sdk._auth._oauth_requests import (
     prepare_logout,
     prepare_refresh,
 )
+from smartbroker_plus_sdk._auth._refresh_lock import AsyncRefreshLock
+from smartbroker_plus_sdk._auth._session_expiry import (
+    SESSION_RECOVERY as SESSION_RECOVERY,
+)
+from smartbroker_plus_sdk._auth._session_expiry import SessionExpiryTracker
 from smartbroker_plus_sdk._exceptions import (
     AuthenticationError,
     SmartbrokerApiError,
     AuthorizationCodeRejectedError,
+    NetworkError,
     ServerError,
     SessionInvalidCause,
     SessionInvalidError,
@@ -56,8 +62,7 @@ _QUERY_SAFE_CHARS = ":/"
 # Deliberately a plain callable in both flavors rather than an awaitable one:
 # ``tools/unasync.py`` cannot unwrap ``Callable[..., Awaitable[...]]``, so an
 # awaitable hook would generate a sync twin annotated to return an awaitable
-# it never produces (the same constraint that keeps ``_two_factor_guard``
-# hand-written).
+# it never produces.
 CredentialsHook = Callable[[str, str, float], None]
 
 _INVALID_GRANT = "invalid_grant"
@@ -213,9 +218,10 @@ def _oauth_error_for(response: httpx.Response, grant: str = "") -> SmartbrokerAp
             return AuthorizationCodeRejectedError(message, status_code=status_code)
         if grant == _REFRESH_TOKEN_GRANT:
             return SessionInvalidError(
-                message,
+                f"{message}; {SESSION_RECOVERY}",
                 cause=_classify_refresh_rejection(description),
                 status_code=status_code,
+                server_message=message,
             )
     if response.is_server_error:
         return ServerError(message, status_code=status_code)
@@ -279,6 +285,8 @@ class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow +
         self._refresh_token: Optional[str] = None
         self._token_expires_at: Optional[float] = None
         self._credentials_hook: Optional[CredentialsHook] = None
+        self._session_expiry = SessionExpiryTracker()
+        self._refresh_lock = AsyncRefreshLock()
 
     @property
     def access_token(self) -> Optional[str]:
@@ -289,6 +297,11 @@ class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow +
     def refresh_token(self) -> Optional[str]:
         """Current refresh token, or None if not authenticated."""
         return self._refresh_token
+
+    @property
+    def refresh_expires_at(self) -> Optional[float]:
+        """Session expiry in Unix epoch seconds, or None if unknown."""
+        return self._session_expiry.expires_at
 
     @property
     def is_token_expired(self) -> bool:
@@ -302,17 +315,31 @@ class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow +
         return is_bearer_stale(self._token_expires_at)
 
     async def get_valid_access_token(self) -> str:
-        """Return a valid access token, refreshing automatically if expired.
+        """Return a valid access token, refreshing it ahead of expiry.
+
+        The token is refreshed once it is inside the 60-second safety
+        margin, so the bearer a request carries is still valid when the
+        request arrives and no request has to be replayed after a 401.
+
+        Callers on one client share a refresh: the first refreshes while
+        the others wait, then find the bearer fresh. Each would otherwise
+        post the same refresh token, and with rotating refresh tokens all
+        but the first would be rejected.
 
         Returns:
             A valid access token string.
 
         Raises:
             AuthenticationError: If no tokens are available or refresh fails.
-            ServerError: If the token endpoint answers with a 5xx status.
+            ServerError: If the token endpoint answers with a 5xx status and
+                the bearer has already expired.
+            NetworkError: If the token endpoint could not be reached and the
+                bearer has already expired.
         """
-        if self.is_token_expired:
-            await self.refresh_access_token()
+        if self.bearer_is_stale():
+            async with self._refresh_lock:
+                if self.bearer_is_stale():
+                    await self._refresh_or_keep_valid_bearer()
         if not self._access_token:
             raise AuthenticationError("No access token available")
         return self._access_token
@@ -382,22 +409,23 @@ class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow +
         return token
 
     async def logout(self) -> None:
-        """Revoke tokens and clear stored token state.
+        """End the server session and clear stored token state.
+
+        The request authenticates the client and needs only the refresh
+        token, so it succeeds after the access token has expired.
 
         Raises:
-            AuthenticationError: If no tokens are stored or logout fails.
+            AuthenticationError: If no refresh token is stored or logout fails.
             ServerError: If the logout endpoint answers with a 5xx status.
             NetworkError: If the logout endpoint could not be reached.
         """
-        req = prepare_logout(self._client_id, self._access_token, self._refresh_token)
+        req = prepare_logout(self._client_id, self._client_secret, self._refresh_token)
         with translating(
             _POST,
             self._logout_url,
             on_status_error=_oauth_error_for,
         ):
-            response = await self._client.post(
-                self._logout_url, data=req.form, headers=req.headers
-            )
+            response = await self._client.post(self._logout_url, data=req.form)
         if response.is_error:
             _raise_for_oauth_error(response)
         self._clear_tokens()
@@ -408,6 +436,7 @@ class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow +
         access_token: str,
         refresh_token: str,
         expires_in: float,
+        refresh_expires_at: Optional[float] = None,
     ) -> None:
         """Seed in-memory token state from an external source (e.g. disk cache).
 
@@ -415,10 +444,13 @@ class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow +
             access_token: The access token string.
             refresh_token: The refresh token string.
             expires_in: Seconds until the access token expires.
+            refresh_expires_at: Session expiry in Unix epoch seconds, as
+                ``refresh_expires_at`` reported it, or ``None`` when unknown.
         """
         self._access_token = access_token
         self._refresh_token = refresh_token
         self._token_expires_at = time.monotonic() + expires_in
+        self._session_expiry.restore(refresh_expires_at)
 
     def snapshot_tokens(
         self,
@@ -461,12 +493,32 @@ class AsyncOAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow +
         self._access_token = None
         self._refresh_token = None
         self._token_expires_at = None
+        self._session_expiry.clear()
+
+    async def _refresh_or_keep_valid_bearer(self) -> None:
+        """Refresh the bearer, keeping it through a transient refresh failure.
+
+        Inside the safety margin the current bearer still works, so an
+        unreachable or failing token endpoint need not fail the request it
+        would carry. Once the bearer has expired there is nothing to fall
+        back to, and a rejected session is never transient; both propagate.
+        """
+        try:
+            await self.refresh_access_token()
+        except (ServerError, NetworkError) as exc:
+            if self.is_token_expired:
+                raise
+            logger.warning(
+                "token refresh failed (%s); using the current bearer until it expires",
+                type(exc).__name__,
+            )
 
     def _store_tokens(self, token: TokenResponse) -> TokenResponse:
         """Update internal token state, notify the subscriber, return the token."""
         self._access_token = token.access_token
         self._refresh_token = token.refresh_token
         self._token_expires_at = time.monotonic() + token.expires_in
+        self._session_expiry.record(token.refresh_expires_in)
         self._notify_credentials_hook(token)
         return token
 

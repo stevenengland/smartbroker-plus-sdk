@@ -335,7 +335,7 @@ def test_build_marker_args_sandbox_disables_coverage():
 
 
 def test_build_marker_args_sandbox_disables_output_capture():
-    """Sandbox tiers are interactive (2FA push prompts); pytest must not
+    """Sandbox tiers are interactive (browser login prompts); pytest must not
     capture stdout/stderr or the operator never sees the prompt."""
     extra = tests_runner._build_marker_args(["--sandbox=mutating"])
 

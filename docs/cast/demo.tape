@@ -10,7 +10,7 @@ Type `export PATH="$PWD/_demo:$PATH" PS1="$ "` Enter
 Type "clear" Enter
 Show
 
-# Authenticate
+# Authenticate — browser login, then the app approval
 Type "sbplus auth login" Sleep 500ms Enter
 Sleep 1s
 Type "prod" Sleep 200ms Enter
@@ -18,17 +18,13 @@ Sleep 500ms
 Type "y" Sleep 200ms Enter
 Sleep 5s
 
-# Verify status
+# Verify status — includes the session end
 Type "sbplus auth status" Sleep 500ms Enter
 Sleep 2s
 
 # Browse portfolios
 Type "sbplus portfolios list" Sleep 500ms Enter
 Sleep 3s
-
-# Approve a 2FA token (required for any mutation)
-Type "sbplus auth 2fa create --wait" Sleep 500ms Enter
-Sleep 4s
 
 # Preview the order (calculate → calc.json)
 Type "sbplus orders calculate \" Enter

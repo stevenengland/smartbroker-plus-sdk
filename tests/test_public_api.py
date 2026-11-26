@@ -10,18 +10,8 @@ EXPECTED_SYMBOLS = frozenset(
         "SmartbrokerClient",
         "AsyncSmartbrokerClient",
         "DEFAULT_TIMEOUT_SECONDS",
-        # The two-factor names below are asserted deliberately: this test is
-        # the public export surface, so it must keep naming them for as long
-        # as they are exported. Elsewhere in the suite the two-factor
-        # collaborator is defaulted away by the private test builders; do not
-        # "finish the job" here — removing a name from this set is only
-        # correct once the name is gone from the package.
         # Auth helpers
         "CachedToken",
-        "TwoFactorClient",
-        "AsyncTwoFactorClient",
-        "TwoFactorTokenSource",
-        "AsyncTwoFactorTokenSource",
         "FileTokenCache",
         "ActiveCredential",
         "ActiveCredentialStore",
@@ -52,15 +42,9 @@ EXPECTED_SYMBOLS = frozenset(
         "NumbersNotAllowedError",
         "PriceQueryFailedError",
         "ServerError",
-        "TwoFactorError",
         "SessionInvalidError",
         "SessionInvalidCause",
-        "TwoFactorCause",
         "AuthorizationCodeRejectedError",
-        "TwoFactorTokenExpiredError",
-        "TwoFactorApprovalTimeoutError",
-        "TwoFactorAuthFailedError",
-        "InteractiveApprovalRequired",
         "RetryExhaustedError",
         "NetworkError",
         "ResponseParseError",
@@ -80,7 +64,6 @@ EXPECTED_SYMBOLS = frozenset(
         # Enums — domain
         "PortfolioType",
         "RiskHint",
-        "TokenStatus",
         "ModificationRequestStatus",
         "CostReportPositionType",
         "TransactionType",
@@ -93,8 +76,6 @@ EXPECTED_SYMBOLS = frozenset(
         "PaginatedResponse",
         # Models — auth
         "TokenResponse",
-        "Token",
-        "ApprovalRequiredError",
         # Models — orders
         "OrderRequest",
         "RealtimeOrderRequest",
@@ -161,13 +142,6 @@ EXPECTED_SYMBOLS = frozenset(
         "Marketstate",
         "QuoteData",
         "CloseData",
-        # Models — transactions
-        "Transaction",
-        "TransactionDetail",
-        "TransactionDetailType",
-        "TransactionMode",
-        "TransactionStatus",
-        "TransactionStatusValue",
     )
 )
 
@@ -267,14 +241,12 @@ def test_named_logger() -> None:
         "BuyingPowerExceededError",
         "PriceQueryFailedError",
         "ServerError",
-        "TwoFactorError",
         "RetryExhaustedError",
         "TurboCertificateNotAllowedError",
         "MinimumInvestmentExceedsBuyingPowerError",
         "AuthorizationCodeRejectedError",
         "NetworkError",
         "ResponseParseError",
-        "TwoFactorCause",
     ],
 )
 def test_exception_importable_from_public_module(exc_name: str) -> None:
@@ -300,15 +272,9 @@ def test_exceptions_module_all_matches_expected() -> None:
             "BuyingPowerExceededError",
             "PriceQueryFailedError",
             "ServerError",
-            "TwoFactorError",
             "SessionInvalidError",
             "SessionInvalidCause",
-            "TwoFactorCause",
             "AuthorizationCodeRejectedError",
-            "TwoFactorTokenExpiredError",
-            "TwoFactorApprovalTimeoutError",
-            "TwoFactorAuthFailedError",
-            "InteractiveApprovalRequired",
             "RetryExhaustedError",
             "InvalidLimitStepError",
             "StopLimitTooLowError",

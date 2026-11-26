@@ -17,9 +17,7 @@ no sandbox HTTP. The tests assert, in order:
   descriptor returns ``None``;
 * a modify-stage exception (from any of the three endpoints) folds
   into the existing ``BracketFailure(stage="modify", ...)`` channel
-  and never blocks cancel + closing-SELL;
-* the bracket never mints a fresh 2FA token between place and modify
-  — it relies on the SDK's transparent 2FA cache.
+  and never blocks cancel + closing-SELL.
 """
 
 from __future__ import annotations
@@ -32,12 +30,10 @@ from mockito import (
     InOrder,
     mock,
     verify,
-    verifyZeroInteractions,
     when,
 )
 
 from smartbroker_plus_sdk import SmartbrokerClient
-from smartbroker_plus_sdk import TwoFactorClient
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
 from ._assets import MERCEDES_BENZ_GETTEX
 from ._bracketing import BracketFailure, bracket_resting_sell
@@ -456,53 +452,3 @@ def test_modification_history_failure_routes_to_modify_failure_after_cancel() ->
         _PORTFOLIO_ID, "sell-1", ANY
     )
     verify(client.orders).cancel(_PORTFOLIO_ID, "sell-num")
-
-
-def test_modify_stage_does_not_mint_fresh_two_factor_token() -> None:
-    """The bracket itself never touches ``TwoFactorClient`` between
-    place and modify; 2FA reuse is delegated to the SDK's transparent
-    token cache inside the HTTP transport. Exposing the 2FA client as
-    a sentinel on the ``SmartbrokerClient`` mock and asserting zero
-    interactions across the full cycle pins that contract: a future
-    refactor that wires bracket code into ``client.two_factor.*`` would
-    flip this red.
-    """
-    buy_order = _placed_order(order_id="buy-1", order_number="buy-num")
-    sell_order = _placed_order(order_id="sell-1", order_number="sell-num")
-    closing_order = _placed_order(order_id="close-1", order_number="close-num")
-    tfa_sentinel = mock(TwoFactorClient)
-    client = mock(
-        {
-            "orders": mock(),
-            "order_modifications": mock(),
-            "two_factor": tfa_sentinel,
-        },
-        spec=SmartbrokerClient,
-    )
-    when(client.orders).calculate(_PORTFOLIO_ID, ANY).thenReturn(
-        _calc_result(object())
-    ).thenReturn(_calc_result(_SELL_ORDER_DATA)).thenReturn(_calc_result(object()))
-    _stub_place_chain(client, [buy_order, sell_order, closing_order])
-    _stub_get_executed(client)
-    _stub_cancel_ok(client)
-    _standard_modify_leg_stubs(client)
-    descriptor = _resting_sell_descriptor(
-        modification_request=_modification_request_sentinel()
-    )
-    registry = _stubbed_registry()
-
-    result = bracket_resting_sell(
-        client,
-        _PORTFOLIO_ID,
-        descriptor,
-        registry,
-        spot_resolver=_spot_resolver_noop(),
-        account_lookup=_account_lookup_noop(),
-    )
-
-    assert result is None
-    verifyZeroInteractions(tfa_sentinel)
-    verify(client.orders, times=3).place(_PORTFOLIO_ID, ANY)
-    verify(client.order_modifications, times=1).modify_order(
-        _PORTFOLIO_ID, "sell-1", ANY
-    )

@@ -34,9 +34,6 @@ from smartbroker_plus_sdk.trading import (
     ModificationCalculationRequest,
     ModificationRequest,
 )
-from tests.cli._two_factor_stubs import (  # private-import-allow: test-suite-internal helper
-    stub_order_authorisation,
-)
 
 
 def _make_modification_calc_response() -> CalculatedModificationValuesResponse:
@@ -245,7 +242,6 @@ class TestModificationModifyDefaultTable:
     ) -> None:
         modify_file = tmp_path / "modify.json"
         modify_file.write_text(json.dumps(_modify_request_payload()), encoding="utf-8")
-        stub_order_authorisation(mod)
         order = _make_order()
         fake_orders = _FakeOrderModificationsModify(order)
         when(mod).make_client(...).thenReturn(_FakeClient(fake_orders))
@@ -283,7 +279,6 @@ class TestModificationModifyJsonByteIdentity:
     ) -> None:
         modify_file = tmp_path / "modify.json"
         modify_file.write_text(json.dumps(_modify_request_payload()), encoding="utf-8")
-        stub_order_authorisation(mod)
         order = _make_order()
         fake_orders = _FakeOrderModificationsModify(order)
         when(mod).make_client(...).thenReturn(_FakeClient(fake_orders))

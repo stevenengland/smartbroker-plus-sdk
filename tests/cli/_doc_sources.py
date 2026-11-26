@@ -19,7 +19,6 @@ from typer._click import (  # private-import-allow: Typer vendors its own click
 from typer.main import get_command
 
 from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._cli._wait_argv import normalise_bare_wait
 
 _LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 _EXTERNAL = ("http://", "https://", "mailto:", "#")
@@ -38,9 +37,19 @@ _PYTHON_FENCE = "```python"
 _FENCE = "```"
 _CLIENT_CALL = re.compile(r"\bclient\.(\w+)\.(\w+)\(")
 
-DEPRECATED_PARAMETERS = ("api_key",)
-DEPRECATED_CLI_SPELLINGS = ("--api-key", "SMARTBROKER_API_KEY")
-_HISTORICAL_RECORD = pathlib.Path("CHANGELOG.md")
+REMOVED_PARAMETERS = ("api_key",)
+REMOVED_CLI_SPELLINGS = (
+    "sbplus auth 2fa",
+    "--2fa-token",
+    "sbplus transactions",
+    "--api-key",
+    "SMARTBROKER_API_KEY",
+)
+_HISTORICAL_FILES = (
+    pathlib.Path("CHANGELOG.md"),
+    pathlib.Path("docs/upgrading_to_1_0.md"),
+)
+_HISTORICAL_TREES = (pathlib.Path("docs/decisions"),)
 
 _PLACEHOLDERS = {
     "<portfolioId>": "portfolio-under-test",
@@ -81,6 +90,30 @@ def governed_files() -> list[pathlib.Path]:
         errors="replace",
     )
     return sorted(pathlib.Path(name) for name in listed.stdout.split())
+
+
+def is_historical_record(path: pathlib.Path) -> bool:
+    """Report whether a document records the past rather than teaching the present.
+
+    The changelog, the decision records and the upgrade guide name commands
+    and spellings as they were when written; that is their job. They are
+    exempt from the checks that hold a document to today's CLI and client,
+    never from the link check.
+
+    Args:
+        path: A repository-relative markdown path.
+
+    Returns:
+        True for a historical record.
+    """
+    return path in _HISTORICAL_FILES or any(
+        tree in path.parents for tree in _HISTORICAL_TREES
+    )
+
+
+def current_files() -> list[pathlib.Path]:
+    """Return the governed files that describe the SDK as it is now."""
+    return [path for path in governed_files() if not is_historical_record(path)]
 
 
 def read_lines(path: pathlib.Path) -> list[str]:
@@ -146,9 +179,10 @@ def written_commands() -> Iterator[Invocation]:
     """Yield every documented ``sbplus`` command line as a reader copies it.
 
     Unlike :func:`invocations`, the command keeps its environment prefix,
-    redirections and pipeline, so a test can judge how it is run.
+    redirections and pipeline, so a test can judge how it is run. Historical
+    records are skipped: they quote commands as they were.
     """
-    for path in governed_files():
+    for path in current_files():
         lines = read_lines(path)
         for index, line in enumerate(lines):
             for written in _commands_written_on(lines, index, line):
@@ -206,14 +240,12 @@ def to_argv(command: str) -> list[str]:
             rather than a token, and is dropped along with the shell tail.
 
     Returns:
-        The argument list, program name dropped, placeholders substituted
-        and a bare ``--wait`` given its default the way ``run_cli`` does.
+        The argument list, program name dropped and placeholders substituted.
     """
     executable_only = _SHELL_TAIL.split(command)[0]
     runnable = _USAGE_NOTATION.sub("", executable_only.split(" #")[0])
     tokens = shlex.split(runnable)
-    substituted = [_PLACEHOLDERS.get(token, token) for token in tokens[1:]]
-    return normalise_bare_wait(substituted)
+    return [_PLACEHOLDERS.get(token, token) for token in tokens[1:]]
 
 
 def parse(argv: Sequence[str]) -> None:
@@ -231,8 +263,8 @@ def parse(argv: Sequence[str]) -> None:
             option that declares an environment-variable fallback is one:
             the operator documentation instructs exporting it and omitting
             the flag. A command group named without a subcommand is the
-            other — prose refers to ``sbplus auth 2fa`` as a family, and
-            that is a real thing to write.
+            other — prose refers to ``sbplus orders realtime`` as a family,
+            and that is a real thing to write.
     """
     command = get_command(app)
     tokens = list(argv)
@@ -339,8 +371,8 @@ def _python_blocks_in(path: pathlib.Path) -> Iterator[PythonBlock]:
 
 
 def client_calls() -> Iterator[ClientCall]:
-    """Yield every documented call on a client resource."""
-    for path in governed_files():
+    """Yield every documented call on a client resource, history aside."""
+    for path in current_files():
         yield from _client_calls_in(path)
 
 
@@ -351,46 +383,50 @@ def _client_calls_in(path: pathlib.Path) -> Iterator[ClientCall]:
             yield ClientCall(path, number, match.group(1), match.group(2))
 
 
-class DeprecatedUse(NamedTuple):
-    """A documented use of a parameter the SDK has deprecated."""
+class RemovedUse(NamedTuple):
+    """A documented use of a parameter or CLI spelling the SDK has removed."""
 
     path: pathlib.Path
     line: int
     parameter: str
 
 
-def deprecated_parameter_uses() -> Iterator[DeprecatedUse]:
-    """Yield every documented example that still passes a deprecated parameter."""
+def removed_parameter_uses() -> Iterator[RemovedUse]:
+    """Yield every current example that still passes a removed parameter.
+
+    Historical records are exempt: the upgrade guide shows the old call
+    beside the new one.
+    """
     for block in python_blocks():
+        if is_historical_record(block.path):
+            continue
         for offset, line in enumerate(block.source.splitlines()):
-            yield from _deprecated_in(block, offset, line)
+            yield from _removed_in(block, offset, line)
 
 
-def _deprecated_in(
+def _removed_in(
     block: PythonBlock,
     offset: int,
     line: str,
-) -> Iterator[DeprecatedUse]:
-    """Yield the deprecated parameters passed on one line of a snippet."""
-    for parameter in DEPRECATED_PARAMETERS:
+) -> Iterator[RemovedUse]:
+    """Yield the removed parameters passed on one line of a snippet."""
+    for parameter in REMOVED_PARAMETERS:
         if f"{parameter}=" in line:
-            yield DeprecatedUse(block.path, block.line + offset + 1, parameter)
+            yield RemovedUse(block.path, block.line + offset + 1, parameter)
 
 
-def deprecated_cli_uses() -> Iterator[DeprecatedUse]:
-    """Yield every documented mention of a deprecated CLI option.
-
-    The changelog is exempt: it records what each release did, and a
-    deprecation is one of the things it records.
-    """
-    for path in governed_files():
-        if path != _HISTORICAL_RECORD:
-            yield from _deprecated_cli_in(path)
+def removed_cli_uses() -> Iterator[RemovedUse]:
+    """Yield every mention of a removed CLI spelling outside the historical records."""
+    for path in current_files():
+        yield from spellings_in(path, REMOVED_CLI_SPELLINGS)
 
 
-def _deprecated_cli_in(path: pathlib.Path) -> Iterator[DeprecatedUse]:
-    """Yield the deprecated CLI spellings written in one markdown file."""
+def spellings_in(
+    path: pathlib.Path,
+    spellings: Sequence[str],
+) -> Iterator[RemovedUse]:
+    """Yield each of ``spellings`` written in one markdown file."""
     for number, line in enumerate(read_lines(path), 1):
-        for spelling in DEPRECATED_CLI_SPELLINGS:
+        for spelling in spellings:
             if spelling in line:
-                yield DeprecatedUse(path, number, spelling)
+                yield RemovedUse(path, number, spelling)

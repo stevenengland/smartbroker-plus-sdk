@@ -6,8 +6,7 @@ Read-only assertions against a provisioned sandbox portfolio: list
 portfolios, list positions, list orders, fetch profile, fetch account
 transactions, check market state and tradeability, calculate (but
 *never* place) orders, and fetch cost reports. Every test in this
-tier is non-mutating — no `X-2FA-TOKEN` header is sent, no order is
-ever created. Distinct from the reachability tier (which only
+tier is non-mutating — no order is ever created. Distinct from the reachability tier (which only
 validates token cascades) and the mutating tier (which creates,
 modifies, and cancels orders against a dedicated portfolio). Not
 part of CI.
@@ -44,14 +43,12 @@ HTTP path.
     (`XC000A2YY6Q6`) unless this variable substitutes a different
     crypto instrument. The `marketstate` CLI test hard-codes the same
     sample ISIN and ignores the variable.
-  - `SB_SANDBOX_API_KEY`, `SB_SANDBOX_AUTH_BASE_URL`, `SB_SANDBOX_ENV`
+  - `SB_SANDBOX_AUTH_BASE_URL`, `SB_SANDBOX_ENV`
     (optional; forwarded to the CLI subprocess when set).
 - **Portfolio** — a partner-provisioned sandbox portfolio with at
   least one position, one historical or pending account transaction,
   and at least one tradeable asset. A single shared portfolio across
   tiers is acceptable.
-- **2FA device** — *not required*. The readonly tier touches no
-  endpoint that demands an `X-2FA-TOKEN` header.
 - **Bearer token** — a valid cached token from a prior
   `sbplus auth login --env=sand` run, OR willingness to complete the
   PKCE browser flow on first run (the in-process loader falls back
@@ -168,7 +165,7 @@ not something either tier relies on.
 | --- | --- | --- | --- |
 | `test_orders_list.py::test_orders_list_open` | `sbplus orders list --portfolio $PID --state open` | `Orders` page with `total >= 0` | SDK-level. `OrderDirectionFilter.ALL`. |
 | `test_orders_list.py::test_orders_list_executed` | `sbplus orders list --portfolio $PID --state executed` | `Orders` page with `total >= 0` | SDK-level. `OrderDirectionFilter.ALL`. |
-| `test_orders_calculate.py::test_calculate_basic_market_buy` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model MARKET --direction BUY --units 1.0` | `CalculationResponse` with non-null `order_data` and `fees` | Apple equity on `NAD`. Pure preview — no `X-2FA-TOKEN`, no placement. |
+| `test_orders_calculate.py::test_calculate_basic_market_buy` | `sbplus orders calculate --portfolio $PID --isin US67066G1040 --exchange NAD --model MARKET --direction BUY --units 1.0` | `CalculationResponse` with non-null `order_data` and `fees` | Apple equity on `NAD`. Pure preview — no placement. |
 | `test_orders_calculate.py::test_calculate_realtime_buy` | `sbplus orders realtime calculate --portfolio $PID --isin DE0007100000 --exchange GETTEX --direction BUY --units 1.0` | `CalculationRealtimeResponse` with non-null `order_data` and `fees` | Realtime-pricing preview path. |
 
 ## CLI parity table — account transactions
@@ -182,8 +179,6 @@ not something either tier relies on.
 
 | Test ID | CLI Equivalent | Expected Outcome | Notes |
 | --- | --- | --- | --- |
-| `test_transactions_pending_list.py::test_transactions_pending_list` | `sbplus transactions list-pending` | Iterable of `Transaction` rows (possibly empty) | Lists TAN-pending transactions. Distinct from `account-transactions` (cash ledger). |
-| `test_transactions_status.py::test_transactions_status` | `sbplus transactions status $TXID` | `TransactionStatus` with a non-null `status` | Mints a 2FA token (one device push) when no TAN transaction is pending, so the status read is exercised rather than skipped. No depot state touched. |
 
 ## CLI parity table — profile
 

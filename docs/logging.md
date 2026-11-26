@@ -11,7 +11,8 @@ configuration only** — they are not public import paths:
 
 | Logger name (for filtering) | What it emits |
 |---|---|
-| `smartbroker_plus_sdk` | SDK-level INFO events (2FA hints, auth lifecycle, user aborts) |
+| `smartbroker_plus_sdk` | SDK-level INFO events (auth lifecycle, user aborts) |
+| `smartbroker_plus_sdk._auth._session_expiry` | The session-expiry `WARNING` (see below); propagates to `smartbroker_plus_sdk` |
 | `smartbroker_plus_sdk._transport._http_transport` | Concise per-request line at tier 1+ |
 | `smartbroker_plus_sdk._transport._logging_transport` | Full wire dump (headers + redacted body) at tier 2+ |
 
@@ -71,13 +72,33 @@ has no effect. If `SBP_LOG` is unset, construction leaves logging at
 whatever level the host application configured. When the CLI's `-v` flag
 and `SBP_LOG` are both in play, the CLI flag count wins.
 
+## Session-expiry warning
+
+When a token exchange, a refresh or a `set_credentials` reseed leaves the
+login session ending within seven days, the client logs one `WARNING`
+record, at most once per client instance per 24 hours:
+
+```
+the session ends on 2026-12-24 (UTC); log out, then log in to start a new one
+```
+
+It carries the end date and the recovery path, never a token or an
+identifier. The record is emitted on the child logger
+`smartbroker_plus_sdk._auth._session_expiry` and propagates to the package
+logger, so a handler on `smartbroker_plus_sdk` receives it. Like every SDK
+record it stays silent until the application configures logging. The
+seven-day threshold is fixed; nothing configures or mutes it. The CLI
+prints its own one-line stderr notice instead, so this record reaches the
+terminal only under `-v`. See [`session_lifetime.md`](session_lifetime.md).
+
 ## Redaction guarantees
 
 The `_logging_transport` layer redacts sensitive data before emitting any
 log record:
 
 - **Authorization header** — value replaced with `[redacted]`.
-- **X-API-KEY header** — value replaced with `[redacted]`.
+- **X-API-KEY header** — value replaced with `[redacted]`. The SDK no
+  longer sends it; the rule stays for headers an application adds itself.
 - **Request/response bodies** — emitted as-is up to the body-limit
   (default 512 bytes at tiers 1–2; unlimited at tier 3). No field-level
   scrubbing is applied to body content — avoid logging in environments

@@ -26,11 +26,10 @@ from smartbroker_plus_sdk._transport._http_transport import (
     HttpTransport,
 )
 from smartbroker_plus_sdk._transport._auth_policy import (
-    ApiKeyBearerPolicy,
-    AsyncApiKeyBearerPolicy,
+    AsyncBearerOnlyPolicy,
+    BearerOnlyPolicy,
 )
 from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
-    API_KEY,
     BEARER,
     default_headers,
 )
@@ -81,7 +80,7 @@ class _SyncAdapter:
         raw = mock(httpx.Client)
         when(raw).request(...).thenReturn(_make_response(_positions_json()))
         self.resource = Positions(
-            HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
+            HttpTransport(client=raw, auth=BearerOnlyPolicy(BEARER)),
         )
         self.raw_client = raw
 
@@ -114,9 +113,7 @@ class _AsyncAdapter:
             _make_response(_positions_json()),
         )
         self.resource = AsyncPositions(
-            AsyncHttpTransport(
-                client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)
-            ),
+            AsyncHttpTransport(client=raw, auth=AsyncBearerOnlyPolicy(BEARER)),
         )
         self.raw_client = raw
 
@@ -328,7 +325,6 @@ class TestPositionsIterAllWalksARowCursor:
         client = SmartbrokerClient(
             base_url=_BASE_URL,
             token_url=_TOKEN_URL,
-            api_key=None,
             httpx_client=raw,
         )
         client.set_credentials("tok", "refresh", _CREDENTIAL_LIFETIME_S)
@@ -343,7 +339,6 @@ class TestPositionsIterAllWalksARowCursor:
         client = AsyncSmartbrokerClient(
             base_url=_BASE_URL,
             token_url=_TOKEN_URL,
-            api_key=None,
             httpx_client=raw,
         )
         client.set_credentials("tok", "refresh", _CREDENTIAL_LIFETIME_S)
@@ -535,7 +530,6 @@ def _positions_of(flavor: str, pages: object) -> Positions | AsyncPositions:
         client = SmartbrokerClient(
             base_url=_BASE_URL,
             token_url=_TOKEN_URL,
-            api_key=None,
             httpx_client=raw_sync,
         )
         client.set_credentials("tok", "refresh", _CREDENTIAL_LIFETIME_S)
@@ -544,7 +538,6 @@ def _positions_of(flavor: str, pages: object) -> Positions | AsyncPositions:
     async_client = AsyncSmartbrokerClient(
         base_url=_BASE_URL,
         token_url=_TOKEN_URL,
-        api_key=None,
         httpx_client=raw_async,
     )
     async_client.set_credentials("tok", "refresh", _CREDENTIAL_LIFETIME_S)

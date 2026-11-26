@@ -28,59 +28,6 @@ class SessionInvalidCause(Enum):
     UNKNOWN = "unknown"
 
 
-class TwoFactorCause(Enum):
-    """Why a 2FA token flow failed.
-
-    ``DEVICE_APPROVAL_REQUIRED`` covers a device-bound token whose
-    creation reports that the account holder must still approve it in
-    their banking app. The flow is not finished, only waiting.
-
-    ``TOKEN_REJECTED`` covers a token the account holder actively
-    declined, or that the token service otherwise moved to a terminal
-    non-approved status. Retrying the same token will not help.
-
-    ``NO_TOKEN_ID`` covers a token service response that carried no
-    token ID, leaving nothing to poll. This is a protocol fault.
-
-    ``INVALID_ARGUMENT`` covers a caller-supplied argument that is not
-    usable — a non-positive poll interval or timeout — or one that
-    contradicts the source's own configuration, such as forcing a
-    refresh on a source constructed with a pre-approved token id.
-    Nothing was sent to the token service.
-
-    ``TOKEN_EXPIRED`` covers a token that reached its own expiry before
-    approval arrived, the cause pinned by
-    :class:`TwoFactorTokenExpiredError`.
-
-    ``APPROVAL_TIMEOUT`` covers a poll that ran out of time while the
-    token itself was still live, the cause pinned by
-    :class:`TwoFactorApprovalTimeoutError`.
-
-    ``AUTH_FAILED`` covers a 2FA-guarded request rejected with 401 —
-    a stale bearer or an invalid 2FA token — the cause pinned by
-    :class:`TwoFactorAuthFailedError`.
-
-    ``INTERACTIVE_APPROVAL_REQUIRED`` covers a mint attempted while
-    interaction is disallowed, the cause pinned by
-    :class:`InteractiveApprovalRequired`.
-
-    ``UNKNOWN`` is a legal value for external constructors and absorbs a
-    future unclassifiable branch. Unlike
-    :class:`SessionInvalidCause.UNKNOWN` it is never passed by SDK code:
-    every raise site in the hierarchy names a specific member.
-    """
-
-    DEVICE_APPROVAL_REQUIRED = "device_approval_required"
-    TOKEN_REJECTED = "token_rejected"
-    NO_TOKEN_ID = "no_token_id"
-    INVALID_ARGUMENT = "invalid_argument"
-    TOKEN_EXPIRED = "token_expired"
-    APPROVAL_TIMEOUT = "approval_timeout"
-    AUTH_FAILED = "auth_failed"
-    INTERACTIVE_APPROVAL_REQUIRED = "interactive_approval_required"
-    UNKNOWN = "unknown"
-
-
 def _parse_violation_pair(entry: object) -> Optional[tuple[str, str]]:
     if not isinstance(entry, dict):
         return None
@@ -122,9 +69,8 @@ class SmartbrokerApiError(Exception):
             to all of that.
         status_code: The HTTP status of the response this exception was
             built from, or ``None`` when no response produced it — a
-            transport failure, an exhausted retry, and the two-factor
-            errors, which the SDK raises from its own reading of the
-            flow. It is the status on the wire, never the one a problem
+            transport failure or an exhausted retry. It is the status on
+            the wire, never the one a problem
             body claims: ``problem_detail.status`` keeps that, and the
             two can disagree behind an intermediary. See
             ``docs/decisions/exposed-wire-status-and-final-attempt-over-cause-chains.md``.
@@ -241,31 +187,15 @@ class ServerError(SmartbrokerApiError):
     """Raised on HTTP 5xx — vendor server-side failure."""
 
 
-class TwoFactorError(SmartbrokerApiError):
-    """Raised when the 2FA token flow fails (timeout, rejection, etc.).
-
-    The ``cause`` attribute classifies the underlying reason. It is
-    required so that every raise site is classified at build time.
-    """
-
-    def __init__(
-        self,
-        message: str = "",
-        *,
-        cause: TwoFactorCause,
-        problem_detail: Optional[ProblemDetail] = None,
-    ) -> None:
-        super().__init__(message, problem_detail=problem_detail)
-        self.cause = cause
-
-
 class SessionInvalidError(AuthenticationError):
     """Raised when the OAuth session is no longer accepted by the auth server.
 
     Typically surfaces as a Keycloak ``400 invalid_grant`` from the
     refresh-token exchange. The ``cause`` attribute classifies the
     underlying reason, and ``status_code`` carries the status the token
-    endpoint answered with.
+    endpoint answered with. ``server_message`` carries the authorization
+    server's own ``error: description`` apart from the recovery advice the
+    message adds, so a caller can show it without parsing the message.
     """
 
     def __init__(
@@ -275,11 +205,13 @@ class SessionInvalidError(AuthenticationError):
         cause: SessionInvalidCause,
         problem_detail: Optional[ProblemDetail] = None,
         status_code: Optional[int] = None,
+        server_message: Optional[str] = None,
     ) -> None:
         super().__init__(
             message, problem_detail=problem_detail, status_code=status_code
         )
         self.cause = cause
+        self.server_message = server_message
 
 
 class AuthorizationCodeRejectedError(AuthenticationError):
@@ -292,58 +224,6 @@ class AuthorizationCodeRejectedError(AuthenticationError):
     so logging in again is not automatically the remedy. The message
     carries the server's ``error`` and ``error_description`` verbatim.
     """
-
-
-class TwoFactorTokenExpiredError(TwoFactorError):
-    """Raised when the 2FA token has expired before approval was received."""
-
-    def __init__(
-        self,
-        message: str = "",
-        *,
-        cause: TwoFactorCause = TwoFactorCause.TOKEN_EXPIRED,
-        problem_detail: Optional[ProblemDetail] = None,
-    ) -> None:
-        super().__init__(message, cause=cause, problem_detail=problem_detail)
-
-
-class TwoFactorApprovalTimeoutError(TwoFactorError):
-    """The 2FA approval poll exceeded its timeout before the user approved."""
-
-    def __init__(
-        self,
-        message: str = "",
-        *,
-        cause: TwoFactorCause = TwoFactorCause.APPROVAL_TIMEOUT,
-        problem_detail: Optional[ProblemDetail] = None,
-    ) -> None:
-        super().__init__(message, cause=cause, problem_detail=problem_detail)
-
-
-class TwoFactorAuthFailedError(TwoFactorError):
-    """Raised when a 2FA-guarded request is rejected (bearer stale or 2FA token invalid)."""
-
-    def __init__(
-        self,
-        message: str = "",
-        *,
-        cause: TwoFactorCause = TwoFactorCause.AUTH_FAILED,
-        problem_detail: Optional[ProblemDetail] = None,
-    ) -> None:
-        super().__init__(message, cause=cause, problem_detail=problem_detail)
-
-
-class InteractiveApprovalRequired(TwoFactorError):
-    """Raised when a 2FA mint is attempted in non-interactive mode."""
-
-    def __init__(
-        self,
-        message: str = "",
-        *,
-        cause: TwoFactorCause = TwoFactorCause.INTERACTIVE_APPROVAL_REQUIRED,
-        problem_detail: Optional[ProblemDetail] = None,
-    ) -> None:
-        super().__init__(message, cause=cause, problem_detail=problem_detail)
 
 
 class RetryExhaustedError(SmartbrokerApiError):

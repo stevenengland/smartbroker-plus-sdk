@@ -15,10 +15,9 @@ from typing import Any, Callable, Mapping, NoReturn, Optional
 
 import httpx
 
-from smartbroker_plus_sdk import FileTokenCache, SmartbrokerClient, TokenResponse
+from smartbroker_plus_sdk import SmartbrokerClient, TokenResponse
 from smartbroker_plus_sdk import (
     Environment,
-    resolve_cache_dir,
     resolve_environment,
 )
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
@@ -29,7 +28,6 @@ from ._token_source import (
     load_sandbox_tokens,
     persist_refreshed,
 )
-from ._two_factor_source import load_sandbox_two_factor_token
 
 _EventHooks = Mapping[str, list[Callable[..., Any]]]
 
@@ -217,8 +215,7 @@ def build_mutating_client(
     """Assemble an authenticated mutating-tier client.
 
     Composes the bearer load (with in-process PKCE fallback), the seeded
-    ``SmartbrokerClient``, and the pre-expiry refresh. 2FA installation
-    is left to the caller, which knows its own token source.
+    ``SmartbrokerClient``, and the pre-expiry refresh.
 
     Args:
         env: Environment mapping; defaults to ``os.environ``.
@@ -258,34 +255,3 @@ def build_mutating_client(
     _refresh_if_expired(client, httpx_client, source, on_failure=fail)
 
     return client, httpx_client
-
-
-def install_two_factor_source(
-    client: SmartbrokerClient,
-    *,
-    base_url: str,
-    client_id: str,
-) -> None:
-    """Mint or load the sandbox 2FA token and install it on the client.
-
-    Mutating endpoints such as ``place`` require an ``X-2fa-Token``. Both
-    the pytest fixture and the capture script install the same source the
-    same way; ``build_mutating_client`` leaves this to the caller because
-    the cache key is derived from caller-side config.
-
-    Args:
-        client: The mutating-tier ``SmartbrokerClient``.
-        base_url: Sandbox API base URL, used to build the cache key.
-        client_id: OAuth2 client ID, used to build the cache key.
-    """
-    cache = FileTokenCache(resolve_cache_dir())
-    bearer_token = client.get_valid_access_token()
-    token_id = load_sandbox_two_factor_token(
-        cache=cache,
-        mint_kwargs={
-            "client": client.two_factor,
-            "bearer_token": bearer_token,
-        },
-        cache_key=f"{base_url}|{client_id}",
-    )
-    client.set_two_factor_source(lambda _bearer: token_id)

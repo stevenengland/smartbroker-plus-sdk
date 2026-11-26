@@ -97,7 +97,6 @@ def _make_sync(raw: httpx.Client, body: object) -> SmartbrokerClient:
     client = SmartbrokerClient(
         base_url=_BASE_URL,
         token_url=_TOKEN_URL,
-        api_key=None,
         client_id=_CLIENT_ID,
         client_secret=_CLIENT_SECRET,
         httpx_client=raw,
@@ -112,7 +111,6 @@ async def _make_async(raw: httpx.AsyncClient, body: object) -> AsyncSmartbrokerC
     client = AsyncSmartbrokerClient(
         base_url=_BASE_URL,
         token_url=_TOKEN_URL,
-        api_key=None,
         client_id=_CLIENT_ID,
         client_secret=_CLIENT_SECRET,
         httpx_client=raw,
@@ -203,13 +201,6 @@ _FACADE_SCENARIOS = [
         "/b2b/api/v1/profiles/me/account-numbers",
         _profile_resp,
         id="profile-acct_numbers",
-    ),
-    pytest.param(
-        lambda c: c.transactions.list_pending(),
-        "GET",
-        "/transaction-service/api/v1/transactions/me",
-        list,
-        id="txns-list_pending",
     ),
     pytest.param(
         lambda c: c.health.check(),

@@ -39,9 +39,9 @@ to one and not the other fails the suite.
 
 ## OAuth Callback in the Dev Container
 
-Any command that needs a browser login — `sbplus auth login`, or a command
-like `sbplus auth 2fa create` whose bearer has expired and triggers the
-auto-relogin path — spans two machines. The browser opens on your **host**;
+Any command that needs a browser login — `sbplus auth login`, or any
+command whose session has ended and triggers the auto-relogin path on an
+interactive terminal — spans two machines. The browser opens on your **host**;
 the callback server listens **inside the container**. Those are different
 loopback interfaces, and only VS Code's port forwarding bridges them.
 
@@ -196,8 +196,8 @@ python ./tools/tests.py --short --sandbox=pkce_roundtrip # interactive
 
 The `mutating` tier additionally requires `SB_SANDBOX_MUTATING_PORTFOLIO_ID`
 (may equal the readonly portfolio id) and optionally `SB_SANDBOX_RUN_ID`
-(auto-generated short uuid if absent). The 2FA token is minted in-process
-by the session fixture — no separate command required. See
+(auto-generated short uuid if absent). Orders need nothing beyond the
+bearer, so no further token is minted. See
 [`tests/sandbox/mutating/README.md`](../tests/sandbox/mutating/README.md)
 for prerequisites and the per-test CLI parity table.
 
@@ -270,37 +270,16 @@ file cache.
 - A `reachability` failure auto-skips downstream `readonly` and
   `mutating` tests in the same run.
 
-## 2FA Token Lifecycle
+## Login Session Troubleshooting
 
-Run `sbplus auth 2fa create` before any order-modifying command if no cached 2FA token
-exists. The CLI then prompts interactively on `TwoFactorAuthFailedError` unless
-`--non-interactive` (or `SMARTBROKER_NON_INTERACTIVE=1`) is set.
-
-The vendor is moving the second factor into the login flow, which will retire
-this lifecycle. The migration decision and the register of vendor unknowns —
-what to watch for and where each fix would land — are recorded in
-[`docs/decisions/mfa-migration-away-from-token-service.md`](decisions/mfa-migration-away-from-token-service.md).
-Everything below is current behaviour and stays so until the switch is flipped.
-
-### Subcommands
-
-```bash
-sbplus auth 2fa create           # mint + persist; returns immediately (PENDING)
-sbplus auth 2fa create --wait    # mint + poll up to 300 s; exits 0 on APPROVED
-sbplus auth 2fa create --wait=60 # mint + poll up to 60 s
-sbplus auth 2fa status           # show cached bearer + 2FA token state
-sbplus auth 2fa refresh          # PATCH the cached token, persist new expiry
-```
-
-### 401-cascade troubleshooting
+Orders are authorised by the login session alone; there is no separate
+second-factor step to run first. When a command reports that the session has
+ended, exit code `11`, run `sbplus auth logout` and then `sbplus auth login`.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Interactive prompt "Start a fresh 2FA flow?" | `TwoFactorAuthFailedError` on a guarded call | Confirm prompt or run `sbplus auth 2fa create` manually |
-| Exit code 6, no prompt | `--non-interactive` set; 2FA token stale/invalid | `sbplus auth 2fa create` |
-| Exit code 6 after `create` | Bearer also expired | `sbplus auth login` then `sbplus auth 2fa create` |
-| `No cached 2FA token. Run 'sbplus auth 2fa create' first.` | `refresh` called before `create` | `sbplus auth 2fa create` |
-| Browser hangs on the environment's loopback (`127.0.0.1:8765/callback` on sand, `127.0.0.1:9442/reachme` on prod), then `Authorization timed out` | Bearer expired, auto-relogin opened a browser, and the callback port is forwarded to a different local port | Paste the callback URL at the prompt; see [OAuth Callback in the Dev Container](#oauth-callback-in-the-dev-container) |
+| `Session Expired`, exit code 11 | The login session reached its fixed end, or the server ended it | `sbplus auth logout`, then `sbplus auth login` |
+| Browser hangs on the environment's loopback (`127.0.0.1:8765/callback` on sand, `127.0.0.1:9442/reachme` on prod), then `Authorization timed out` | A login, or the automatic re-login after the session ended, opened a browser, and the callback port is forwarded to a different local port | Paste the callback URL at the prompt; see [OAuth Callback in the Dev Container](#oauth-callback-in-the-dev-container) |
 | `Authorization Code Rejected: … (invalid_grant: Incorrect redirect_uri)` | The port was edited on the *authorize* URL, so the server recorded a redirect URI the exchange does not send | Re-run the login and use `--manual` instead of editing the address bar |
 
 ## Logging

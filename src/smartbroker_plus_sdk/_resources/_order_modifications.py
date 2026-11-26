@@ -17,21 +17,13 @@ from smartbroker_plus_sdk._resources._order_modifications_requests import (
     prepare_modify_order,
 )
 from smartbroker_plus_sdk._transport._http_transport import HttpTransport
-from smartbroker_plus_sdk._transport._two_factor_guard import (
-    TwoFactorGuardedHttpTransport,
-)
 
 
 class OrderModifications:
     """Resource for the Order Modifications API endpoints."""
 
-    def __init__(
-        self,
-        http: HttpTransport,
-        http_guard: TwoFactorGuardedHttpTransport,
-    ) -> None:
+    def __init__(self, http: HttpTransport) -> None:
         self._http = http
-        self._http_guard = http_guard
 
     def get_modification_properties(
         self,
@@ -80,7 +72,7 @@ class OrderModifications:
         order_id: str,
         request: ModificationRequest,
     ) -> Order:
-        """Apply a modification to an open order with transparent 2FA acquisition.
+        """Apply a modification to an open order.
 
         Args:
             portfolio_id: The portfolio identifier.
@@ -93,10 +85,10 @@ class OrderModifications:
 
         Raises:
             ValueError: When exanteRequestid is missing or empty.
-            TwoFactorError: When 2FA approval fails or times out.
+            AuthenticationError: When the API rejects the bearer (HTTP 401).
         """
         req, model = prepare_modify_order(portfolio_id, order_id, request)
-        return self._http_guard.request(
+        return self._http.request(
             req.method, req.path, response_model=model, json_body=req.json_body
         )
 

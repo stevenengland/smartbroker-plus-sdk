@@ -75,7 +75,7 @@ PLACEHOLDERS: Mapping[str, str] = MappingProxyType(
 # marker keys identify the shape, and the rule then applies to that
 # object alone. ``id`` is a portfolio's primary key on a portfolio and an
 # order's harmless handle on an order; ``value`` is a price on a quote
-# and free-form text on a TAN transaction detail.
+# and free-form text on a key/value detail pair.
 _CONTEXTUAL_RULES = (
     (
         frozenset(("portfolioName", "portfolioType", "tradingAllowed")),
@@ -128,7 +128,6 @@ PUBLIC_FIELDS = frozenset(
         "buyingPower",
         "calculated",
         "calculatedBeforehand",
-        "calculatedTan",
         "canChangeLimit",
         "canChangeModel",
         "canChangeStopLimit",
@@ -138,11 +137,9 @@ PUBLIC_FIELDS = frozenset(
         "cancellationType",
         "capabilities",
         "coperitusNaming",
-        "correlationId",
         "costValue",
         "costsData",
         "costsOnReturnData",
-        "createdAt",
         "createdOn",
         "creationDateTime",
         "cryptoAccounts",
@@ -154,7 +151,6 @@ PUBLIC_FIELDS = frozenset(
         "custody_country",
         "datetime",
         "detail",
-        "details",
         "deviseDetails",
         "direction",
         "displayName",
@@ -166,7 +162,6 @@ PUBLIC_FIELDS = frozenset(
         "exchanges",
         "executionDateTime",
         "executionPrice",
-        "exp",
         "expires_in",
         "exportType",
         "fee",
@@ -175,7 +170,6 @@ PUBLIC_FIELDS = frozenset(
         "feeTypeId",
         "feeTypeLabel",
         "fees",
-        "iat",
         "id",
         "includedInAmount",
         "instrumentType",
@@ -188,13 +182,11 @@ PUBLIC_FIELDS = frozenset(
         "isTurboCertificate",
         "isin",
         "items",
-        "key",
         "lastPrice",
         "limit",
         "manuallyCalculated",
         "marketValue",
         "marketValueTradeCurrency",
-        "mode",
         "model",
         "models",
         "modificationHistory",
@@ -232,6 +224,7 @@ PUBLIC_FIELDS = frozenset(
         "realtimePrice",
         "receiverCurrency",
         "referenceId",
+        "refresh_expires_in",
         "relChange",
         "relChangeDay",
         "relevantForGrossTrades",
@@ -300,11 +293,11 @@ _ENV_IDENTIFIERS: Mapping[str, str] = MappingProxyType(
     }
 )
 
-# ``iat`` and ``exp`` mirror the JSON verdict. ``expiry`` has no JSON
-# counterpart: it is the ``Refreshed. New expiry:`` line of ``auth 2fa
-# refresh``, which only ever reaches the filter as text.
+# The labels the text output of earlier releases' ``auth 2fa`` commands
+# put before an epoch; an installed filter still meets that output. No
+# JSON body carries them any more, so the JSON path masks them.
 _EPOCH_LABELS = ("iat", "exp", "expiry")
-# What the 2FA output puts between a label and its epoch: spaces, a colon,
+# What that output puts between a label and its epoch: spaces, a colon,
 # or a table rule. No slash, so a path segment named like a label exempts
 # nothing; no newline, so a label never vouches for the next line.
 _EPOCH_SEPARATOR = "[ \t:|\u2502]*"
@@ -471,8 +464,8 @@ def scrub_text(text: str, *, keep_epochs: bool = True) -> str:
     Args:
         text: Arbitrary text to scrub.
         keep_epochs: Whether a ten-digit epoch straight after an ``iat``,
-            ``exp`` or ``expiry`` label survives. Only the 2FA commands'
-            own output earns that; a string inside a JSON body does not.
+            ``exp`` or ``expiry`` label survives. Only plain-text output
+            earns that; a string inside a JSON body does not.
 
     Returns:
         The text with recognised identifier shapes replaced.

@@ -18,7 +18,7 @@ import pytest
 from mockito import when
 
 from smartbroker_plus_sdk._transport import _log_formatting as lf
-from smartbroker_plus_sdk._transport._auth_policy import AsyncApiKeyBearerPolicy
+from smartbroker_plus_sdk._transport._auth_policy import AsyncBearerOnlyPolicy
 from smartbroker_plus_sdk._transport._http_transport import AsyncHttpTransport
 from smartbroker_plus_sdk._transport._logging_transport_async import (
     AsyncLoggingTransport,
@@ -154,7 +154,7 @@ class TestRetryProducesPerAttemptDump:
         async_client = httpx.AsyncClient(base_url="http://test", transport=transport)
         http = AsyncHttpTransport(
             client=async_client,
-            auth=AsyncApiKeyBearerPolicy("k", "tok"),
+            auth=AsyncBearerOnlyPolicy("tok"),
             retry_policy=RetryPolicy(max_retries=3, base_delay=0, max_delay=0),
         )
         with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):

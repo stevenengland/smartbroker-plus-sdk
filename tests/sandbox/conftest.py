@@ -17,7 +17,6 @@ from tests.sandbox._sandbox_client import (  # private-import-allow: test-suite-
     _build_seeded_client,
     _refresh_if_expired,
     build_mutating_client,
-    install_two_factor_source,
     refresh_and_persist,
 )
 from tests.sandbox._run_id import (  # private-import-allow: test-suite-internal helper
@@ -435,11 +434,7 @@ def sandbox_mutating_client(
         1. Bearer load via :func:`_load_bearer_with_pkce_fallback` — the
            in-process PKCE fallback fires on a hard cache miss so the
            developer never needs to run a second command.
-        2. 2FA load via
-           :func:`tests.sandbox._two_factor_source.load_sandbox_two_factor_token`
-           and installation on the client via
-           :meth:`SmartbrokerClient.set_two_factor_source`.
-        3. Echo of the run-id by depending on ``sandbox_run_id`` so the
+        2. Echo of the run-id by depending on ``sandbox_run_id`` so the
            ``SB_SANDBOX_RUN_ID=<value>`` line lands at session start the
            first time the mutating tier is requested.
 
@@ -448,11 +443,9 @@ def sandbox_mutating_client(
         base URL.
     """
     request.getfixturevalue("sandbox_run_id")
-    base_url = os.environ.get("SB_SANDBOX_BASE_URL", "")
-    client_id, _client_secret = _check_sandbox_credentials()
+    _check_sandbox_credentials()
 
     client, httpx_client = build_mutating_client(on_failure=pytest.fail)
-    install_two_factor_source(client, base_url=base_url, client_id=client_id)
 
     yield client
     httpx_client.close()
@@ -507,7 +500,6 @@ def _build_sandbox_cli_env() -> dict[str, str]:
     env["SMARTBROKER_ENV"] = os.environ.get("SB_SANDBOX_ENV") or "sand"
     env["SMARTBROKER_CLIENT_ID"] = os.environ["SB_SANDBOX_CLIENT_ID"]
     env["SMARTBROKER_CLIENT_SECRET"] = os.environ["SB_SANDBOX_CLIENT_SECRET"]
-    env["SMARTBROKER_API_KEY"] = os.environ.get("SB_SANDBOX_API_KEY", "")
     auth_override = os.environ.get("SB_SANDBOX_AUTH_BASE_URL", "")
     if auth_override:
         env["SMARTBROKER_AUTH_BASE_URL"] = auth_override

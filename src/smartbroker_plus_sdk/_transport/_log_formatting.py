@@ -29,6 +29,8 @@ SENSITIVE_HEADER_NAMES = frozenset(
         "Proxy-Authorization",
         "Cookie",
         "X-API-KEY",
+        # Retired from the SDK's own requests, but a custom integration or
+        # an upstream may still send or echo it.
         "X-2FA-TOKEN",
     )
 )

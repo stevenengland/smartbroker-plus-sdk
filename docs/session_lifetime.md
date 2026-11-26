@@ -1,0 +1,131 @@
+# Session Lifetime
+
+How a login session starts, how long it lasts, how the SDK and `sbplus`
+tell you it is about to end, and what to do when it has. The meaning of the
+terms used here — **Session**, **Session expiry**, **Login approval** — is in
+the [glossary](ubiquitous_language.md). What changed against 0.16 is in the
+[upgrade guide](upgrading_to_1_0.md).
+
+## Logging in
+
+```bash
+sbplus auth login
+```
+
+The login is an OAuth Authorization Code + PKCE flow in the browser. After
+the credentials, Smartbroker+ asks for a **login approval** in its app (the
+very first time, it binds the phone by SMS once). The approval challenge is
+valid for 120 seconds; the CLI waits up to 300 seconds for the browser to
+return, which leaves room to type the credentials first.
+
+The login session is all an order needs. There is no separate second-factor
+step before placing, modifying or cancelling an order.
+
+## How long a session lasts
+
+Access tokens live a few minutes, and the SDK refreshes them on its own
+before every request that falls inside the 60-second safety margin. The
+refresh token, and with it the session, ends at a **fixed** time: 30 days
+after the login that opened the browser session.
+
+- Refreshing does not move that end.
+- Logging in again while the browser session is still open does **not**
+  start a new 30 days either: the authorization server reuses the open
+  browser session and keeps its original end.
+- Logging out first does. `sbplus auth logout` ends the session on the
+  server, so the next login opens a new one with a new end.
+
+The token endpoint reports the time left with every exchange and refresh.
+The SDK turns that into the session expiry and keeps it in the token cache.
+When the server does not report it, the expiry is *unknown*: nothing warns,
+and `auth status` says so. The SDK never guesses an end date.
+
+## Seeing when it ends
+
+```bash
+sbplus auth status
+```
+
+The block view shows a `Session ends:` line, and the table view
+(`sbplus auth status --all`) a *Session ends* column — the end date in UTC
+and the days left, or `unknown`.
+
+Library code reads the same value from the client:
+
+```python
+from smartbroker_plus_sdk import SmartbrokerClient
+
+client = SmartbrokerClient(base_url="https://...", token_url="https://...")
+ends_at = client.refresh_expires_at  # Unix epoch seconds, or None if unknown
+```
+
+An application that persists tokens itself hands the expiry back when it
+reseeds a client, as the same absolute instant `refresh_expires_at` gave it,
+so a stored end round-trips unchanged, even one that has already passed:
+
+```python
+from smartbroker_plus_sdk import SmartbrokerClient
+
+client = SmartbrokerClient(base_url="https://...", token_url="https://...")
+client.set_credentials(
+    access_token="...",
+    refresh_token="...",
+    expires_in=180,
+    refresh_expires_at=1_802_592_000.0,
+)
+```
+
+## The warning in the last seven days
+
+When the session ends within seven days:
+
+- **`sbplus`** prints one line to stderr on every command that builds an
+  authenticated client, also under `--non-interactive`. Stdout is never
+  touched, so JSON output stays parseable.
+- **The library** logs one `WARNING` record on the `smartbroker_plus_sdk`
+  logger, at most once per client per 24 hours, when an exchange, a refresh
+  or a reseed leaves the session inside the window. It names the end date
+  and the recovery path, never a token or an identifier. It stays silent
+  until your application configures logging; see
+  [`logging.md`](logging.md).
+
+The seven days are fixed. No environment variable, flag or constructor
+argument changes or mutes them.
+
+## When it has ended
+
+A refresh the server rejects raises `SessionInvalidError`, with its `cause`
+telling an aged-out refresh token from a session the server revoked. Its
+message names the recovery path; `server_message` carries the authorization
+server's own `error: description` on its own, for a caller that words the
+recovery itself.
+
+`sbplus` maps it to exit code **11** ("Session Expired"):
+
+- On an interactive terminal it offers the browser re-login, as before.
+- With `--non-interactive`, or without a terminal on stdin, it never opens
+  a browser. It prints the recovery path and exits 11, so a scheduler can
+  tell "a human must log in" apart from every other failure.
+
+## Recovering
+
+Log out, then log in:
+
+```bash
+sbplus auth logout
+sbplus auth login
+```
+
+Logging in without logging out first can hand back the old end date, because
+the open browser session survives. Logout revokes the credential on the
+server, ends that session, and removes the credential locally — even when
+the server refuses, in which case it says so on stderr. `sbplus auth logout
+<alias>` and `sbplus auth logout --all` revoke every credential they remove
+in the same way, each at the authorization server it logged in to and with
+its own cached client secret; `--env`, `--auth-base-url` and a supplied
+secret never redirect another credential's revocation. A credential other
+than the active one that has no stored environment or no cached secret is
+not revoked — the command says so on stderr — and is removed locally.
+
+Plan the monthly login ahead of an unattended job's next run: the stderr
+notice and `sbplus auth status` give you a week's warning.

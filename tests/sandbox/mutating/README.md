@@ -8,8 +8,8 @@ from the readonly tier (which never mutates) and the reachability tier
 (which validates token cascades only). Not part of CI.
 
 All three resources under test (`orders.place`, `order_modifications.modify_order`,
-`orders.cancel`) require an `X-2FA-TOKEN` header. The 2FA token is minted
-in-process by the session fixture — no separate command required. The
+`orders.cancel`) are authorised by the bearer alone; the app approval
+happens once, during the login. The
 shared `cleanup_registry` fixture cancels every registered order on
 session teardown; cancel is idempotent (404 tolerated).
 
@@ -98,13 +98,11 @@ the same way and recovered the same way, so both directions are covered.
 Each absorb is logged at INFO — deliberately below the strict-log
 guard's WARNING threshold, since a warning would fail the very test the
 retry just rescued.
-- **2FA device** — push-notification capable; the test session prompts
-  for approval on first mint and refreshes via
-  `PATCH /token-service/api/v1/{id}` before expiry.
 - **Bearer token** — a valid cached token from a prior
   `sbplus auth login --env=sand` run, OR willingness to complete the
-  PKCE browser flow on first run (the session fixture invokes it
-  in-process automatically; no second command required).
+  PKCE browser flow — including the app approval the login asks for —
+  on first run (the session fixture invokes it in-process automatically;
+  no second command required).
 
 ## How to run
 
@@ -112,12 +110,11 @@ retry just rescued.
 python tools/tests.py --sandbox=mutating
 ```
 
-Run the reachability 2FA probe first to confirm the 2FA cascade works
-end-to-end against the live sandbox:
+Run the reachability tier first to confirm the credentials and the live
+sandbox cooperate end-to-end:
 
 ```bash
-python tools/tests.py --sandbox=reachability \
-    tests/sandbox/reachability/test_2fa_token_mintable.py
+python tools/tests.py --sandbox=reachability
 ```
 
 ## Coverage is not done until a live run is green
@@ -126,7 +123,7 @@ Collecting these tests with the default network-free `pytest` run only
 proves they import and parametrize; it does **not** exercise the live
 sandbox. A change to this tier — a new tracer, descriptor, or bracket
 step — is not done until `python tools/tests.py --sandbox=mutating`
-runs green against the live sandbox (bearer minted, 2FA approved).
+runs green against the live sandbox (bearer minted).
 Live-only faults — a wrong harness path, a settlement/timing race on
 the flatten leg, a rejected order — surface only here, never in the
 network-free suite. Treat a green live run as a done-criterion, not an

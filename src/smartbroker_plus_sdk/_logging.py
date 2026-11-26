@@ -7,8 +7,8 @@ handler attachment and level mapping have a single home outside ``_cli``.
 
 * Tier 1 (``-v`` / ``SBP_LOG=info``): attach a stderr handler, lift the
   SDK parent logger (``smartbroker_plus_sdk``) to ``INFO`` so
-  operator-meaningful events surface (2FA mint hint, user aborts, PKCE
-  fallback), and put the existing concise transport logger
+  operator-meaningful events surface (user aborts, PKCE fallback), and
+  put the existing concise transport logger
   (``smartbroker_plus_sdk._transport._http_transport``) at ``DEBUG``.
   Full wire dumps still require tier 2 — the ``_logging_transport``
   logger inherits the parent's ``INFO`` level and is therefore quiet at

@@ -26,6 +26,7 @@ from smartbroker_plus_sdk import FileTokenCache
 from smartbroker_plus_sdk._cli._app import app
 from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk import TokenResponse
+from smartbroker_plus_sdk import SessionInvalidCause, SessionInvalidError
 
 _CLIENT_ID = "test-client"
 _SAND_URL = "https://api.sand.paas.winning.wocio.de"
@@ -54,7 +55,7 @@ def _stub_refresh_client() -> None:
     client = mock(SmartbrokerClient)
     when(client).set_credentials(...).thenReturn(None)
     when(client).refresh_access_token().thenReturn(_token_response())
-    when(refresh_bearer_mod).make_client_no_auth(...).thenReturn(client)
+    when(refresh_bearer_mod).make_cached_client(...).thenReturn(client)
 
 
 def _cache_credential(
@@ -279,3 +280,63 @@ class TestAuthRefreshNoCachedTokenErrorUsesDisplayLong:
         assert canonical in combined
         # Pre-fix the message contained the bare client_id @ base_url form.
         assert f"for {_CLIENT_ID} @ {_PROD_URL}" not in combined
+
+
+def _stub_ended_session() -> None:
+    client = mock(SmartbrokerClient)
+    when(client).set_credentials(...).thenReturn(None)
+    when(client).refresh_access_token().thenRaise(
+        SessionInvalidError(
+            "invalid_grant: Session not active",
+            cause=SessionInvalidCause.UNKNOWN,
+        )
+    )
+    when(refresh_bearer_mod).make_cached_client(...).thenReturn(client)
+
+
+class TestEndedSessionNamesTheRefreshedCredential:
+    """The recovery steps target the credential that failed, not the active one."""
+
+    def test_names_the_alias_and_its_environment(
+        self, runner: Any, tmp_path: Path
+    ) -> None:
+        _cache_credential(
+            tmp_path, base_url=_SAND_URL, alias="sand", environment="sand"
+        )
+        _cache_credential(
+            tmp_path, base_url=_PROD_URL, alias="prod", environment="prod"
+        )
+        _set_active(tmp_path, _SAND_URL)
+        _stub_ended_session()
+
+        result = runner.invoke(
+            app, ["--cache-dir", str(tmp_path), "auth", "refresh", "prod"]
+        )
+
+        stderr = " ".join(result.stderr.split())
+        assert result.exit_code == 11
+        assert "Run 'sbplus auth logout prod'" in stderr
+        assert "'sbplus auth login --env prod'" in stderr
+        assert "'sbplus auth logout'," not in stderr
+
+    def test_names_a_custom_authorization_server(
+        self, runner: Any, tmp_path: Path
+    ) -> None:
+        custom = "https://idp.example.test/realms/custom"
+        _cache_credential(
+            tmp_path,
+            base_url="https://api.example.test",
+            alias="custom",
+            auth_base_override=custom,
+        )
+        _set_active(tmp_path, _SAND_URL)
+        _stub_ended_session()
+
+        result = runner.invoke(
+            app, ["--cache-dir", str(tmp_path), "auth", "refresh", "custom"]
+        )
+
+        stderr = " ".join(result.stderr.split())
+        assert result.exit_code == 11
+        assert "Run 'sbplus auth logout custom'" in stderr
+        assert f"'sbplus --auth-base-url {custom} auth login'" in stderr

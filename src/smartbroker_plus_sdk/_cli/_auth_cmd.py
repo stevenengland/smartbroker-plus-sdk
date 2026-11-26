@@ -1,6 +1,5 @@
 """Auth CLI subcommands — login, logout, status, use, list."""
 
-import contextlib
 import dataclasses
 import logging
 import time
@@ -15,6 +14,7 @@ from smartbroker_plus_sdk import (
     ActiveCredentialStore,
     CachedToken,
     FileTokenCache,
+    TokenResponse,
 )
 from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferences,
@@ -26,20 +26,20 @@ from smartbroker_plus_sdk._auth._oauth import (
     generate_code_verifier,
 )
 from smartbroker_plus_sdk._cli._client_factory import (
-    clear_active_session,
-    make_client,
+    make_cached_client,
     make_client_no_auth,
+    stored_endpoints,
 )
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli import _credential as credential_mod
 from smartbroker_plus_sdk._cli import _prompts as prompts_mod
 from smartbroker_plus_sdk._cli._credential import (
+    AliasResolutionError,
     Credential,
     CredentialEntry,
-    ReservedAliasUncachedError,
-    UnknownAliasError,
     display_label,
     display_long,
+    entry_for,
     key_for,
     resolve_alias,
 )
@@ -60,10 +60,10 @@ from smartbroker_plus_sdk._cli._environments import (
     resolve_redirect_uri,
 )
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
-from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._cli._output import print_error, print_success
+from smartbroker_plus_sdk._cli._session_end import describe_session_end
 from smartbroker_plus_sdk._cli._prompts import (
     prompt_if_missing,
     select_credential,
@@ -124,23 +124,12 @@ def _entry_for_key(
     ``load_all``, a per-key read would re-parse the whole prefs file each
     time round — and, while a legacy row is still unmigrated, re-run the
     migration and rewrite the file on every iteration of what is meant to
-    be a display path.
+    be a display path. A row without preferences has no entry to display.
     """
-    parts = key.split("|", 1)
-    if len(parts) != 2:
-        return None
     pref = prefs_by_key.get(key)
     if pref is None:
         return None
-    return CredentialEntry(
-        cache_key=key,
-        base_url=parts[0],
-        client_id=parts[1],
-        alias=pref.alias,
-        environment=pref.environment,
-        auth_base_override=pref.auth_base_override,
-        is_active=key == active_key,
-    )
+    return entry_for(key, pref, active_key)
 
 
 def _pick_existing_or_new(cli_ctx: CliContext, stores: _AuthStores) -> bool:
@@ -409,6 +398,10 @@ def login(  # noqa: WPS231
         auth_base_override=cli_ctx.auth_base_override if is_custom else None,
         is_active=True,
     )
+    _announce_login(entry)
+
+
+def _announce_login(entry: CredentialEntry) -> None:
     print_success(f"Logged in as {display_long(entry)}")
 
 
@@ -426,7 +419,9 @@ def _run_pkce(
     manual: bool = False,
 ) -> None:
     """Execute the PKCE authorization code flow and persist the resulting token."""
-    client = make_client_no_auth(cli_ctx, credential)
+    client = make_client_no_auth(
+        credential, endpoints, cli_ctx.client_secret, cli_ctx.timeout
+    )
 
     verifier = generate_code_verifier()
     challenge = generate_code_challenge(verifier)
@@ -492,18 +487,7 @@ def _find_env_credential(
         pref = prefs_by_key.get(key)
         if pref is None or pref.environment != environment:
             continue
-        parts = key.split("|", 1)
-        if len(parts) != 2:
-            continue
-        return CredentialEntry(
-            cache_key=key,
-            base_url=parts[0],
-            client_id=parts[1],
-            alias=pref.alias,
-            environment=pref.environment,
-            auth_base_override=pref.auth_base_override,
-            is_active=key == active_key,
-        )
+        return entry_for(key, pref, active_key)
     return None
 
 
@@ -514,38 +498,32 @@ def _try_refresh(
     cache: FileTokenCache,
 ) -> bool:
     """Attempt to refresh the cached token. Return True on success."""
-    credential = Credential(base_url=entry.base_url, client_id=entry.client_id)
-    secret = token.client_secret or ""
-    refreshed_ctx = dataclasses.replace(cli_ctx, client_secret=secret)
-    client = make_client_no_auth(refreshed_ctx, credential)
-    client.set_credentials(
-        access_token=token.access_token,
-        refresh_token=token.refresh_token,
-        expires_in=0,
-    )
     try:
-        new_token_resp = client.refresh_access_token()
+        new_token_resp = _refreshed_token(cli_ctx, entry, token)
     except Exception as exc:
         _logger.info("token refresh failed; falling back to PKCE: %s", exc)
         return False
 
     new_cached = CachedToken.from_token_response(
         new_token_resp,
-        client_secret=secret or None,
+        client_secret=token.client_secret,
     )
     cache.save(entry.cache_key, new_cached)
     return True
 
 
-def _resolve_entry_endpoints(entry: CredentialEntry) -> AuthEndpoints:
-    if entry.environment:
-        return resolve_environment(Environment(entry.environment))
-    if entry.auth_base_override:
-        return resolve_custom_environment(entry.auth_base_override)
-    raise CliConfigurationError(
-        "No environment configured for this credential."
-        " Re-authenticate via 'auth login --env …' or 'auth login --auth-base-url …'.",
+def _refreshed_token(
+    cli_ctx: CliContext,
+    entry: CredentialEntry,
+    token: CachedToken,
+) -> TokenResponse:
+    client = make_cached_client(
+        entry,
+        token,
+        supplied_secret=cli_ctx.client_secret,
+        timeout=cli_ctx.timeout,
     )
+    return client.refresh_access_token()
 
 
 def _activate_or_pkce(
@@ -569,16 +547,16 @@ def _activate_or_pkce(
     token = cache.load(entry.cache_key)
     if token is not None and not token.is_expired():
         _set_active(stores, entry)
-        print_success(f"Logged in as {display_long(entry)}")
+        _announce_login(entry)
         return
 
     if token is not None and token.refresh_token:
         if _try_refresh(cli_ctx, entry, token, cache):
             _set_active(stores, entry)
-            print_success(f"Logged in as {display_long(entry)}")
+            _announce_login(entry)
             return
 
-    endpoints = _resolve_entry_endpoints(entry)
+    endpoints = stored_endpoints(entry)
     cached_secret = token.client_secret if token else None
     if targeted:
         # Supplied before cached: a rotated secret is one reason the refresh failed.
@@ -596,7 +574,7 @@ def _activate_or_pkce(
     credential = Credential(base_url=entry.base_url, client_id=entry.client_id)
     _run_pkce(pkce_ctx, credential, endpoints, cache)
     _set_active(stores, entry)
-    print_success(f"Logged in as {display_long(entry)}")
+    _announce_login(entry)
 
 
 def _set_active(stores: _AuthStores, entry: CredentialEntry) -> None:
@@ -622,13 +600,17 @@ def _resolve_logout_target(
         )
     try:
         return resolve_alias(alias, stores)
-    except (UnknownAliasError, ReservedAliasUncachedError) as exc:
+    except AliasResolutionError as exc:
         _exit_with_error(str(exc))
 
 
-def _wipe_all(stores: _AuthStores) -> None:
-    """Delete every cache row, every prefs row, and clear the active pointer."""
+def _wipe_all(cli_ctx: CliContext, stores: _AuthStores) -> None:
+    """Revoke and delete every cache row, every prefs row, and the active pointer."""
+    prefs_by_key = stores.prefs.load_all()
+    active_key = _active_key(stores)
     for key in stores.cache.keys():
+        entry = entry_for(key, prefs_by_key.get(key), active_key)
+        _revoke(cli_ctx, entry, stores.cache)
         stores.cache.delete(key)
     for key in list(stores.prefs.load_all().keys()):
         stores.prefs.delete(key)
@@ -664,20 +646,21 @@ def logout(  # noqa: WPS213, WPS231
         raise typer.Exit(2)
 
     if all_credentials:
-        _wipe_all(stores)
+        _wipe_all(cli_ctx, stores)
         print_success("Logged out of all credentials")
         return
 
+    active_key = _active_key(stores)
     if alias is None:
-        active = stores.active.load()
-        if active is None:
+        if active_key is None:
             print_error("No active credential to log out of")
             raise typer.Exit(1)
-        entry = _active_entry(active, stores)
-        _try_server_revoke(cli_ctx)
+        target_key = active_key
     else:
-        entry = _resolve_logout_target(alias, stores)
+        target_key = _resolve_logout_target(alias, stores).cache_key
+    entry = entry_for(target_key, stores.prefs.load_all().get(target_key), active_key)
 
+    _revoke(cli_ctx, entry, stores.cache)
     stores.cache.delete(entry.cache_key)
 
     active = stores.active.load()
@@ -697,25 +680,13 @@ def _active_entry(
 ) -> CredentialEntry:
     """Return the ``CredentialEntry`` for the active credential.
 
-    Falls back to a bare entry when no prefs row backs the active token
-    (legacy/test-scaffold paths). The ``load_all`` here is what triggers
-    lazy migration, so aliases land before the first read.
+    The ``load_all`` here is what triggers lazy migration, so aliases land
+    before the first read.
     """
     cache_key = key_for(
         Credential(base_url=active.base_url, client_id=active.client_id)
     )
-    entry = _entry_for_key(cache_key, stores.prefs.load_all(), active_key=cache_key)
-    if entry is not None:
-        return entry
-    return CredentialEntry(
-        cache_key=cache_key,
-        base_url=active.base_url,
-        client_id=active.client_id,
-        alias=None,
-        environment=None,
-        auth_base_override=None,
-        is_active=True,
-    )
+    return entry_for(cache_key, stores.prefs.load_all().get(cache_key), cache_key)
 
 
 def _resolve_status_target(
@@ -736,7 +707,7 @@ def _resolve_status_target(
         )
     try:
         return resolve_alias(alias, stores)
-    except (UnknownAliasError, ReservedAliasUncachedError) as exc:
+    except AliasResolutionError as exc:
         _exit_with_error(str(exc))
 
 
@@ -756,6 +727,9 @@ def _print_block_view(
     _console.print(f"Status: {_token_status_text(token, now)}")
     _console.print(f"Expires: {_expires_text(token, now)}")
     _console.print(f"Refresh token: {'present' if token.refresh_token else 'absent'}")
+    _console.print(
+        f"Session ends: {describe_session_end(token.refresh_expires_at, now)}"
+    )
 
 
 @auth_app.command()
@@ -805,16 +779,18 @@ def status(  # noqa: WPS213, WPS231
         table.add_column("Credential")
         table.add_column("Status")
         table.add_column("Expires")
+        table.add_column("Session ends")
         for key in keys:
             token = cache.load(key)
             if token is None:
-                table.add_row(key, "[red]CORRUPT[/red]", "-")
+                table.add_row(key, "[red]CORRUPT[/red]", "-", "-")
                 continue
             entry = _entry_for_key(key, prefs_by_key, active_key)
             label = key if entry is None else display_label(entry)
             status_text = _token_status_text(token, now)
             expires_text = _expires_text(token, now)
-            table.add_row(label, status_text, expires_text)
+            session_text = describe_session_end(token.refresh_expires_at, now)
+            table.add_row(label, status_text, expires_text, session_text)
         _console.print(table)
         return
 
@@ -848,7 +824,7 @@ def use_credential(
 
     try:
         entry = resolve_alias(alias, stores)
-    except (UnknownAliasError, ReservedAliasUncachedError) as exc:
+    except AliasResolutionError as exc:
         print_error(str(exc))
         raise typer.Exit(1)
 
@@ -892,7 +868,32 @@ def _expires_text(token: CachedToken, now: float) -> str:
     return "expired"
 
 
-def _try_server_revoke(ctx: CliContext) -> None:
-    with contextlib.suppress(Exception):
-        make_client(ctx).logout()
-    clear_active_session()
+def _revoke(
+    cli_ctx: CliContext,
+    entry: CredentialEntry,
+    cache: FileTokenCache,
+) -> None:
+    """End the server session behind ``entry``; warn on stderr if that fails.
+
+    Builds a bare client rather than going through ``make_client``: logout
+    needs no valid bearer, and the near-end notice that ``make_client``
+    prints would tell the user to log out while they are doing so. Any
+    failure is reported and swallowed, because the caller removes the
+    credential locally regardless.
+    """
+    token = cache.load(entry.cache_key)
+    if token is None:
+        return
+    try:
+        make_cached_client(
+            entry,
+            token,
+            supplied_secret=cli_ctx.client_secret,
+            timeout=cli_ctx.timeout,
+        ).logout()
+    except Exception as exc:
+        _err.print(
+            f"Warning: could not end the server session for "
+            f"{display_long(entry)}: {exc}. The local credential is removed anyway.",
+            markup=False,
+        )

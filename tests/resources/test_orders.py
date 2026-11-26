@@ -26,7 +26,6 @@ from smartbroker_plus_sdk import (
     OrdersV2,
     RealtimeOrderRequest,
 )
-from smartbroker_plus_sdk.exceptions import TwoFactorCause, TwoFactorError
 from smartbroker_plus_sdk._resources._orders import Orders as OrdersResource
 from smartbroker_plus_sdk._resources._orders_async import AsyncOrders
 from smartbroker_plus_sdk._transport._http_transport import (
@@ -49,12 +48,8 @@ from tests._order_fixtures import (  # private-import-allow: test-suite-internal
     depot_booking_json,
 )
 from tests.resources._order_builders import (  # private-import-allow: test-suite-internal helper
-    async_guarded_transport,
     async_orders,
-    async_orders_with_transport,
-    guarded_transport,
     sync_orders,
-    sync_orders_with_transport,
 )
 from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
     BEARER,
@@ -598,109 +593,79 @@ class TestOrdersCalculateFacade:
         )
 
 
+def _wire_call(
+    method: str, path: str, body: Optional[dict[str, object]] = None
+) -> tuple[tuple[str, str], dict[str, object]]:
+    return (method, path), {"headers": default_headers(), "json": body, "params": None}
+
+
 class TestOrdersPlaceFacade:
-    """Orders.place and Orders.place_realtime dispatch through the guarded transport."""
+    """Orders.place and Orders.place_realtime send through the bearer transport."""
 
-    def test_place_dispatches_via_guarded_transport(self) -> None:
+    def test_place_sends_the_calculated_order(self) -> None:
         raw = mock(httpx.Client)
-        guarded = guarded_transport()
-        expected = Order.model_validate(_order_response_json())
-        when(guarded).request(...).thenReturn(expected)
+        when(raw).request(...).thenReturn(_make_response(_order_response_json()))
 
-        resource = sync_orders(raw, guarded)
-        result = resource.place(_PORTFOLIO, _calculated_order())
+        result = sync_orders(raw).place(_PORTFOLIO, _calculated_order())
 
         assert isinstance(result, Order)
-        verify(guarded).request(
-            "POST",
-            _CREATE_PATH,
-            response_model=Order,
-            json_body=_calculated_order_body(),
-        )
+        args, kwargs = _wire_call("POST", _CREATE_PATH, _calculated_order_body())
+        verify(raw).request(*args, **kwargs)
 
     def test_place_realtime_includes_customer_id(self) -> None:
         raw = mock(httpx.Client)
-        guarded = guarded_transport()
-        when(guarded).request(...).thenReturn(
-            Order.model_validate(_order_response_json())
-        )
+        when(raw).request(...).thenReturn(_make_response(_order_response_json()))
 
-        resource = sync_orders(raw, guarded)
-        resource.place_realtime(
+        sync_orders(raw).place_realtime(
             _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
         )
 
-        verify(guarded).request(
+        args, kwargs = _wire_call(
             "POST",
             _CREATE_REALTIME_PATH,
-            response_model=Order,
-            json_body=_calculated_realtime_order_body(customer_id="CUST-1"),
+            _calculated_realtime_order_body(customer_id="CUST-1"),
         )
-
-    # Deliberate: TwoFactorError is the public exception this test asserts
-    # propagates. Its neighbours take a defaulted stub from
-    # tests.resources._order_builders and name nothing.
-    def test_place_propagates_two_factor_error(self) -> None:
-        guarded = guarded_transport()
-        when(guarded).request(...).thenRaise(
-            TwoFactorError(
-                "2FA approval timed out", cause=TwoFactorCause.APPROVAL_TIMEOUT
-            )
-        )
-        resource = sync_orders(mock(httpx.Client), guarded)
-        with pytest.raises(TwoFactorError, match="timed out"):
-            resource.place(_PORTFOLIO, _calculated_order())
+        verify(raw).request(*args, **kwargs)
 
     @pytest.mark.asyncio
-    async def test_place_dispatches_via_guarded_transport_async(self) -> None:
+    async def test_place_sends_the_calculated_order_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        guarded = async_guarded_transport()
-        expected = Order.model_validate(_order_response_json())
-        when(guarded).request(...).thenReturn(expected)
+        when(raw).request(...).thenReturn(_make_response(_order_response_json()))
 
-        resource = async_orders(raw, guarded)
-        result = await resource.place(_PORTFOLIO, _calculated_order())
+        result = await async_orders(raw).place(_PORTFOLIO, _calculated_order())
+
         assert isinstance(result, Order)
-        verify(guarded).request(
-            "POST",
-            _CREATE_PATH,
-            response_model=Order,
-            json_body=_calculated_order_body(),
-        )
+        args, kwargs = _wire_call("POST", _CREATE_PATH, _calculated_order_body())
+        verify(raw).request(*args, **kwargs)
 
     @pytest.mark.asyncio
     async def test_place_realtime_async_includes_customer_id(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        guarded = async_guarded_transport()
-        when(guarded).request(...).thenReturn(
-            Order.model_validate(_order_response_json())
-        )
+        when(raw).request(...).thenReturn(_make_response(_order_response_json()))
 
-        resource = async_orders(raw, guarded)
-        await resource.place_realtime(
+        await async_orders(raw).place_realtime(
             _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
         )
 
-        verify(guarded).request(
+        args, kwargs = _wire_call(
             "POST",
             _CREATE_REALTIME_PATH,
-            response_model=Order,
-            json_body=_calculated_realtime_order_body(customer_id="CUST-1"),
+            _calculated_realtime_order_body(customer_id="CUST-1"),
         )
+        verify(raw).request(*args, **kwargs)
 
 
 class TestOrdersCancelFacade:
-    """Orders.cancel routes through the guarded transport."""
+    """Orders.cancel sends through the bearer transport."""
 
-    def test_cancel_dispatches_via_guarded_transport(self) -> None:
+    def test_cancel_sends_a_delete(self) -> None:
         raw = mock(httpx.Client)
-        guarded = guarded_transport()
-        when(guarded).request_void(...).thenReturn(None)
+        when(raw).request(...).thenReturn(_make_response(None))
 
-        resource = sync_orders(raw, guarded)
-        resource.cancel(_PORTFOLIO, _ORDER_NUMBER)
+        sync_orders(raw).cancel(_PORTFOLIO, _ORDER_NUMBER)
 
-        verify(guarded).request_void("DELETE", _CANCEL_PATH)
+        args, kwargs = _wire_call("DELETE", _CANCEL_PATH)
+        verify(raw).request(*args, **kwargs)
 
     def test_cancel_validates_order_number(self) -> None:
         resource = sync_orders(mock(httpx.Client))
@@ -708,15 +673,14 @@ class TestOrdersCancelFacade:
             resource.cancel(_PORTFOLIO, "../evil")
 
     @pytest.mark.asyncio
-    async def test_cancel_dispatches_via_guarded_transport_async(self) -> None:
+    async def test_cancel_sends_a_delete_async(self) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        guarded = async_guarded_transport()
-        when(guarded).request_void(...).thenReturn(None)
+        when(raw).request(...).thenReturn(_make_response(None))
 
-        resource = async_orders(raw, guarded)
-        await resource.cancel(_PORTFOLIO, _ORDER_NUMBER)
+        await async_orders(raw).cancel(_PORTFOLIO, _ORDER_NUMBER)
 
-        verify(guarded).request_void("DELETE", _CANCEL_PATH)
+        args, kwargs = _wire_call("DELETE", _CANCEL_PATH)
+        verify(raw).request(*args, **kwargs)
 
 
 def _order_json(order_id: int) -> dict[str, object]:
@@ -797,7 +761,6 @@ class TestOrdersIterAllWalksARowCursor:
         client = SmartbrokerClient(
             base_url=_BASE_URL,
             token_url=_TOKEN_URL,
-            api_key=None,
             httpx_client=raw,
         )
         client.set_credentials(BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
@@ -812,7 +775,6 @@ class TestOrdersIterAllWalksARowCursor:
         client = AsyncSmartbrokerClient(
             base_url=_BASE_URL,
             token_url=_TOKEN_URL,
-            api_key=None,
             httpx_client=raw,
         )
         client.set_credentials(BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
@@ -893,7 +855,7 @@ class TestOrdersIterAllFacade:
             {"items": [_order_json(3)], "total": 3, "size": 1},
         )
         when(http).request(...).thenReturn(page1).thenReturn(page2)
-        resource = sync_orders_with_transport(http)
+        resource = OrdersResource(http)
 
         filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
         collected = list(
@@ -907,7 +869,7 @@ class TestOrdersIterAllFacade:
 
     def test_iter_all_rejects_preset_page_offset(self) -> None:
         http = cast(HttpTransport, mock(HttpTransport))
-        resource = sync_orders_with_transport(http)
+        resource = OrdersResource(http)
         filters = OrderListFilters(
             order_direction=OrderDirectionFilter.ALL, paging=Paging(page_offset=5)
         )
@@ -921,7 +883,7 @@ class TestOrdersIterAllFacade:
 
     def test_iter_all_rejects_preset_page_size(self) -> None:
         http = cast(HttpTransport, mock(HttpTransport))
-        resource = sync_orders_with_transport(http)
+        resource = OrdersResource(http)
         filters = OrderListFilters(
             order_direction=OrderDirectionFilter.ALL, paging=Paging(page_size=5)
         )
@@ -943,7 +905,7 @@ class TestOrdersIterAllFacade:
             {"items": [_order_json(3)], "total": 3, "size": 1},
         )
         when(http).request(...).thenReturn(page1).thenReturn(page2)
-        resource = async_orders_with_transport(http)
+        resource = AsyncOrders(http)
 
         collected = []
         filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
@@ -1066,7 +1028,6 @@ def _sync_client_answering(pages: object) -> SmartbrokerClient:
     client = SmartbrokerClient(
         base_url=_BASE_URL,
         token_url=_TOKEN_URL,
-        api_key=None,
         httpx_client=raw,
     )
     client.set_credentials(BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
@@ -1079,7 +1040,6 @@ def _async_client_answering(pages: object) -> AsyncSmartbrokerClient:
     client = AsyncSmartbrokerClient(
         base_url=_BASE_URL,
         token_url=_TOKEN_URL,
-        api_key=None,
         httpx_client=raw,
     )
     client.set_credentials(BEARER, "refresh", _CREDENTIAL_LIFETIME_S)

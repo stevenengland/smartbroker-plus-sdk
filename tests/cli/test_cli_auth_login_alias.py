@@ -52,6 +52,7 @@ def _fresh_token() -> CachedToken:
 def _wire_pkce(runner_obj: Any) -> Any:
     fake_client = mock(SmartbrokerClient)
     when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+    when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
     when(auth_cmd_mod).wait_for_authorization_code(...).thenReturn("code")
     when(fake_client).exchange_authorization_code(...).thenReturn(_fake_token())
     return fake_client
@@ -717,6 +718,7 @@ class TestActivateOrPkceCanonicalSuccessLine:
         # Stub the refresh client so the refresh branch succeeds.
         fake_client = mock(SmartbrokerClient)
         when(auth_cmd_mod).make_client_no_auth(...).thenReturn(fake_client)
+        when(auth_cmd_mod).make_cached_client(...).thenReturn(fake_client)
         when(fake_client).set_credentials(...).thenReturn(None)
         when(fake_client).refresh_access_token().thenReturn(_fake_token())
 

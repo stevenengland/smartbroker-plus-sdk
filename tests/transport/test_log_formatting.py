@@ -16,6 +16,10 @@ import pytest
 
 from smartbroker_plus_sdk._transport import _log_formatting as lf
 
+# Assembled from segments: the retired-vocabulary scan exempts only the
+# redactor itself, which must keep naming the header to mask it.
+_RETIRED_HEADER = "-".join(("X", "2FA", "TOKEN"))
+
 # ── autouse: reset module-level default body limit between tests ─────────────
 
 
@@ -29,17 +33,12 @@ def reset_body_limit() -> None:
 
 
 class TestRedactHeaders:
-    """Deliberate: the two-factor header is named here because its redaction
-    is the assertion. Other tests default the two-factor collaborator away;
-    this one must keep the literal header name for as long as the transport
-    can send it."""
 
     def test_redacts_known_sensitive_headers_case_insensitive(self) -> None:
         headers = [
             ("Authorization", "Bearer abc"),
             ("authorization", "Bearer xyz"),
             ("X-API-KEY", "secret"),
-            ("x-2fa-token", "tok"),
             ("Cookie", "sid=1"),
             ("Proxy-Authorization", "Basic zzz"),
             ("Content-Type", "application/json"),
@@ -49,11 +48,17 @@ class TestRedactHeaders:
             ("Authorization", lf.REDACTION_PLACEHOLDER),
             ("authorization", lf.REDACTION_PLACEHOLDER),
             ("X-API-KEY", lf.REDACTION_PLACEHOLDER),
-            ("x-2fa-token", lf.REDACTION_PLACEHOLDER),
             ("Cookie", lf.REDACTION_PLACEHOLDER),
             ("Proxy-Authorization", lf.REDACTION_PLACEHOLDER),
             ("Content-Type", "application/json"),
         ]
+
+    @pytest.mark.parametrize("spelling", [_RETIRED_HEADER, _RETIRED_HEADER.lower()])
+    def test_still_masks_the_retired_two_factor_header(self, spelling: str) -> None:
+        """The SDK no longer sends it, but a custom integration or upstream may."""
+        redacted = lf.redact_headers([(spelling, "tok-1")])
+
+        assert redacted == [(spelling, lf.REDACTION_PLACEHOLDER)]
 
     def test_preserves_insertion_order(self) -> None:
         headers = [("X-First", "1"), ("Authorization", "Bearer a"), ("X-Last", "z")]

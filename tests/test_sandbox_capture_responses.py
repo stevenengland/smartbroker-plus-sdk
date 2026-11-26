@@ -553,7 +553,7 @@ class TestLoadUrlSpecFiles:
     def test_warns_naming_the_absent_optional_spec(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
-        spec_entry = "docs/api_official/_vendor/swagger/token-service-api.yaml"
+        spec_entry = "docs/api_official/_vendor/swagger/retiring-api.yaml"
         config_path = self._write_config(
             tmp_path,
             "[url_redaction]\n"
@@ -582,6 +582,17 @@ class TestLoadUrlSpecFiles:
         assert str(tmp_path / spec_entry) in message
         assert "SB_VENDOR_DOCS_REMOTE" in message
         assert "tools/hydrate_vendor_docs.sh" in message
+
+    def test_shipped_config_needs_only_the_b2b_spec(self, tmp_path: Path) -> None:
+        """The retired token and transaction services contribute no spec."""
+        b2b_spec = tmp_path / "docs/api_official/_vendor/swagger/b2b-api-docs.yaml"
+        b2b_spec.parent.mkdir(parents=True)
+        b2b_spec.write_text("paths: {}\n", encoding="utf-8")
+        shipped_config = Path(capture_responses.__file__).parent / "_redaction.toml"
+
+        resolved = capture_responses._load_url_spec_files(shipped_config, tmp_path)
+
+        assert resolved == [b2b_spec]
 
 
 class TestCorpusWritingContext:

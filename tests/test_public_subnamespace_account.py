@@ -32,14 +32,6 @@ EXPECTED_SYMBOLS = frozenset(
         "TransactionSortField",
         "TransactionDateMode",
         "SortDirection",
-        # Deliberate: this test is the sub-namespace's export surface, so the
-        # two-factor names stay spelled out here even though the rest of the
-        # suite no longer names them. They go when the exports go, not before.
-        "TwoFactorAuthFailedError",
-        "TwoFactorClient",
-        "AsyncTwoFactorClient",
-        "TwoFactorTokenSource",
-        "AsyncTwoFactorTokenSource",
     }
 )
 

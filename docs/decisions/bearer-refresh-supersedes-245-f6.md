@@ -1,7 +1,15 @@
 # Bearer Refresh Supersedes PRD #245 Finding F6
 
 **PRD:** #337  
-**Status:** accepted
+**Status:** superseded in 1.0 by
+[`absolute-session-lifetime-from-the-token-endpoint.md`](absolute-session-lifetime-from-the-token-endpoint.md)
+
+> **Superseded.** The resolver this record changes, `resolve_two_factor_source`,
+> was deleted with the rest of the 2FA surface in 1.0 (PRD #833). There is no
+> 2FA token left to pair with a bearer: the shared bearer transport refreshes
+> the access token inside its 60-second safety margin for every resource, and
+> a rejected refresh surfaces as `SessionInvalidError`, which the CLI maps to
+> exit code 11 ("Session Expired"). The decision below is kept as history.
 
 ---
 

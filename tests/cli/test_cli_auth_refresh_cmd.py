@@ -75,7 +75,7 @@ def _stub_refresh_client(raises: Exception | None = None) -> None:
         when(client).refresh_access_token().thenReturn(_token_response())
     else:
         when(client).refresh_access_token().thenRaise(raises)
-    when(refresh_bearer_mod).make_client_no_auth(...).thenReturn(client)
+    when(refresh_bearer_mod).make_cached_client(...).thenReturn(client)
 
 
 class TestAuthRefreshActiveCredential:
@@ -108,8 +108,10 @@ class TestAuthRefreshExpiredRefreshToken:
 
         result = runner.invoke(app, ["--cache-dir", str(tmp_path), "auth", "refresh"])
 
-        assert result.exit_code != 0
-        assert "sbplus auth login" in result.output
+        flat = " ".join(result.output.split())
+        assert result.exit_code == 11
+        assert "'sbplus auth logout example'" in flat
+        assert "auth login'" in flat
 
 
 class TestAuthRefreshErrors:

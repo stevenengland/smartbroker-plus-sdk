@@ -79,6 +79,49 @@ def unconfigured_environment(monkeypatch: pytest.MonkeyPatch) -> None:
             monkeypatch.delenv(name, raising=False)
 
 
+class TestHistoricalRecords:
+    """History may quote the CLI as it was; it still has to link to real files."""
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "CHANGELOG.md",
+            "docs/upgrading_to_1_0.md",
+            "docs/decisions/2fa-cli-and-token-lifecycle.md",
+        ],
+    )
+    def test_the_historical_records_are_recognised(self, path: str) -> None:
+        assert _doc_sources.is_historical_record(pathlib.Path(path))
+
+    @pytest.mark.parametrize(
+        "path",
+        ["README.md", "docs/development.md", "skills/sbplus/SKILL.md"],
+    )
+    def test_a_current_document_is_not_historical(self, path: str) -> None:
+        assert not _doc_sources.is_historical_record(pathlib.Path(path))
+
+    def test_historical_records_are_exempt_from_the_command_check(self) -> None:
+        # given / when
+        harvested = {found.path for found in _doc_sources.invocations()}
+
+        # then
+        assert not any(_doc_sources.is_historical_record(path) for path in harvested)
+
+    def test_historical_records_are_exempt_from_the_client_call_check(self) -> None:
+        # given / when
+        harvested = {found.path for found in _doc_sources.client_calls()}
+
+        # then
+        assert not any(_doc_sources.is_historical_record(path) for path in harvested)
+
+    def test_historical_records_stay_under_the_link_check(self) -> None:
+        # given / when
+        linked_from = {link.path for link in _doc_sources.local_links()}
+
+        # then
+        assert any(_doc_sources.is_historical_record(path) for path in linked_from)
+
+
 class TestCommandContract:
     """Every documented invocation parses against the real command tree."""
 
@@ -109,7 +152,7 @@ class TestCommandContract:
         documented = [found.command for found in _doc_sources.invocations()]
 
         # then both are seen, not only the ones a code block starts with
-        assert "sbplus auth 2fa status" in documented
+        assert "sbplus auth status" in documented
         assert any(
             found.startswith("sbplus orders place") for found in documented
         ), "a pipeline's second stage is a documented invocation too"
@@ -124,16 +167,26 @@ class TestCommandContract:
         # when / then — no exception: the operator guide says to omit the flag
         _doc_sources.parse(argv)
 
-    def test_a_bare_wait_is_given_its_default(
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "sbplus auth 2fa create --wait",
+            "sbplus orders cancel ORD1 --2fa-token t",
+            "sbplus transactions list-pending",
+            "sbplus --api-key k auth status",
+        ],
+    )
+    def test_a_removed_spelling_does_not_parse(
         self,
         unconfigured_environment: None,
+        command: str,
     ) -> None:
         # given
-        argv = _doc_sources.to_argv("sbplus auth 2fa create --wait")
+        argv = _doc_sources.to_argv(command)
 
-        # then the same rewrite run_cli applies has already happened
-        assert argv == ["auth", "2fa", "create", "--wait=300"]
-        _doc_sources.parse(argv)
+        # when / then
+        with pytest.raises(typer_exceptions.UsageError):
+            _doc_sources.parse(argv)
 
     def test_an_unknown_option_is_rejected(
         self,
@@ -184,18 +237,48 @@ class TestSnippetContract:
             unresolved == []
         ), f"documentation names methods the SDK does not have: {unresolved}"
 
-    def test_no_document_teaches_a_deprecated_cli_option(self) -> None:
+    def test_no_current_document_names_a_removed_cli_spelling(self) -> None:
         # given / when
         taught = [
             f"{use.path}:{use.line} documents {use.parameter}"
-            for use in _doc_sources.deprecated_cli_uses()
+            for use in _doc_sources.removed_cli_uses()
         ]
 
         # then
         assert taught == [], (
-            "the CLI accepts these, warns, and never sends them; documenting "
-            f"them teaches a reader to configure nothing: {taught}"
+            "these spellings were removed and Typer rejects them; only the "
+            f"historical records may still name them: {taught}"
         )
+
+    def test_a_removed_spelling_is_reported_in_a_current_document(
+        self,
+        tmp_path: pathlib.Path,
+    ) -> None:
+        # given
+        document = tmp_path / "guide.md"
+        document.write_text(
+            "Run `sbplus auth 2fa create`, then pass --2fa-token.\n"
+            "Approve what `sbplus transactions list-pending` shows.\n"
+            "Pass --api-key or export SMARTBROKER_API_KEY.\n",
+            encoding=_ENCODING,
+        )
+
+        # when
+        found = [
+            use.parameter
+            for use in _doc_sources.spellings_in(
+                document, _doc_sources.REMOVED_CLI_SPELLINGS
+            )
+        ]
+
+        # then
+        assert found == [
+            "sbplus auth 2fa",
+            "--2fa-token",
+            "sbplus transactions",
+            "--api-key",
+            "SMARTBROKER_API_KEY",
+        ]
 
     def test_a_method_the_sdk_lacks_is_reported(self) -> None:
         # given a documented call that is syntactically perfect and never existed
@@ -208,17 +291,17 @@ class TestSnippetContract:
         assert report is not None
         assert "client.orders.create() does not exist" in report
 
-    def test_no_example_teaches_a_deprecated_parameter(self) -> None:
+    def test_no_current_example_passes_a_removed_parameter(self) -> None:
         # given / when
         taught = [
             f"{use.path}:{use.line} passes {use.parameter}="
-            for use in _doc_sources.deprecated_parameter_uses()
+            for use in _doc_sources.removed_parameter_uses()
         ]
 
         # then
         assert taught == [], (
-            "these examples teach a parameter the client accepts, ignores and "
-            f"warns about; it is never sent to the API: {taught}"
+            "these examples pass a parameter the client constructors no longer "
+            f"accept; they raise TypeError: {taught}"
         )
 
 

@@ -11,6 +11,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+import smartbroker_plus_sdk._cli._auth_cmd as auth_cmd_mod
+from mockito import mock, when
+from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk import ActiveCredential
 from smartbroker_plus_sdk import ActiveCredentialStore
 from smartbroker_plus_sdk._auth._credential_prefs import (
@@ -25,6 +30,16 @@ _CLIENT_ID = "test-client"
 _PROD_CLIENT = "prod-client"
 _SAND_URL = "https://api.sand.paas.winning.wocio.de"
 _PROD_URL = "https://api.smartbrokerplus.de"
+
+
+@pytest.fixture(autouse=True)
+def no_server_revoke() -> None:
+    """Keep logout's server-side revoke off the network; revoking is tested elsewhere."""
+    client = mock(SmartbrokerClient)
+    when(client).set_credentials(...).thenReturn(None)
+    when(client).logout().thenReturn(None)
+    when(auth_cmd_mod).make_client_no_auth(...).thenReturn(client)
+    when(auth_cmd_mod).make_cached_client(...).thenReturn(client)
 
 
 def _fresh_token() -> CachedToken:

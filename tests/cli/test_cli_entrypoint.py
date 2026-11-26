@@ -10,7 +10,6 @@ import pytest
 from mockito import mock, verify, when
 
 from smartbroker_plus_sdk._cli import _app, _entrypoint
-from smartbroker_plus_sdk._cli._wait_argv import DEFAULT_WAIT_TIMEOUT
 
 
 def _stub_find_spec(typer_present: bool, rich_present: bool) -> None:
@@ -63,21 +62,17 @@ def test_main_delegates_to_app_when_deps_present(
     assert captured.err == ""
 
 
-def test_main_wires_the_wait_argv_normalisation() -> None:
-    """The production entry path must normalise argv before Typer parses it.
-
-    The CLI test runner applies the same rewrite, so without this test a
-    dropped wiring would stay invisible to the rest of the suite.
-    """
+def test_main_hands_argv_to_the_app_unchanged() -> None:
+    """The production entry path rewrites nothing before Typer parses it."""
     _stub_find_spec(typer_present=True, rich_present=True)
     parsed: list[list[str]] = []
     when(_app).app(args=...).thenAnswer(lambda args: parsed.append(args))
     original_argv = sys.argv
 
-    sys.argv = ["sbplus", "auth", "2fa", "create", "--wait"]
+    sys.argv = ["sbplus", "orders", "list", "--state", "open"]
     try:
         _entrypoint.main()
     finally:
         sys.argv = original_argv
 
-    assert parsed == [["auth", "2fa", "create", f"--wait={DEFAULT_WAIT_TIMEOUT}"]]
+    assert parsed == [["orders", "list", "--state", "open"]]

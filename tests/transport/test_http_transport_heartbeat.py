@@ -15,8 +15,8 @@ import httpx
 import pytest
 
 from smartbroker_plus_sdk._transport._auth_policy import (
-    AsyncNoAuthPolicy,
-    NoAuthPolicy,
+    AsyncBearerOnlyPolicy,
+    BearerOnlyPolicy,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
@@ -55,7 +55,7 @@ def test_sync_heartbeat_path_only_and_integer_ms(
 ) -> None:
     """The sync heartbeat carries request.url.path only and integer ms."""
     client = httpx.Client(base_url="http://test", transport=httpx.MockTransport(_ok))
-    transport = HttpTransport(client, NoAuthPolicy())
+    transport = HttpTransport(client, BearerOnlyPolicy("bearer"))
 
     with caplog.at_level(logging.DEBUG, logger=_TRANSPORT_LOGGER):
         transport.request_raw("GET", "/portfolios?expand=positions&page=2")
@@ -74,7 +74,7 @@ async def test_async_heartbeat_path_only_and_integer_ms(
     client = httpx.AsyncClient(
         base_url="http://test", transport=httpx.MockTransport(_ok)
     )
-    transport = AsyncHttpTransport(client, AsyncNoAuthPolicy())
+    transport = AsyncHttpTransport(client, AsyncBearerOnlyPolicy("bearer"))
 
     with caplog.at_level(logging.DEBUG, logger=_TRANSPORT_LOGGER):
         await transport.request_raw("GET", "/portfolios?expand=positions&page=2")

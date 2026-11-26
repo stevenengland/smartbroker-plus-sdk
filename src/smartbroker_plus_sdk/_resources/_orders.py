@@ -36,21 +36,13 @@ from smartbroker_plus_sdk._resources._orders_requests import (
     prepare_place_realtime,
 )
 from smartbroker_plus_sdk._transport._http_transport import HttpTransport
-from smartbroker_plus_sdk._transport._two_factor_guard import (
-    TwoFactorGuardedHttpTransport,
-)
 
 
 class Orders:  # noqa: WPS214
     """Resource for the Orders API endpoints."""
 
-    def __init__(
-        self,
-        http: HttpTransport,
-        http_guard: TwoFactorGuardedHttpTransport,
-    ) -> None:
+    def __init__(self, http: HttpTransport) -> None:
         self._http = http
-        self._http_guard = http_guard
 
     @overload
     def list(
@@ -371,7 +363,7 @@ class Orders:  # noqa: WPS214
         portfolio_id: str,
         order_data: CalculatedOrder,
     ) -> Order:
-        """Place a basic order with transparent 2FA token acquisition.
+        """Place a basic order.
 
         Args:
             portfolio_id: The portfolio identifier.
@@ -381,10 +373,10 @@ class Orders:  # noqa: WPS214
             The created order.
 
         Raises:
-            TwoFactorError: When 2FA approval fails or times out.
+            AuthenticationError: When the API rejects the bearer (HTTP 401).
         """
         req, model = prepare_place(portfolio_id, order_data)
-        return self._http_guard.request(
+        return self._http.request(
             req.method, req.path, response_model=model, json_body=req.json_body
         )
 
@@ -394,7 +386,7 @@ class Orders:  # noqa: WPS214
         order_data: CalculatedRealtimeOrder,
         customer_id: Optional[str] = None,
     ) -> Order:
-        """Place a realtime order with transparent 2FA token acquisition.
+        """Place a realtime order.
 
         Args:
             portfolio_id: The portfolio identifier.
@@ -405,10 +397,10 @@ class Orders:  # noqa: WPS214
             The created order.
 
         Raises:
-            TwoFactorError: When 2FA approval fails or times out.
+            AuthenticationError: When the API rejects the bearer (HTTP 401).
         """
         req, model = prepare_place_realtime(portfolio_id, order_data, customer_id)
-        return self._http_guard.request(
+        return self._http.request(
             req.method, req.path, response_model=model, json_body=req.json_body
         )
 
@@ -417,15 +409,15 @@ class Orders:  # noqa: WPS214
         portfolio_id: str,
         order_number: str,
     ) -> None:
-        """Cancel an open order with transparent 2FA token acquisition.
+        """Cancel an open order.
 
         Args:
             portfolio_id: The portfolio identifier.
             order_number: The order number to cancel.
 
         Raises:
-            TwoFactorError: When 2FA approval fails or times out.
+            AuthenticationError: When the API rejects the bearer (HTTP 401).
             NotFoundError: When the order does not exist.
         """
         req, _ = prepare_cancel(portfolio_id, order_number)
-        self._http_guard.request_void(req.method, req.path)
+        self._http.request_void(req.method, req.path)

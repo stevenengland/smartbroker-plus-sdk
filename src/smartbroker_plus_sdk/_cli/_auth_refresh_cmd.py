@@ -10,15 +10,19 @@ from smartbroker_plus_sdk._auth._credential_prefs import (
 )
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._credential import (
+    AliasResolutionError,
     Credential,
     CredentialEntry,
-    ReservedAliasUncachedError,
-    UnknownAliasError,
+    derive_alias_from_base_url,
     display_long,
+    entry_for,
     key_for,
     resolve_alias,
 )
 from smartbroker_plus_sdk._cli._credential_gate import reject_login_globals
+from smartbroker_plus_sdk._cli._credential_session_ended_error import (
+    CredentialSessionEndedError,
+)
 from smartbroker_plus_sdk._cli._credential_resolver import (
     build_active_store,
     build_file_cache,
@@ -27,6 +31,7 @@ from smartbroker_plus_sdk._cli._credential_resolver import (
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._output import print_error, print_success
 from smartbroker_plus_sdk._cli._refresh_bearer import refresh_bearer
+from smartbroker_plus_sdk._exceptions import SessionInvalidError
 
 
 @dataclass(frozen=True)
@@ -52,15 +57,7 @@ def _entry_for_active(cli_ctx: CliContext) -> CredentialEntry:
         Credential(base_url=active.base_url, client_id=active.client_id)
     )
     prefs = build_prefs_store(cli_ctx).load_all().get(cache_key)
-    return CredentialEntry(
-        cache_key=cache_key,
-        base_url=active.base_url,
-        client_id=active.client_id,
-        alias=prefs.alias if prefs else None,
-        environment=prefs.environment if prefs else None,
-        auth_base_override=prefs.auth_base_override if prefs else None,
-        is_active=True,
-    )
+    return entry_for(cache_key, prefs, cache_key)
 
 
 def _resolve_refresh_target(
@@ -85,11 +82,36 @@ def _resolve_refresh_target(
         raise typer.Exit(1)
 
     stores = _PrefsCarrier(prefs=build_prefs_store(cli_ctx))
+    active = build_active_store(cli_ctx).load()
+    active_key = (
+        None
+        if active is None
+        else key_for(Credential(base_url=active.base_url, client_id=active.client_id))
+    )
     try:
-        return resolve_alias(alias, stores)
-    except (UnknownAliasError, ReservedAliasUncachedError) as exc:
+        return resolve_alias(alias, stores, active_key)
+    except AliasResolutionError as exc:
         print_error(str(exc))
         raise typer.Exit(1)
+
+
+def _login_command(entry: CredentialEntry) -> str:
+    """Return the login that recreates ``entry`` at its own authorization server."""
+    if entry.environment:
+        return f"sbplus auth login --env {entry.environment}"
+    if entry.auth_base_override:
+        return f"sbplus --auth-base-url {entry.auth_base_override} auth login"
+    return "sbplus auth login"
+
+
+def _recovery_for(entry: CredentialEntry) -> str:
+    """Name the commands that start a new session for ``entry`` alone."""
+    alias = entry.alias or derive_alias_from_base_url(entry.base_url)
+    return (
+        f"The session for {display_long(entry)} has ended."
+        f" Run 'sbplus auth logout {alias}', then '{_login_command(entry)}'"
+        " to start a new one."
+    )
 
 
 def _reject_legacy_account_flag(account: str | None) -> None:
@@ -129,12 +151,14 @@ def refresh(
     cache: FileTokenCache = build_file_cache(cli_ctx)
 
     entry = _resolve_refresh_target(cli_ctx, alias)
-    target = Credential(base_url=entry.base_url, client_id=entry.client_id)
 
     cached = cache.load(entry.cache_key)
     if cached is None:
         print_error(f"No cached credentials for {display_long(entry)}")
         raise typer.Exit(1)
 
-    refresh_bearer(cli_ctx, target, cached, cache)
+    try:
+        refresh_bearer(cli_ctx, entry, cached, cache)
+    except SessionInvalidError as exc:
+        raise CredentialSessionEndedError(exc, _recovery_for(entry)) from exc
     print_success(f"Refreshed {display_long(entry)}")

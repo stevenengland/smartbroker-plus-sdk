@@ -18,7 +18,7 @@ Set on `sbplus` itself, before the command group.
 | `--client-secret` | `SMARTBROKER_CLIENT_SECRET` | OAuth2 client secret. Never print it. |
 | `--cache-dir` | `SMARTBROKER_CACHE_DIR` | Token cache location. |
 | `--timeout` | `SMARTBROKER_TIMEOUT` | Seconds; default 30. |
-| `--non-interactive` | `SMARTBROKER_NON_INTERACTIVE` | Fail instead of prompting. Set this. |
+| `--non-interactive` | `SMARTBROKER_NON_INTERACTIVE` | Fail instead of prompting, and exit 11 instead of opening a browser when the session has ended. An explicit `auth login` still opens one. Set this. |
 | `-v` / `-vv` / `-vvv` | `SBP_LOG` | **Never use.** Unscrubbed wire dump to stderr. |
 
 Per-command options with an environment fallback: `--portfolio`
@@ -31,14 +31,11 @@ Per-command options with an environment fallback: `--portfolio`
 | Command | What it does |
 |---|---|
 | `auth login` | OAuth2 PKCE browser flow; caches the token. |
-| `auth logout` | Remove cached tokens. |
+| `auth logout [<alias>] [--all]` | End the session on the server, then remove the cached tokens; warns on stderr if the server refuses. |
 | `auth status` | Show authentication state (no token values). |
 | `auth list` | List cached credentials. |
 | `auth use <alias>` | Switch the active credential. |
 | `auth refresh` | Refresh the bearer token. |
-| `auth 2fa create [--wait[=N]]` | Mint a 2FA token; `--wait` polls for APPROVED. |
-| `auth 2fa status` | Bearer + 2FA token state. |
-| `auth 2fa refresh` | PATCH the cached 2FA token, persist the new expiry. |
 | `health check` | Probe API reachability. |
 | `profile account-numbers` | Account numbers for the authenticated profile. |
 | `portfolios list` | All portfolios. |
@@ -51,17 +48,15 @@ Per-command options with an environment fallback: `--portfolio`
 | `orders get-by-id <internal_id>` | One order by `Order.id`. |
 | `orders search KEY<OP>VALUE...` | See the search syntax below. |
 | `orders calculate` | Price an order before placing it. |
-| `orders place --order-data-file <f>` | Place a calculated order. Needs 2FA. |
-| `orders cancel <order_number>` | Cancel an open order. Needs 2FA. |
+| `orders place --order-data-file <f>` | Place a calculated order. |
+| `orders cancel <order_number>` | Cancel an open order. |
 | `orders modification properties <order_id>` | What may be changed on this order. |
 | `orders modification history <order_id>` | Past modifications. |
 | `orders modification calculate` | Price a modification. |
-| `orders modification modify` | Apply it. Needs 2FA. |
+| `orders modification modify` | Apply it. |
 | `orders realtime calculate` / `realtime place` | Live-priced order round trip. |
 | `tradeability check --isin <isin>` | Whether an instrument can be traded. |
 | `cost-report estimate` | Cost estimation for an order. |
-| `transactions list-pending` | Pending TAN transactions. |
-| `transactions status` | Status of one transaction. |
 | `account-transactions list` | Account transaction history. |
 | `marketstate crypto-prices` | Live crypto pricing by ISIN. |
 | `exchange-mapping list` | Exchange short codes. |
@@ -95,27 +90,24 @@ variants, and `--trailing-stop` with `--trailing-stop-type`
 | 3 | Not found | The identifier does not exist in this environment. |
 | 4 | Validation | The request was malformed; check required options for the order model. |
 | 5 | Server error | Vendor-side. Retry once, then report. |
-| 6 | 2FA required or stale | Run the 2FA recipe in SKILL.md with `create --wait`, and ask the operator to approve. |
+| 6 | Retired in 1.0 | Never returned and never reassigned. |
 | 7 | Retries exhausted | Usually a slow sandbox. Raise `--timeout` and retry once. |
 | 8 | Network | Connectivity; not something to work around. |
 | 9 | Response parse | The API returned an unexpected shape. Report it. |
 | 10 | Price query failed | No live price was available — the venue may be shut, or the quote path may have failed. Not a malformed request. Retry later; do not treat it as proof the venue is closed. |
+| 11 | Session expired | The login session has ended. Ask the operator to run `sbplus auth logout`, then `sbplus auth login`; logging in alone keeps the old end date. |
 | 130 | Interrupted | — |
 
-## The 401 cascade
+## When the session ends
 
-A guarded command can fail for two different reasons that look alike. The
-bearer token and the 2FA token expire independently. Every `2fa` fix
-below means the 2FA recipe in SKILL.md — piped through the filter, with
-the console widened — never a bare `auth 2fa` call, which prints
-the token id unmasked.
+Orders are authorised by the login session alone; there is no separate
+second-factor step. A session ends at a fixed date that refreshing does not
+move.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| Exit 6, no prompt | 2FA token stale or invalid, `--non-interactive` set | The 2FA recipe, `create` |
-| Exit 6 straight after `2fa create` | The bearer is also expired | `sbplus auth login`, then the 2FA recipe, `create` |
-| `No cached 2FA token. Run 'sbplus auth 2fa create' first.` | `2fa refresh` called before `create` | The 2FA recipe, `create` |
-| Interactive prompt "Start a fresh 2FA flow?" | 2FA failure without `--non-interactive` | Run `2fa create` yourself instead of answering blind |
+| Exit 11, `Session Expired` | The login session reached its end, or the server ended it | Ask the operator to run `sbplus auth logout`, then `sbplus auth login` |
+| One stderr notice naming an end date | The session ends within seven days | Tell the operator; the same logout-then-login renews it |
 | Browser hangs on `127.0.0.1:8765/callback` (sand) or `127.0.0.1:9442/reachme` (prod), then `Authorization timed out` | Login opened a browser; the callback port is not reaching the listener | Hand this back to the operator — it is a port-forwarding problem on their machine |
 
 Anything involving a browser is the operator's to run, not yours.
@@ -175,17 +167,16 @@ request path embeds whatever identifiers the request addressed, and the
 filter cannot enumerate which segments those are. `title`, `detail`,
 `status`, `type` and `messageKey` still carry the diagnosis.
 
-In plain-text mode — used for captured stderr, for commands such as
-`auth 2fa` that print text whatever `-o` says, and for anything else
+In plain-text mode — used for captured stderr and for anything else
 that is not JSON — the filter has no field names to work from. It
 replaces the literal values of `SMARTBROKER_PORTFOLIO` and
 `SMARTBROKER_ACCOUNT` wherever they appear, then masks each recognised
 shape whole and names it by its shape, since its meaning cannot be known
 from the text: IBAN-shaped tokens become `<IBAN>`, UUIDs of either case
 `<UUID>`, and runs of eight or more digits `<ACCOUNT_NUMBER>`. One
-exemption mirrors the JSON verdict on `iat` and `exp`: a ten-digit epoch
+exemption remains for the text output of earlier releases: a ten-digit epoch
 straight after an `iat`, `exp` or `expiry` label — separated from it only
-by spaces, a colon or a table rule, on the same line — survives, so the
-2FA token's issue and expiry times stay readable. An unlabelled digit run
+by spaces, a colon or a table rule, on the same line — survives, so
+issue and expiry times stay readable. An unlabelled digit run
 is still masked, and so is a labelled one inside a JSON string such as a
-`properties` value: the exemption is for the 2FA commands' own text. That is much weaker than the JSON path. Prefer `-o json`.
+`properties` value: the exemption is for labelled plain text. That is much weaker than the JSON path. Prefer `-o json`.

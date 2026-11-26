@@ -20,15 +20,14 @@ from smartbroker_plus_sdk._resources._account_transactions_async import (
     AsyncAccountTransactions as AsyncAccountTransactionsResource,
 )
 from smartbroker_plus_sdk._transport._auth_policy import (
-    ApiKeyBearerPolicy,
-    AsyncApiKeyBearerPolicy,
+    AsyncBearerOnlyPolicy,
+    BearerOnlyPolicy,
 )
 from smartbroker_plus_sdk._transport._http_transport import (
     AsyncHttpTransport,
     HttpTransport,
 )
 from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
-    API_KEY,
     BEARER,
 )
 
@@ -61,7 +60,7 @@ def sync_stub(json_body: object) -> SyncStub:
     raw = mock(httpx.Client)
     when(raw).request(...).thenReturn(_stubbed_response(json_body))
     resource = AccountTransactionsResource(
-        HttpTransport(client=raw, auth=ApiKeyBearerPolicy(API_KEY, BEARER)),
+        HttpTransport(client=raw, auth=BearerOnlyPolicy(BEARER)),
     )
     return SyncStub(resource, cast(httpx.Client, raw))
 
@@ -71,6 +70,6 @@ def async_stub(json_body: object) -> AsyncStub:
     raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
     when(raw).request(...).thenReturn(_stubbed_response(json_body))
     resource = AsyncAccountTransactionsResource(
-        AsyncHttpTransport(client=raw, auth=AsyncApiKeyBearerPolicy(API_KEY, BEARER)),
+        AsyncHttpTransport(client=raw, auth=AsyncBearerOnlyPolicy(BEARER)),
     )
     return AsyncStub(resource, raw)

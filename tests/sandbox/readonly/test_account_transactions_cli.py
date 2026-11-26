@@ -17,7 +17,6 @@ def test_account_transactions_list_cli() -> None:
     env["SMARTBROKER_ENV"] = os.environ.get("SB_SANDBOX_ENV") or "sand"
     env["SMARTBROKER_CLIENT_ID"] = os.environ["SB_SANDBOX_CLIENT_ID"]
     env["SMARTBROKER_CLIENT_SECRET"] = os.environ["SB_SANDBOX_CLIENT_SECRET"]
-    env["SMARTBROKER_API_KEY"] = os.environ.get("SB_SANDBOX_API_KEY", "")
     auth_override = os.environ.get("SB_SANDBOX_AUTH_BASE_URL", "")
     if auth_override:
         env["SMARTBROKER_AUTH_BASE_URL"] = auth_override

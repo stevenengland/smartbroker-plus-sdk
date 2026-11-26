@@ -1115,3 +1115,39 @@ class TestTokenEndpointServerFault:
 
         assert str(caught.value) == "temporarily_unavailable: maintenance"
         assert caught.value.status_code == 503
+
+
+_SESSION_NOT_ACTIVE = {
+    "error": "invalid_grant",
+    "error_description": "Session not active",
+}
+
+
+class TestSessionInvalidCarriesTheServerWords:
+    """The server's ``error: description`` travels apart from our recovery clause."""
+
+    def test_sync_refresh_rejection_carries_the_server_message(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw)
+        when(raw).post(...).thenReturn(httpx.Response(400, json=_SESSION_NOT_ACTIVE))
+
+        with pytest.raises(SessionInvalidError) as caught:
+            oauth.refresh_access_token()
+
+        assert caught.value.server_message == "invalid_grant: Session not active"
+
+    @pytest.mark.asyncio()
+    async def test_async_refresh_rejection_carries_the_server_message(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw)
+        when(raw).post(...).thenReturn(httpx.Response(400, json=_SESSION_NOT_ACTIVE))
+
+        with pytest.raises(SessionInvalidError) as caught:
+            await oauth.refresh_access_token()
+
+        assert caught.value.server_message == "invalid_grant: Session not active"
+
+    def test_a_directly_raised_error_has_no_server_message(self) -> None:
+        error = SessionInvalidError("gone", cause=SessionInvalidCause.UNKNOWN)
+
+        assert error.server_message is None

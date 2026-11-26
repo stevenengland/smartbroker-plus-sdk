@@ -6,29 +6,11 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Callable, Optional
 
+from smartbroker_plus_sdk._auth._session_expiry import session_expiry_from
 from smartbroker_plus_sdk._models._auth import TokenResponse
 
 _CURRENT_SCHEMA_VERSION = 3
 _MIGRATABLE_VERSIONS = (2, 3)
-
-
-@dataclass(frozen=True)
-class CachedTwoFactorToken:
-    """Frozen snapshot of a 2FA token nested on a ``CachedToken``.
-
-    Args:
-        id: Token identifier (UUID) returned by the token-service.
-        status: Latest known token status (e.g. ``PENDING``,
-            ``APPROVED``). Stored as a plain string so the cache layer
-            does not depend on the API model enum.
-        iat: Issued-at timestamp in epoch seconds.
-        exp: Expires-at timestamp in epoch seconds.
-    """
-
-    id: str
-    status: str
-    iat: int
-    exp: int
 
 
 @dataclass(frozen=True)
@@ -40,7 +22,6 @@ class CachedToken:
     expires_at: float
     refresh_expires_at: Optional[float] = None
     client_secret: Optional[str] = None
-    two_factor: Optional[CachedTwoFactorToken] = None
     schema_version: int = _CURRENT_SCHEMA_VERSION
 
     def is_expired(
@@ -78,15 +59,14 @@ class CachedToken:
         *,
         now: Callable[[], float] = time.time,
         client_secret: Optional[str] = None,
-        refresh_expires_at: Optional[float] = None,
     ) -> CachedToken:
         """Materialise a ``CachedToken`` from a ``TokenResponse``.
 
-        Owns the ``expires_at = now() + expires_in`` arithmetic so
-        callers never reimplement it. Only ``access_token``,
-        ``refresh_token``, ``expires_at`` and the supplied
-        ``client_secret`` / ``refresh_expires_at`` are set; ``two_factor``
-        and ``schema_version`` fall through to the dataclass defaults.
+        Owns the ``expires_at = now() + expires_in`` and
+        ``refresh_expires_at = now() + refresh_expires_in`` arithmetic so
+        callers never reimplement it. The session expiry stays ``None``
+        when the response omits ``refresh_expires_in`` or sends ``0``.
+        ``schema_version`` falls through to the dataclass default.
 
         Args:
             resp: Token endpoint response to convert.
@@ -94,17 +74,18 @@ class CachedToken:
                 ``time.time``; inject a fixed callable for deterministic
                 expiry assertions.
             client_secret: OAuth client secret to persist, or ``None``.
-            refresh_expires_at: Wall-clock expiry of the refresh token,
-                or ``None`` when not tracked.
 
         Returns:
             A new ``CachedToken``.
         """
+        received_at = now()
         return cls(
             access_token=resp.access_token,
             refresh_token=resp.refresh_token,
-            expires_at=now() + resp.expires_in,
-            refresh_expires_at=refresh_expires_at,
+            expires_at=received_at + resp.expires_in,
+            refresh_expires_at=session_expiry_from(
+                resp.refresh_expires_in, received_at
+            ),
             client_secret=client_secret,
         )
 
@@ -112,9 +93,9 @@ class CachedToken:
     def from_dict(cls, payload: dict[str, object]) -> CachedToken:
         """Deserialise from a plain dict, migrating older schemas.
 
-        Reads schema versions 2 and 3. A v2 payload is migrated by
-        injecting ``two_factor=None``; the resulting instance will
-        serialise as v3 on the next ``to_dict()`` call.
+        Reads schema versions 2 and 3; either serialises as v3 on the
+        next ``to_dict()`` call. A ``two_factor`` record left by an
+        earlier release is ignored, so the next save drops it.
 
         Args:
             payload: Dictionary previously produced by ``to_dict()``.
@@ -147,9 +128,6 @@ class CachedToken:
                 client_secret=_parse_optional_str(
                     payload.get("client_secret"),
                 ),
-                two_factor=_parse_optional_two_factor(
-                    payload.get("two_factor"),
-                ),
                 schema_version=_CURRENT_SCHEMA_VERSION,
             )
         except KeyError as exc:
@@ -168,23 +146,3 @@ def _parse_optional_str(raw: object) -> Optional[str]:
     if raw is None:
         return None
     return str(raw)
-
-
-def _parse_optional_two_factor(
-    raw: object,
-) -> Optional[CachedTwoFactorToken]:
-    if raw is None:
-        return None
-    if not isinstance(raw, dict):
-        raise ValueError("two_factor must be an object or null")
-    try:
-        return CachedTwoFactorToken(
-            id=str(raw["id"]),
-            status=str(raw["status"]),
-            iat=int(str(raw["iat"])),
-            exp=int(str(raw["exp"])),
-        )
-    except KeyError as exc:
-        raise ValueError(
-            "Missing field in two_factor: {0}".format(exc),
-        ) from exc

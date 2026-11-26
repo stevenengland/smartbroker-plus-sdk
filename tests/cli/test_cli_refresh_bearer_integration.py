@@ -1,12 +1,10 @@
-"""Network-boundary integration tests for the in-resolver bearer refresh.
+"""Network-boundary integration tests for the CLI's bearer refresh.
 
-These tests drive real CLI commands through the genuine refresh path —
-``resolve_two_factor_source`` -> ``refresh_bearer`` -> ``make_client_no_auth``
--> ``make_client`` -> the API request — stubbing only the httpx client
-(the network boundary). They prove the refreshed bearer reaches a
-successful 2FA-gated request (PRD #337 User Story 1) and exercise the
-real ``make_client_no_auth`` plus per-account endpoint resolution on the
-refresh path.
+These tests drive real CLI commands through the genuine refresh path,
+stubbing only the httpx client (the network boundary). They prove an
+expired bearer is refreshed before an order request (PRD #337 User Story 1)
+and exercise the real ``make_client_no_auth`` plus per-account endpoint
+resolution on ``auth refresh``.
 """
 
 import time
@@ -14,6 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 import httpx
+import pytest
 from mockito import when
 
 import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
@@ -24,7 +23,6 @@ from smartbroker_plus_sdk._auth._credential_prefs import (
 from smartbroker_plus_sdk import ActiveCredential
 from smartbroker_plus_sdk import ActiveCredentialStore
 from smartbroker_plus_sdk import CachedToken
-from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedTwoFactorToken
 from smartbroker_plus_sdk import FileTokenCache
 from smartbroker_plus_sdk._cli._app import app
 
@@ -33,21 +31,16 @@ _CLIENT_ID = "active-client"
 _ACTIVE_KEY = f"{_BASE_URL}|{_CLIENT_ID}"
 _NAMED_CLIENT_ID = "named-client"
 _NAMED_KEY = f"{_BASE_URL}|{_NAMED_CLIENT_ID}"
+_SAND_AUTH_HOST = "auth.sand.paas.winning.wocio.de"
 
 
-def _expired_bearer_with_approved_2fa() -> CachedToken:
+def _expired_bearer() -> CachedToken:
     now = time.time()
     return CachedToken(
         access_token="stale-access",
         refresh_token="stale-refresh",
         expires_at=now - 3600,
         client_secret="cli-secret",
-        two_factor=CachedTwoFactorToken(
-            id="tok-approved",
-            status="APPROVED",
-            iat=int(now) - 7200,
-            exp=int(now) + 3600,
-        ),
     )
 
 
@@ -94,11 +87,11 @@ def _seed_prefs(cache_dir: Path, key: str, alias: str = "sand") -> None:
     )
 
 
-class TestResolverRefreshReachesCommand:
-    def test_expired_bearer_2fa_command_refreshes_and_succeeds(
+class TestBearerRefreshReachesCommand:
+    def test_expired_bearer_order_command_refreshes_and_succeeds(
         self, runner: Any, tmp_path: Path
     ) -> None:
-        FileTokenCache(tmp_path).save(_ACTIVE_KEY, _expired_bearer_with_approved_2fa())
+        FileTokenCache(tmp_path).save(_ACTIVE_KEY, _expired_bearer())
         ActiveCredentialStore(tmp_path).save(
             ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID)
         )
@@ -127,7 +120,7 @@ class TestResolverRefreshReachesCommand:
     def test_refreshed_bearer_is_persisted_to_cache(
         self, runner: Any, tmp_path: Path
     ) -> None:
-        FileTokenCache(tmp_path).save(_ACTIVE_KEY, _expired_bearer_with_approved_2fa())
+        FileTokenCache(tmp_path).save(_ACTIVE_KEY, _expired_bearer())
         ActiveCredentialStore(tmp_path).save(
             ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID)
         )
@@ -151,15 +144,14 @@ class TestResolverRefreshReachesCommand:
         stored = FileTokenCache(tmp_path).load(_ACTIVE_KEY)
         assert stored is not None
         assert stored.access_token == "fresh-access"
-        assert stored.two_factor is not None
-        assert stored.two_factor.id == "tok-approved"
+        assert stored.client_secret == "cli-secret"
 
 
 class TestAuthRefreshRealClientFactory:
     def test_named_alias_refresh_resolves_endpoints_from_prefs(
         self, runner: Any, tmp_path: Path
     ) -> None:
-        FileTokenCache(tmp_path).save(_NAMED_KEY, _expired_bearer_with_approved_2fa())
+        FileTokenCache(tmp_path).save(_NAMED_KEY, _expired_bearer())
         _seed_prefs(tmp_path, _NAMED_KEY, alias="named")
         recorded: list[httpx.Request] = []
         _stub_network(recorded)
@@ -186,6 +178,42 @@ class TestAuthRefreshRealClientFactory:
         assert stored is not None
         assert stored.access_token == "fresh-access"
 
+    def test_named_alias_refresh_ignores_an_exported_environment(
+        self, runner: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        FileTokenCache(tmp_path).save(_NAMED_KEY, _expired_bearer())
+        _seed_prefs(tmp_path, _NAMED_KEY, alias="named")
+        recorded: list[httpx.Request] = []
+        _stub_network(recorded)
+        monkeypatch.setenv("SMARTBROKER_ENV", "prod")
+
+        result = runner.invoke(
+            app, ["--cache-dir", str(tmp_path), "auth", "refresh", "named"]
+        )
+
+        assert result.exit_code == 0, result.output
+        token_posts = [
+            req for req in recorded if req.url.path.endswith("/openid-connect/token")
+        ]
+        assert [req.url.host for req in token_posts] == [_SAND_AUTH_HOST]
+
+    def test_a_row_without_a_stored_issuer_is_not_refreshed_via_globals(
+        self, runner: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        FileTokenCache(tmp_path).save(_ACTIVE_KEY, _expired_bearer())
+        ActiveCredentialStore(tmp_path).save(
+            ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID)
+        )
+        recorded: list[httpx.Request] = []
+        _stub_network(recorded)
+        monkeypatch.setenv("SMARTBROKER_ENV", "prod")
+
+        result = runner.invoke(app, ["--cache-dir", str(tmp_path), "auth", "refresh"])
+
+        assert result.exit_code == 2
+        assert recorded == []
+        assert "No authorization server is stored" in " ".join(result.output.split())
+
 
 def _token_endpoint_down(
     recorded: list[httpx.Request],
@@ -207,7 +235,7 @@ class TestAuthRefreshTokenEndpointServerFault:
     def test_refresh_exits_with_the_server_error_code(
         self, runner: Any, tmp_path: Path
     ) -> None:
-        FileTokenCache(tmp_path).save(_NAMED_KEY, _expired_bearer_with_approved_2fa())
+        FileTokenCache(tmp_path).save(_NAMED_KEY, _expired_bearer())
         _seed_prefs(tmp_path, _NAMED_KEY, alias="named")
         recorded: list[httpx.Request] = []
         mock_client = httpx.Client(
@@ -226,3 +254,39 @@ class TestAuthRefreshTokenEndpointServerFault:
             req for req in recorded if req.url.path.endswith("/openid-connect/token")
         ]
         assert len(token_posts) == 1
+
+
+class TestAuthRefreshSuppliedSecret:
+    """A supplied secret reaches the active credential however it is named."""
+
+    @pytest.mark.parametrize("argv", [(), ("active",)])
+    def test_the_active_credential_refreshes_with_the_supplied_secret(
+        self, runner: Any, tmp_path: Path, argv: tuple[str, ...]
+    ) -> None:
+        FileTokenCache(tmp_path).save(_ACTIVE_KEY, _expired_bearer())
+        ActiveCredentialStore(tmp_path).save(
+            ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID)
+        )
+        _seed_prefs(tmp_path, _ACTIVE_KEY, alias="active")
+        recorded: list[httpx.Request] = []
+        _stub_network(recorded)
+
+        result = runner.invoke(
+            app,
+            [
+                "--cache-dir",
+                str(tmp_path),
+                "--client-secret",
+                "rotated-secret",
+                "auth",
+                "refresh",
+                *argv,
+            ],
+        )
+
+        assert result.exit_code == 0, result.output
+        token_posts = [
+            req for req in recorded if req.url.path.endswith("/openid-connect/token")
+        ]
+        assert len(token_posts) == 1
+        assert b"client_secret=rotated-secret" in token_posts[0].content

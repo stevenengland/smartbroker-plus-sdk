@@ -67,7 +67,7 @@ repos:
           - "--allow-in-tests=tests/cli/**:smartbroker_plus_sdk._transport"
           - "--allow-in-tests=tests/cli/**:smartbroker_plus_sdk._logging"
           - "--allow-in-tests=tests/cli/**:smartbroker_plus_sdk._models"
-          # tests/auth — session/2FA tests inject a transport and exercise resources.
+          # tests/auth — session and token-refresh tests inject a transport and exercise resources.
           - "--allow-in-tests=tests/auth/**:smartbroker_plus_sdk._auth"
           - "--allow-in-tests=tests/auth/**:smartbroker_plus_sdk._transport"
           - "--allow-in-tests=tests/auth/**:smartbroker_plus_sdk._resources"

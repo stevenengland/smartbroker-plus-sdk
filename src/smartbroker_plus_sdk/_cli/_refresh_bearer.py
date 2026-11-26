@@ -1,65 +1,56 @@
-"""Shared bearer-refresh helper for 2FA-gated CLI flows."""
+"""Shared bearer-refresh helper for the CLI."""
 
-import dataclasses
 import logging
-import time
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
-from smartbroker_plus_sdk._cli._client_factory import (
-    make_client_no_auth,
-    rebuild_cached_token,
-)
+from smartbroker_plus_sdk._cli._client_factory import make_cached_client
 from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._credential import Credential, key_for
+from smartbroker_plus_sdk._cli._credential import CredentialEntry
 
 _logger = logging.getLogger(__name__)
 
 
 def refresh_bearer(
     cli_ctx: CliContext,
-    credential: Credential,
+    entry: CredentialEntry,
     cached: CachedToken,
     cache: FileTokenCache,
 ) -> CachedToken:
     """Refresh an expired bearer and persist the renewed token.
 
-    Performs the OAuth refresh-token exchange for ``credential``, writes
-    the renewed token back under the credential's cache key, and returns
-    it. The nested ``two_factor`` snapshot and the ``client_secret`` are
-    carried over verbatim from ``cached``; only the bearer fields are
-    replaced with the values from the refresh response.
+    Performs the OAuth refresh-token exchange for ``entry`` at the
+    authorization server stored for it, writes the renewed token back under
+    the entry's cache key, and returns it. The ``client_secret`` is carried
+    over verbatim from ``cached``; the bearer fields and the session expiry
+    are replaced with the values from the refresh response.
 
     Args:
-        cli_ctx: The CLI context.
-        credential: The credential whose bearer is being refreshed.
+        cli_ctx: The CLI context, carrying any supplied secret and the timeout.
+        entry: The credential whose bearer is being refreshed.
         cached: The cache entry holding the expired bearer.
         cache: The token cache the refreshed entry is persisted into.
 
     Returns:
-        The refreshed ``CachedToken``, already persisted under
-        ``key_for(credential)``.
+        The refreshed ``CachedToken``, already persisted under the entry's
+        cache key.
 
     Raises:
         SessionInvalidError: When the OAuth server rejects the
             refresh token with ``invalid_grant``.
+        CliConfigurationError: When no authorization server or no client
+            secret is known for ``entry``.
     """
-    client_secret = cli_ctx.client_secret or cached.client_secret or ""
-    refresh_ctx = dataclasses.replace(cli_ctx, client_secret=client_secret)
-    client = make_client_no_auth(refresh_ctx, credential)
-    client.set_credentials(
-        access_token=cached.access_token,
-        refresh_token=cached.refresh_token,
-        expires_in=0,
+    client = make_cached_client(
+        entry,
+        cached,
+        supplied_secret=cli_ctx.client_secret,
+        timeout=cli_ctx.timeout,
     )
     token_response = client.refresh_access_token()
 
-    refreshed = rebuild_cached_token(
-        cached,
-        access_token=token_response.access_token,
-        refresh_token=token_response.refresh_token or "",
-        expires_at=time.time() + token_response.expires_in,
-        client_secret=cached.client_secret,
+    refreshed = CachedToken.from_token_response(
+        token_response, client_secret=cached.client_secret
     )
-    cache.save(key_for(credential), refreshed)
-    _logger.debug("refreshed bearer for %s", key_for(credential))
+    cache.save(entry.cache_key, refreshed)
+    _logger.debug("refreshed bearer for %s", entry.cache_key)
     return refreshed

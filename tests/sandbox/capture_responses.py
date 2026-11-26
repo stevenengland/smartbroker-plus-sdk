@@ -58,7 +58,7 @@ from ._guards import SpotResolutionError, resolve_spot
 from ._response_recorder import record_response
 from ._response_redactor import load_redaction_config, redact
 from ._url_redactor import CompiledTemplate, load_url_templates, redact_urls
-from ._sandbox_client import build_mutating_client, install_two_factor_source
+from ._sandbox_client import build_mutating_client
 from tests.sandbox.bootstrap_token import _load_env_file, check_sand_guard
 from .mutating._bracketing import RestingSellDescriptor, bracket_resting_sell
 from .mutating._round_trip import submit_with_retry
@@ -521,7 +521,7 @@ def capture_readonly_v2_list(
 
     The readonly portfolio is taken from ``SB_SANDBOX_PORTFOLIO_ID`` when
     set, else ``SB_SANDBOX_MUTATING_PORTFOLIO_ID`` (sharing the value is a
-    valid configuration). No 2FA is installed — the surface is a GET.
+    valid configuration).
 
     Args:
         env: Resolved environment mapping.
@@ -578,7 +578,7 @@ def capture_readonly_tradeability_turbo(
 
     The readonly portfolio is taken from ``SB_SANDBOX_PORTFOLIO_ID`` when
     set, else ``SB_SANDBOX_MUTATING_PORTFOLIO_ID`` (sharing the value is a
-    valid configuration). No 2FA is installed — the surface is a GET.
+    valid configuration).
 
     Args:
         env: Resolved environment mapping.
@@ -636,7 +636,7 @@ def capture_error_mininvamount(
 ) -> Optional[Path]:
     """Provoke and capture the ``MININVAMOUNT_EXCEEDS_BP`` error body.
 
-    Issues a single ``calculate`` on the no-2FA, no-placement path for an
+    Issues a single ``calculate`` on the no-placement path for an
     asset whose minimum investment amount is expected to exceed the test
     account's buying power. When the vendor rejects the request, the
     recorder has already written the RFC 9457 error body verbatim
@@ -648,7 +648,7 @@ def capture_error_mininvamount(
 
     The portfolio is taken from ``SB_SANDBOX_PORTFOLIO_ID`` when set, else
     ``SB_SANDBOX_MUTATING_PORTFOLIO_ID`` (sharing the value is a valid
-    configuration). No 2FA is installed — the calculate path needs none.
+    configuration).
 
     Args:
         env: Resolved environment mapping.
@@ -703,7 +703,7 @@ def capture_error_mininvamount(
     )
 
 
-# STOP_MARKET calculate is captured on the readonly, no-2FA, no-placement
+# STOP_MARKET calculate is captured on the readonly, no-placement
 # path: a BUY STOP_MARKET on the standard sandbox equity, carrying the stop
 # price in ``stop_limit`` (the wire ``stopLimit``). BUY (not the resting-SELL
 # bracket the other stop models use) because a SELL needs an existing holding;
@@ -731,7 +731,7 @@ def capture_readonly_stop_market_calculate(
 
     The readonly portfolio is taken from ``SB_SANDBOX_PORTFOLIO_ID`` when set,
     else ``SB_SANDBOX_MUTATING_PORTFOLIO_ID`` (sharing the value is a valid
-    configuration). No 2FA is installed — the calculate path needs none.
+    configuration).
 
     Args:
         env: Resolved environment mapping.
@@ -845,11 +845,6 @@ def _capture_all(env: dict[str, str]) -> int:
     client, httpx_client = build_mutating_client(
         env=env,
         event_hooks={"response": [record_response]},
-    )
-    install_two_factor_source(
-        client,
-        base_url=env.get("SB_SANDBOX_BASE_URL", ""),
-        client_id=env.get("SB_SANDBOX_CLIENT_ID", ""),
     )
     registry = CleanupRegistry(portfolio_id=portfolio_id)
     session = CaptureSession()

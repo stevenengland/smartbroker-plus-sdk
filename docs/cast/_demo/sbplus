@@ -17,9 +17,11 @@ EOF
 
 print_status() {
   cat <<'EOF'
-environment: prod
-logged in:   yes
-expires in:  58m12s
+prod
+Status: VALID
+Expires: 161s remaining
+Refresh token: present
+Session ends: 2026-12-31 (UTC), 29 days left
 EOF
 }
 
@@ -28,15 +30,9 @@ handle_login() {
   read -rp "Credentials will be stored at ~/.cache/smartbroker-plus-sdk/tokens.json. Continue? [Y/n]: " _cont
   echo "Opening browser for PKCE flow..."
   sleep 1
+  echo "Approve the login in the Smartbroker+ app."
+  sleep 1
   echo "Login successful. Tokens cached."
-}
-
-handle_2fa() {
-  echo "Creating 2FA token  id=64aedd1b-0fbb-4304-83cb-f4bbb43e5d4d  status=PENDING"
-  sleep 1
-  echo "Awaiting approval in your app..."
-  sleep 1
-  echo "status=APPROVED"
 }
 
 print_calc_json() {
@@ -79,7 +75,6 @@ handle_place() {
 case "${1:-}:${2:-}:${3:-}" in
   auth:login:*)       handle_login ;;
   auth:status:*)      print_status ;;
-  auth:2fa:create)    handle_2fa ;;
   portfolios:list:*)  print_portfolios ;;
   orders:calculate:*) print_calc_json ;;
   orders:place:*)     handle_place ;;

@@ -130,7 +130,6 @@ def _sync_client_answering(pages: object) -> SmartbrokerClient:
     client = SmartbrokerClient(
         base_url=_BASE_URL,
         token_url=_TOKEN_URL,
-        api_key=None,
         httpx_client=raw,
     )
     client.set_credentials("tok", "refresh", _CREDENTIAL_LIFETIME_S)
@@ -145,7 +144,6 @@ def _async_client_answering(
     client = AsyncSmartbrokerClient(
         base_url=_BASE_URL,
         token_url=_TOKEN_URL,
-        api_key=None,
         httpx_client=raw,
     )
     client.set_credentials("tok", "refresh", _CREDENTIAL_LIFETIME_S)
