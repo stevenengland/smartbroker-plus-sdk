@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from rich.console import Console
 
 import smartbroker_plus_sdk._cli._auth_cmd as auth_cmd_mod
 from mockito import mock, verify, when
@@ -136,7 +137,14 @@ class TestAuthStatus:
         self,
         runner: Any,
         tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
+        # The table is exactly 80 columns wide, and Rich's legacy Windows
+        # console renders one column narrower, which wraps the key cell.
+        # The console reads its width once, at import, so swap it out.
+        monkeypatch.setattr(  # mockito-allow: module attr
+            auth_cmd_mod, "_console", Console(width=200)
+        )
         _setup_cache(tmp_path)
         result = runner.invoke(
             app,
