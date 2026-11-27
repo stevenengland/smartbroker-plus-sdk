@@ -39,7 +39,7 @@ from smartbroker_plus_sdk import (
     TokenResponse,
 )
 from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier
-from smartbroker_plus_sdk._auth._oauth import build_authorize_url
+from smartbroker_plus_sdk import build_authorize_url, resolve_custom_environment
 from smartbroker_plus_sdk import Environment, resolve_environment
 from smartbroker_plus_sdk import resolve_cache_dir
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
@@ -107,7 +107,7 @@ def bootstrap(
     state = generate_code_verifier()
 
     auth_full_url = build_authorize_url(
-        auth_base=auth_url,
+        resolve_custom_environment(auth_url),
         client_id=client_id,
         redirect_uri=redirect_uri,
         code_challenge=challenge,

@@ -259,12 +259,14 @@ def parse(argv: Sequence[str]) -> None:
 
     Raises:
         UsageError: If the command, an option or an argument does not exist,
-            or tokens are left over. Two things are not errors. A required
+            or tokens are left over. Three things are not errors. A required
             option that declares an environment-variable fallback is one:
             the operator documentation instructs exporting it and omitting
-            the flag. A command group named without a subcommand is the
-            other — prose refers to ``sbplus orders realtime`` as a family,
-            and that is a real thing to write.
+            the flag. A command group named without a subcommand is
+            another — prose refers to ``sbplus orders realtime`` as a family,
+            and that is a real thing to write. An eager option that finishes
+            the run cleanly, such as ``--version``, is the third: click runs
+            its callback during parsing, and it exits with code 0.
     """
     command = get_command(app)
     tokens = list(argv)
@@ -295,6 +297,10 @@ def _parse_or_tolerate(
         command.parse_args(context, list(tokens))
     except typer_exceptions.MissingParameter as missing:
         if missing.param is None or not missing.param.envvar:
+            raise
+        return None
+    except typer_exceptions.Exit as finished:
+        if finished.exit_code != 0:
             raise
         return None
     return _remainder_of(context)

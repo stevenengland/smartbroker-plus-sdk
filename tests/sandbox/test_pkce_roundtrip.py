@@ -30,7 +30,7 @@ from smartbroker_plus_sdk import (
     TokenResponse,
 )
 from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier
-from smartbroker_plus_sdk._auth._oauth import build_authorize_url
+from smartbroker_plus_sdk import build_authorize_url
 from smartbroker_plus_sdk import (
     AuthEndpoints,
     Environment,
@@ -138,7 +138,7 @@ def _authorize(client_id: str, endpoints: AuthEndpoints) -> tuple[str, str]:
     challenge = generate_code_challenge(verifier)
     state = generate_code_verifier()
     auth_url = build_authorize_url(
-        auth_base=endpoints.auth_url,
+        endpoints,
         client_id=client_id,
         redirect_uri=_DEFAULT_REDIRECT_URI,
         code_challenge=challenge,

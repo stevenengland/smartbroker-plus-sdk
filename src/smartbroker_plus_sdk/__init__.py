@@ -10,6 +10,7 @@ from ._auth._active_credential._active_credential_store import (
 from ._auth._oauth_async import AsyncOAuthClient as AsyncOAuthClient
 from ._auth._oauth import generate_code_challenge as generate_code_challenge
 from ._auth._oauth import generate_code_verifier as generate_code_verifier
+from ._auth._oauth import build_authorize_url as build_authorize_url
 from ._auth._oauth import OAuthClient as OAuthClient
 from ._auth._token_cache._cached_token import CachedToken as CachedToken
 from ._auth._token_cache._file_token_cache import FileTokenCache as FileTokenCache
@@ -31,6 +32,12 @@ from ._exceptions import (
 from ._exceptions import NetworkError as NetworkError
 from ._exceptions import NotFoundError as NotFoundError
 from ._exceptions import NumbersNotAllowedError as NumbersNotAllowedError
+from ._exceptions import (
+    TurboCertificateNotAllowedError as TurboCertificateNotAllowedError,
+)
+from ._exceptions import (
+    MinimumInvestmentExceedsBuyingPowerError as MinimumInvestmentExceedsBuyingPowerError,
+)
 from ._exceptions import OrderRejectedError as OrderRejectedError
 from ._exceptions import PennyStockLimitRequiredError as PennyStockLimitRequiredError
 from ._exceptions import PriceQueryFailedError as PriceQueryFailedError
@@ -175,6 +182,7 @@ __all__ = [
     # OAuth PKCE helpers
     "generate_code_verifier",
     "generate_code_challenge",
+    "build_authorize_url",
     # Exceptions
     "SmartbrokerApiError",
     "AuthenticationError",
@@ -189,6 +197,8 @@ __all__ = [
     "MinimumInvestmentNotReachedError",
     "PennyStockLimitRequiredError",
     "NumbersNotAllowedError",
+    "TurboCertificateNotAllowedError",
+    "MinimumInvestmentExceedsBuyingPowerError",
     "PriceQueryFailedError",
     "ServerError",
     "SessionInvalidError",

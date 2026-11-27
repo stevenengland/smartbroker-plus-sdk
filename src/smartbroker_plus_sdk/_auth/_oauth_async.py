@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 
 import httpx
 
+from smartbroker_plus_sdk._auth._environments import AuthEndpoints
 from smartbroker_plus_sdk._auth._oauth_requests import (
     prepare_exchange,
     prepare_logout,
@@ -119,7 +120,8 @@ def generate_code_challenge(code_verifier: str) -> str:
 
 
 def build_authorize_url(
-    auth_base: str,
+    endpoints: AuthEndpoints,
+    *,
     client_id: str,
     redirect_uri: str,
     code_challenge: str,
@@ -128,7 +130,8 @@ def build_authorize_url(
     """Build an OAuth2 Authorization Code + PKCE authorize URL.
 
     Args:
-        auth_base: Realm base URL (without the ``/protocol/...`` suffix).
+        endpoints: The endpoints ``resolve_environment`` or
+            ``resolve_custom_environment`` returned.
         client_id: OAuth2 client identifier.
         redirect_uri: Redirect URI registered with the authorization server.
         code_challenge: PKCE S256 code challenge (see
@@ -150,7 +153,7 @@ def build_authorize_url(
         },
         safe=_QUERY_SAFE_CHARS,
     )
-    return f"{auth_base}/protocol/openid-connect/auth?{query}"
+    return f"{endpoints.auth_url}/protocol/openid-connect/auth?{query}"
 
 
 def _read_oauth_error_body(response: httpx.Response) -> tuple[str, str]:

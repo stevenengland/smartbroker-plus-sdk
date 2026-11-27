@@ -20,7 +20,7 @@ import smartbroker_plus_sdk._cli._prompts as prompts_mod
 from smartbroker_plus_sdk import SmartbrokerClient
 from smartbroker_plus_sdk import ActiveCredential
 from smartbroker_plus_sdk import ActiveCredentialStore
-from smartbroker_plus_sdk._auth._oauth import build_authorize_url
+from smartbroker_plus_sdk import build_authorize_url
 from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk import FileTokenCache
 from smartbroker_plus_sdk._cli._credential import Credential
@@ -912,7 +912,7 @@ class TestReauthOauth:
         )
         _patch_pkce()
         expected_url = build_authorize_url(
-            auth_base=resolve_environment(Environment.SAND).auth_url,
+            resolve_environment(Environment.SAND),
             client_id=_reauth_client_id,
             redirect_uri=_reauth_redirect,
             code_challenge=_reauth_challenge,
@@ -953,7 +953,7 @@ class TestReauthOauth:
         )
         _patch_pkce()
         sentinel_expected_url = build_authorize_url(
-            auth_base=_sentinel_endpoints.auth_url,
+            _sentinel_endpoints,
             client_id=_reauth_client_id,
             redirect_uri=_reauth_redirect,
             code_challenge=_reauth_challenge,

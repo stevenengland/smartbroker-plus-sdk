@@ -14,7 +14,7 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from smartbroker_plus_sdk._auth._oauth import build_authorize_url
+from smartbroker_plus_sdk import build_authorize_url, resolve_custom_environment
 from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
     AuthorizationCodeRejectedError,
@@ -36,6 +36,7 @@ TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
 CLIENT_ID = "test_client"
 CLIENT_SECRET = "test_secret"
 AUTH_BASE = "https://auth.example.com/realms/test"
+AUTH_ENDPOINTS = resolve_custom_environment(AUTH_BASE)
 
 
 class TestOAuthExchangeAuthorizationCode:
@@ -825,7 +826,7 @@ class TestBuildAuthorizeUrl:
         self,
     ) -> None:
         url = build_authorize_url(
-            auth_base=AUTH_BASE,
+            AUTH_ENDPOINTS,
             client_id="test_client",
             redirect_uri="https://app.example.com/cb?tenant=acme&next=/home",
             code_challenge="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",  # pragma: allowlist secret
@@ -863,7 +864,7 @@ class TestBuildAuthorizeUrl:
         state = secrets.token_urlsafe(32)
 
         url = build_authorize_url(
-            auth_base=AUTH_BASE,
+            AUTH_ENDPOINTS,
             client_id=client_id,
             redirect_uri=redirect_uri,
             code_challenge=code_challenge,

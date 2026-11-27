@@ -429,7 +429,7 @@ def _run_pkce(
     redirect_uri = resolve_redirect_uri(cli_ctx.redirect_uri, endpoints)
 
     auth_url = build_authorize_url(
-        auth_base=endpoints.auth_url,
+        endpoints,
         client_id=credential.client_id,
         redirect_uri=redirect_uri,
         code_challenge=challenge,

@@ -66,7 +66,9 @@ def test_main_hands_argv_to_the_app_unchanged() -> None:
     """The production entry path rewrites nothing before Typer parses it."""
     _stub_find_spec(typer_present=True, rich_present=True)
     parsed: list[list[str]] = []
-    when(_app).app(args=...).thenAnswer(lambda args: parsed.append(args))
+    when(_app).app(args=..., prog_name="sbplus").thenAnswer(
+        lambda args, prog_name: parsed.append(args)
+    )
     original_argv = sys.argv
 
     sys.argv = ["sbplus", "orders", "list", "--state", "open"]

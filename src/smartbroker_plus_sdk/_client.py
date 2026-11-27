@@ -2,6 +2,12 @@
 
 import httpx
 
+from smartbroker_plus_sdk._client_lifecycle import (
+    ClientLifecycleMixin as _SyncClientLifecycleMixin,
+)
+from smartbroker_plus_sdk._client_lifecycle_async import (
+    ClientLifecycleMixin as _AsyncClientLifecycleMixin,
+)
 from smartbroker_plus_sdk._client_mixins import (
     ClientResourcesMixin as _SyncClientResourcesMixin,
 )
@@ -61,7 +67,7 @@ from smartbroker_plus_sdk._resources._exchange_mapping_async import (
 DEFAULT_TIMEOUT_SECONDS = 30.0
 
 
-class SmartbrokerClient(_SyncClientResourcesMixin):
+class SmartbrokerClient(_SyncClientLifecycleMixin, _SyncClientResourcesMixin):
     """Sync entry point for the Smartbroker+ API.
 
     Wires together transport, OAuth, and resource layers into a single
@@ -94,6 +100,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
             raise TypeError("base_url must not be empty")
         auto_configure_from_env()
         self._owns_client = httpx_client is None
+        self._closed = False
         self._httpx = httpx_client or httpx.Client(
             base_url=base_url,
             transport=LoggingTransport(httpx.HTTPTransport()),
@@ -243,7 +250,7 @@ class SmartbrokerClient(_SyncClientResourcesMixin):
         self._oauth.register_credentials_hook(hook)
 
 
-class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
+class AsyncSmartbrokerClient(_AsyncClientLifecycleMixin, _AsyncClientResourcesMixin):
     """Async entry point for the Smartbroker+ API.
 
     Async counterpart to :class:`SmartbrokerClient`.
@@ -275,6 +282,7 @@ class AsyncSmartbrokerClient(_AsyncClientResourcesMixin):
             raise TypeError("base_url must not be empty")
         auto_configure_from_env()
         self._owns_client = httpx_client is None
+        self._closed = False
         self._httpx = httpx_client or httpx.AsyncClient(
             base_url=base_url,
             transport=AsyncLoggingTransport(httpx.AsyncHTTPTransport()),

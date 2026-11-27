@@ -49,53 +49,72 @@ exchanging the authorization code, refreshing the access token, and signing
 every request.
 
 ```python
+import secrets
+
 from smartbroker_plus_sdk import (
     Environment,
     SmartbrokerClient,
+    build_authorize_url,
     generate_code_challenge,
     generate_code_verifier,
     resolve_environment,
 )
 
-# 1. Generate PKCE pair before starting the authorization flow
+endpoints = resolve_environment(Environment.PROD)
+
+# 1. Generate the PKCE pair and a state value before the authorization flow
 verifier = generate_code_verifier()
 challenge = generate_code_challenge(verifier)
-# → Send `challenge` as `code_challenge` in the authorization URL your
-#   application builds, together with a `state` value you keep for the callback
+state = secrets.token_urlsafe()
 
-# 2. Create a client — it handles token exchange and refresh internally
-endpoints = resolve_environment(Environment.PROD)
-client = SmartbrokerClient(
+# 2. Build the authorization URL — send the user's browser there
+authorize_url = build_authorize_url(
+    endpoints,
+    client_id="your_client_id",
+    redirect_uri="https://your-app.com/callback",
+    code_challenge=challenge,
+    state=state,
+)
+
+# 3. Your redirect handler receives `code` and `state` on the callback and
+#    rejects it unless the state is the one it sent
+returned_state = "state_from_callback"
+if not secrets.compare_digest(returned_state, state):
+    raise ValueError("state mismatch — reject the callback")
+
+# 4. Exchange the code and use resources; leaving the block closes the HTTP
+#    client the SDK created
+with SmartbrokerClient(
     base_url=endpoints.api_base_url,
     token_url=endpoints.token_url,
     client_id="your_client_id",
     client_secret="your_client_secret",
-)
-
-# 3. Exchange the authorization code for tokens — after your application has
-#    checked the returned `state` and decided where to persist the result
-tokens = client.exchange_authorization_code(
-    code="authorization_code_from_callback",
-    redirect_uri="https://your-app.com/callback",
-    code_verifier=verifier,
-)
-
-# 4. Use resources
-portfolios = client.portfolios.get_portfolios()
-print(f"{len(portfolios)} portfolio(s) reachable")
+) as client:
+    tokens = client.exchange_authorization_code(
+        code="authorization_code_from_callback",
+        redirect_uri="https://your-app.com/callback",
+        code_verifier=verifier,
+    )
+    # → Persist the issued tokens wherever your application decides
+    portfolios = client.portfolios.get_portfolios()
+    print(f"{len(portfolios)} portfolio(s) reachable")
 ```
 
 ## Quick Start (async)
 
 The async client mirrors the sync one, and the same division of duties applies:
 your application serves the redirect URI, validates `state`, and persists tokens.
+Code that cannot use a `with` block calls `close()` or `aclose()` instead; a
+client you inject with `httpx_client=` stays yours to close.
 
 ```python
 import asyncio
+import secrets
 
 from smartbroker_plus_sdk import (
     AsyncSmartbrokerClient,
     Environment,
+    build_authorize_url,
     generate_code_challenge,
     generate_code_verifier,
     resolve_environment,
@@ -103,25 +122,35 @@ from smartbroker_plus_sdk import (
 
 
 async def main() -> None:
-    verifier = generate_code_verifier()
-    challenge = generate_code_challenge(verifier)
-
     endpoints = resolve_environment(Environment.PROD)
-    client = AsyncSmartbrokerClient(
+    verifier = generate_code_verifier()
+    state = secrets.token_urlsafe()
+    authorize_url = build_authorize_url(
+        endpoints,
+        client_id="your_client_id",
+        redirect_uri="https://your-app.com/callback",
+        code_challenge=generate_code_challenge(verifier),
+        state=state,
+    )
+    # → Send the user's browser to `authorize_url`; your redirect handler
+    #   checks the returned state before going on
+    returned_state = "state_from_callback"
+    if not secrets.compare_digest(returned_state, state):
+        raise ValueError("state mismatch — reject the callback")
+
+    async with AsyncSmartbrokerClient(
         base_url=endpoints.api_base_url,
         token_url=endpoints.token_url,
         client_id="your_client_id",
         client_secret="your_client_secret",
-    )
-
-    await client.exchange_authorization_code(
-        code="authorization_code_from_callback",
-        redirect_uri="https://your-app.com/callback",
-        code_verifier=verifier,
-    )
-
-    portfolios = await client.portfolios.get_portfolios()
-    print(f"{len(portfolios)} portfolio(s) reachable")
+    ) as client:
+        await client.exchange_authorization_code(
+            code="authorization_code_from_callback",
+            redirect_uri="https://your-app.com/callback",
+            code_verifier=verifier,
+        )
+        portfolios = await client.portfolios.get_portfolios()
+        print(f"{len(portfolios)} portfolio(s) reachable")
 
 
 asyncio.run(main())
@@ -427,6 +456,10 @@ response. See [`skills/sbplus/SKILL.md`](skills/sbplus/SKILL.md).
 ## Troubleshooting
 
 See [docs/troubleshooting.md](docs/troubleshooting.md) for common gotchas.
+
+When you report a bug, include the output of `sbplus --version`. It shows the
+installed version, the Python runtime and the platform, and carries no
+identifiers.
 
 ## Changelog
 

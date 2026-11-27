@@ -15,6 +15,10 @@ from smartbroker_plus_sdk.exceptions import (
     NumbersNotAllowedError,
 )
 from smartbroker_plus_sdk.exceptions import (
+    MinimumInvestmentExceedsBuyingPowerError,
+    TurboCertificateNotAllowedError,
+)
+from smartbroker_plus_sdk.exceptions import (
     OrderRejectedError,
     PennyStockLimitRequiredError,
     PriceQueryFailedError,
@@ -74,6 +78,8 @@ class TestExceptionInheritance:
             (MinimumInvestmentNotReachedError, ValidationError),
             (PennyStockLimitRequiredError, ValidationError),
             (NumbersNotAllowedError, ValidationError),
+            (TurboCertificateNotAllowedError, ValidationError),
+            (MinimumInvestmentExceedsBuyingPowerError, ValidationError),
         ],
         ids=[
             "OrderRejected",
@@ -84,6 +90,8 @@ class TestExceptionInheritance:
             "MinimumInvestmentNotReached",
             "PennyStockLimitRequired",
             "NumbersNotAllowed",
+            "TurboCertificateNotAllowed",
+            "MinimumInvestmentExceedsBuyingPower",
         ],
     )
     def test_validation_subclass_inheritance(

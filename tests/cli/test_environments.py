@@ -10,7 +10,7 @@ from smartbroker_plus_sdk import (
     resolve_custom_environment,
     resolve_environment,
 )
-from smartbroker_plus_sdk._auth._oauth import build_authorize_url
+from smartbroker_plus_sdk import build_authorize_url
 from smartbroker_plus_sdk._cli._credential import ReservedCredential
 
 _SAND_API = "https://api.sand.paas.winning.wocio.de"
@@ -134,7 +134,7 @@ class TestProductionAuthorizeUrl:
 
         # When a login builds its authorization URL
         url = build_authorize_url(
-            auth_base=endpoints.auth_url,
+            endpoints,
             client_id="sbplus-cli",
             redirect_uri=endpoints.default_redirect_uri,
             code_challenge="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",  # pragma: allowlist secret

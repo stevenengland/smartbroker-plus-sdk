@@ -63,6 +63,7 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
     "AsyncRefreshLock": "RefreshLock",
     "AsyncBearerOnlyPolicy": "BearerOnlyPolicy",
     "_AsyncClientResourcesMixin": "_SyncClientResourcesMixin",
+    "_AsyncClientLifecycleMixin": "_SyncClientLifecycleMixin",
 }
 
 # Module-path renames. An unasync'd source that imports a converted sibling's
@@ -150,6 +151,10 @@ PAIRS: list[tuple[str, str]] = [
     (
         "src/smartbroker_plus_sdk/_client_mixins_async.py",
         "src/smartbroker_plus_sdk/_client_mixins.py",
+    ),
+    (
+        "src/smartbroker_plus_sdk/_client_lifecycle_async.py",
+        "src/smartbroker_plus_sdk/_client_lifecycle.py",
     ),
 ]
 

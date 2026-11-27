@@ -26,6 +26,7 @@ EXPECTED_SYMBOLS = frozenset(
         # OAuth PKCE helpers
         "generate_code_verifier",
         "generate_code_challenge",
+        "build_authorize_url",
         # Exceptions
         "SmartbrokerApiError",
         "AuthenticationError",
@@ -40,6 +41,8 @@ EXPECTED_SYMBOLS = frozenset(
         "MinimumInvestmentNotReachedError",
         "PennyStockLimitRequiredError",
         "NumbersNotAllowedError",
+        "TurboCertificateNotAllowedError",
+        "MinimumInvestmentExceedsBuyingPowerError",
         "PriceQueryFailedError",
         "ServerError",
         "SessionInvalidError",
@@ -290,8 +293,32 @@ def test_exceptions_module_all_matches_expected() -> None:
     assert frozenset(mod.__all__) == expected
 
 
+def test_root_exposes_the_same_exception_surface_as_the_exceptions_module() -> None:
+    # given
+    from smartbroker_plus_sdk import exceptions
+
+    def is_exception_surface(value: object) -> bool:
+        return value is exceptions.SessionInvalidCause or (
+            isinstance(value, type) and issubclass(value, BaseException)
+        )
+
+    # when
+    root_surface = {
+        name
+        for name in smartbroker_plus_sdk.__all__
+        if is_exception_surface(getattr(smartbroker_plus_sdk, name))
+    }
+
+    # then
+    assert root_surface == set(exceptions.__all__)
+
+
 def test_py_typed_marker_present() -> None:
     import importlib.resources
 
     ref = importlib.resources.files("smartbroker_plus_sdk").joinpath("py.typed")
     assert ref.is_file()
+
+
+def test_package_exposes_no_version_symbol() -> None:
+    assert not hasattr(smartbroker_plus_sdk, "__version__")

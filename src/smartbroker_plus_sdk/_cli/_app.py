@@ -21,6 +21,7 @@ from smartbroker_plus_sdk._cli._portfolios_cmd import portfolios_app
 from smartbroker_plus_sdk._cli._positions_cmd import positions_app
 from smartbroker_plus_sdk._cli._profile_cmd import profile_app
 from smartbroker_plus_sdk._cli._tradeability_cmd import tradeability_app
+from smartbroker_plus_sdk._cli._version import exit_with_version
 
 auth_app.command()(auth_refresh)
 
@@ -152,6 +153,13 @@ def main(
         ),
         envvar="SMARTBROKER_NON_INTERACTIVE",
     ),
+    version: bool = typer.Option(
+        False,
+        "--version",
+        help="Show the installed sbplus version and Python runtime, then exit.",
+        callback=exit_with_version,
+        is_eager=True,
+    ),
 ) -> None:
     """Global options for the Smartbroker+ CLI."""
     configure_cli_logging(verbose)
@@ -181,4 +189,4 @@ def run_cli(argv: Optional[Sequence[str]] = None) -> None:
             ``sys.argv[1:]``.
     """
     args = sys.argv[1:] if argv is None else list(argv)
-    app(args=args)
+    app(args=args, prog_name="sbplus")
