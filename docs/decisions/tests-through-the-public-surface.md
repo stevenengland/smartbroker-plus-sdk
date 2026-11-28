@@ -44,10 +44,18 @@ Locked choices:
 
 1. **One structural exemption.** `tests/architecture/` asserts on the module
    graph itself, which has no public spelling, and stays exempt.
-2. **One operator-tool allowance.** `tests/sandbox/bootstrap_token.py` may use
-   `smartbroker_plus_sdk._cli._oauth_browser`; it stands in for
-   `sbplus auth login --env=sand` and drives the CLI's own browser callback.
-   The allowance names that module only and fails once it is no longer used.
+2. **One operator-tool allowance, and the sweep covers `tools/`.** The suite
+   imports the sandbox modules under `tools/`, so the guard walks that tree
+   too: an internal reference there is as coupled as one in `tests/`.
+   `tools/sandbox_credential.py` may use
+   `smartbroker_plus_sdk._auth._credential_prefs`. It checks, before the
+   guarded sandbox launcher starts the CLI, that the sandbox token cache
+   stores the issuer `.env.sandbox` describes, and the CLI's preferences file
+   has no public reader. The allowance names that module only and fails once
+   it is no longer used. It replaces the allowance
+   `tests/sandbox/bootstrap_token.py` held for `_cli._oauth_browser`: that
+   script was retired, and `python -m tools.sandbox_login`, which runs
+   `sbplus auth login` itself, took its place.
 3. **No "pure internal unit" tier.** A cheap, fast test of an internal helper
    does not buy the right to pin the implementation. A tier with its own rules
    would also turn a mechanical check into a judgement call per file.
@@ -94,6 +102,9 @@ Locked choices:
   layer's internals, which is exactly the coupling the rule forbids.
 - **Export whatever a test needed.** It would have grown the published
   surface to fit the suite instead of the consumers.
+- **A public reader for credential preferences.** It would have answered the
+  sandbox preflight without an allowance, but made the CLI's on-disk format a
+  versioned part of the library for one development tool.
 
 ## Consequences
 
@@ -127,8 +138,8 @@ Locked choices:
   the timeout at the default 300 s deadline. Only the listener's real-time
   pacing stays unasserted.
 - `check-no-private-import` keeps only the `tests/architecture/**` entries the
-  architecture tests use; other internal imports there and in
-  `bootstrap_token.py` carry a `# private-import-allow:` pragma. The suite's
+  architecture tests use; other internal imports there carry a
+  `# private-import-allow:` pragma. The suite's
   own underscore-named helpers are not SDK internals: one
   `--allow-in-tests=tests/**:tests` entry covers them instead of a pragma per
   import.
@@ -140,8 +151,7 @@ Locked choices:
   (`load = import_module`) stays outside the guard.
 - The live `pkce_roundtrip` test drives `sbplus auth login --env=sand` into a
   temporary cache and checks it through `sbplus auth status`,
-  `sbplus auth refresh` and `FileTokenCache`; the operator-tool allowance
-  covers only `bootstrap_token.py`'s own `bootstrap()`.
+  `sbplus auth refresh` and `FileTokenCache`.
 - This record amends
   [the `prepare_X` precursor](extract-prepare-helpers-precursor-to-unasync.md):
   its pure-function unit tests per helper are folded into the public resource

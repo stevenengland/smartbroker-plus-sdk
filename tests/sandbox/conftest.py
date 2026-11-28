@@ -38,15 +38,20 @@ from tests.sandbox._venue import (
 from tests.sandbox.mutating._cleanup_registry import (
     CleanupRegistry,
 )
+from tools.env_file import read_env_file
+from tools.sandbox_target import (
+    is_sandbox_url,
+    sandbox_cache_dir,
+    scrubbed_environment,
+    selector_variables,
+    session_variables,
+)
 
 _ENV_FILE = Path(__file__).parent.parent.parent / ".env.sandbox"
 _ALLOW_NON_SAND_KEY = "SB_SANDBOX_ALLOW_NON_SAND"
 _ALLOW_NON_SAND_VALUE = "yes-i-know"
 _TIERS = frozenset({"reachability", "readonly", "mutating"})
-_BOOTSTRAP_HINT = (
-    "Run 'sbplus auth login --env=sand' or "
-    "'python tests/sandbox/bootstrap_token.py' to bootstrap."
-)
+_BOOTSTRAP_HINT = "Run 'python -m tools.sandbox_login' to log in to the sandbox."
 
 _DEFAULT_TIMEOUT_S = 60
 _MUTATING_TIMEOUT_S = 180
@@ -57,35 +62,33 @@ _env_absent = not _ENV_FILE.exists()
 _sandbox_env: dict[str, str] = {}
 
 
-def _read_env_file(path: Path) -> dict[str, str]:
-    result: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8-sig").splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#"):
-            continue
-        key, _, val = stripped.partition("=")
-        result[key.strip()] = val.strip()
-    return result
-
-
 if not _env_absent:
-    _sandbox_env = _read_env_file(_ENV_FILE)
+    _sandbox_env = read_env_file(_ENV_FILE)
     for env_key, env_val in _sandbox_env.items():
         os.environ.setdefault(env_key, env_val)
+
+
+def _off_sandbox_settings(values: Mapping[str, str]) -> list[str]:
+    """The ``.env.sandbox`` keys that point somewhere other than the sandbox."""
+    urls = ("SB_SANDBOX_BASE_URL", "SB_SANDBOX_AUTH_BASE_URL")
+    off = [key for key in urls if values.get(key) and not is_sandbox_url(values[key])]
+    if values.get("SB_SANDBOX_ENV", "") not in {"", Environment.SAND.value}:
+        off.append("SB_SANDBOX_ENV")
+    return off
 
 
 def pytest_configure(config: pytest.Config) -> None:
     if _env_absent:
         return
-    base_url = _sandbox_env.get("SB_SANDBOX_BASE_URL", "")
-    if base_url and ".sand." not in base_url:
-        allow = os.environ.get(_ALLOW_NON_SAND_KEY, "")
-        if allow != _ALLOW_NON_SAND_VALUE:
-            pytest.exit(
-                f"Sandbox base URL does not contain '.sand.' ({base_url!r}). "
-                f"Set {_ALLOW_NON_SAND_KEY}={_ALLOW_NON_SAND_VALUE} to bypass.",
-                returncode=1,
-            )
+    off_sandbox = _off_sandbox_settings(_sandbox_env)
+    if off_sandbox and os.environ.get(_ALLOW_NON_SAND_KEY, "") != _ALLOW_NON_SAND_VALUE:
+        pytest.exit(
+            f"{', '.join(off_sandbox)} in .env.sandbox does not name the sandbox: "
+            "an HTTPS URL at an approved sandbox origin, and the 'sand' "
+            f"environment. Set {_ALLOW_NON_SAND_KEY}={_ALLOW_NON_SAND_VALUE} "
+            "to bypass.",
+            returncode=1,
+        )
 
 
 def _sandbox_tier(parts: tuple[str, ...]) -> str | None:
@@ -490,19 +493,14 @@ def cleanup_registry(
 
 
 def _build_sandbox_cli_env() -> dict[str, str]:
-    env = dict(os.environ)
+    env = scrubbed_environment(os.environ)
     # NO_COLOR alone still leaves rich emitting bold escapes, which would make
     # JSON output unparseable. The E2E CLI runner drops FORCE_COLOR for the
     # same reason.
     env.pop("FORCE_COLOR", None)
     env["NO_COLOR"] = "1"
-    env["SMARTBROKER_BASE_URL"] = os.environ["SB_SANDBOX_BASE_URL"]
-    env["SMARTBROKER_ENV"] = os.environ.get("SB_SANDBOX_ENV") or "sand"
-    env["SMARTBROKER_CLIENT_ID"] = os.environ["SB_SANDBOX_CLIENT_ID"]
-    env["SMARTBROKER_CLIENT_SECRET"] = os.environ["SB_SANDBOX_CLIENT_SECRET"]
-    auth_override = os.environ.get("SB_SANDBOX_AUTH_BASE_URL", "")
-    if auth_override:
-        env["SMARTBROKER_AUTH_BASE_URL"] = auth_override
+    env.update(selector_variables(os.environ))
+    env.update(session_variables(os.environ, sandbox_cache_dir(os.environ)))
     return env
 
 
@@ -510,8 +508,8 @@ def _build_sandbox_cli_env() -> dict[str, str]:
 def sandbox_cli_env() -> dict[str, str]:
     """The ``SB_SANDBOX_* -> SMARTBROKER_*`` environment an ``sbplus`` subprocess needs.
 
-    One place to edit when a sandbox variable is renamed; the per-file copies
-    scattered across this tier are expected to collapse into it.
+    The mapping itself lives in ``tools/sandbox_target.py``, shared with the
+    guarded launcher; the CLI reads the sandbox token cache.
     """
     return _build_sandbox_cli_env()
 

@@ -146,7 +146,7 @@ class TestEntryPointExitCodes:
 
     def _good_env(self) -> dict[str, str]:
         return {
-            "SB_SANDBOX_BASE_URL": "https://api.sand.example.com",
+            "SB_SANDBOX_BASE_URL": "https://api.sand.paas.winning.wocio.de",
             "SB_SANDBOX_CLIENT_ID": "cid",
             "SB_SANDBOX_CLIENT_SECRET": "secret",
             "SB_SANDBOX_MUTATING_PORTFOLIO_ID": "P-MUT",
@@ -169,7 +169,7 @@ class TestEntryPointExitCodes:
         assert capture_responses._run_from_env(env=env) == 1
 
     def test_exits_2_on_missing_env_var(self) -> None:
-        env = {"SB_SANDBOX_BASE_URL": "https://api.sand.example.com"}
+        env = {"SB_SANDBOX_BASE_URL": "https://api.sand.paas.winning.wocio.de"}
         with pytest.raises(SystemExit) as exc_info:
             capture_responses._run_from_env(env=env)
         assert exc_info.value.code == 2

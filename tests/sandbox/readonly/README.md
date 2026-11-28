@@ -50,7 +50,7 @@ HTTP path.
   and at least one tradeable asset. A single shared portfolio across
   tiers is acceptable.
 - **Bearer token** — a valid cached token from a prior
-  `sbplus auth login --env=sand` run, OR willingness to complete the
+  `python -m tools.sandbox_login` run, OR willingness to complete the
   PKCE browser flow on first run (the in-process loader falls back
   automatically; no second command required).
 

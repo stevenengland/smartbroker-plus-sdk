@@ -1,7 +1,7 @@
 """Unit tests for the sandbox capture-script guard rails and corpus writer.
 
-Covers the `.sand.` URL safety guard, the SB_SANDBOX_* env-var contract
-via an injected env mapping (mirroring bootstrap_token), the endpoint
+Covers the sandbox URL safety guard, the SB_SANDBOX_* env-var contract
+via an injected env mapping, the endpoint
 classifier, and the redacted-corpus writer against fake raw capture
 files.
 """
@@ -38,11 +38,16 @@ from tests.sandbox.mutating._descriptors import (
 
 
 class TestSandGuard:
-    def test_aborts_when_base_url_lacks_sand(
-        self, capsys: pytest.CaptureFixture[str]
+    @pytest.mark.parametrize(
+        "base_url",
+        ["https://api.example.com", "https://api.sand.example.com"],
+        ids=["production-like", "look-alike-marker"],
+    )
+    def test_aborts_when_base_url_is_not_the_sandbox(
+        self, base_url: str, capsys: pytest.CaptureFixture[str]
     ) -> None:
         env = {
-            "SB_SANDBOX_BASE_URL": "https://api.example.com",
+            "SB_SANDBOX_BASE_URL": base_url,
             "SB_SANDBOX_CLIENT_ID": "cid",
             "SB_SANDBOX_CLIENT_SECRET": "secret",
             "SB_SANDBOX_MUTATING_PORTFOLIO_ID": "8904485001",
@@ -50,12 +55,12 @@ class TestSandGuard:
         with pytest.raises(SystemExit) as exc:
             capture_responses._run_from_env(env=env)
         assert exc.value.code == 2
-        assert "api.example.com" in capsys.readouterr().err
+        assert base_url in capsys.readouterr().err
 
     def test_missing_env_var_aborts_with_clear_message(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        env = {"SB_SANDBOX_BASE_URL": "https://api.sand.example.com"}
+        env = {"SB_SANDBOX_BASE_URL": "https://api.sand.paas.winning.wocio.de"}
         with pytest.raises(SystemExit) as exc:
             capture_responses._run_from_env(env=env)
         assert exc.value.code == 2

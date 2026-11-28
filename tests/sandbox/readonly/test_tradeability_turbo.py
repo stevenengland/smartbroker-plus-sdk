@@ -37,16 +37,8 @@ def test_tradeability_turbo_certificate_flag_observed(
     assert result.buy.asset_details.is_turbo_certificate is True
 
 
-def test_tradeability_turbo_check_cli() -> None:
-    env = dict(os.environ)
-    env["NO_COLOR"] = "1"
-    env["SMARTBROKER_BASE_URL"] = os.environ["SB_SANDBOX_BASE_URL"]
-    env["SMARTBROKER_ENV"] = os.environ.get("SB_SANDBOX_ENV") or "sand"
-    env["SMARTBROKER_CLIENT_ID"] = os.environ["SB_SANDBOX_CLIENT_ID"]
-    env["SMARTBROKER_CLIENT_SECRET"] = os.environ["SB_SANDBOX_CLIENT_SECRET"]
-    auth_override = os.environ.get("SB_SANDBOX_AUTH_BASE_URL", "")
-    if auth_override:
-        env["SMARTBROKER_AUTH_BASE_URL"] = auth_override
+def test_tradeability_turbo_check_cli(sandbox_cli_env: dict[str, str]) -> None:
+    env = sandbox_cli_env
 
     result = subprocess.run(
         [

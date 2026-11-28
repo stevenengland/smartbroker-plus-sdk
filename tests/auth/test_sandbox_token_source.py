@@ -1,6 +1,6 @@
 """Unit tests for the sandbox token-source cascade helper.
 
-Covers env-var precedence over the unified CLI cache, miss handling,
+Covers env-var precedence over the sandbox token cache, miss handling,
 near-expiry detection, and write-back of refreshed tokens.
 """
 
@@ -72,6 +72,24 @@ class TestLoadSandboxTokens:
         assert source.cached.access_token == "from_cache"
         assert source.cache is not None
         assert source.cache_key == _CACHE_KEY
+
+    def test_defaults_to_the_sandbox_cache_not_the_operator_cache(
+        self, tmp_path: Path
+    ) -> None:
+        def token(access: str) -> CachedToken:
+            return CachedToken(
+                access_token=access, refresh_token="r", expires_at=time.time() + 3600
+            )
+
+        FileTokenCache(tmp_path).save(_CACHE_KEY, token("operator"))
+        FileTokenCache(tmp_path / "sandbox").save(_CACHE_KEY, token("sandbox"))
+
+        source = load_sandbox_tokens(
+            _BASE_URL, _CLIENT_ID, env={"SMARTBROKER_CACHE_DIR": str(tmp_path)}
+        )
+
+        assert source is not None
+        assert source.cached.access_token == "sandbox"
 
     def test_env_requires_both_access_and_refresh(self, tmp_path: Path) -> None:
         env = {"SB_SANDBOX_ACCESS_TOKEN": "only_access"}

@@ -21,7 +21,7 @@ from smartbroker_plus_sdk import (
     resolve_environment,
 )
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
-from tests.sandbox import bootstrap_token as _bootstrap_token
+from tools import sandbox_login
 from ._token_source import (
     REFRESH_SKEW_SECONDS,
     SandboxTokenSource,
@@ -37,10 +37,7 @@ _EventHooks = Mapping[str, list[Callable[..., Any]]]
 # waited out rather than retried into a ReadTimeout.
 SANDBOX_TIMEOUT_SECONDS = 60.0
 
-_BOOTSTRAP_HINT = (
-    "Run 'sbplus auth login --env=sand' or "
-    "'python tests/sandbox/bootstrap_token.py' to bootstrap."
-)
+_BOOTSTRAP_HINT = "Run 'python -m tools.sandbox_login' to log in to the sandbox."
 
 
 def _raise_runtime_error(hint: str) -> NoReturn:
@@ -55,9 +52,9 @@ def _load_bearer_with_pkce_fallback(
 ) -> SandboxTokenSource:
     """Resolve sandbox bearer tokens; fall back to PKCE on a hard miss.
 
-    The fallback runs the same flow as ``sbplus auth login --env=sand``
-    via :func:`tests.sandbox.bootstrap_token._run_from_env` in-process —
-    no subprocess. After PKCE writes tokens to the unified cache,
+    The fallback runs the operator's sandbox login,
+    :func:`tools.sandbox_login.main`, which drives ``sbplus auth login``
+    into the sandbox token cache. After it writes the tokens,
     ``load_sandbox_tokens`` is re-invoked to pick them up.
 
     The PKCE flow opens a browser and waits for the redirect; the
@@ -81,7 +78,7 @@ def _load_bearer_with_pkce_fallback(
     source = load_sandbox_tokens(base_url, client_id, env=env)
     if source is not None:
         return source
-    _bootstrap_token._run_from_env()
+    sandbox_login.main([])
     source = load_sandbox_tokens(base_url, client_id, env=env)
     if source is None:
         raise RuntimeError(

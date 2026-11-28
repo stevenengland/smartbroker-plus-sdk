@@ -2,9 +2,9 @@
 
 Sandbox-guarded script that drives the SDK against the sandbox API and
 writes the redacted response corpus under
-``docs/api_official/captured_responses/``. Enforces the ``.sand.`` URL
-safety check and the ``SB_SANDBOX_*`` env-var contract before running,
-mirroring ``bootstrap_token.py``.
+``docs/api_official/captured_responses/``. Enforces the sandbox URL safety
+check of ``tools/sandbox_target.py`` and the ``SB_SANDBOX_*`` env-var
+contract before running.
 
 Usage::
 
@@ -59,8 +59,9 @@ from ._response_recorder import record_response
 from ._response_redactor import load_redaction_config, redact
 from ._url_redactor import CompiledTemplate, load_url_templates, redact_urls
 from ._sandbox_client import build_mutating_client
-from tests.sandbox.bootstrap_token import _load_env_file, check_sand_guard
 from .mutating._bracketing import RestingSellDescriptor, bracket_resting_sell
+from tools.env_file import read_env_file
+from tools.sandbox_target import is_sandbox_url
 from .mutating._round_trip import submit_with_retry
 from .mutating._cleanup_registry import CleanupRegistry
 from .mutating._descriptors import MarketDescriptor, OrderDescriptor, QuoteDescriptor
@@ -1556,17 +1557,18 @@ def _run_from_env(env: Optional[dict[str, str]] = None) -> int:
         env = dict(os.environ)
         env_file = Path(__file__).parent.parent.parent / ".env.sandbox"
         if env_file.exists():
-            _load_env_file(env_file, env)
+            for key, value in read_env_file(env_file).items():
+                env.setdefault(key, value)
 
     validate_env_vars(env)
-    try:
-        check_sand_guard(env.get("SB_SANDBOX_BASE_URL", ""))
-    except SystemExit as exc:
-        code = exc.code
-        if isinstance(code, str):
-            print(code, file=sys.stderr)
-            sys.exit(2)
-        raise
+    base_url = env.get("SB_SANDBOX_BASE_URL", "")
+    if not is_sandbox_url(base_url):
+        print(
+            f"Error: SB_SANDBOX_BASE_URL {base_url!r} is not an HTTPS URL at an "
+            "approved sandbox origin. Refusing to capture against it.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
     return _capture_all(env)
 
 

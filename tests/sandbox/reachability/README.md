@@ -28,7 +28,7 @@ the same session.
   enumerates portfolios visible to the bearer token; it does not need
   a partner-provisioned portfolio.
 - **Bearer token** — a valid cached token from a prior
-  `sbplus auth login --env=sand` run, OR willingness to complete the
+  `python -m tools.sandbox_login` run, OR willingness to complete the
   PKCE browser flow — including the app approval the login asks for —
   on first run (the in-process loader falls back to PKCE automatically;
   no second command required).
@@ -51,7 +51,7 @@ downstream skip cascade it triggers.
 | Test ID | CLI Equivalent | Expected Outcome | Notes |
 | --- | --- | --- | --- |
 | `test_harness_smoke.py::test_sandbox_url_contains_sand_domain` | `echo "$SB_SANDBOX_BASE_URL" \| grep -F '.sand.'` | Match returned; assertion passes | Pure env-var shape check. Skips when `SB_SANDBOX_BASE_URL` is unset. |
-| `test_token_mint.py::test_token_mint` | `sbplus auth login --env=sand` (first run, PKCE) **then** `sbplus auth list` | Cached bearer token present; `access_token` non-empty | Mints (or loads) a fresh bearer via the `SmartbrokerClient` token cascade; asserts `access_token` and `refresh_token` both non-empty. |
+| `test_token_mint.py::test_token_mint` | `python -m tools.sandbox_login` (first run, PKCE) **then** `python -m tools.sandbox_cli auth status` | Cached bearer token present; `access_token` non-empty | Mints (or loads) a fresh bearer via the `SmartbrokerClient` token cascade; asserts `access_token` and `refresh_token` both non-empty. |
 | `test_portfolios_decode.py::test_portfolios_decode` | `sbplus portfolios list` | At least one row rendered; first row decodes to a `Portfolio` | Confirms the full request → JSON → Pydantic decode path. Asserts ≥1 portfolio visible to the credentials. |
 
 ## CLI parity table — bootstrap unit tests

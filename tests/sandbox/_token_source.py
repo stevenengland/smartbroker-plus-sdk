@@ -1,10 +1,10 @@
 """Resolve sandbox-test OAuth tokens from env vars or the unified CLI cache.
 
-Sandbox tests share the same on-disk token store as ``sbplus auth login``;
-this module owns the cascade: ``SB_SANDBOX_ACCESS_TOKEN`` /
-``SB_SANDBOX_REFRESH_TOKEN`` env vars first (CI-friendly), then the
-``FileTokenCache`` directory resolved by the SDK's path resolver, then a
-miss signal.
+Sandbox tests read the sandbox token cache that ``python -m
+tools.sandbox_login`` writes and the guarded launcher reads; this module owns
+the cascade: ``SB_SANDBOX_ACCESS_TOKEN`` / ``SB_SANDBOX_REFRESH_TOKEN`` env
+vars first (CI-friendly), then that ``FileTokenCache`` directory, then a miss
+signal.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
-from smartbroker_plus_sdk import resolve_cache_dir
+from tools.sandbox_target import sandbox_cache_dir
 
 REFRESH_SKEW_SECONDS = 30
 _ENV_ACCESS_TOKEN = "SB_SANDBOX_ACCESS_TOKEN"
@@ -55,7 +55,8 @@ def load_sandbox_tokens(
         client_id: OAuth2 client ID; used to build the cache key.
         env: Environment mapping to consult; defaults to ``os.environ``.
         cache_dir: Override directory for the file cache; defaults to
-            ``resolve_cache_dir()`` (the same path the CLI writes to).
+            ``sandbox_cache_dir`` of ``env``, the directory the sandbox
+            login writes to.
 
     Returns:
         A ``SandboxTokenSource`` when tokens are available, else
@@ -72,7 +73,7 @@ def load_sandbox_tokens(
         )
         return SandboxTokenSource(cached=env_cached, cache=None, cache_key=None)
 
-    target_dir = resolve_cache_dir() if cache_dir is None else cache_dir
+    target_dir = sandbox_cache_dir(env_map) if cache_dir is None else cache_dir
     cache = FileTokenCache(target_dir)
     cache_key = f"{base_url}|{client_id}"
     file_cached = cache.load(cache_key)

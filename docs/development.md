@@ -233,10 +233,11 @@ The `sandbox_client` fixture resolves credentials in this order:
 
 1. `SB_SANDBOX_ACCESS_TOKEN` + `SB_SANDBOX_REFRESH_TOKEN` env vars
    (CI-friendly; both must be set; refreshes stay in-process).
-2. The unified SDK token cache resolved by the same path the
-   `sbplus auth login` CLI writes to (default: `~/.cache/smartbroker-plus/`,
-   overridable via `SMARTBROKER_CACHE_DIR` or `XDG_CACHE_HOME`).
-3. Skip with a hint to bootstrap.
+2. The **sandbox token cache**: a `sandbox/` directory below the SDK token
+   cache (default: `~/.cache/smartbroker-plus/sandbox/`, moved by
+   `SMARTBROKER_CACHE_DIR` or `XDG_CACHE_HOME`). It holds the sandbox login
+   only, so no command that reads it can reach a production credential.
+3. Skip with a hint to log in.
 
 When tokens come from the file cache and are within 30 seconds of
 expiry, the fixture refreshes them before yielding the client and
@@ -245,22 +246,33 @@ writes the new pair back to the same cache file.
 ### One-time setup
 
 1. Copy and fill in `.env.sandbox` (sandbox base URL, client id, etc.).
-2. Mint tokens once. Either path writes to the same cache:
+2. Log in once, in a browser. This writes the token, the stored issuer and
+   the active pointer into the sandbox token cache, which the test tier and
+   the guarded launcher both read:
 
    ```bash
-   sbplus auth login --env=sand            # preferred
-   python tests/sandbox/bootstrap_token.py # sandbox-guarded wrapper
+   python -m tools.sandbox_login    # or --manual to paste the callback URL
    ```
+
+   A login made with plain `sbplus auth login` lands in your own token cache
+   and is not seen by either.
 
 ### Operator scripts
 
-Two sandbox-guarded scripts run outside the test presets. Both enforce
-the `.sand.` URL safety check before doing anything.
+Three sandbox-guarded scripts run outside the test presets. Before doing
+anything, all three require `SB_SANDBOX_BASE_URL` to be an HTTPS URL at an
+origin the SDK declares for the sandbox, or one listed in `APPROVED_ORIGINS`
+in `tools/sandbox_target.py`. That list is empty, and widening it is a
+reviewed code change, never a setting in `.env.sandbox`. The test tier
+applies the same rule to `SB_SANDBOX_BASE_URL`, `SB_SANDBOX_AUTH_BASE_URL` and
+`SB_SANDBOX_ENV`, and only it honours the `SB_SANDBOX_ALLOW_NON_SAND`
+bypass.
 
 | Script | Purpose | Prerequisites |
 |---|---|---|
-| `python tests/sandbox/bootstrap_token.py` | Mint + persist OAuth tokens into the shared cache. | `.env.sandbox` (base URL, client id, …). |
-| `python -m tests.sandbox.capture_responses` (run from the repo root) | Drive the SDK against the sandbox and write the redacted response corpus under `docs/api_official/captured_responses/`. | `SB_SANDBOX_BASE_URL` (must contain `.sand.`), `SB_SANDBOX_CLIENT_ID`, `SB_SANDBOX_CLIENT_SECRET`, `SB_SANDBOX_MUTATING_PORTFOLIO_ID`, plus a hydrated `docs/api_official/_vendor/` (see [Vendor Documentation](#vendor-documentation)). |
+| `python -m tools.sandbox_login` (run from the repo root) | The one sandbox onboarding: `sbplus auth login` for the `.env.sandbox` credential, into the sandbox token cache. Opens a browser; accepts only `--manual`. | `.env.sandbox` with `SB_SANDBOX_BASE_URL`, `SB_SANDBOX_CLIENT_ID`, `SB_SANDBOX_CLIENT_SECRET`. |
+| `python -m tests.sandbox.capture_responses` (run from the repo root) | Drive the SDK against the sandbox and write the redacted response corpus under `docs/api_official/captured_responses/`. | `SB_SANDBOX_BASE_URL` (an approved sandbox origin), `SB_SANDBOX_CLIENT_ID`, `SB_SANDBOX_CLIENT_SECRET`, `SB_SANDBOX_MUTATING_PORTFOLIO_ID`, plus a hydrated `docs/api_official/_vendor/` (see [Vendor Documentation](#vendor-documentation)). |
+| `python -m tools.sandbox_cli <args>` (run from the repo root) | Run the CLI against the sandbox only. Reads `.env.sandbox` literally, drops inherited `SMARTBROKER_*` and `SBP_LOG`, and runs every command, `auth status`, `refresh` and `logout` included, against the sandbox token cache without credential selectors. Before starting, it requires that cache to hold exactly the configured credential, active, with the issuer `.env.sandbox` describes. Refuses `-v`, `auth login`, aliases, `--all` and target-changing globals. Does not redact — pipe stdout through `skills/sbplus/redact.py` and send stderr to a file. | `.env.sandbox` with `SB_SANDBOX_BASE_URL`, `SB_SANDBOX_CLIENT_ID`, `SB_SANDBOX_CLIENT_SECRET`, `SB_SANDBOX_PORTFOLIO_ID`, `SB_SANDBOX_ACCOUNT_NUMBER`, and a `python -m tools.sandbox_login` login. |
 
 See [`docs/api_official/captured_responses/README.md`](api_official/captured_responses/README.md)
 for the corpus layout and redaction contract.
@@ -283,8 +295,7 @@ file cache.
 
 ### Troubleshooting
 
-- *"Sandbox tokens unavailable"* — run `sbplus auth login --env=sand`
-  or the bootstrap script.
+- *"Sandbox tokens unavailable"* — run `python -m tools.sandbox_login`.
 - *`RetryExhaustedError: All 3 retries exhausted` after `ReadTimeout`* —
   the sandbox answered slower than the client waits. Modification
   properties on a freshly placed order have been measured at ~10 s.
@@ -502,8 +513,9 @@ Pre-commit hooks run automatically on `git commit`. They execute:
 - **check-no-private-import** — rejects imports of underscore modules; tests
   reach the SDK through its public surface. Only `tests/architecture/` imports
   internals (two `--allow-in-tests` entries, otherwise a
-  `# private-import-allow:` pragma), plus the sandbox operator tool
-  `tests/sandbox/bootstrap_token.py` under a pragma
+  `# private-import-allow:` pragma). The architecture sweep covers `tools/`
+  as well, where `tools/sandbox_credential.py` holds the one operator-tool
+  allowance
 
 The last three come from the shared
 [sten-precommit-hooks](https://github.com/stevenengland/sten-precommit-hooks)

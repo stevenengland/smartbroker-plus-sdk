@@ -64,7 +64,7 @@ class TestCredentialsGuard:
 
         skip_msg = str(exc_info.value)
         assert "SB_SANDBOX_CLIENT_ID" in skip_msg
-        assert "bootstrap_token.py" in skip_msg
+        assert "tools.sandbox_login" in skip_msg
 
     def test_check_sandbox_credentials_skips_when_client_secret_missing(
         self, monkeypatch

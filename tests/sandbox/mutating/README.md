@@ -99,9 +99,9 @@ Each absorb is logged at INFO — deliberately below the strict-log
 guard's WARNING threshold, since a warning would fail the very test the
 retry just rescued.
 - **Bearer token** — a valid cached token from a prior
-  `sbplus auth login --env=sand` run, OR willingness to complete the
+  `python -m tools.sandbox_login` run, OR willingness to complete the
   PKCE browser flow — including the app approval the login asks for —
-  on first run (the session fixture invokes it in-process automatically;
+  on first run (the session fixture runs that login automatically;
   no second command required).
 
 ## How to run

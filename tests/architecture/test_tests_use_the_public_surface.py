@@ -50,11 +50,13 @@ module graph itself, which has no public spelling. Because it is exempt, no
 other test module may import from it either, or an exempt helper would carry
 internals out to the rest of the suite.
 
-One file outside it is allowed named internal modules for good: the sandbox
-operator tool ``tests/sandbox/bootstrap_token.py``. The allowance lists the
-exact modules, so any other internal reference in that file fails like one
-anywhere else, and it fails as soon as the allowed reference is gone. Issue
-#702 migrated the rest of the suite; there is no backlog and no other tier.
+The sweep also covers ``tools/``, whose sandbox modules the suite imports.
+One file there is allowed named internal modules for good: the sandbox cache
+preflight ``tools/sandbox_credential.py``, which reads the stored issuer
+through the CLI's preferences store. The allowance lists the exact modules,
+so any other internal reference in that file fails like one anywhere else,
+and it fails as soon as the allowed reference is gone. Issue #702 migrated
+the rest of the suite; there is no backlog and no other tier.
 """
 
 import ast
@@ -124,12 +126,12 @@ class ToolAllowance(NamedTuple):
 
 
 _TOOL_ALLOWANCES = {
-    "tests/sandbox/bootstrap_token.py": ToolAllowance(
-        modules=frozenset({"smartbroker_plus_sdk._cli._oauth_browser"}),
+    "tools/sandbox_credential.py": ToolAllowance(
+        modules=frozenset({"smartbroker_plus_sdk._auth._credential_prefs"}),
         reason=(
-            "sandbox-guarded operator tool standing in for "
-            "'sbplus auth login --env=sand'; it drives the CLI's own browser "
-            "callback rather than re-implementing it"
+            "sandbox cache preflight; it reads the issuer 'sbplus auth login' "
+            "stored for the sandbox credential, which has no public reader, "
+            "and publishing one would version the CLI's on-disk format"
         ),
     ),
 }
@@ -461,13 +463,13 @@ def architecture_imports(tree: ast.Module, package: str) -> list[Reference]:
 
 
 def _swept_modules() -> list[str]:
-    """Every tracked Python source under ``tests/``, repo-relative and posix.
+    """Every tracked Python source under ``tests/`` and ``tools/``, repo-relative.
 
     Asking git rather than walking the directory drops pytest's scratch tree
     and every cache by construction, as the locale guard does.
     """
     listed = subprocess.run(
-        ["git", "ls-files", "--", "tests"],
+        ["git", "ls-files", "--", "tests", "tools"],
         cwd=_ROOT,
         capture_output=True,
         text=True,
@@ -572,8 +574,9 @@ def test_the_sweep_reaches_the_modules_it_claims_to_cover() -> None:
     """An empty sweep would satisfy the invariant without checking anything."""
     swept = _swept_modules()
 
-    assert "tests/sandbox/bootstrap_token.py" in swept
-    assert all(path.startswith("tests/") for path in swept)
+    assert "tests/sandbox/conftest.py" in swept
+    assert "tools/sandbox_credential.py" in swept
+    assert all(path.startswith(("tests/", "tools/")) for path in swept)
 
 
 def test_the_public_modules_are_the_package_s_public_submodules() -> None:
@@ -1053,10 +1056,10 @@ def test_a_module_s_package_follows_its_path() -> None:
 
 def test_an_allowance_tolerates_its_modules_and_nothing_else() -> None:
     """An allowance names modules, never a whole file."""
-    path = "tests/sandbox/bootstrap_token.py"
+    path = "tools/sandbox_credential.py"
     found = {
         path: [
-            Reference(1, "smartbroker_plus_sdk._cli._oauth_browser"),
+            Reference(1, "smartbroker_plus_sdk._auth._credential_prefs"),
             Reference(2, "smartbroker_plus_sdk._never_allowed"),
         ],
     }
