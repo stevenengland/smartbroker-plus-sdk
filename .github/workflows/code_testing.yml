@@ -66,6 +66,16 @@ jobs:
         shell: bash
         run: "python tools/build.py"
 
+      - name: Smoke-test the built artifacts
+        shell: bash
+        run: "python ./tools/tests.py tests/artifacts"
+
+      - name: Hand the built artifacts to the platform rows
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+
   platform_testing:
     if: contains(github.event.pull_request.title, '[skip ci]') == false
     needs: check_and_coverage
@@ -75,6 +85,7 @@ jobs:
           - "3.11"
           - "3.12"
           - "3.13"
+          - "3.14"
         os:
           - "ubuntu-latest"
           - "windows-latest"
@@ -98,3 +109,13 @@ jobs:
       - name: Perform unit tests
         shell: bash
         run: "python ./tools/tests.py --no-cov"
+
+      - name: Download the built artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - name: Smoke-test the built artifacts
+        shell: bash
+        run: "python ./tools/tests.py tests/artifacts"

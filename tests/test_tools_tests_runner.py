@@ -48,6 +48,17 @@ def _clear_sandbox_env() -> Iterator[None]:  # pyright: ignore[reportUnusedFunct
             os.environ["SANDBOX_COLLECT"] = prior
 
 
+@pytest.fixture(autouse=True)
+def _clear_artifact_env() -> Iterator[None]:  # pyright: ignore[reportUnusedFunction]
+    prior = os.environ.pop("ARTIFACT_COLLECT", None)
+    try:
+        yield
+    finally:
+        os.environ.pop("ARTIFACT_COLLECT", None)
+        if prior is not None:
+            os.environ["ARTIFACT_COLLECT"] = prior
+
+
 @pytest.mark.parametrize(
     "argv,expected_extra,expected_env,expected_argv",
     [
@@ -354,3 +365,45 @@ def test_conftest_excludes_sandbox_without_sandbox_collect():
 
     assert hasattr(conftest_mod, "collect_ignore_glob")
     assert "sandbox/*" in conftest_mod.collect_ignore_glob
+
+
+def test_build_marker_args_targets_also_set_artifact_collect():
+    tests_runner._build_marker_args(["tests/artifacts"], has_targets=True)
+
+    assert os.environ.get("ARTIFACT_COLLECT") == "1"
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["tests/artifacts/test_artifact_metadata.py::test_x", "./tests/artifacts/"],
+)
+def test_a_target_inside_the_artifact_tier_collects_it(target):
+    tests_runner._build_marker_args([target], has_targets=True)
+
+    assert os.environ.get("ARTIFACT_COLLECT") == "1"
+
+
+@pytest.mark.parametrize("target", ["tests/", "tests/test_package_metadata.py"])
+def test_a_target_outside_the_artifact_tier_does_not_collect_it(target):
+    tests_runner._build_marker_args([target], has_targets=True)
+
+    assert "ARTIFACT_COLLECT" not in os.environ
+
+
+def test_default_run_does_not_collect_the_artifact_tier():
+    tests_runner._build_marker_args([])
+
+    assert "ARTIFACT_COLLECT" not in os.environ
+
+
+def test_all_run_does_not_collect_the_artifact_tier():
+    tests_runner._build_marker_args(["--all"])
+
+    assert "ARTIFACT_COLLECT" not in os.environ
+
+
+def test_conftest_excludes_artifacts_without_artifact_collect():
+    import tests.conftest as conftest_mod
+
+    assert hasattr(conftest_mod, "collect_ignore_glob")
+    assert "artifacts/*" in conftest_mod.collect_ignore_glob

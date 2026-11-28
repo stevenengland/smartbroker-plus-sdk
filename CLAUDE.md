@@ -29,6 +29,7 @@ python ./tools/checks.py                 # Same, verbose
 python ./tools/tests.py --short          # Unit (filtered)
 python ./tools/tests.py --short --e2e    # E2E only
 python ./tools/tests.py --short --all    # Unit + E2E
+python ./tools/tests.py --short tests/artifacts  # Artifact tier (run python tools/build.py first)
 python tools/unasync.py                  # Regenerate sync twins from `_X_async.py`
 python tools/unasync.py --check          # Fail if any sync twin is stale (pre-commit/CI gate)
 ```

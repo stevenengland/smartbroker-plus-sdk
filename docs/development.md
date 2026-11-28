@@ -141,6 +141,32 @@ python ./tools/tests.py --short --e2e # E2E tests (requires Docker)
 python ./tools/tests.py               # Full pytest output
 ```
 
+### Artifact tier
+
+`tests/artifacts/` checks the package as a consumer receives it. It installs
+the built wheel and the built sdist into fresh virtual environments, once
+SDK-only and once with `[cli]`, constrained by `requirements/constraints.txt`,
+and probes each install from outside the source tree: the installed version,
+the public imports, the entry points, the typing marker, the license and
+dependency metadata, and what the sdist ships.
+
+```bash
+python tools/build.py
+python ./tools/tests.py --short tests/artifacts
+```
+
+The tier needs network access, because pip resolves the dependencies from
+the index, and a fresh build: rebuild after any change to `pyproject.toml` or
+`MANIFEST.in`, or the tests judge stale files. It is collected only when an
+explicit target lies inside `tests/artifacts`, so the unit, `--e2e` and `--all`
+runs, and a broad target such as `tests/`, never create a virtual environment. `SB_ARTIFACT_DIST` points it at a different
+directory than the default `dist/`.
+
+CI runs it in `check_and_coverage` right after the build, uploads that same
+`dist`, and every `platform_testing` row downloads it and runs the tier again,
+so every Python version and operating system smokes the bytes the required
+job built.
+
 ## Vendor Documentation
 
 The vendor's own API documentation — the combined portal markdown, the
@@ -322,7 +348,9 @@ its lock.
 | `pip-tools` (the **compiler pin**) | See below | `chore(deps-dev)` | no |
 
 Runtime dependencies stay expressed as ranges: Renovate widens the floor
-rather than pinning the published contract.
+rather than pinning the published contract. Dependencies whose 0.x minors
+break their API — `httpx` and `typer` — are bounded to their current minor,
+so every new minor is a deliberate widening rather than a silent upgrade.
 
 ### Upgrading the compiler
 
@@ -580,6 +608,7 @@ The release process is entirely PR-based — no manual tag pushes or version-bum
 3. **`release_publishing.yml` takes over automatically:**
    - [salsify/action-detect-and-tag-new-version](https://github.com/salsify/action-detect-and-tag-new-version) reads `version.txt` and creates a matching git tag if the version changed.
    - The package is built with `python tools/build.py` (sdist + wheel, validated by `twine check`).
+   - The built files pass the [artifact tier](#artifact-tier) before they are uploaded, so what is published is what was smoked.
    - Artifacts are published to **Test PyPI** (always, when a `[test-release]` keyword is in the commit message or a new tag was created).
    - Artifacts are published to **PyPI** only when a new tag was created.
    - Release notes are drafted via release-drafter.

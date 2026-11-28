@@ -27,7 +27,9 @@ Positional args that look like test targets (``*.py``, contain ``/`` or
    matches every marker, so an explicit ``tests/e2e/test_foo.py`` actually
    runs without also passing ``--e2e``. Emitting no ``-m`` at all would not
    achieve that: pytest then applies the ``-m "not e2e"`` from ``addopts``
-   in ``setup.cfg`` as the only filter and deselects the lot.
+   in ``setup.cfg`` as the only filter and deselects the lot. Explicit
+   targets also lift the e2e and sandbox collection guards; the artifact
+   guard lifts only for a target inside ``tests/artifacts``.
 2. The hardcoded project root (``.``) is omitted so pytest only collects
    the requested targets.
 3. Coverage is auto-disabled (the project-wide 90% gate can't be met
@@ -55,10 +57,12 @@ import os
 import re
 import subprocess  # noqa: S404
 import sys
+from pathlib import Path
 
 from strip_ansi import strip_ansi
 
 _COLLECT_ENABLED = "1"
+_ARTIFACT_TIER = Path(__file__).resolve().parent.parent / "tests" / "artifacts"
 
 # ``addopts`` in setup.cfg always contributes ``-m "not e2e"``, so a branch that
 # means "select everything" has to say so — the absence of a command-line ``-m``
@@ -105,6 +109,21 @@ def _has_explicit_targets(argv: list[str]) -> bool:
     return any(_looks_like_target(a) for a in argv)
 
 
+def _targets_artifact_tier(argv: list[str]) -> bool:
+    """Return True if any target lies inside ``tests/artifacts``.
+
+    The tier builds virtual environments and installs from the network, so a
+    broad target such as ``tests/`` must not pull it in.
+    """
+    for arg in argv:
+        if not _looks_like_target(arg):
+            continue
+        target = Path(arg.split("::", 1)[0]).resolve()
+        if target == _ARTIFACT_TIER or _ARTIFACT_TIER in target.parents:
+            return True
+    return False
+
+
 def _build_marker_args(argv: list[str], has_targets: bool = False) -> list[str]:
     """Build pytest marker/coverage flags based on selection flags.
 
@@ -137,6 +156,8 @@ def _build_marker_args(argv: list[str], has_targets: bool = False) -> list[str]:
     if has_targets:
         os.environ["E2E_COLLECT"] = _COLLECT_ENABLED
         os.environ["SANDBOX_COLLECT"] = _COLLECT_ENABLED
+        if _targets_artifact_tier(argv):
+            os.environ["ARTIFACT_COLLECT"] = _COLLECT_ENABLED
         return ["-m", _EVERY_MARKER, "--no-cov"]
     extra = ["-m", "not e2e"]
     if no_cov:

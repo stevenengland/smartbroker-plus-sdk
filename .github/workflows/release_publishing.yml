@@ -108,6 +108,10 @@ jobs:
         shell: bash
         run: "python tools/build.py"
 
+      - name: Smoke-test the built artifacts
+        shell: bash
+        run: "python ./tools/tests.py tests/artifacts"
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:

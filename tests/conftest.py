@@ -34,6 +34,8 @@ if not os.environ.get("E2E_COLLECT"):
     _collect_ignore.append("e2e/*")
 if not os.environ.get("SANDBOX_COLLECT"):
     _collect_ignore.append("sandbox/*")
+if not os.environ.get("ARTIFACT_COLLECT"):
+    _collect_ignore.append("artifacts/*")
 if _collect_ignore:
     collect_ignore_glob = _collect_ignore
 
