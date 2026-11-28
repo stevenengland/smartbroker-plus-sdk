@@ -1,29 +1,36 @@
 # smartbroker-plus-sdk
 
 Typed Python SDK wrapping Smartbroker+ API.
-Python 3.11+. Dev guide: @docs/development.md. Module map:
-@docs/architecture.md. Domain glossary: @docs/ubiquitous_language.md.
+Python 3.11+. Dev guide: `docs/development.md`. Module map:
+`docs/architecture.md`. Domain glossary: `docs/ubiquitous_language.md`.
 Scope: Pure API wrapper + CLI
 
-ALWAYS read @AGENTS_PRIVATE_INSTRUCTIONS.md if exists.
+Read @AGENTS_PRIVATE_INSTRUCTIONS.md if it exists (gitignored, per developer).
 
 ## Security
-Never expose IDs like `accountNumber`, `portfolioId`. Never expose tokens. Redact.
+Never expose account numbers, IBANs, portfolio ids (`accountNumber`,
+`portfolioId`), holder names or tokens in output, files, commits or issues.
+Redact.
 
 Driving `sbplus` against a live sandbox or production environment: read
-@skills/sbplus/SKILL.md first and pipe every invocation through
-`skills/sbplus/redact.py`. That skill is also what external agents install.
+`skills/sbplus/SKILL.md` first and pipe every invocation through
+`skills/sbplus/redact.py`. Send stderr to a file and read it back through the
+filter, and never use `-v`/`SBP_LOG`: they dump unfiltered bodies. That skill
+is also what external agents install, so it stays self-contained.
+
+Read-only commands are fine on either environment. Placing, modifying or
+cancelling an order against `prod` needs the operator's explicit go-ahead in
+this session, for that order.
 
 ## Environment
 
 Devcontainer. Deps preinstalled in system Python. Use `pip`. No
 `venv`/`pipx`/`uv`/`poetry` for work inside the container. A checkout
-outside it follows the System Python section of @docs/development.md.
+outside it follows the System Python section of `docs/development.md`.
 
 ## Commands
 
 ```bash
-gh                                       # GitHub CLI
 python ./tools/checks.py --short         # Black+Flake8+MyPy+Pyright (terse)
 python ./tools/checks.py                 # Same, verbose
 python ./tools/tests.py --short          # Unit (filtered)
@@ -54,68 +61,55 @@ python ./tools/tests.py --short tests/test_foo.py::TestX::test_y
 python ./tools/tests.py --short tests/e2e/test_foo.py
 ```
 
-Pre-commit hooks (detect-secrets, black, flake8, mypy, pyright) on
-`git commit`. Secrets: `.secrets.baseline` allowlists audited false
-positives — see the Secret Scanning section of @docs/development.md.
-Timeout **120 s+** — pyright slow.
-
-## Exploration scope
-
-Keep searches tight. Saves tokens, avoids context poisoning.
-
-- Code: `src/`, `tests/`. Scripts: `tools/`.
-- Docs: on-demand only.
-- Use `ripgrep` (`rg`) / `grep` tool — honors `.gitignore`.
-- Shortened tool output: `head`, `tail`, `git log --oneline -20`,
-  `git diff -- <path>`, `pytest --short`. Full dumps on failure only.
-- Skip: caches (gitignored), `tmp/`, `plans/`, `htmlcov/`, `coverage.xml`.
+`git commit` runs the hooks in `.pre-commit-config.yaml`. Secrets: `.secrets.baseline`
+allowlists audited false positives — never add an entry you have not audited; see the
+Secret Scanning section of `docs/development.md`. Timeout **120 s+** — pyright slow.
 
 ## Architecture rules
 
-Full module map: @docs/architecture.md.
+Full module map: `docs/architecture.md` (read on demand).
 
 - Public surface: `smartbroker_plus_sdk`, `.trading`, `.market`, `.account`, `.exceptions`.
-  Underscore modules internal — never import them from tests, examples, or docs;
-  `tests/architecture/` is the one structural exemption — enforced by
-  `tests/architecture/test_tests_use_the_public_surface.py`.
+  Underscore modules are internal: tests, examples and docs import only the public
+  surface. `tests/architecture/` is exempt (it asserts on the module graph itself), as
+  is one listed sandbox operator tool; `tests/architecture/test_tests_use_the_public_surface.py`
+  enforces it. When a behaviour cannot be tested through the public surface, either the
+  symbol belongs in the public surface or the test belongs at a public seam (the client,
+  a resource, the CLI). Ask the user which.
 - Sync/async parity: the async `_X_async.py` is the source of truth; the sync `_X.py` twin is generated
   by `python tools/unasync.py` and committed — never hand-edit a twin (it carries a `DO NOT EDIT` header).
   Edit the source, regenerate, commit both. `SmartbrokerClient` / `AsyncSmartbrokerClient` in `_client.py`
-  stay hand-written. See @docs/decisions/unasync-for-sync-async-parity.md.
-- Text I/O under `tests/`, `tools/` and `skills/` names its encoding; a subprocess that
-  decodes a child's output also passes `errors="replace"`.
-  `tests/architecture/test_no_locale_bound_text_calls.py` sweeps those trees and names the
-  offending `path:line`. `src/` is outside the rule.
-- Stack: `httpx`, Pydantic v2, Typer + Rich (CLI).
+  stay hand-written. See `docs/decisions/unasync-for-sync-async-parity.md`.
 - Errors: raise only within `SmartbrokerApiError` hierarchy from public APIs; never leak `httpx.*`.
 - New resource: models → `_models/`, resource → `_resources/`, wire into `_client.py`, re-export
-  from `__init__.py` + sub-namespace, add sync + async tests, add CLI cmd. See @docs/architecture.md.
+  from `__init__.py` + sub-namespace, add sync + async tests, add CLI cmd. See `docs/architecture.md`.
 
 ## Code standards
 
-- `setup.cfg`: NEVER modify without consulting user.
+- `setup.cfg`: don't modify without consulting the user.
 - No `noqa`, `type: ignore`, `--no-verify` suppressions.
 - One class / main component per file.
-- Google-style docstrings.
+- Google-style docstrings; no linter checks them.
 - TDD: tests before or alongside implementation.
 - Bug fixes: diagnose why existing tests missed it; improve them.
 - No comments unless WHY non-obvious.
 - Conventional commit messages, human-written style.
 - Skills when relevant: **tdd** (features + fixes), **clean-code**
   (production code).
-- Never touch `changelog.md` — auto-generated.
+- Never edit `CHANGELOG.md` — `changelog_updating.yml` writes it on release.
 
 ## Testing
 
-Mocking: **mockito** (not `unittest.mock`). E2E: **testcontainers** via
-`--e2e`/`--all`. Key fixtures: `when`, `unstub` in `tests/conftest.py`.
+E2E: **testcontainers** via `--e2e`/`--all`. Key fixtures: `when`, `unstub` in
+`tests/conftest.py`.
 
 Architecture invariants live in `tests/architecture/` and walk the syntax
 tree rather than matching lines.
 
 Documented commands and snippets are a tested surface: git-tracked markdown
-is checked by `tests/architecture/test_documentation_contract.py`. Never
-verify one by running it — see @docs/development.md.
+is checked by `tests/architecture/test_documentation_contract.py`, which parses them
+and never runs them. Never verify one by running it, `--help` included: the
+devcontainer's warm token cache sends it to the live vendor API.
 
 ## Conversation Style
 - be concise
@@ -123,7 +117,7 @@ verify one by running it — see @docs/development.md.
 ## References
 
 The vendor's own API documentation is not distributed with this repository.
-When `docs/api_official/_vendor/` is present (see @docs/development.md for
+When `docs/api_official/_vendor/` is present (see `docs/development.md` for
 how to hydrate it), read `_vendor/b2b_api_doc.md` for API questions (!LARGE),
 with more detail in `_vendor/swagger` and the bruno collection in
 `_vendor/sb_brunocollection`. Bruno wins over swagger. When the directory is
