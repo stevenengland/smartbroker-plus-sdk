@@ -1,151 +1,137 @@
-"""Unit tests for the _output helper module (not CLI-surface tests)."""
+"""The ``-o`` output formats, observed on commands that render each shape.
 
-from typing import Any
+``exchange-mapping list`` renders a list of models through a view without a
+detail renderer, ``positions list`` an empty page, ``orders cancel`` a record
+that is not a model.
+"""
+
+from __future__ import annotations
+
+import json
 
 import pytest
-from pydantic import BaseModel
-from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._output import (
-    ColumnDef,
-    ListView,
-    print_info,
-    render_detail,
-    render_json,
-    render_list,
+
+from tests._exchange_mapping_fixtures import (
+    entry_json,
+    list_json,
 )
-from smartbroker_plus_sdk._cli._output_format import OutputFormat
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
+)
+from tests.cli._harness import (
+    Sbplus,
+)
+
+_EXCHANGE_MAPPINGS = "/trading/api/v1/exchangeMappingList"
+_POSITIONS = f"{B2B}/portfolios/P1/positions"
+_MAPPINGS = (
+    entry_json(),
+    entry_json(coperitus="GAT", ariva="GETTEX", name="gettex"),
+)
 
 
-class _PydanticModel(BaseModel):
-    name: str
+@pytest.fixture()
+def serve(serve: FakeBroker) -> FakeBroker:
+    """A logged-in sandbox credential and two exchange mappings."""
+    serve.on("GET", _EXCHANGE_MAPPINGS, json=list_json(*_MAPPINGS))
+    return serve
 
 
-class _PydanticValueModel(BaseModel):
-    value: str
-
-
-def _make_cli_ctx(output_format: OutputFormat = OutputFormat.TABLE) -> CliContext:
-    return CliContext(output_format=output_format)
-
-
-def test_output_format_values() -> None:
-    assert OutputFormat.TABLE.value == "table"
-    assert OutputFormat.WIDE.value == "wide"
-    assert OutputFormat.DETAIL.value == "detail"
-    assert OutputFormat.JSON.value == "json"
-
-
-def test_column_def_creation() -> None:
-    col = ColumnDef("Name", lambda x: x)
-    assert col.header == "Name"
-    assert col.accessor("test") == "test"
-
-
-def test_list_view_carries_columns_and_detail() -> None:
-    called: list[str] = []
-    view: ListView[dict[str, Any]] = ListView(
-        title="Thing",
-        standard=(ColumnDef("ID", lambda r: r["id"]),),
-        wide=(ColumnDef("Name", lambda r: r["name"]),),
-        detail=lambda rec: called.append(str(rec["id"])),
-    )
-    assert view.title == "Thing"
-    assert len(view.standard) == 1
-    assert view.detail is not None
-    view.detail({"id": 7, "name": "seven"})
-    assert called == ["7"]
-
-
-def test_render_list_table_format(capsys: pytest.CaptureFixture[str]) -> None:
-    cli_ctx = _make_cli_ctx(output_format=OutputFormat.TABLE)
-    rows = [{"id": 1, "name": "a"}, {"id": 2, "name": "b"}]
-    view: ListView[dict[str, Any]] = ListView(
-        title="Items",
-        standard=(
-            ColumnDef("ID", lambda r: r["id"]),
-            ColumnDef("Name", lambda r: r["name"]),
-        ),
-    )
-
-    render_list(cli_ctx, rows, total=2, view=view)
-
-    captured = capsys.readouterr()
-    assert "Items" in captured.out
-    assert "1" in captured.out
-    assert "2" in captured.out
-
-
-def test_render_list_json_format(capsys: pytest.CaptureFixture[str]) -> None:
-    cli_ctx = _make_cli_ctx(output_format=OutputFormat.JSON)
-    rows = [{"id": 1}]
-    view: ListView[dict[str, Any]] = ListView(
-        title="Things", standard=(ColumnDef("ID", lambda r: r["id"]),)
-    )
-
-    render_list(cli_ctx, rows, total=1, view=view)
-
-    captured = capsys.readouterr()
-    assert "1" in captured.out
-
-
-def test_render_detail_invokes_detail_callable(
-    capsys: pytest.CaptureFixture[str],
+@pytest.mark.parametrize("output_format", ["table", "wide", "detail", "json"])
+def test_every_output_format_is_accepted(
+    sbplus: Sbplus, serve: FakeBroker, output_format: str
 ) -> None:
-    called: list[int] = []
-    cli_ctx = _make_cli_ctx(output_format=OutputFormat.DETAIL)
-    view: ListView[dict[str, Any]] = ListView(
-        title="X",
-        standard=(ColumnDef("ID", lambda r: r["id"]),),
-        detail=lambda rec: called.append(rec["id"]),
-    )
+    result = sbplus("-o", output_format, "exchange-mapping", "list")
 
-    render_detail(cli_ctx, {"id": 9}, view=view)
-
-    assert called == [9]
+    assert result.exit_code == 0, result.output
+    assert "GETTEX" in result.stdout
 
 
-def test_render_json_pydantic_model(capsys: pytest.CaptureFixture[str]) -> None:
-    render_json(_PydanticModel(name="alice"))
-
-    captured = capsys.readouterr()
-    assert "alice" in captured.out
-
-
-def test_render_json_primitive_fallback(capsys: pytest.CaptureFixture[str]) -> None:
-    render_json(42)
-
-    captured = capsys.readouterr()
-    assert "42" in captured.out
-
-
-def test_render_detail_pydantic_model_no_renderer(
-    capsys: pytest.CaptureFixture[str],
+def test_unknown_output_format_is_a_usage_error(
+    sbplus: Sbplus, serve: FakeBroker
 ) -> None:
-    cli_ctx = _make_cli_ctx(output_format=OutputFormat.DETAIL)
-    view: ListView[Any] = ListView(
-        title="X", standard=(ColumnDef("V", lambda r: r.value),)
-    )
+    result = sbplus("-o", "yaml", "exchange-mapping", "list")
 
-    render_detail(cli_ctx, _PydanticValueModel(value="hello"), view=view)
-
-    captured = capsys.readouterr()
-    assert "hello" in captured.out
+    assert result.exit_code == 2
+    assert serve.api_requests() == []
 
 
-def test_render_detail_dict_no_renderer(capsys: pytest.CaptureFixture[str]) -> None:
-    cli_ctx = _make_cli_ctx(output_format=OutputFormat.DETAIL)
-    view: ListView[Any] = ListView(
-        title="X", standard=(ColumnDef("K", lambda r: r["k"]),)
-    )
+def test_table_titles_the_list_with_its_total(
+    sbplus: Sbplus, serve: FakeBroker
+) -> None:
+    result = sbplus("-o", "table", "exchange-mapping", "list")
 
-    render_detail(cli_ctx, {"k": "v"}, view=view)
+    assert result.exit_code == 0, result.output
+    assert "Exchange Mappings (2 total)" in result.stdout
+    for header in ("Coperitus Code", "Ariva Code", "Name"):
+        assert header in result.stdout
+    assert "NASDAQ (US)" in result.stdout
+    assert "gettex" in result.stdout
 
-    captured = capsys.readouterr()
-    assert "v" in captured.out
+
+def test_json_renders_a_list_as_its_wire_entries(
+    sbplus: Sbplus, serve: FakeBroker
+) -> None:
+    result = sbplus("-o", "json", "exchange-mapping", "list")
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.stdout) == list(_MAPPINGS)
 
 
-def test_print_info(capsys: pytest.CaptureFixture[str]) -> None:
-    print_info("status update")
+def test_detail_without_a_renderer_lists_each_wire_field(
+    sbplus: Sbplus, serve: FakeBroker
+) -> None:
+    result = sbplus("-o", "detail", "exchange-mapping", "list")
 
-    captured = capsys.readouterr()
-    assert "status update" in captured.err
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == [
+        "coperitusNaming: NAD",
+        "arivaNaming: NASDAQ",
+        "name: NASDAQ (US)",
+        "coperitusNaming: GAT",
+        "arivaNaming: GETTEX",
+        "name: gettex",
+    ]
+
+
+def test_empty_list_titles_the_table_without_a_total(
+    sbplus: Sbplus, serve: FakeBroker
+) -> None:
+    serve.on("GET", _POSITIONS, json={"items": [], "size": 0, "total": 0})
+
+    table = sbplus("-o", "table", "positions", "list", "--portfolio", "P1")
+    as_json = sbplus("-o", "json", "positions", "list", "--portfolio", "P1")
+
+    assert table.exit_code == 0, table.output
+    assert "Positions" in table.stdout
+    assert "total" not in table.stdout
+    assert json.loads(as_json.stdout) == []
+
+
+def test_json_of_a_record_that_is_not_a_model_is_still_a_json_document(
+    sbplus: Sbplus, serve: FakeBroker
+) -> None:
+    serve.on("DELETE", f"{B2B}/portfolios/P1/orders/ORD1", status=204)
+
+    result = sbplus("-o", "json", "orders", "cancel", "ORD1", "--portfolio", "P1")
+
+    assert result.exit_code == 0, result.output
+    assert "ORD1" in json.dumps(json.loads(result.stdout))
+
+
+def test_success_and_error_lines_go_to_stderr(
+    sbplus: Sbplus, serve: FakeBroker
+) -> None:
+    serve.on("GET", f"{B2B}/health", json={"status": "UP"})
+    serve.on("GET", _POSITIONS, status=404, json={"title": "Not Found"})
+
+    healthy = sbplus("health", "check")
+    missing = sbplus("positions", "list", "--portfolio", "P1")
+
+    assert healthy.exit_code == 0, healthy.output
+    assert healthy.stdout == ""
+    assert healthy.stderr.startswith("✓ ")
+    assert missing.exit_code == 3
+    assert missing.stdout == ""
+    assert "Not Found" in missing.stderr

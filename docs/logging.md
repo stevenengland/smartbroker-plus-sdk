@@ -15,6 +15,7 @@ configuration only** — they are not public import paths:
 | `smartbroker_plus_sdk._auth._session_expiry` | The session-expiry `WARNING` (see below); propagates to `smartbroker_plus_sdk` |
 | `smartbroker_plus_sdk._transport._http_transport` | Concise per-request line at tier 1+ |
 | `smartbroker_plus_sdk._transport._logging_transport` | Full wire dump (headers + redacted body) at tier 2+ |
+| `smartbroker_plus_sdk._transport._logging_transport_async` | The same wire dump for `AsyncSmartbrokerClient` |
 
 Never reference a logger name as a string in application code outside of
 log filtering — all SDK modules use `logging.getLogger(__name__)`
@@ -31,8 +32,9 @@ invoking the CLI:
 | `debug` | 2 | `-vv` |
 | `trace` | 3 | `-vvv` |
 
-Values are case-insensitive (`INFO`, `Info`, and `info` are all accepted).
-An unknown value writes a message to stderr and exits non-zero:
+Values are case-insensitive (`INFO`, `Info`, and `info` are all accepted);
+an empty value counts as unset. An unknown value writes a message to stderr
+and exits non-zero — in the CLI even when `-v` flags would otherwise win:
 
 ```
 SBP_LOG: unknown value 'foo' (expected info|debug|trace)
@@ -93,19 +95,27 @@ terminal only under `-v`. See [`session_lifetime.md`](session_lifetime.md).
 
 ## Redaction guarantees
 
-The `_logging_transport` layer redacts sensitive data before emitting any
-log record:
+The wire dump is written only for a client that builds its own `httpx`
+client: one constructed with a caller-supplied `httpx_client` emits no
+wire-dump records. It redacts sensitive data in request and response alike
+before emitting any log record:
 
-- **Authorization header** — value replaced with `[redacted]`.
-- **X-API-KEY header** — value replaced with `[redacted]`. The SDK no
-  longer sends it; the rule stays for headers an application adds itself.
-- **Request/response bodies** — emitted as-is up to the body-limit
-  (default 512 bytes at tiers 1–2; unlimited at tier 3). No field-level
+- **Authorization header** — value replaced with `***`.
+- **X-API-KEY header** — value replaced with `***`. The SDK no
+  longer sends it; the rule stays for a response header an upstream echoes.
+  `Proxy-Authorization`, `Cookie` and `X-2FA-TOKEN` are masked the same way.
+- **Request/response bodies** — the OAuth fields `access_token`,
+  `refresh_token`, `id_token`, `client_secret`, `code` and `code_verifier`
+  are replaced with `***` in JSON and form-encoded bodies. Every other field
+  is emitted as-is up to the body limit (default 2000 characters of the
+  rendered body at tier 2; unlimited at tier 3), and a truncated body ends
+  with `… (truncated, N bytes total)`. No other field-level
   scrubbing is applied to body content — avoid logging in environments
   where response bodies may contain PII.
 
 The `SMARTBROKER_LOG_BODY_LIMIT` environment variable overrides the
-per-session body limit at any tier.
+per-session body limit at any tier: a positive integer is the limit, `0` or less
+means unlimited, and a value that is not an integer is ignored.
 
 ## Trace tier guidance
 

@@ -1,66 +1,35 @@
 """Smoke tests driving SmartbrokerClient/AsyncSmartbrokerClient from the public surface."""
 
 from collections.abc import Awaitable
-from typing import Callable, cast
+from typing import Callable
 
-import httpx
 import pytest
-from mockito import arg_that, mock, verify, when
 
 from smartbroker_plus_sdk import (
-    AsyncSmartbrokerClient,
     OrderDirectionFilter,
     OrderListFilters,
     OrderStateScope,
-    SmartbrokerClient,
 )
-from tests._v1_deprecation import (  # private-import-allow: test-suite-internal helper
+from tests._fake_broker import (
+    FakeBroker,
+)
+from tests._public_client import (
+    async_wire_client,
+    wire_client,
+)
+from tests._v1_deprecation import (
     v1_deprecation_muted,
 )
+from tests._wire_shapes import (
+    account_numbers_json,
+    order_json,
+)
 
-_BASE_URL = "https://api.example.com"
-_TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
-_CLIENT_ID = "cid"
-_CLIENT_SECRET = "secret"
 _PORTFOLIO = "P-1"
 _ORDER = "ORD-001"
 _ACCOUNT = "ACC-001"
 _ISIN = "US67066G1040"
 _EXANTE = "exante-abc-123"
-
-
-def _token_json() -> dict[str, object]:
-    return {
-        "access_token": "tok",
-        "refresh_token": "ref",
-        "expires_in": 300,
-        "token_type": "Bearer",
-    }
-
-
-def _api_resp(body: object) -> httpx.Response:
-    return httpx.Response(200, json=body, request=httpx.Request("GET", _BASE_URL))
-
-
-def _order_json() -> dict[str, object]:
-    return {
-        "id": 1,
-        "number": _ORDER,
-        "isin": _ISIN,
-        "assetName": "Test AG",
-        "assetQuotation": "UNIT",
-        "instrumentType": "SHARE",
-        "direction": "BUY",
-        "exchange": "NAD",
-        "units": 1.0,
-        "model": "MARKET",
-        "status": "OPEN",
-        "validityType": "GOOD_FOR_THE_DAY",
-        "isCancellable": True,
-        "isModifiable": True,
-        "creationDateTime": "2024-01-15T10:00:00Z",
-        "tradeCurrency": "EUR",
-    }
 
 
 def _orders_resp() -> dict[str, object]:
@@ -72,11 +41,7 @@ def _positions_resp() -> dict[str, object]:
 
 
 def _profile_resp() -> dict[str, object]:
-    return {
-        "accountNumber": "ACC-001",
-        "custodyAccountNumber": "CUS-001",
-        "customerNumber": "CN-001",
-    }
+    return account_numbers_json()
 
 
 def _account_txns_resp() -> dict[str, object]:
@@ -84,48 +49,21 @@ def _account_txns_resp() -> dict[str, object]:
 
 
 def _mod_props_resp() -> dict[str, object]:
-    return {"orderData": _order_json(), "currentValues": {}, "capabilities": {}}
+    return {
+        "orderData": order_json(number=_ORDER, isin=_ISIN),
+        "currentValues": {},
+        "capabilities": {},
+    }
 
 
 def _filters() -> OrderListFilters:
     return OrderListFilters(order_direction=OrderDirectionFilter.ALL)
 
 
-def _make_sync(raw: httpx.Client, body: object) -> SmartbrokerClient:
-    when(raw).post(...).thenReturn(httpx.Response(200, json=_token_json()))
-    when(raw).request(...).thenReturn(_api_resp(body))
-    client = SmartbrokerClient(
-        base_url=_BASE_URL,
-        token_url=_TOKEN_URL,
-        client_id=_CLIENT_ID,
-        client_secret=_CLIENT_SECRET,
-        httpx_client=raw,
-    )
-    client.exchange_authorization_code("code", "https://r.co", "v")
-    return client
-
-
-async def _make_async(raw: httpx.AsyncClient, body: object) -> AsyncSmartbrokerClient:
-    when(raw).post(...).thenReturn(httpx.Response(200, json=_token_json()))
-    when(raw).request(...).thenReturn(_api_resp(body))
-    client = AsyncSmartbrokerClient(
-        base_url=_BASE_URL,
-        token_url=_TOKEN_URL,
-        client_id=_CLIENT_ID,
-        client_secret=_CLIENT_SECRET,
-        httpx_client=raw,
-    )
-    await client.exchange_authorization_code("code", "https://r.co", "v")
-    return client
-
-
-def _url_matches(expected: str) -> Callable[[object], bool]:
-    """Return a predicate that matches URLs ending with *expected*."""
-
-    def _check(actual: object) -> bool:
-        return str(actual).endswith(expected)
-
-    return _check
+def _answering(http_method: str, url_path: str, body: object) -> FakeBroker:
+    broker = FakeBroker()
+    broker.on(http_method, url_path, json=body)
+    return broker
 
 
 _FACADE_SCENARIOS = [
@@ -223,15 +161,12 @@ class TestSyncFacadeSmoke:
         url_path: str,
         body_fn: Callable[[], object],
     ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        client = _make_sync(raw, body_fn())
+        broker = _answering(http_method, url_path, body_fn())
         with v1_deprecation_muted():
-            action(client)
-        verify(raw).request(
-            http_method,
-            arg_that(_url_matches(url_path)),
-            ...,
-        )
+            action(wire_client(broker))
+        assert [(request.method, request.url.path) for request in broker.requests] == [
+            (http_method, url_path)
+        ]
 
 
 @pytest.mark.parametrize("action,http_method,url_path,body_fn", _FACADE_SCENARIOS)
@@ -246,14 +181,11 @@ class TestAsyncFacadeSmoke:
         url_path: str,
         body_fn: Callable[[], object],
     ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        client = await _make_async(raw, body_fn())
+        broker = _answering(http_method, url_path, body_fn())
         with v1_deprecation_muted():
-            coro_or_result = action(client)
+            coro_or_result = action(async_wire_client(broker))
             if isinstance(coro_or_result, Awaitable):
                 await coro_or_result
-        verify(raw).request(
-            http_method,
-            arg_that(_url_matches(url_path)),
-            ...,
-        )
+        assert [(request.method, request.url.path) for request in broker.requests] == [
+            (http_method, url_path)
+        ]

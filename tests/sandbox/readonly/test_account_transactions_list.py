@@ -17,10 +17,10 @@ from smartbroker_plus_sdk import (
     SmartbrokerClient,
     SortDirection,
 )
-from tests._v1_deprecation import (  # private-import-allow: test-suite-internal helper
+from tests._v1_deprecation import (
     v1_deprecation_muted,
 )
-from tests.sandbox._raw_probe import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._raw_probe import (
     RawGet,
 )
 

@@ -26,7 +26,7 @@ from smartbroker_plus_sdk import (
 )
 from smartbroker_plus_sdk import StatusDetail, TrailingStopType, ValidityType
 from smartbroker_plus_sdk import trading
-from tests._order_fixtures import (  # private-import-allow: test-suite-internal helper
+from tests._order_fixtures import (
     depot_booking_json,
 )
 

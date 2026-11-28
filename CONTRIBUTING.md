@@ -61,7 +61,9 @@ Before opening a PR, make sure:
 - **Coverage is ≥ 90%** — enforced via `--cov-fail-under=90`
 - **Behaviour changes are tested** — unit tests use
   [mockito](https://pypi.org/project/mockito/) and E2E tests use
-  [testcontainers](https://pypi.org/project/testcontainers/)
+  [testcontainers](https://pypi.org/project/testcontainers/); tests outside
+  `tests/architecture/` reach the SDK through its public surface only
+  ([why](docs/decisions/tests-through-the-public-surface.md))
 - The PR title follows the Conventional Commits format (used to auto-generate
   release notes)
 

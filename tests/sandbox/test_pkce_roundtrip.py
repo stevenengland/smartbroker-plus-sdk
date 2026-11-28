@@ -1,11 +1,13 @@
 """Sandbox PKCE round-trip and bootstrap _run_from_env tests.
 
 Live round-trip test (TestPkceRoundtrip):
-  Exercises the full PKCE flow against the real Keycloak SAND instance:
-  build authorize URL → browser auth → exchange code → refresh token →
-  persist via FileTokenCache.
+  Runs ``sbplus auth login --env=sand`` against the real Keycloak SAND
+  instance into a temporary SMARTBROKER_CACHE_DIR: browser auth → code
+  exchange → persisted session. Then reads the session back through
+  ``sbplus auth status`` and the public FileTokenCache, and rotates it with
+  ``sbplus auth refresh``.
   Requires: SB_SANDBOX_CLIENT_ID, SB_SANDBOX_CLIENT_SECRET env vars.
-  Marker: sandbox_reachability (opt-in only; excluded from default runs).
+  Marker: sandbox_pkce_roundtrip (opt-in only; excluded from default runs).
 
 Mock-based tests:
 - _run_from_env resolves SB_SANDBOX_ENV to the correct sand auth URL
@@ -15,10 +17,9 @@ Mock-based tests:
 from __future__ import annotations
 
 import os
-import time
+import subprocess
 from pathlib import Path
 
-import httpx
 import pytest
 from mockito import mock, when
 
@@ -29,14 +30,6 @@ from smartbroker_plus_sdk import (
     SmartbrokerClient,
     TokenResponse,
 )
-from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier
-from smartbroker_plus_sdk import build_authorize_url
-from smartbroker_plus_sdk import (
-    AuthEndpoints,
-    Environment,
-    resolve_environment,
-)
-from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 
 _SAND_AUTH_PREFIX = (
     "https://auth.sand.paas.winning.wocio.de/realms/smartbroker"
@@ -50,7 +43,11 @@ _COMMON_ENV: dict[str, str] = {
     "SB_SANDBOX_ENV": "sand",
 }
 
-_DEFAULT_REDIRECT_URI = "http://127.0.0.1:8765/callback"
+# The CLI waits up to 300 s for the browser callback; leave room for the exchange.
+_LOGIN_TIMEOUT_S = 330
+# Login plus the status and refresh calls; the sandbox tier's 60 s default
+# would kill the test while the operator is still in the browser.
+_TEST_TIMEOUT_S = _LOGIN_TIMEOUT_S + 120
 
 _skip_no_creds = pytest.mark.skipif(
     not os.environ.get("SB_SANDBOX_CLIENT_ID")
@@ -112,99 +109,92 @@ class TestRunFromEnvSecretFromEnv:
 @pytest.mark.sandbox_pkce_roundtrip
 @_skip_no_creds
 class TestPkceRoundtrip:
-    """Live PKCE round-trip against Keycloak SAND.
+    """Live ``sbplus auth login`` against Keycloak SAND into a fresh cache.
 
-    Exercises build_authorize_url, generate_code_verifier/challenge,
-    wait_for_authorization_code, exchange_authorization_code,
-    refresh_access_token, and FileTokenCache persistence.
+    Drives the browser login through the installed CLI, then checks the
+    persisted session through ``sbplus auth status``, the public
+    ``FileTokenCache`` and ``sbplus auth refresh``.
     """
 
-    def test_full_pkce_roundtrip_persists_refresh_token(self, tmp_path: Path) -> None:
-        client_id = os.environ["SB_SANDBOX_CLIENT_ID"]
-        client_secret = os.environ["SB_SANDBOX_CLIENT_SECRET"]
-        endpoints = resolve_environment(Environment.SAND)
-        # Both values point at api.sand…; the fallback is intentionally benign.
-        base_url = os.environ.get("SB_SANDBOX_BASE_URL") or endpoints.api_base_url
+    @pytest.mark.timeout(_TEST_TIMEOUT_S, func_only=True)
+    def test_login_persists_a_refreshable_session(self, tmp_path: Path) -> None:
+        cache_dir = tmp_path / "cache"
 
-        code, verifier = _authorize(client_id, endpoints)
-        token, refreshed = _exchange_and_refresh(
-            base_url, client_id, client_secret, endpoints.token_url, code, verifier
+        login = _run_sbplus(
+            _login_env(cache_dir), "auth", "login", "--env=sand", stdin="y\n\n"
         )
-        _assert_persisted(tmp_path, base_url, client_id, token, refreshed)
+        assert login.returncode == 0, _describe(login)
+        logged_in = _single_cached_token(cache_dir)
+        assert logged_in.access_token
+        assert logged_in.refresh_token
+
+        status = _run_sbplus(_selector_env(cache_dir), "auth", "status")
+        assert status.returncode == 0, _describe(status)
+        assert "Refresh token: present" in status.stdout
+
+        refresh = _run_sbplus(_selector_env(cache_dir), "auth", "refresh")
+        assert refresh.returncode == 0, _describe(refresh)
+        refreshed = _single_cached_token(cache_dir)
+        assert refreshed.access_token
+        assert refreshed.access_token != logged_in.access_token
+        assert refreshed.refresh_token
 
 
-def _authorize(client_id: str, endpoints: AuthEndpoints) -> tuple[str, str]:
-    verifier = generate_code_verifier()
-    challenge = generate_code_challenge(verifier)
-    state = generate_code_verifier()
-    auth_url = build_authorize_url(
-        endpoints,
-        client_id=client_id,
-        redirect_uri=_DEFAULT_REDIRECT_URI,
-        code_challenge=challenge,
-        state=state,
+def _selector_env(cache_dir: Path) -> dict[str, str]:
+    """Environment for ``sbplus`` isolated to *cache_dir*.
+
+    Every inherited ``SMARTBROKER_*`` variable is dropped so the operator's
+    profile cannot point the run at a different cache or credential.
+    ``auth status`` and ``auth refresh`` select by the active pointer and
+    reject the login-only globals, so none are set here.
+    """
+    env = {
+        key: value
+        for key, value in os.environ.items()
+        if not key.startswith("SMARTBROKER_")
+    }
+    env.pop("FORCE_COLOR", None)
+    env["NO_COLOR"] = "1"
+    env["SMARTBROKER_CACHE_DIR"] = str(cache_dir)
+    return env
+
+
+def _login_env(cache_dir: Path) -> dict[str, str]:
+    env = _selector_env(cache_dir)
+    base_url = os.environ.get("SB_SANDBOX_BASE_URL", "")
+    if base_url:
+        env["SMARTBROKER_BASE_URL"] = base_url
+    env["SMARTBROKER_CLIENT_ID"] = os.environ["SB_SANDBOX_CLIENT_ID"]
+    env["SMARTBROKER_CLIENT_SECRET"] = os.environ["SB_SANDBOX_CLIENT_SECRET"]
+    return env
+
+
+def _run_sbplus(
+    env: dict[str, str], *args: str, stdin: str = ""
+) -> "subprocess.CompletedProcess[str]":
+    return subprocess.run(
+        ["sbplus", *args],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=_LOGIN_TIMEOUT_S,
+        check=False,
+        encoding="utf-8",
+        errors="replace",
     )
-    code = wait_for_authorization_code(
-        redirect_uri=_DEFAULT_REDIRECT_URI,
-        state=state,
-        auth_url=auth_url,
-    )
-    return code, verifier
 
 
-def _exchange_and_refresh(
-    base_url: str,
-    client_id: str,
-    client_secret: str,
-    token_url: str,
-    code: str,
-    verifier: str,
-) -> tuple[TokenResponse, TokenResponse]:
-    httpx_client = httpx.Client(base_url=base_url)
-    try:
-        client = SmartbrokerClient(
-            base_url=base_url,
-            token_url=token_url,
-            client_id=client_id,
-            client_secret=client_secret,
-            httpx_client=httpx_client,
-        )
-        token = client.exchange_authorization_code(
-            code=code,
-            redirect_uri=_DEFAULT_REDIRECT_URI,
-            code_verifier=verifier,
-        )
-        refreshed = client.refresh_access_token()
-    finally:
-        httpx_client.close()
-    return token, refreshed
-
-
-def _assert_persisted(
-    tmp_path: Path,
-    base_url: str,
-    client_id: str,
-    token: TokenResponse,
-    refreshed: TokenResponse,
-) -> None:
-    assert token.access_token
-    assert token.refresh_token
-    assert refreshed.access_token
-
-    refresh_token = refreshed.refresh_token or token.refresh_token
-    cache_key = f"{base_url}|{client_id}"
-    cache_dir = tmp_path / "cache"
-    cache_dir.mkdir()
+def _single_cached_token(cache_dir: Path) -> CachedToken:
     cache = FileTokenCache(cache_dir)
-    cache.save(
-        cache_key,
-        CachedToken(
-            access_token=refreshed.access_token,
-            refresh_token=refresh_token,
-            expires_at=time.time() + refreshed.expires_in,
-        ),
+    keys = cache.keys()
+    assert len(keys) == 1, f"expected one cached credential, found {len(keys)}"
+    token = cache.load(keys[0])
+    assert token is not None
+    return token
+
+
+def _describe(result: "subprocess.CompletedProcess[str]") -> str:
+    return (
+        f"exit={result.returncode}\nstdout={result.stdout!r}\nstderr={result.stderr!r}"
     )
-    persisted = cache.load(cache_key)
-    assert persisted is not None
-    assert persisted.access_token == refreshed.access_token
-    assert persisted.refresh_token == refresh_token

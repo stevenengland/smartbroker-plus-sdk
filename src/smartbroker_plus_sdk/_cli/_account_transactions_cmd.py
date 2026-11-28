@@ -5,6 +5,7 @@ from datetime import date, datetime
 from typing import Optional, TypeVar
 
 import typer
+from pydantic import BaseModel
 
 from smartbroker_plus_sdk._cli._client_factory import make_client
 from smartbroker_plus_sdk._cli._context import CliContext
@@ -147,7 +148,7 @@ def _reject_v2_only_options(selected: Mapping[str, object]) -> None:
         )
 
 
-_Row = TypeVar("_Row")
+_Row = TypeVar("_Row", bound=BaseModel)
 
 
 def _render_page(

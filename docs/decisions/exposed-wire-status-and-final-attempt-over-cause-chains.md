@@ -98,6 +98,11 @@ non-optional `last_error` without an assertion or a suppression.
 The retry policy rejects a negative retry count at construction. Such a count
 means nothing, and it would misreport the exhaustion.
 
+> **Amended by** [Tests Reach the SDK Through Its Public Surface](tests-through-the-public-surface.md)
+> (2026-11-28, #702): the retry count is no longer configurable, so there is
+> no policy to construct and no negative count to reject. The transport
+> retries a fixed three times, and a final attempt still always runs.
+
 ### 7. The CLI reads the same facts
 
 When retries are exhausted the CLI prints `last error: <Label>: <message>`
@@ -105,6 +110,11 @@ beneath its headline, and under `-v` its `status:` line shows `status_code` —
 the final error's, for an exhausted retry — falling back to the problem
 document's status. Exit codes and labels are unchanged: an exhausted retry
 exits with its own code whatever the final error was.
+
+> **Amended by** [Tests Reach the SDK Through Its Public Surface](tests-through-the-public-surface.md)
+> (2026-11-28, #702): the fallback to the problem document's status is
+> removed. The `status:` line shows the wire `status_code` only, and is
+> omitted when no response arrived.
 
 ## Rejected alternatives
 

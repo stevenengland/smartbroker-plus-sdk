@@ -1,9 +1,10 @@
 """The CLI must only ever tell a user to run the executable we ship."""
 
 import pathlib
-from typing import Any
 
-from smartbroker_plus_sdk._cli._app import app
+from tests.cli._harness import (
+    Sbplus,
+)
 
 _CLI_DIR = pathlib.Path("src/smartbroker_plus_sdk/_cli")
 _ENCODING = "utf-8"
@@ -35,12 +36,10 @@ class TestRecoveryMessages:
             f"the console script is 'sbplus': {offenders}"
         )
 
-    def test_status_tells_a_logged_out_user_to_run_sbplus(
-        self, runner: Any, tmp_path: pathlib.Path
-    ) -> None:
+    def test_status_tells_a_logged_out_user_to_run_sbplus(self, sbplus: Sbplus) -> None:
         # given an empty cache directory — no active credential
         # when
-        result = runner.invoke(app, ["--cache-dir", str(tmp_path), "auth", "status"])
+        result = sbplus("auth", "status")
 
         # then
         assert result.exit_code == 0

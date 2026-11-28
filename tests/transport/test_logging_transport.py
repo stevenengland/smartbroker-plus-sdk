@@ -1,216 +1,370 @@
-"""Tests for ``LoggingTransport``.
+"""The wire dump, as a caller reads it on the documented logger names.
 
-Drives an inner ``httpx.MockTransport`` so we can assert wire-dump
-records emitted via the standard logging machinery (``caplog``). Covers
-DEBUG/INFO threshold, redaction, retry-per-call, and exception
-suppression during formatting.
+A client that builds its own ``httpx`` client logs one DEBUG record for each
+request it sends and one for each response it receives, on
+``smartbroker_plus_sdk._transport._logging_transport`` (sync) or
+``smartbroker_plus_sdk._transport._logging_transport_async`` (async).
+Credentials are masked in headers and bodies, bodies are rendered by content
+type, and nothing about logging can break the request. A client the caller
+supplies is never wrapped. Each test runs against both flavours, over
+``httpx``'s own connection transport stubbed by ``_wire.owned_client``.
 """
 
-from __future__ import annotations
-
 import logging
-from typing import Optional
+import re
+from typing import Any, Optional
 
 import httpx
 import pytest
-from mockito import when
 
-from smartbroker_plus_sdk._transport import _log_formatting as lf
-from smartbroker_plus_sdk._transport._auth_policy import BearerOnlyPolicy
-from smartbroker_plus_sdk._transport._http_transport import HttpTransport
-from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
-from smartbroker_plus_sdk._transport._retry import RetryPolicy
+import tests.transport._wire as wire
+from smartbroker_plus_sdk import CustomerProfileAccountNumbers
+from tests._fake_broker import (
+    FakeBroker,
+)
+from tests._public_client import (
+    BASE_URL,
+    TOKEN_URL,
+)
+from tests._wire_shapes import (
+    account_numbers_json,
+)
+from tests.resources._stub_credentials import (
+    BEARER,
+)
 
-_LOGGER_NAME = "smartbroker_plus_sdk._transport._logging_transport"
+_ACCESS_TOKEN_KEY = "access_token"
+_CLIENT_SECRET = "shh-client-secret"  # pragma: allowlist secret
+_FRESH_BEARER = "fresh-bearer"
+_LEAKED = "leaked-value"
+# Assembled from segments: the retired-vocabulary scan exempts only the
+# redactor itself, which must keep naming the header to mask it.
+_RETIRED_HEADER = "-".join(("X", "2FA", "TOKEN"))
+_SENSITIVE_HEADERS = (
+    "Authorization",
+    "Proxy-Authorization",
+    "Cookie",
+    "X-API-KEY",
+    _RETIRED_HEADER,
+)
+_RESPONSE_LINE = re.compile(r"<-- 200 OK \d+\.\d{3}s \(\d+\)")
 
 
 @pytest.fixture(autouse=True)
-def reset_body_limit() -> None:
-    lf.set_default_body_limit(lf.INTRINSIC_DEFAULT_BODY_LIMIT)
+def default_logging(
+    logging_state: object,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Start from no SDK logging configuration and the default body limit."""
+    monkeypatch.delenv("SBP_LOG", raising=False)
+    monkeypatch.delenv("SMARTBROKER_LOG_BODY_LIMIT", raising=False)
 
 
-def _client_with(inner: httpx.MockTransport) -> httpx.Client:
-    transport = LoggingTransport(inner)
-    return httpx.Client(base_url="http://test", transport=transport)
+def _served(call: wire.Call = wire.get_void, **response: Any) -> FakeBroker:
+    """A broker whose route for ``call`` answers as ``response`` states."""
+    broker = FakeBroker()
+    wire.answer(broker, call, **response)
+    return broker
 
 
-def _ok_handler(
-    payload: Optional[dict[str, object]] = None,
-) -> httpx.MockTransport:
-    body = {"ok": True} if payload is None else payload
-
-    def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=body)
-
-    return httpx.MockTransport(handler)
-
-
-# ── Threshold ─────────────────────────────────────────────────────────────────
+def _respond(
+    body: bytes,
+    content_type: Optional[str],
+    headers: Optional[dict[str, str]] = None,
+) -> FakeBroker:
+    sent_headers = dict(headers or {})
+    if content_type is not None:
+        sent_headers["Content-Type"] = content_type
+    return _served(content=body, headers=sent_headers)
 
 
-class TestLoggingThreshold:
-    def test_no_records_at_info_level(self, caplog: pytest.LogCaptureFixture) -> None:
-        client = _client_with(_ok_handler())
-        with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
-            client.get("/health")
-        assert [r for r in caplog.records if r.name == _LOGGER_NAME] == []
-
-    def test_records_at_debug_level(self, caplog: pytest.LogCaptureFixture) -> None:
-        client = _client_with(_ok_handler())
-        with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):
-            client.get("/health")
-        relevant = [r.message for r in caplog.records if r.name == _LOGGER_NAME]
-        # One request line and one response line.
-        assert any(msg.startswith("--> GET ") for msg in relevant)
-        assert any(msg.startswith("<-- 200 ") for msg in relevant)
+async def _dumps(
+    flavour: str,
+    broker: FakeBroker,
+    caplog: pytest.LogCaptureFixture,
+    call: wire.Call = wire.get_void,
+) -> list[str]:
+    client = wire.owned_client(flavour, broker)
+    logger = wire.DUMP_LOGGERS[flavour]
+    with caplog.at_level(logging.DEBUG, logger=logger):
+        await wire.settle(call(client))
+    return [record.getMessage() for record in caplog.records if record.name == logger]
 
 
-# ── Redaction in emitted records ──────────────────────────────────────────────
+async def _response_dump(
+    flavour: str,
+    broker: FakeBroker,
+    caplog: pytest.LogCaptureFixture,
+) -> str:
+    return (await _dumps(flavour, broker, caplog))[-1]
 
 
-class TestRedactionInRecords:
-    def test_sensitive_request_headers_replaced(
-        self, caplog: pytest.LogCaptureFixture
+def _body_block(dump: str) -> str:
+    _, marker, body = dump.partition("\n    body:\n")
+    assert marker, f"the dump has no body block:\n{dump}"
+    return body
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestThreshold:
+    async def test_debug_logs_one_request_and_one_response_dump(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
     ) -> None:
-        client = _client_with(_ok_handler())
-        with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):
-            client.post(
-                "/o/token",
-                headers={
-                    "X-API-KEY": "k",
-                    "Authorization": "Bearer abc",
-                },
-                content=b"client_secret=shh",
-                # use form headers so body is decoded
-            )
-        joined = "\n".join(r.message for r in caplog.records if r.name == _LOGGER_NAME)
-        assert "Bearer abc" not in joined
-        # httpx normalizes header names to lowercase on the request side.
-        assert "x-api-key: ***" in joined.lower()
-        assert "authorization: ***" in joined.lower()
+        request_dump, response_dump = await _dumps(flavour, _served(), caplog)
 
-    def test_sensitive_request_body_keys_replaced_in_form(
-        self, caplog: pytest.LogCaptureFixture
+        assert request_dump.startswith(f"--> GET {BASE_URL}{wire.HEALTH_PATH}\n")
+        assert _RESPONSE_LINE.match(response_dump)
+
+    async def test_info_logs_no_dump_and_still_sends(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
     ) -> None:
-        client = _client_with(_ok_handler())
-        with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):
-            client.post(
-                "/o/token",
-                headers={"Content-Type": "application/x-www-form-urlencoded"},
-                content=b"client_secret=shh&grant_type=refresh_token",
-            )
-        joined = "\n".join(r.message for r in caplog.records if r.name == _LOGGER_NAME)
-        assert "shh" not in joined
-        assert "client_secret=***" in joined
+        broker = _served()
+        client = wire.owned_client(flavour, broker)
+        logger = wire.DUMP_LOGGERS[flavour]
 
-    def test_sensitive_response_body_keys_replaced_in_json(
-        self, caplog: pytest.LogCaptureFixture
+        with caplog.at_level(logging.INFO, logger=logger):
+            await wire.settle(wire.get_void(client))
+
+        assert [r for r in caplog.records if r.name == logger] == []
+        assert [request.url.path for request in broker.requests] == [wire.HEALTH_PATH]
+
+    async def test_a_caller_supplied_client_is_not_wrapped(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
     ) -> None:
-        inner = _ok_handler({"access_token": "abc", "expires_in": 3600})
-        client = _client_with(inner)
-        with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):
-            client.get("/o/token-info")
-        joined = "\n".join(r.message for r in caplog.records if r.name == _LOGGER_NAME)
-        assert "abc" not in joined
-        assert '"access_token": "***"' in joined
+        broker = _served()
+        client = wire.client_for(flavour, broker)
+        logger = wire.DUMP_LOGGERS[flavour]
+
+        with caplog.at_level(logging.DEBUG):
+            await wire.settle(wire.get_void(client))
+
+        assert [r for r in caplog.records if r.name == logger] == []
+        assert [request.url.path for request in broker.requests] == [wire.HEALTH_PATH]
 
 
-# ── Retry-per-attempt ─────────────────────────────────────────────────────────
-
-
-class TestRetryProducesPerAttemptDump:
-    def test_one_dump_pair_per_retry_attempt(
-        self, caplog: pytest.LogCaptureFixture
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestRequestDump:
+    async def test_the_bearer_is_masked(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
     ) -> None:
-        attempts: list[int] = []
+        request_dump = (await _dumps(flavour, _served(), caplog))[0]
 
-        def handler(_request: httpx.Request) -> httpx.Response:
-            attempts.append(1)
-            if len(attempts) < 3:
-                return httpx.Response(503, json={"err": "down"})
-            return httpx.Response(200, json={"ok": True})
+        assert "    headers:\n" in request_dump
+        assert "      authorization: ***" in request_dump.splitlines()
+        assert f"Bearer {BEARER}" not in request_dump
 
-        inner = httpx.MockTransport(handler)
-        client = _client_with(inner)
-        transport = HttpTransport(
-            client=client,
-            auth=BearerOnlyPolicy("tok"),
-            retry_policy=RetryPolicy(max_retries=3, base_delay=0, max_delay=0),
-        )
-        with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):
-            transport.request_void("GET", "/health")
-        # Each attempt produces exactly one request and one response dump.
-        request_lines = [
-            r
-            for r in caplog.records
-            if r.name == _LOGGER_NAME and r.message.startswith("--> GET ")
+    async def test_a_json_body_is_rendered_indented(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        broker = FakeBroker()
+        wire.answer_success(broker, wire.post)
+
+        request_dump = (await _dumps(flavour, broker, caplog, wire.post))[0]
+
+        assert '        "isin": "US67066G1040",' in _body_block(request_dump)
+
+    async def test_a_bodyless_exchange_has_no_body_block(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        dumps = await _dumps(flavour, _served(status=204), caplog)
+
+        assert len(dumps) == 2
+        assert all("    body:" not in dump for dump in dumps)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestTokenRefreshDump:
+    """A refresh POST travels over the same client, so it is dumped too."""
+
+    async def _refresh(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
+    ) -> tuple[list[str], list[httpx.Request]]:
+        token_body: dict[str, Any] = {
+            _ACCESS_TOKEN_KEY: _FRESH_BEARER,
+            "refresh_token": "fresh-refresh",
+            "id_token": "fresh-id",
+            "expires_in": 300,
+            "token_type": "Bearer",
+        }
+        broker = FakeBroker()
+        wire.answer_success(broker, wire.get_void)
+        broker.on("POST", httpx.URL(TOKEN_URL).path, json=token_body)
+        client = wire.owned_client(flavour, broker, client_secret=_CLIENT_SECRET)
+        wire.expire_bearer(client)
+        logger = wire.DUMP_LOGGERS[flavour]
+        with caplog.at_level(logging.DEBUG, logger=logger):
+            await wire.settle(wire.get_void(client))
+        dumps = [r.getMessage() for r in caplog.records if r.name == logger]
+        return dumps, broker.api_requests()
+
+    async def test_the_form_masks_the_secret_and_the_refresh_token(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        dumps, _ = await self._refresh(flavour, caplog)
+
+        form = _body_block(dumps[0])
+        assert "grant_type=refresh_token" in form
+        assert "client_secret=***" in form
+        assert "refresh_token=***" in form
+        assert "client_id=cid" in form
+        assert _CLIENT_SECRET not in form
+
+    async def test_the_answer_is_masked_but_the_client_uses_it(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        dumps, api_requests = await self._refresh(flavour, caplog)
+
+        token_body = _body_block(dumps[1])
+        assert '"access_token": "***"' in token_body
+        assert '"refresh_token": "***"' in token_body
+        assert '"id_token": "***"' in token_body
+        assert '"expires_in": 300' in token_body
+        assert all(_FRESH_BEARER not in dump for dump in dumps)
+        api_request = api_requests[0]
+        assert api_request.headers["Authorization"] == f"Bearer {_FRESH_BEARER}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestResponseDump:
+    @pytest.mark.parametrize("header", _SENSITIVE_HEADERS)
+    async def test_a_sensitive_header_is_masked_in_place(
+        self, flavour: str, header: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        headers = {"X-First": "1", header: _LEAKED, "X-Last": "z"}
+
+        dump = await _response_dump(flavour, _respond(b"", None, headers), caplog)
+
+        lines = dump.splitlines()
+        masked = f"      {header.lower()}: ***"
+        assert lines.index("      x-first: 1") < lines.index(masked)
+        assert lines.index(masked) < lines.index("      x-last: z")
+        assert _LEAKED not in dump
+
+    async def test_json_is_indented_by_two(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        broker = _respond(b'{"a": 1, "b": {"c": 2}}', "application/json")
+
+        dump = await _response_dump(flavour, broker, caplog)
+
+        assert _body_block(dump).splitlines() == [
+            "      {",
+            '        "a": 1,',
+            '        "b": {',
+            '          "c": 2',
+            "        }",
+            "      }",
         ]
-        response_lines = [
-            r
-            for r in caplog.records
-            if r.name == _LOGGER_NAME and r.message.startswith("<-- ")
-        ]
-        assert len(request_lines) == 3
-        assert len(response_lines) == 3
 
+    async def test_json_masks_sensitive_keys_at_any_depth(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        body = {
+            "client_secret": "v-secret",  # pragma: allowlist secret
+            _ACCESS_TOKEN_KEY: "v-access",
+            "code": "v-code",
+            "code_verifier": "v-verifier",
+            "outer": {
+                "id_token": "v-id",
+                "list": [{"refresh_token": "v-refresh"}, {"keep": "ok"}],
+            },
+            "scalar": 1,
+        }
 
-# ── Formatting failure suppression ────────────────────────────────────────────
+        dump = await _response_dump(flavour, _served(json=body), caplog)
 
+        rendered = _body_block(dump)
+        assert "v-" not in rendered
+        assert rendered.count('": "***"') == 6
+        assert '"keep": "ok"' in rendered
+        assert '"scalar": 1' in rendered
 
-class TestFormattingFailureSuppressed:
-    def test_format_exception_does_not_propagate(
+    @pytest.mark.parametrize(
+        ("body", "content_type", "rendered"),
+        [
+            (b"{not valid json", "application/json", "{not valid json"),
+            (b"\xff\xfe\xfd", "application/json", "<binary, 3 bytes>"),
+            (
+                b"client_secret=abc&grant_type=refresh_token",
+                "application/x-www-form-urlencoded; charset=utf-8",
+                "client_secret=***&grant_type=refresh_token",
+            ),
+            (b"a=1&b=2", "application/x-www-form-urlencoded", "a=1&b=2"),
+            (b"hello world", "text/plain", "hello world"),
+            (b"\xff\xfe\xfd\x00\x01", "application/octet-stream", "<binary, 5 bytes>"),
+        ],
+        ids=[
+            "malformed-json-raw",
+            "undecodable-json-binary",
+            "form-with-charset-masked",
+            "form-kept",
+            "text-raw",
+            "binary-summary",
+        ],
+    )
+    async def test_a_body_is_rendered_by_content_type(
         self,
+        flavour: str,
+        body: bytes,
+        content_type: str,
+        rendered: str,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        # Force the request formatter to raise; the transport must still
-        # return the underlying response unchanged.
-        when(lf).format_request_dump(...).thenRaise(RuntimeError("kaboom"))
-        client = _client_with(_ok_handler({"ok": True}))
-        with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):
-            response = client.get("/health")
-        assert response.status_code == 200
-        assert response.json() == {"ok": True}
+        dump = await _response_dump(flavour, _respond(body, content_type), caplog)
+
+        assert _body_block(dump) == f"      {rendered}"
 
 
-# ── Surface ──────────────────────────────────────────────────────────────────
-
-
-class TestTransportSurface:
-    def test_is_httpx_base_transport(self) -> None:
-        inner = _ok_handler()
-        wrapped = LoggingTransport(inner)
-        assert isinstance(wrapped, httpx.BaseTransport)
-
-    def test_inner_transport_called(self, caplog: pytest.LogCaptureFixture) -> None:
-        captured: list[httpx.Request] = []
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            captured.append(request)
-            return httpx.Response(204)
-
-        inner = httpx.MockTransport(handler)
-        client = _client_with(inner)
-        with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):
-            client.delete("/resource/1")
-        assert len(captured) == 1
-        assert captured[0].method == "DELETE"
-
-
-# ── Empty-body omission in records ────────────────────────────────────────────
-
-
-class TestEmptyBodyOmittedInRecords:
-    def test_empty_request_and_response_body_omits_body_block(
-        self, caplog: pytest.LogCaptureFixture
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestEveryAttemptIsDumped:
+    async def test_a_retried_get_dumps_each_attempt(
+        self,
+        flavour: str,
+        caplog: pytest.LogCaptureFixture,
+        recorded_sleeps: list[float],
     ) -> None:
-        def handler(_request: httpx.Request) -> httpx.Response:
-            return httpx.Response(204)
+        broker = FakeBroker()
+        wire.answer(broker, wire.get_void, status=503, times=2)
+        wire.answer(broker, wire.get_void)
 
-        inner = httpx.MockTransport(handler)
-        client = _client_with(inner)
-        with caplog.at_level(logging.DEBUG, logger=_LOGGER_NAME):
-            client.get("/empty")
-        for record in caplog.records:
-            if record.name != _LOGGER_NAME:
-                continue
-            assert "    body:" not in record.message
+        dumps = await _dumps(flavour, broker, caplog)
+
+        assert [dump.split(" ", 2)[:2] for dump in dumps] == [
+            ["-->", "GET"],
+            ["<--", "503"],
+            ["-->", "GET"],
+            ["<--", "503"],
+            ["-->", "GET"],
+            ["<--", "200"],
+        ]
+        assert recorded_sleeps == [1.0, 2.0]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestLoggingNeverBreaksTheRequest:
+    async def test_a_failing_log_record_still_returns_the_answer(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        def _explode(record: logging.LogRecord) -> bool:
+            raise RuntimeError("kaboom")
+
+        dump_logger = logging.getLogger(wire.DUMP_LOGGERS[flavour])
+        broker = FakeBroker()
+        wire.answer_success(broker, wire.get_one)
+        client = wire.owned_client(flavour, broker)
+        dump_logger.addFilter(_explode)
+        try:
+            with caplog.at_level(logging.DEBUG, logger=dump_logger.name):
+                outcome = await wire.settle(wire.get_one(client))
+        finally:
+            dump_logger.removeFilter(_explode)
+
+        assert outcome == CustomerProfileAccountNumbers.model_validate(
+            account_numbers_json()
+        )

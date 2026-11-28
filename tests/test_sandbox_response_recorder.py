@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx
 
-from tests.sandbox._response_recorder import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._response_recorder import (
     record_response,
 )
 

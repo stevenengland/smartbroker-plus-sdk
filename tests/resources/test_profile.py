@@ -1,79 +1,51 @@
-"""Dispatch tests for the Profile resource.
-
-Verifies that ``Profile`` / ``AsyncProfile`` forward the descriptor
-produced by ``build_get_account_numbers_request`` to the transport
-unchanged. Behavior of the descriptor itself lives in
-``tests/resources/test_profile_requests.py``.
-"""
-
-# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
-
-from typing import cast
+"""Wire-level tests for ``client.profile``, sync and async."""
 
 import pytest
-from mockito import mock, verify, when
 
 from smartbroker_plus_sdk import CustomerProfileAccountNumbers
-from smartbroker_plus_sdk._resources._profile import Profile
-from smartbroker_plus_sdk._resources._profile_async import AsyncProfile
-from smartbroker_plus_sdk._transport._http_transport import (
-    AsyncHttpTransport,
-    HttpTransport,
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
+)
+from tests._public_client import (
+    BASE_URL,
+    async_wire_client,
+    wire_client,
+)
+from tests._wire_shapes import (
+    account_numbers_json,
 )
 
-
-def _profile_model() -> CustomerProfileAccountNumbers:
-    return CustomerProfileAccountNumbers.model_validate(
-        {
-            "accountNumber": "8904485001",
-            "custodyAccountNumber": "123456789",
-            "customerNumber": "CU-999",
-        }
-    )
+_ACCOUNT_NUMBERS_PATH = f"{B2B}/profiles/me/account-numbers"
+_ACCOUNT_NUMBERS_URL = f"{BASE_URL}{_ACCOUNT_NUMBERS_PATH}"
 
 
-class TestProfileSync:
-    """Sync dispatch forwards descriptor fields to ``HttpTransport``."""
-
-    def test_get_account_numbers_forwards_to_transport(self) -> None:
-        http = mock(HttpTransport)
-        expected = _profile_model()
-        when(http).request(
-            "GET",
-            "/b2b/api/v1/profiles/me/account-numbers",
-            response_model=CustomerProfileAccountNumbers,
-        ).thenReturn(expected)
-
-        result = Profile(cast(HttpTransport, http)).get_account_numbers()
-
-        assert result is expected
-        verify(http).request(
-            "GET",
-            "/b2b/api/v1/profiles/me/account-numbers",
-            response_model=CustomerProfileAccountNumbers,
-        )
+async def _get_account_numbers(
+    flavour: str,
+) -> tuple[CustomerProfileAccountNumbers, FakeBroker]:
+    broker = FakeBroker()
+    broker.on("GET", _ACCOUNT_NUMBERS_PATH, json=account_numbers_json())
+    if flavour == "sync":
+        return wire_client(broker).profile.get_account_numbers(), broker
+    return await async_wire_client(broker).profile.get_account_numbers(), broker
 
 
 @pytest.mark.asyncio
-class TestProfileAsync:
-    """Async dispatch forwards descriptor fields to ``AsyncHttpTransport``."""
+@pytest.mark.parametrize("flavour", ["sync", "async"])
+class TestGetAccountNumbers:
+    """``profile.get_account_numbers`` reads the caller's own profile."""
 
-    async def test_get_account_numbers_forwards_to_transport(self) -> None:
-        http = mock(AsyncHttpTransport)
-        expected = _profile_model()
-        when(http).request(
-            "GET",
-            "/b2b/api/v1/profiles/me/account-numbers",
-            response_model=CustomerProfileAccountNumbers,
-        ).thenReturn(expected)
+    async def test_sends_get_to_account_numbers_endpoint(self, flavour: str) -> None:
+        _, broker = await _get_account_numbers(flavour)
 
-        result = await AsyncProfile(
-            cast(AsyncHttpTransport, http)
-        ).get_account_numbers()
+        assert [(request.method, str(request.url)) for request in broker.requests] == [
+            ("GET", _ACCOUNT_NUMBERS_URL),
+        ]
 
-        assert result is expected
-        verify(http).request(
-            "GET",
-            "/b2b/api/v1/profiles/me/account-numbers",
-            response_model=CustomerProfileAccountNumbers,
+    async def test_returns_parsed_account_numbers(self, flavour: str) -> None:
+        result, _ = await _get_account_numbers(flavour)
+
+        assert result == CustomerProfileAccountNumbers.model_validate(
+            account_numbers_json()
         )
+        assert result.customer_number == "CU-999"

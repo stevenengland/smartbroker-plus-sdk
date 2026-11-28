@@ -1,247 +1,291 @@
-"""Unit tests for the _logging_setup helper module (not CLI-surface tests)."""
+"""Which verbosity tier a run applies, and what each tier lifts.
+
+``-v`` / ``-vv`` / ``-vvv`` and ``SBP_LOG`` select a tier; docs/logging.md
+maps each tier to the levels of the documented loggers. The levels are read
+while the run is in flight — from inside the broker's answer — because the
+harness puts every logger back once the run ends, as a fresh process would.
+
+The trace tier also lifts the wire dump's body limit, which is process-global
+and has no public reset, so a trace run is a process of its own
+(``fresh_sbplus``). Its levels cannot be probed from here; what it lifts is
+read off the child's stderr instead: the ``httpx`` and ``httpcore`` records
+and the whole body.
+"""
 
 from __future__ import annotations
 
 import logging
-from typing import Generator
+import re
+from dataclasses import dataclass, field
 
+import httpx
 import pytest
 
-from smartbroker_plus_sdk._cli._logging_setup import configure_cli_logging
-from smartbroker_plus_sdk._logging import _HANDLER_NAME
-from smartbroker_plus_sdk._transport import _log_formatting as lf
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
+)
+from tests._seeding import (
+    Seeder,
+)
+from tests._wire_shapes import (
+    portfolio_json,
+)
+from tests.cli._fresh_sbplus import (
+    FreshSbplus,
+)
+from tests.cli._harness import (
+    CliResult,
+    Sbplus,
+)
 
-_PARENT_LOGGER = "smartbroker_plus_sdk"
-_TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._http_transport"
-_LOGGING_TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._logging_transport"
-_HTTPX_LOGGER = "httpx"
-_HTTPCORE_LOGGER = "httpcore"
+_PARENT = "smartbroker_plus_sdk"
+_HTTP_TRANSPORT = "smartbroker_plus_sdk._transport._http_transport"
+_LOGGING_TRANSPORT = "smartbroker_plus_sdk._transport._logging_transport"
+_HTTPX = "httpx"
+_HTTPCORE = "httpcore"
+_LOGGERS = (_PARENT, _HTTP_TRANSPORT, _LOGGING_TRANSPORT, _HTTPX, _HTTPCORE)
+_THIRD_PARTY = (_HTTPX, _HTTPCORE)
+_PORTFOLIOS = f"{B2B}/portfolios"
+_LONG_NAME = "N" * 4000
+_TRUNCATED = "(truncated,"
+_WIRE_DUMP = "--> GET "
+_HTTPX_RECORD = "HTTP Request: GET"
+_HTTPCORE_RECORD = "connect_tcp.started"
+_HEARTBEAT = re.compile(
+    rf"^HTTP GET {re.escape(_PORTFOLIOS)} -> 200 \(\d+ ms\)$", re.MULTILINE
+)
+_TIER_ONE = ("-v",)
+_TIER_TWO = ("-vv",)
+_TIER_THREE = ("-vvv",)
+_NO_FLAG: tuple[str, ...] = ()
 
 
-@pytest.fixture(autouse=True)
-def reset_loggers_and_body_limit() -> Generator[None, None, None]:
-    """Reset loggers and the body-limit module default between tests."""
-    managed = [
-        logging.getLogger(name)
-        for name in (
-            _PARENT_LOGGER,
-            _TRANSPORT_LOGGER,
-            _HTTPX_LOGGER,
-            _HTTPCORE_LOGGER,
+@dataclass
+class _LevelProbe:
+    """Logger levels as the broker saw them, mid-run."""
+
+    level: dict[str, int] = field(default_factory=dict)
+    effective: dict[str, int] = field(default_factory=dict)
+    handlers: dict[str, int] = field(default_factory=dict)
+
+    def answer(self, request: httpx.Request) -> httpx.Response:
+        for name in _LOGGERS:
+            logger = logging.getLogger(name)
+            self.level[name] = logger.level
+            self.effective[name] = logger.getEffectiveLevel()
+            self.handlers[name] = len(logger.handlers)
+        return httpx.Response(200, json=[portfolio_json(portfolioName=_LONG_NAME)])
+
+
+def _baseline() -> _LevelProbe:
+    probe = _LevelProbe()
+    probe.answer(httpx.Request("GET", "https://unused.test"))
+    return probe
+
+
+def _list_portfolios(
+    sbplus: Sbplus,
+    seed: Seeder,
+    broker: FakeBroker,
+    flags: tuple[str, ...],
+    sbp_log: str | None = None,
+) -> tuple[CliResult, _LevelProbe]:
+    seed.credential()
+    probe = _LevelProbe()
+    broker.on("GET", _PORTFOLIOS, answer=probe.answer)
+    env = {} if sbp_log is None else {"SBP_LOG": sbp_log}
+    result = sbplus(*flags, "-o", "json", "portfolios", "list", env=env)
+    assert result.exit_code == 0, result.output
+    return result, probe
+
+
+class TestNoTier:
+    def test_without_flag_or_sbp_log_nothing_is_lifted_or_printed(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        before = _baseline()
+
+        result, probe = _list_portfolios(sbplus, seed, broker, _NO_FLAG)
+
+        assert probe.level == before.level
+        assert probe.handlers == before.handlers
+        assert result.stderr == ""
+
+    def test_an_empty_sbp_log_selects_no_tier(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        before = _baseline()
+
+        result, probe = _list_portfolios(sbplus, seed, broker, _NO_FLAG, sbp_log="")
+
+        assert probe.level == before.level
+        assert result.stderr == ""
+
+
+class TestTierOne:
+    def test_lifts_the_parent_to_info_and_the_http_transport_to_debug(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        _, probe = _list_portfolios(sbplus, seed, broker, _TIER_ONE)
+
+        assert probe.level[_PARENT] == logging.INFO
+        assert probe.level[_HTTP_TRANSPORT] == logging.DEBUG
+        assert probe.effective[_LOGGING_TRANSPORT] == logging.INFO
+
+    def test_prints_bare_messages_without_level_or_logger_name(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        result, _ = _list_portfolios(sbplus, seed, broker, _TIER_ONE)
+
+        assert len(_HEARTBEAT.findall(result.stderr)) == 1, result.stderr
+        assert "DEBUG" not in result.stderr
+        assert _PARENT not in result.stderr
+        assert _WIRE_DUMP not in result.stderr
+
+
+class TestTierTwo:
+    def test_lifts_the_parent_and_so_the_logging_transport_to_debug(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        result, probe = _list_portfolios(sbplus, seed, broker, _TIER_TWO)
+
+        assert probe.level[_PARENT] == logging.DEBUG
+        assert probe.effective[_LOGGING_TRANSPORT] == logging.DEBUG
+        assert _WIRE_DUMP in result.stderr
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        pytest.param(_NO_FLAG, id="default"),
+        pytest.param(_TIER_ONE, id="v"),
+        pytest.param(_TIER_TWO, id="vv"),
+    ],
+)
+def test_tiers_below_trace_leave_httpx_and_httpcore_alone(
+    sbplus: Sbplus, seed: Seeder, broker: FakeBroker, flags: tuple[str, ...]
+) -> None:
+    before = _baseline()
+
+    _, probe = _list_portfolios(sbplus, seed, broker, flags)
+
+    for name in _THIRD_PARTY:
+        assert probe.level[name] == before.level[name], name
+        assert probe.handlers[name] == before.handlers[name], name
+
+
+@pytest.mark.parametrize(
+    ("flags", "sbp_log"),
+    [
+        pytest.param(_TIER_THREE, None, id="vvv"),
+        pytest.param(("-vvvv",), None, id="vvvv-clamps"),
+        pytest.param((f"-{'v' * 100}",), None, id="hundred-v-clamps"),
+        pytest.param(_NO_FLAG, "TRACE", id="sbp-log-trace-any-case"),
+    ],
+)
+def test_trace_lifts_httpx_and_httpcore_and_dumps_whole_bodies(
+    fresh_sbplus: FreshSbplus,
+    seed: Seeder,
+    broker: FakeBroker,
+    flags: tuple[str, ...],
+    sbp_log: str | None,
+) -> None:
+    seed.credential(base_url=fresh_sbplus.base_url)
+    broker.on("GET", _PORTFOLIOS, json=[portfolio_json(portfolioName=_LONG_NAME)])
+    env = {} if sbp_log is None else {"SBP_LOG": sbp_log}
+
+    result = fresh_sbplus(*flags, "-o", "json", "portfolios", "list", env=env)
+
+    assert result.returncode == 0, result.stderr
+    assert _WIRE_DUMP in result.stderr
+    assert _HTTPX_RECORD in result.stderr
+    assert _HTTPCORE_RECORD in result.stderr
+    assert _LONG_NAME in result.stderr
+    assert _TRUNCATED not in result.stderr
+
+
+class TestSbpLog:
+    @pytest.mark.parametrize(
+        "sbp_log,parent_level",
+        [
+            pytest.param("info", logging.INFO, id="info"),
+            pytest.param("Debug", logging.DEBUG, id="debug-any-case"),
+        ],
+    )
+    def test_selects_the_tier_when_no_flag_is_given(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        sbp_log: str,
+        parent_level: int,
+    ) -> None:
+        _, probe = _list_portfolios(sbplus, seed, broker, _NO_FLAG, sbp_log=sbp_log)
+
+        assert probe.level[_PARENT] == parent_level
+
+    def test_an_unknown_value_exits_non_zero_with_the_documented_message(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        seed.credential()
+
+        result = sbplus("portfolios", "list", env={"SBP_LOG": "foo"})
+
+        assert result.exit_code == 1
+        assert result.stderr == (
+            "SBP_LOG: unknown value 'foo' (expected info|debug|trace)\n"
         )
-    ]
-    saved_levels = {lg.name: lg.level for lg in managed}
+        assert broker.requests == []
 
-    def _strip_handlers() -> None:
-        for lg in managed:
-            for handler in list(lg.handlers):
-                if getattr(handler, "name", None) == _HANDLER_NAME:
-                    lg.removeHandler(handler)
+    def test_an_unknown_value_is_refused_even_beside_a_flag(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        seed.credential()
 
-    _strip_handlers()
-    yield
-    _strip_handlers()
-    for lg in managed:
-        lg.setLevel(saved_levels[lg.name])
-    lf.set_default_body_limit(lf.INTRINSIC_DEFAULT_BODY_LIMIT)
+        result = sbplus("-vv", "portfolios", "list", env={"SBP_LOG": "foo"})
+
+        assert result.exit_code == 1
+        assert "SBP_LOG: unknown value 'foo'" in result.stderr
+        assert broker.requests == []
 
 
-def _handler_count(logger: logging.Logger) -> int:
-    return sum(1 for h in logger.handlers if getattr(h, "name", None) == _HANDLER_NAME)
-
-
-class TestVerboseZero:
-    def test_attaches_nothing(self) -> None:
-        parent = logging.getLogger(_PARENT_LOGGER)
-        before = len(parent.handlers)
-        configure_cli_logging(0)
-        assert len(parent.handlers) == before
-
-
-class TestVerboseOne:
-    def test_attaches_handler_at_verbose_1(self) -> None:
-        parent = logging.getLogger(_PARENT_LOGGER)
-        configure_cli_logging(1)
-        assert _handler_count(parent) == 1
-
-    def test_sets_transport_logger_to_debug(self) -> None:
-        configure_cli_logging(1)
-        assert logging.getLogger(_TRANSPORT_LOGGER).level == logging.DEBUG
-
-    def test_sets_parent_logger_to_info(self) -> None:
-        configure_cli_logging(1)
-        # `-v` surfaces SDK INFO records (operator-meaningful events such
-        # as user aborts and the PKCE fallback). The transport
-        # child is independently DEBUG (concise access lines); full wire
-        # dumps still require `-vv`.
-        assert logging.getLogger(_PARENT_LOGGER).level == logging.INFO
-
-
-class TestVerboseTwo:
-    def test_sets_parent_logger_to_debug(self) -> None:
-        configure_cli_logging(2)
-        assert logging.getLogger(_PARENT_LOGGER).level == logging.DEBUG
-
-    def test_logging_transport_inherits_debug_via_parent(self) -> None:
-        configure_cli_logging(2)
-        log_xport = logging.getLogger(_LOGGING_TRANSPORT_LOGGER)
-        # Effective level resolved via parent hierarchy.
-        assert log_xport.getEffectiveLevel() == logging.DEBUG
-
-
-class TestVerboseThree:
-    def test_calls_set_default_body_limit_to_none(self) -> None:
-        # Seed a non-None default so we can detect the override.
-        lf.set_default_body_limit(2000)
-        configure_cli_logging(3)
-        # Resolve with no env var to read the module default directly.
-        import os
-
-        os.environ.pop("SMARTBROKER_LOG_BODY_LIMIT", None)
-        assert lf.resolve_body_limit() is None
-
-    def test_verbose_two_does_not_unlimit_bodies(self) -> None:
-        lf.set_default_body_limit(2000)
-        configure_cli_logging(2)
-        import os
-
-        os.environ.pop("SMARTBROKER_LOG_BODY_LIMIT", None)
-        assert lf.resolve_body_limit() == 2000
-
-
-class TestHandlerFormat:
-    def test_handler_uses_message_only_format(self) -> None:
-        configure_cli_logging(1)
-        parent = logging.getLogger(_PARENT_LOGGER)
-        handlers = [
-            h for h in parent.handlers if getattr(h, "name", None) == _HANDLER_NAME
-        ]
-        assert len(handlers) == 1
-        formatter = handlers[0].formatter
-        assert formatter is not None
-        record = logging.LogRecord(
-            name="x",
-            level=logging.DEBUG,
-            pathname="",
-            lineno=0,
-            msg="hello",
-            args=(),
-            exc_info=None,
+class TestFlagBeatsSbpLog:
+    def test_vv_wins_over_sbp_log_info(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        result, probe = _list_portfolios(
+            sbplus, seed, broker, _TIER_TWO, sbp_log="info"
         )
-        assert formatter.format(record) == "hello"
+
+        assert probe.level[_PARENT] == logging.DEBUG
+        assert _WIRE_DUMP in result.stderr
+
+    def test_v_wins_over_sbp_log_trace(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        before = _baseline()
+
+        result, probe = _list_portfolios(
+            sbplus, seed, broker, _TIER_ONE, sbp_log="trace"
+        )
+
+        assert probe.level[_PARENT] == logging.INFO
+        assert probe.level[_HTTPX] == before.level[_HTTPX]
+        assert _WIRE_DUMP not in result.stderr
+        assert len(_HEARTBEAT.findall(result.stderr)) == 1, result.stderr
 
 
 class TestIdempotent:
-    def test_repeated_calls_do_not_duplicate_handler(self) -> None:
-        parent = logging.getLogger(_PARENT_LOGGER)
-        configure_cli_logging(2)
-        assert _handler_count(parent) == 1
-        configure_cli_logging(2)
-        assert _handler_count(parent) == 1
-
-
-class TestThirdPartyLoggersAtVvv:
-    """-vvv raises httpx/httpcore to DEBUG; lower tiers leave them at
-    their library default."""
-
-    def test_vvv_sets_httpx_logger_to_debug(self) -> None:
-        configure_cli_logging(3)
-        assert logging.getLogger(_HTTPX_LOGGER).level == logging.DEBUG
-
-    def test_vvv_sets_httpcore_logger_to_debug(self) -> None:
-        configure_cli_logging(3)
-        assert logging.getLogger(_HTTPCORE_LOGGER).level == logging.DEBUG
-
-    def test_vv_does_not_touch_httpx_logger(self) -> None:
-        before = logging.getLogger(_HTTPX_LOGGER).level
-        configure_cli_logging(2)
-        assert logging.getLogger(_HTTPX_LOGGER).level == before
-
-    def test_vv_does_not_touch_httpcore_logger(self) -> None:
-        before = logging.getLogger(_HTTPCORE_LOGGER).level
-        configure_cli_logging(2)
-        assert logging.getLogger(_HTTPCORE_LOGGER).level == before
-
-    def test_v_does_not_touch_httpx_logger(self) -> None:
-        before = logging.getLogger(_HTTPX_LOGGER).level
-        configure_cli_logging(1)
-        assert logging.getLogger(_HTTPX_LOGGER).level == before
-
-    def test_v_does_not_touch_httpcore_logger(self) -> None:
-        before = logging.getLogger(_HTTPCORE_LOGGER).level
-        configure_cli_logging(1)
-        assert logging.getLogger(_HTTPCORE_LOGGER).level == before
-
-    def test_default_does_not_touch_httpx_logger(self) -> None:
-        before = logging.getLogger(_HTTPX_LOGGER).level
-        configure_cli_logging(0)
-        assert logging.getLogger(_HTTPX_LOGGER).level == before
-
-    def test_default_does_not_touch_httpcore_logger(self) -> None:
-        before = logging.getLogger(_HTTPCORE_LOGGER).level
-        configure_cli_logging(0)
-        assert logging.getLogger(_HTTPCORE_LOGGER).level == before
-
-
-class TestVerboseClamp:
-    """-vvvv+ clamps to tier 3 with no warning."""
-
-    def test_verbose_4_unlimits_bodies_like_3(self) -> None:
-        lf.set_default_body_limit(2000)
-        configure_cli_logging(4)
-        import os
-
-        os.environ.pop("SMARTBROKER_LOG_BODY_LIMIT", None)
-        assert lf.resolve_body_limit() is None
-
-    def test_verbose_100_unlimits_bodies_like_3(self) -> None:
-        lf.set_default_body_limit(2000)
-        configure_cli_logging(100)
-        import os
-
-        os.environ.pop("SMARTBROKER_LOG_BODY_LIMIT", None)
-        assert lf.resolve_body_limit() is None
-
-    def test_verbose_4_sets_parent_debug(self) -> None:
-        configure_cli_logging(4)
-        assert logging.getLogger(_PARENT_LOGGER).level == logging.DEBUG
-
-
-class TestCliEnvPrecedence:
-    """CLI -v count wins over SBP_LOG when both set."""
-
-    def test_cli_vv_wins_over_sbp_log_info(
-        self, monkeypatch: pytest.MonkeyPatch
+    def test_flag_and_sbp_log_together_attach_one_handler(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
-        monkeypatch.setenv("SBP_LOG", "info")
-        configure_cli_logging(2)
-        assert logging.getLogger(_PARENT_LOGGER).level == logging.DEBUG
+        before = _baseline()
 
-    def test_sbp_log_used_when_verbose_zero(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("SBP_LOG", "debug")
-        configure_cli_logging(0)
-        assert logging.getLogger(_PARENT_LOGGER).level == logging.DEBUG
+        result, probe = _list_portfolios(
+            sbplus, seed, broker, _TIER_TWO, sbp_log="debug"
+        )
 
-    def test_cli_v1_wins_over_sbp_log_trace(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        lf.set_default_body_limit(2000)
-        monkeypatch.setenv("SBP_LOG", "trace")
-        monkeypatch.delenv("SMARTBROKER_LOG_BODY_LIMIT", raising=False)
-        configure_cli_logging(1)
-        assert lf.resolve_body_limit() == 2000
-
-
-class TestLibraryConsumerParity:
-    def test_setting_parent_logger_debug_directly_works_without_cli(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        # When a library consumer enables DEBUG on the SDK parent, the
-        # logging-transport child propagates and emits records, even
-        # when configure_cli_logging is never called.
-        log_xport = logging.getLogger(_LOGGING_TRANSPORT_LOGGER)
-        with caplog.at_level(logging.DEBUG, logger=_LOGGING_TRANSPORT_LOGGER):
-            log_xport.debug("library-mode-marker")
-        assert any("library-mode-marker" in r.message for r in caplog.records)
+        assert probe.handlers[_PARENT] == before.handlers[_PARENT] + 1
+        assert result.stderr.count(_WIRE_DUMP) == 1, result.stderr
+        assert len(_HEARTBEAT.findall(result.stderr)) == 1, result.stderr

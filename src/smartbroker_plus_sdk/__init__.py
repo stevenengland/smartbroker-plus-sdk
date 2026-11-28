@@ -78,6 +78,7 @@ from ._models._account_transactions_v2 import (
 from ._models._marketstate import CloseData as CloseData
 from ._models._marketstate import Marketstate as Marketstate
 from ._models._marketstate import QuoteData as QuoteData
+from ._models._common import ApiVersion as ApiVersion
 from ._models._common import AssetQuotation as AssetQuotation
 from ._models._common import CancellationType as CancellationType
 from ._models._common import CostReportPositionType as CostReportPositionType
@@ -214,6 +215,7 @@ __all__ = [
     "ValidityType",
     "InstrumentType",
     "AssetQuotation",
+    "ApiVersion",
     "OrderState",
     "StatusDetail",
     "TrailingStopType",

@@ -3,6 +3,10 @@
 **PRD:** #443
 **Status:** Accepted
 
+> **Amended by** [Tests Reach the SDK Through Its Public Surface](tests-through-the-public-surface.md)
+> (2026-11-28, #702): the per-helper pure-function unit tests mandated below
+> are replaced by public resource tests that assert the request on the wire.
+
 ---
 
 ## Context

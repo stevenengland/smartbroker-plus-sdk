@@ -1,85 +1,161 @@
-"""Unit tests for the HTTP heartbeat line emitted by the transport layer.
+"""The DEBUG heartbeat line the transport logs for every response.
 
-Exercises the concise ``HTTP {METHOD} {path} -> {status} ({elapsed_ms} ms)``
-line that ``HttpTransport._send`` and ``AsyncHttpTransport._send``
-log at DEBUG level. Verifies the path-only rule (no scheme, host, query
-or fragment) and the integer-millisecond latency formatting.
+``HTTP {METHOD} {path} -> {status} ({elapsed_ms} ms)`` on the documented
+logger ``smartbroker_plus_sdk._transport._http_transport``. It carries the
+request path only — no scheme, host, query or fragment — and the latency of
+the round trip in integer milliseconds, excluding the bearer resolution
+before it: a refresh would otherwise be reported as the request's latency.
 """
-
-from __future__ import annotations
 
 import logging
 import re
+import time
 
 import httpx
 import pytest
+from mockito import when
 
-from smartbroker_plus_sdk._transport._auth_policy import (
-    AsyncBearerOnlyPolicy,
-    BearerOnlyPolicy,
+import tests.transport._wire as wire
+from smartbroker_plus_sdk import NotFoundError
+from smartbroker_plus_sdk.trading import Paging, PositionListFilters
+from tests._fake_broker import (
+    B2B,
+    Answer,
+    FakeBroker,
 )
-from smartbroker_plus_sdk._transport._http_transport import (
-    AsyncHttpTransport,
-    HttpTransport,
+from tests._public_client import (
+    TOKEN_URL,
+)
+from tests._wire_shapes import (
+    account_numbers_json,
 )
 
-_TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._http_transport"
-_HEARTBEAT_RE = re.compile(r"^HTTP GET /portfolios -> 200 \(\d+ ms\)$")
+_HEARTBEAT = re.compile(r"^HTTP (\w+) (\S+) -> (\d+) \((\d+) ms\)$")
+
+# Fake-clock costs, chosen far apart so a duration names its source.
+_REFRESH_COST_SECONDS = 5.0
+_ROUND_TRIP_SECONDS = 0.25
 
 
-def _ok(_: httpx.Request) -> httpx.Response:
-    return httpx.Response(200, json={"ok": True})
-
-
-def _heartbeat_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [
-        rec.getMessage()
-        for rec in caplog.records
-        if rec.name == _TRANSPORT_LOGGER
-        and rec.getMessage().startswith("HTTP GET ")
-        and " -> " in rec.getMessage()
-    ]
-
-
-def _assert_path_only(line: str) -> None:
-    assert _HEARTBEAT_RE.match(line), line
-    # Path-only rule: no scheme, host, query or fragment leaks in.
-    assert "http://" not in line
-    assert "test" not in line
-    assert "expand" not in line
-    assert "?" not in line
-
-
-def test_sync_heartbeat_path_only_and_integer_ms(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The sync heartbeat carries request.url.path only and integer ms."""
-    client = httpx.Client(base_url="http://test", transport=httpx.MockTransport(_ok))
-    transport = HttpTransport(client, BearerOnlyPolicy("bearer"))
-
-    with caplog.at_level(logging.DEBUG, logger=_TRANSPORT_LOGGER):
-        transport.request_raw("GET", "/portfolios?expand=positions&page=2")
-    client.close()
-
-    lines = _heartbeat_lines(caplog)
-    assert len(lines) == 1
-    _assert_path_only(lines[0])
-
-
-@pytest.mark.asyncio()
-async def test_async_heartbeat_path_only_and_integer_ms(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The async heartbeat carries request.url.path only and integer ms."""
-    client = httpx.AsyncClient(
-        base_url="http://test", transport=httpx.MockTransport(_ok)
+def _heartbeats(caplog: pytest.LogCaptureFixture) -> list[re.Match[str]]:
+    lines = (
+        _HEARTBEAT.match(record.getMessage())
+        for record in caplog.records
+        if record.name == wire.TRANSPORT_LOGGER and record.levelno == logging.DEBUG
     )
-    transport = AsyncHttpTransport(client, AsyncBearerOnlyPolicy("bearer"))
+    return [line for line in lines if line is not None]
 
-    with caplog.at_level(logging.DEBUG, logger=_TRANSPORT_LOGGER):
-        await transport.request_raw("GET", "/portfolios?expand=positions&page=2")
-    await client.aclose()
 
-    lines = _heartbeat_lines(caplog)
-    assert len(lines) == 1
-    _assert_path_only(lines[0])
+def _only_heartbeat(caplog: pytest.LogCaptureFixture) -> re.Match[str]:
+    lines = _heartbeats(caplog)
+    assert len(lines) == 1, lines
+    return lines[0]
+
+
+def _positions_json() -> dict[str, object]:
+    return {"items": [], "size": 0, "total": 0}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestHeartbeatLine:
+    """One heartbeat per response, path only, integer milliseconds."""
+
+    async def test_carries_the_path_only(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        broker = FakeBroker()
+        broker.on(
+            "GET",
+            f"{B2B}/portfolios/{wire.PORTFOLIO_ID}/positions",
+            json=_positions_json(),
+        )
+        client = wire.client_for(flavour, broker)
+        filters = PositionListFilters(paging=Paging(page_offset=2, page_size=20))
+
+        with caplog.at_level(logging.DEBUG, logger=wire.TRANSPORT_LOGGER):
+            await wire.settle(
+                client.positions.get_positions(wire.PORTFOLIO_ID, filters=filters)
+            )
+
+        assert broker.requests[0].url.query
+        line = _only_heartbeat(caplog)
+        assert line.groups()[:3] == (
+            "GET",
+            f"/b2b/api/v1/portfolios/{wire.PORTFOLIO_ID}/positions",
+            "200",
+        )
+        assert "?" not in line.string
+        assert "pageOffset" not in line.string
+        assert "example.com" not in line.string
+        assert "https://" not in line.string
+
+    async def test_reports_the_status_of_an_error_response(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG, logger=wire.TRANSPORT_LOGGER):
+            with pytest.raises(NotFoundError):
+                broker = FakeBroker()
+                wire.answer(broker, wire.get_one, status=404, json={"status": 404})
+                await wire.drive(flavour, broker, wire.get_one)
+
+        line = _only_heartbeat(caplog)
+        assert line.groups()[:3] == ("GET", wire.PROFILE_PATH, "404")
+
+
+class _FakeClock:
+    """A ``perf_counter`` stand-in that advances only when told to."""
+
+    def __init__(self) -> None:
+        self.seconds: float = 0
+
+    def read(self) -> float:
+        return self.seconds
+
+    def costing(self, seconds: float, respond: Answer) -> Answer:
+        """Wrap an answer so that answering takes ``seconds``."""
+
+        def _answer(request: httpx.Request) -> httpx.Response:
+            self.seconds += seconds
+            return respond(request)
+
+        return _answer
+
+
+def _on_fake_clock() -> _FakeClock:
+    clock = _FakeClock()
+    when(time).perf_counter().thenAnswer(clock.read)
+    return clock
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestResponseTiming:
+    """The heartbeat reports the round trip, not the refresh before it."""
+
+    async def test_excludes_bearer_resolution(
+        self, flavour: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        clock = _on_fake_clock()
+        broker = FakeBroker()
+
+        def _profile(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json=account_numbers_json())
+
+        wire.answer(
+            broker, wire.get_one, answer=clock.costing(_ROUND_TRIP_SECONDS, _profile)
+        )
+        broker.on(
+            "POST",
+            httpx.URL(TOKEN_URL).path,
+            answer=clock.costing(_REFRESH_COST_SECONDS, broker.oauth.answer),
+        )
+        client = wire.client_for(flavour, broker)
+        wire.expire_bearer(client)
+
+        with caplog.at_level(logging.DEBUG, logger=wire.TRANSPORT_LOGGER):
+            await wire.settle(wire.get_one(client))
+
+        assert len(broker.requests) == 2
+        line = _only_heartbeat(caplog)
+        assert int(line.group(4)) == round(_ROUND_TRIP_SECONDS * 1000)

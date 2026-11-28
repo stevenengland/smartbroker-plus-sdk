@@ -1,7 +1,5 @@
 """Tests for seeding and snapshotting OAuth client token state."""
 
-# Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
-
 import time
 from typing import cast
 

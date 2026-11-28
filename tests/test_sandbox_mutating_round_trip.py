@@ -21,28 +21,28 @@ from mockito import ANY, mock, unstub, when
 from smartbroker_plus_sdk import ProblemDetail, SmartbrokerClient
 from smartbroker_plus_sdk.exceptions import ValidationError
 
-from tests.sandbox._guards import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._guards import (
     AboveSpot,
 )
-from tests.sandbox.mutating._assets import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._assets import (
     MERCEDES_BENZ_GETTEX,
 )
-from tests.sandbox.mutating._cleanup_registry import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._cleanup_registry import (
     CleanupRegistry,
 )
-from tests.sandbox.mutating._bracketing import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._bracketing import (
     bracket_resting_sell,
 )
-from tests.sandbox.mutating._descriptors import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._descriptors import (
     LimitDescriptor,
     MarketDescriptor,
 )
-from tests.sandbox.mutating._round_trip import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._round_trip import (
     PLACE_RETRY_MAX,
     close_filling_buy,
     submit_with_retry,
 )
-from tests.sandbox.mutating._run_nudge import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._run_nudge import (
     stamp_descriptor,
 )
 

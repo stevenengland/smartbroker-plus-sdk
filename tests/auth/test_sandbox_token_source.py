@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
-from tests.sandbox._token_source import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._token_source import (
     REFRESH_SKEW_SECONDS,
     SandboxTokenSource,
     load_sandbox_tokens,

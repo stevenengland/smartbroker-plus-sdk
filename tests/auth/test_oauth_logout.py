@@ -1,7 +1,5 @@
 """Tests for OAuth logout: token revocation and state clearing."""
 
-# Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
-
 import logging
 import time
 from typing import cast

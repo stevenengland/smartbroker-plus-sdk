@@ -1,399 +1,401 @@
-"""Unit tests for `_cli/_credential.py` — dataclasses, enum, helpers."""
+"""Credential aliases and cache keys as an operator meets them.
 
-from dataclasses import dataclass
+The rules behind aliases — the allowed character set, the reserved names,
+the default a login suggests, the collision suffix, the short and long
+labels, and how ``auth use`` resolves a name — are CLI policy with no
+public spelling. Each rule is therefore pinned through the command that
+applies it: ``auth login`` for validation and defaults, ``auth use`` and
+``auth status`` for resolution and the long label, ``auth list`` for the
+short one.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Optional
 
 import pytest
 
-import smartbroker_plus_sdk._cli._credential as credential_mod
-from smartbroker_plus_sdk._auth._credential_prefs import (
-    CredentialPreferences,
+from smartbroker_plus_sdk import ActiveCredential, CachedToken, FileTokenCache
+from tests._fake_broker import (
+    FakeBroker,
 )
-from smartbroker_plus_sdk._cli._credential import (
-    RESERVED_BASE_URLS,
-    Credential,
-    CredentialEntry,
-    ReservedAliasUncachedError,
-    ReservedCredential,
-    UnknownAliasError,
-    resolve_alias,
+from tests._fake_browser import (
+    FakeBrowser,
 )
-
-
-class TestKeyFor:
-    """AC1 — ``key_for`` byte-equals the legacy ``cache_key_for`` format.
-
-    The legacy format (``{base_url}|{client_id}``) is locked by PRD #380's
-    on-disk shape; ``key_for`` MUST produce the exact same bytes so existing
-    cached prefs files keep loading (AC6 in turn depends on this).
-    """
-
-    def test_returns_base_url_pipe_client_id(self) -> None:
-        cred = Credential(base_url="https://x", client_id="y")
-        assert credential_mod.key_for(cred) == "https://x|y"
-
-    def test_byte_equal_format_locked(self) -> None:
-        cred = Credential(
-            base_url="https://api.sand.paas.winning.wocio.de",
-            client_id="my-client",
-        )
-        assert credential_mod.key_for(cred) == f"{cred.base_url}|{cred.client_id}"
-
-    def test_alias_does_not_affect_key(self) -> None:
-        with_alias = Credential(base_url="https://x", client_id="y", alias="dev")
-        without_alias = Credential(base_url="https://x", client_id="y")
-        assert credential_mod.key_for(with_alias) == credential_mod.key_for(
-            without_alias
-        )
-
-
-class TestValidateAlias:
-    """AC2 — character-set + reserved-collision guard.
-
-    ``validate_alias`` returns ``None`` (no raise) on the accept path;
-    these tests cover acceptance by exercising the call without
-    ``pytest.raises``.
-    """
-
-    @pytest.mark.parametrize(
-        "name",
-        [
-            "ok-alias.2",
-            "a",
-            "a_b",
-            "a.b",
-            "a-b",
-            "1234",
-            "a" * 32,
-        ],
-    )
-    def test_accepts_allowed_set(self, name: str) -> None:
-        credential_mod.validate_alias(name)
-
-    def test_rejects_empty(self) -> None:
-        with pytest.raises(ValueError):
-            credential_mod.validate_alias("")
-
-    def test_rejects_whitespace_and_uppercase(self) -> None:
-        with pytest.raises(ValueError):
-            credential_mod.validate_alias("My Alias")
-
-    def test_rejects_over_length(self) -> None:
-        with pytest.raises(ValueError):
-            credential_mod.validate_alias("a" * 33)
-
-    def test_rejects_pipe(self) -> None:
-        with pytest.raises(ValueError):
-            credential_mod.validate_alias("a|b")
-
-    def test_rejects_slash(self) -> None:
-        with pytest.raises(ValueError):
-            credential_mod.validate_alias("a/b")
-
-    def test_rejects_non_ascii(self) -> None:
-        with pytest.raises(ValueError):
-            credential_mod.validate_alias("café")
-
-    def test_rejects_reserved_sand(self) -> None:
-        with pytest.raises(ValueError):
-            credential_mod.validate_alias("sand")
-
-    def test_rejects_reserved_prod(self) -> None:
-        with pytest.raises(ValueError):
-            credential_mod.validate_alias("prod")
-
-
-class TestDeriveAliasFromBaseUrl:
-    """AC3 — sand/prod canonical → sand/prod; otherwise hostname."""
-
-    def test_sand_canonical_returns_sand(self) -> None:
-        result = credential_mod.derive_alias_from_base_url(
-            "https://api.sand.paas.winning.wocio.de"
-        )
-        assert result == "sand"
-
-    def test_prod_canonical_returns_prod(self) -> None:
-        result = credential_mod.derive_alias_from_base_url(
-            "https://api.smartbrokerplus.de"
-        )
-        assert result == "prod"
-
-    def test_other_url_returns_hostname(self) -> None:
-        result = credential_mod.derive_alias_from_base_url("https://auth.example.com")
-        assert result == "auth.example.com"
-
-    def test_custom_keycloak_url_returns_hostname(self) -> None:
-        result = credential_mod.derive_alias_from_base_url(
-            "https://sso.example.com/realms/x"
-        )
-        assert result == "sso.example.com"
-
-
-class TestNextFreeAlias:
-    """The shared collision-suffix policy: first claim keeps the bare name."""
-
-    def test_returns_base_when_nothing_taken(self) -> None:
-        assert credential_mod.next_free_alias("sand", []) == "sand"
-
-    def test_returns_base_when_taken_holds_other_names(self) -> None:
-        assert credential_mod.next_free_alias("sand", ["prod", "dev"]) == "sand"
-
-    def test_suffixes_from_two_on_first_collision(self) -> None:
-        assert credential_mod.next_free_alias("sand", ["sand"]) == "sand-2"
-
-    def test_skips_over_taken_suffixes(self) -> None:
-        taken = ["sand", "sand-2", "sand-3"]
-        assert credential_mod.next_free_alias("sand", taken) == "sand-4"
-
-    def test_fills_a_gap_left_by_a_freed_suffix(self) -> None:
-        assert credential_mod.next_free_alias("sand", ["sand", "sand-3"]) == "sand-2"
-
-    def test_ignores_none_entries(self) -> None:
-        assert credential_mod.next_free_alias("sand", [None, "sand", None]) == "sand-2"
-
-
-def _entry(
-    *,
-    alias: str | None = None,
-    base_url: str = "https://api.example.com",
-    client_id: str = "cid",
-    auth_base_override: str | None = None,
-) -> CredentialEntry:
-    return CredentialEntry(
-        cache_key=f"{base_url}|{client_id}",
-        base_url=base_url,
-        client_id=client_id,
-        alias=alias,
-        environment=None,
-        auth_base_override=auth_base_override,
-        is_active=False,
-    )
-
-
-class TestDisplayLabel:
-    """AC4 — alias → hostname → cache-key fallback (preserves picker UX)."""
-
-    def test_returns_alias_when_present(self) -> None:
-        entry = _entry(alias="dev", auth_base_override="https://sso.example.com")
-        assert credential_mod.display_label(entry) == "dev"
-
-    def test_returns_hostname_when_alias_absent_but_custom_url(self) -> None:
-        entry = _entry(alias=None, auth_base_override="https://sso.example.com")
-        assert credential_mod.display_label(entry) == "sso.example.com"
-
-    def test_returns_cache_key_when_neither(self) -> None:
-        entry = _entry(alias=None, auth_base_override=None)
-        assert credential_mod.display_label(entry) == entry.cache_key
-
-
-class TestDisplayLong:
-    """AC5 — canonical ``<alias> (<client-id> @ <base-url>)``."""
-
-    def test_returns_canonical_form(self) -> None:
-        entry = _entry(
-            alias="dev",
-            base_url="https://api.sand.paas.winning.wocio.de",
-            client_id="cid-1",
-        )
-        result = credential_mod.display_long(entry)
-        assert result == "dev (cid-1 @ https://api.sand.paas.winning.wocio.de)"
-
-    def test_uses_alias_when_present(self) -> None:
-        entry = _entry(alias="my-alias", base_url="https://x", client_id="y")
-        assert credential_mod.display_long(entry) == "my-alias (y @ https://x)"
-
-
-class TestReservedCredential:
-    """Enum + canonical base-URL registry."""
-
-    def test_enum_has_sand_and_prod(self) -> None:
-        assert ReservedCredential.SAND.value == "sand"
-        assert ReservedCredential.PROD.value == "prod"
-
-    def test_reserved_base_urls_map_canonical(self) -> None:
-        assert (
-            RESERVED_BASE_URLS[ReservedCredential.SAND]
-            == "https://api.sand.paas.winning.wocio.de"
-        )
-        assert (
-            RESERVED_BASE_URLS[ReservedCredential.PROD]
-            == "https://api.smartbrokerplus.de"
-        )
-
-
-class TestIsAliasUsed:
-    """T1 — credential-alias uniqueness predicate.
-
-    Used by the login alias-prompt path (AC4) to abort before PKCE when
-    the typed alias would collide with another cached credential. Pure
-    predicate over the existing alias set; the caller controls which
-    entries to test against (e.g. excluding the row being upserted).
-    """
-
-    def test_returns_false_when_alias_set_empty(self) -> None:
-        assert credential_mod.is_alias_used("dev", []) is False
-
-    def test_returns_true_when_alias_present(self) -> None:
-        assert credential_mod.is_alias_used("dev", ["dev", "stage"]) is True
-
-    def test_returns_false_when_alias_absent(self) -> None:
-        assert credential_mod.is_alias_used("dev", ["stage", "qa"]) is False
-
-    def test_ignores_none_entries(self) -> None:
-        assert credential_mod.is_alias_used("dev", [None, "stage"]) is False
-
-    def test_case_sensitive(self) -> None:
-        assert credential_mod.is_alias_used("Dev", ["dev"]) is False
-
-
-@dataclass
-class _FakePrefs:
-    """Test double exposing only the ``load_all`` surface ``resolve_alias`` uses."""
-
-    rows: dict[str, CredentialPreferences]
-
-    def load_all(self) -> dict[str, CredentialPreferences]:
-        return self.rows
-
-
-@dataclass
-class _FakeStores:
-    """Minimal stores carrier with the ``prefs`` attribute the resolver reads."""
-
-    prefs: _FakePrefs
-
-
-def _prefs_row(
-    *,
-    environment: str | None = None,
-    auth_base_override: str | None = None,
-    alias: str | None = None,
-) -> CredentialPreferences:
-    return CredentialPreferences(
-        schema_version=1,
-        environment=environment,
-        auth_base_override=auth_base_override,
-        alias=alias,
-    )
-
+from tests._seeding import (
+    CLIENT_ID,
+    CLIENT_SECRET,
+    NamedEnv,
+    Seeder,
+    api_base_of,
+)
+from tests.cli._harness import (
+    CliResult,
+    Sbplus,
+)
 
 _SAND_URL = "https://api.sand.paas.winning.wocio.de"
 _PROD_URL = "https://api.smartbrokerplus.de"
+_CUSTOM_API = "https://api.example.test"
+_CUSTOM_AUTH = "https://sso.example.test/realms/x"
+_CUSTOM_HOST = "sso.example.test"
+_REDIRECT_PLACEHOLDER = "http://127.0.0.1:8799/callback"
+_ATTEMPTS = 3
 
 
-class TestResolveAliasReserved:
-    """Reserved aliases resolve via canonical base-URL lookup in prefs."""
+def _custom_login(
+    sbplus: Sbplus,
+    answers: str,
+    *,
+    redirect_uri: str = _REDIRECT_PLACEHOLDER,
+    base_url: str = _CUSTOM_API,
+) -> CliResult:
+    return sbplus(
+        "--redirect-uri",
+        redirect_uri,
+        "--client-id",
+        CLIENT_ID,
+        "--client-secret",
+        CLIENT_SECRET,
+        "--auth-base-url",
+        _CUSTOM_AUTH,
+        "--base-url",
+        base_url,
+        "auth",
+        "login",
+        input=answers,
+    )
 
-    def test_prod_alias_returns_entry_for_canonical_prod_row(self) -> None:
-        key = f"{_PROD_URL}|cid-prod"
-        stores = _FakeStores(
-            prefs=_FakePrefs(rows={key: _prefs_row(environment="prod", alias="prod")})
+
+def _env_login(sbplus: Sbplus, env: str, answers: str) -> CliResult:
+    return sbplus(
+        "--redirect-uri",
+        _REDIRECT_PLACEHOLDER,
+        "--client-id",
+        CLIENT_ID,
+        "--client-secret",
+        CLIENT_SECRET,
+        "auth",
+        "login",
+        "--env",
+        env,
+        input=answers,
+    )
+
+
+def _rejected_every_time(typed: str) -> str:
+    """Accept the persistence prompt, then type ``typed`` at every alias prompt."""
+    return "".join(("y\n", f"{typed}\n" * _ATTEMPTS))
+
+
+def _seed_custom_alias(seed: Seeder, index: int, alias: Optional[str]) -> None:
+    seed.prefs_row(f"https://api{index}.example.test|cid", None, _CUSTOM_AUTH, alias)
+
+
+class TestCacheKey:
+    """The cache key is ``<base_url>|<client_id>``; the alias is not part of it."""
+
+    def test_a_token_cached_under_the_documented_key_is_picked_up(
+        self, sbplus: Sbplus, seed: Seeder
+    ) -> None:
+        key = f"{_CUSTOM_API}|my-cid"
+        FileTokenCache(seed.cache_dir).save(
+            key,
+            CachedToken(
+                access_token="access",
+                refresh_token="refresh",
+                expires_at=time.time() + 3600,
+            ),
+        )
+        seed.prefs_row(key, None, _CUSTOM_AUTH, "dev")
+
+        used = sbplus("auth", "use", "dev")
+        status = sbplus("auth", "status")
+
+        assert used.exit_code == 0, used.output
+        assert f"Activated dev (my-cid @ {_CUSTOM_API})" in used.stderr
+        assert seed.active() == ActiveCredential(
+            base_url=_CUSTOM_API, client_id="my-cid"
+        )
+        assert "Status: VALID" in status.stdout
+
+    def test_a_login_caches_under_a_key_that_omits_the_alias(
+        self, sbplus: Sbplus, seed: Seeder, browser: FakeBrowser
+    ) -> None:
+        result = _custom_login(sbplus, "y\ndev\n", redirect_uri=browser.redirect_uri)
+
+        assert result.exit_code == 0, result.output
+        assert seed.cached_keys() == [f"{_CUSTOM_API}|{CLIENT_ID}"]
+        assert seed.stored_prefs()[f"{_CUSTOM_API}|{CLIENT_ID}"]["alias"] == "dev"
+
+
+class TestAliasValidation:
+    """A typed alias is ``[a-z0-9._-]{1,32}`` and never a reserved name."""
+
+    @pytest.mark.parametrize(
+        "alias", ["ok-alias.2", "a", "a_b", "a.b", "a-b", "1234", "a" * 32]
+    )
+    def test_an_allowed_alias_is_stored(
+        self, sbplus: Sbplus, seed: Seeder, browser: FakeBrowser, alias: str
+    ) -> None:
+        result = _custom_login(
+            sbplus, f"y\n{alias}\n", redirect_uri=browser.redirect_uri
         )
 
-        entry = resolve_alias("prod", stores)
+        assert result.exit_code == 0, result.output
+        assert f"Logged in as {alias} ({CLIENT_ID} @ {_CUSTOM_API})" in result.stderr
+        assert seed.stored_prefs()[f"{_CUSTOM_API}|{CLIENT_ID}"]["alias"] == alias
 
-        assert entry.cache_key == key
-        assert entry.base_url == _PROD_URL
-        assert entry.client_id == "cid-prod"
-        assert entry.alias == "prod"
+    @pytest.mark.parametrize(
+        "typed",
+        [
+            pytest.param("   ", id="blank"),
+            pytest.param("My Alias", id="whitespace-and-uppercase"),
+            pytest.param("a" * 33, id="over-length"),
+            pytest.param("a|b", id="pipe"),
+            pytest.param("a/b", id="slash"),
+            pytest.param("café", id="non-ascii"),
+        ],
+    )
+    def test_a_malformed_alias_is_refused_before_the_browser_opens(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, typed: str
+    ) -> None:
+        result = _custom_login(sbplus, _rejected_every_time(typed))
 
-    def test_sand_alias_returns_entry_for_canonical_sand_row(self) -> None:
-        key = f"{_SAND_URL}|cid-sand"
-        stores = _FakeStores(
-            prefs=_FakePrefs(rows={key: _prefs_row(environment="sand", alias="sand")})
+        assert result.exit_code == 1
+        assert result.stderr.count(f"Invalid alias: {typed.strip()!r}") == _ATTEMPTS
+        assert "Too many invalid alias attempts; aborting." in result.stderr
+        assert broker.oauth.token_requests == []
+        assert seed.stored_prefs() == {}
+
+    @pytest.mark.parametrize(("env", "other"), [("sand", "prod"), ("prod", "sand")])
+    def test_the_other_reserved_name_is_refused_on_a_named_login(
+        self, sbplus: Sbplus, seed: Seeder, env: str, other: str
+    ) -> None:
+        result = _env_login(sbplus, env, _rejected_every_time(other))
+
+        assert result.exit_code == 1
+        assert f"Alias {other!r} is reserved" in result.stderr
+        assert seed.stored_prefs() == {}
+
+
+class TestSuggestedAlias:
+    """The prompt's default: the environment, else the auth server's hostname."""
+
+    @pytest.mark.parametrize("env", ["sand", "prod"])
+    def test_a_named_login_suggests_the_environment(
+        self, sbplus: Sbplus, env: str
+    ) -> None:
+        result = _env_login(sbplus, env, _rejected_every_time("BAD"))
+
+        assert f"Alias [{env}]:" in result.output
+
+    def test_a_custom_login_suggests_the_auth_server_hostname(
+        self, sbplus: Sbplus
+    ) -> None:
+        result = _custom_login(sbplus, _rejected_every_time("BAD"))
+
+        assert f"Alias [{_CUSTOM_HOST}]:" in result.output
+
+    @pytest.mark.parametrize(
+        ("taken", "suggested"),
+        [
+            pytest.param(["prod", "dev"], _CUSTOM_HOST, id="other-names-taken"),
+            pytest.param([_CUSTOM_HOST], f"{_CUSTOM_HOST}-2", id="first-collision"),
+            pytest.param(
+                [_CUSTOM_HOST, f"{_CUSTOM_HOST}-2", f"{_CUSTOM_HOST}-3"],
+                f"{_CUSTOM_HOST}-4",
+                id="skips-taken-suffixes",
+            ),
+            pytest.param(
+                [_CUSTOM_HOST, f"{_CUSTOM_HOST}-3"],
+                f"{_CUSTOM_HOST}-2",
+                id="fills-a-gap",
+            ),
+        ],
+    )
+    def test_a_taken_suggestion_steps_to_the_next_free_suffix(
+        self, sbplus: Sbplus, seed: Seeder, taken: list[str], suggested: str
+    ) -> None:
+        for index, alias in enumerate(taken):
+            _seed_custom_alias(seed, index, alias)
+
+        result = _custom_login(sbplus, _rejected_every_time("BAD"))
+
+        assert f"Alias [{suggested}]:" in result.output
+
+    def test_accepting_the_suggestion_stores_it(
+        self, sbplus: Sbplus, seed: Seeder, browser: FakeBrowser
+    ) -> None:
+        _seed_custom_alias(seed, 0, _CUSTOM_HOST)
+
+        result = _custom_login(sbplus, "y\n\n", redirect_uri=browser.redirect_uri)
+
+        assert result.exit_code == 0, result.output
+        stored = seed.stored_prefs()[f"{_CUSTOM_API}|{CLIENT_ID}"]
+        assert stored["alias"] == f"{_CUSTOM_HOST}-2"
+
+
+class TestAliasAlreadyUsed:
+    def test_a_typed_alias_another_credential_holds_aborts_before_the_browser(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        _seed_custom_alias(seed, 0, "dev")
+
+        result = _custom_login(sbplus, "y\ndev\n")
+
+        assert result.exit_code == 1
+        assert (
+            "alias 'dev' is already used by another credential"
+            " — see 'sbplus auth list'"
+        ) in result.flat_stderr
+        assert broker.oauth.token_requests == []
+
+
+class TestLongLabel:
+    """``<alias> (<client-id> @ <base-url>)``, deriving an alias when none is stored."""
+
+    def test_a_stored_alias_heads_the_long_label(
+        self, sbplus: Sbplus, seed: Seeder
+    ) -> None:
+        seed.custom_server(
+            _CUSTOM_AUTH, base_url=_SAND_URL, client_id="cid-1", alias="dev"
         )
 
-        entry = resolve_alias("sand", stores)
+        result = sbplus("auth", "status")
 
-        assert entry.base_url == _SAND_URL
-        assert entry.alias == "sand"
+        assert result.exit_code == 0, result.output
+        assert f"dev (cid-1 @ {_SAND_URL})" in result.stdout
 
-    def test_reserved_alias_ignores_non_canonical_rows(self) -> None:
-        """Reserved alias must match by canonical base URL, not by stored alias."""
-        custom_key = "https://api.example.com|cid"
-        stores = _FakeStores(
-            prefs=_FakePrefs(
-                rows={
-                    custom_key: _prefs_row(
-                        auth_base_override="https://auth.example.com",
-                        alias="prod",
-                    ),
-                }
-            )
+    @pytest.mark.parametrize(
+        ("base_url", "derived"),
+        [
+            pytest.param(api_base_of("sand"), "sand", id="sand-canonical"),
+            pytest.param(api_base_of("prod"), "prod", id="prod-canonical"),
+            pytest.param(_CUSTOM_API, "api.example.test", id="hostname"),
+        ],
+    )
+    def test_an_unaliased_credential_is_labelled_from_its_base_url(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        base_url: str,
+        derived: str,
+    ) -> None:
+        cred = seed.without_prefs(base_url)
+
+        result = sbplus("auth", "status")
+
+        assert result.exit_code == 0, result.output
+        assert f"{derived} ({CLIENT_ID} @ {cred.base_url})" in result.stdout
+
+
+class TestShortLabel:
+    """``auth list`` shows the alias, or the raw key for a row without prefs."""
+
+    def test_list_shows_aliases_and_marks_the_active_one(
+        self, sbplus: Sbplus, seed: Seeder
+    ) -> None:
+        seed.credential("prod", active=False)
+        seed.custom_server(_CUSTOM_AUTH, base_url=_CUSTOM_API)
+
+        result = sbplus("auth", "list")
+
+        assert result.exit_code == 0, result.output
+        lines = result.stdout.splitlines()
+        assert "  prod" in lines
+        assert f"* {_CUSTOM_HOST}" in lines
+        assert f"{_PROD_URL}|{CLIENT_ID}" not in result.stdout
+
+    def test_a_row_without_prefs_is_listed_by_its_cache_key(
+        self, sbplus: Sbplus, seed: Seeder
+    ) -> None:
+        cred = seed.without_prefs(_CUSTOM_API, active=False)
+
+        result = sbplus("auth", "list")
+
+        assert result.exit_code == 0, result.output
+        assert f"  {cred.key}" in result.stdout.splitlines()
+
+
+class TestResolveReservedAlias:
+    """``sand``/``prod`` resolve by canonical base URL, not by the stored alias."""
+
+    @pytest.mark.parametrize(
+        ("env", "base_url"), [("prod", _PROD_URL), ("sand", _SAND_URL)]
+    )
+    def test_a_reserved_alias_activates_the_canonical_row(
+        self, sbplus: Sbplus, seed: Seeder, env: NamedEnv, base_url: str
+    ) -> None:
+        seed.credential(env, client_id=f"cid-{env}", active=False)
+
+        result = sbplus("auth", "use", env)
+
+        assert result.exit_code == 0, result.output
+        assert f"Activated {env} (cid-{env} @ {base_url})" in result.stderr
+        assert seed.active() == ActiveCredential(
+            base_url=base_url, client_id=f"cid-{env}"
         )
 
-        with pytest.raises(ReservedAliasUncachedError) as exc_info:
-            resolve_alias("prod", stores)
-        assert _PROD_URL in str(exc_info.value)
-
-    def test_reserved_uncached_error_embeds_canonical_url(self) -> None:
-        stores = _FakeStores(prefs=_FakePrefs(rows={}))
-
-        with pytest.raises(ReservedAliasUncachedError) as exc_info:
-            resolve_alias("sand", stores)
-
-        message = str(exc_info.value)
-        assert "sand" in message
-        assert _SAND_URL in message
-
-
-class TestResolveAliasCustom:
-    """Non-reserved aliases scan prefs rows by ``alias``."""
-
-    def test_returns_entry_for_matching_custom_alias(self) -> None:
-        key = "https://api.example.com|my-cid"
-        stores = _FakeStores(
-            prefs=_FakePrefs(
-                rows={
-                    key: _prefs_row(
-                        auth_base_override="https://auth.example.com",
-                        alias="my-fork",
-                    ),
-                }
-            )
+    def test_a_custom_row_aliased_prod_is_not_what_prod_resolves_to(
+        self, sbplus: Sbplus, seed: Seeder
+    ) -> None:
+        seed.custom_server(
+            _CUSTOM_AUTH, base_url=_CUSTOM_API, alias="prod", active=False
         )
 
-        entry = resolve_alias("my-fork", stores)
+        result = sbplus("auth", "use", "prod")
 
-        assert entry.cache_key == key
-        assert entry.base_url == "https://api.example.com"
-        assert entry.client_id == "my-cid"
-        assert entry.alias == "my-fork"
-        assert entry.auth_base_override == "https://auth.example.com"
+        assert result.exit_code == 1
+        assert f"Reserved alias 'prod' resolves to {_PROD_URL}" in result.flat_stderr
+        assert seed.active() is None
 
-    def test_unknown_alias_raises(self) -> None:
-        stores = _FakeStores(
-            prefs=_FakePrefs(
-                rows={
-                    "https://api.example.com|cid": _prefs_row(
-                        auth_base_override="https://auth.example.com",
-                        alias="other",
-                    ),
-                }
-            )
+
+class TestResolveCustomAlias:
+    def test_a_custom_alias_activates_its_row(
+        self, sbplus: Sbplus, seed: Seeder
+    ) -> None:
+        seed.custom_server(
+            _CUSTOM_AUTH,
+            base_url=_CUSTOM_API,
+            client_id="my-cid",
+            alias="my-fork",
+            active=False,
         )
 
-        with pytest.raises(UnknownAliasError) as exc_info:
-            resolve_alias("no-such", stores)
-        assert "no-such" in str(exc_info.value)
+        result = sbplus("auth", "use", "my-fork")
 
-    def test_unknown_alias_against_empty_prefs(self) -> None:
-        stores = _FakeStores(prefs=_FakePrefs(rows={}))
-
-        with pytest.raises(UnknownAliasError):
-            resolve_alias("anything", stores)
-
-    def test_skips_rows_with_none_alias(self) -> None:
-        """Lazy migration populates aliases; a None-alias row is treated as unmatched."""
-        stores = _FakeStores(
-            prefs=_FakePrefs(
-                rows={
-                    "https://api.example.com|cid": _prefs_row(
-                        auth_base_override="https://auth.example.com",
-                        alias=None,
-                    ),
-                }
-            )
+        assert result.exit_code == 0, result.output
+        assert f"Activated my-fork (my-cid @ {_CUSTOM_API})" in result.stderr
+        assert seed.active() == ActiveCredential(
+            base_url=_CUSTOM_API, client_id="my-cid"
         )
 
-        with pytest.raises(UnknownAliasError):
-            resolve_alias("anything", stores)
+    def test_an_unknown_alias_is_named_in_the_error(
+        self, sbplus: Sbplus, seed: Seeder
+    ) -> None:
+        seed.custom_server(_CUSTOM_AUTH, base_url=_CUSTOM_API)
+
+        result = sbplus("auth", "use", "no-such")
+
+        assert result.exit_code == 1
+        assert "No credential aliased 'no-such'." in result.flat_stderr
+
+    def test_an_alias_is_unknown_when_nothing_is_stored(self, sbplus: Sbplus) -> None:
+        result = sbplus("auth", "status", "anything")
+
+        assert result.exit_code == 1
+        assert "No credential aliased 'anything'." in result.flat_stderr
+
+    def test_a_legacy_row_is_matched_only_by_its_migrated_alias(
+        self, sbplus: Sbplus, seed: Seeder
+    ) -> None:
+        cred = seed.without_prefs(_CUSTOM_API)
+        seed.prefs_row(cred.key, None, _CUSTOM_AUTH, None)
+
+        result = sbplus("auth", "use", "anything")
+
+        assert result.exit_code == 1
+        assert "No credential aliased 'anything'." in result.flat_stderr
+        assert f"migrated: {cred.key} → alias 'api.example.test'" in result.stderr

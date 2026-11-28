@@ -57,36 +57,19 @@ repos:
       - id: check-mockito
       - id: check-no-basic-config
       - id: check-no-private-import
-        exclude: ^tests/sandbox/
         args:
           - "--allow=smartbroker_plus_sdk"
-          # tests/cli — CLI is the top integration layer wiring auth, transport,
-          # models and logging; its command tests legitimately drive those.
-          - "--allow-in-tests=tests/cli/**:smartbroker_plus_sdk._cli"
-          - "--allow-in-tests=tests/cli/**:smartbroker_plus_sdk._auth"
-          - "--allow-in-tests=tests/cli/**:smartbroker_plus_sdk._transport"
-          - "--allow-in-tests=tests/cli/**:smartbroker_plus_sdk._logging"
-          - "--allow-in-tests=tests/cli/**:smartbroker_plus_sdk._models"
-          # tests/auth — session and token-refresh tests inject a transport and exercise resources.
-          - "--allow-in-tests=tests/auth/**:smartbroker_plus_sdk._auth"
-          - "--allow-in-tests=tests/auth/**:smartbroker_plus_sdk._transport"
-          - "--allow-in-tests=tests/auth/**:smartbroker_plus_sdk._resources"
-          # tests/resources — resource tests inject a transport double and use models.
-          - "--allow-in-tests=tests/resources/**:smartbroker_plus_sdk._resources"
-          - "--allow-in-tests=tests/resources/**:smartbroker_plus_sdk._transport"
-          - "--allow-in-tests=tests/resources/**:smartbroker_plus_sdk._models"
-          - "--allow-in-tests=tests/transport/**:smartbroker_plus_sdk._transport"
-          - "--allow-in-tests=tests/models/**:smartbroker_plus_sdk._models"
-          # tests/architecture — invariant tests introspect the error-mapping and
-          # exception backends directly (they assert closure over the real modules).
+          # Tests reach the SDK through its public surface only (#702; see
+          # docs/decisions/tests-through-the-public-surface.md). The one
+          # structural exemption is tests/architecture/, whose invariants
+          # assert on the module graph itself; it is listed per module here,
+          # and its other internal imports carry a pragma naming why. The
+          # sandbox operator tool tests/sandbox/bootstrap_token.py carries a
+          # pragma too. tests/architecture/test_tests_use_the_public_surface.py
+          # enforces the same rule on attribute and patch-string references.
+          # The suite's own underscore-named helpers (tests._fake_broker,
+          # tests.cli._harness, ...) are not SDK internals, so one allowance
+          # covers them instead of a pragma on every import.
+          - "--allow-in-tests=tests/**:tests"
           - "--allow-in-tests=tests/architecture/**:smartbroker_plus_sdk._error_mapping"
           - "--allow-in-tests=tests/architecture/**:smartbroker_plus_sdk._exceptions"
-          # tests/exceptions — exercises the exception backend behind the public
-          # surface, including the vendor key table that owns the mapping.
-          - "--allow-in-tests=tests/exceptions/**:smartbroker_plus_sdk._exceptions"
-          - "--allow-in-tests=tests/exceptions/**:smartbroker_plus_sdk._error_mapping"
-          # tests/log_setup — logging wiring spans cli, logging, sbp-log and transport.
-          - "--allow-in-tests=tests/log_setup/**:smartbroker_plus_sdk._cli"
-          - "--allow-in-tests=tests/log_setup/**:smartbroker_plus_sdk._logging"
-          - "--allow-in-tests=tests/log_setup/**:smartbroker_plus_sdk._sbp_log"
-          - "--allow-in-tests=tests/log_setup/**:smartbroker_plus_sdk._transport"

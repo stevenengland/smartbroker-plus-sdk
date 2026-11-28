@@ -1,46 +1,48 @@
-"""Dispatch tests for the Health resource.
-
-Verifies that ``Health`` / ``AsyncHealth`` forward the descriptor produced
-by ``build_check_health_request`` to the transport unchanged. Behavior of
-the descriptor itself lives in
-``tests/resources/test_health_requests.py``.
-"""
-
-# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
-
-from typing import cast
+"""Wire-level tests for ``client.health``, sync and async."""
 
 import pytest
-from mockito import mock, verify, when
 
-from smartbroker_plus_sdk._resources._health import Health
-from smartbroker_plus_sdk._resources._health_async import AsyncHealth
-from smartbroker_plus_sdk._transport._http_transport import (
-    AsyncHttpTransport,
-    HttpTransport,
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
+)
+from tests._public_client import (
+    BASE_URL,
+    async_wire_client,
+    wire_client,
+)
+from tests.resources._stub_credentials import (
+    default_headers,
 )
 
+_HEALTH_PATH = f"{B2B}/health"
+_HEALTH_URL = f"{BASE_URL}{_HEALTH_PATH}"
 
-class TestHealthSync:
-    """Sync dispatch forwards descriptor fields to ``HttpTransport``."""
 
-    def test_check_forwards_to_transport(self) -> None:
-        http = mock(HttpTransport)
-        when(http).request_void("GET", "/b2b/api/v1/health").thenReturn(None)
-
-        Health(cast(HttpTransport, http)).check()
-
-        verify(http).request_void("GET", "/b2b/api/v1/health")
+async def _check(flavour: str) -> FakeBroker:
+    broker = FakeBroker()
+    broker.on("GET", _HEALTH_PATH, json={})
+    if flavour == "sync":
+        wire_client(broker).health.check()
+    else:
+        await async_wire_client(broker).health.check()
+    return broker
 
 
 @pytest.mark.asyncio
-class TestHealthAsync:
-    """Async dispatch forwards descriptor fields to ``AsyncHttpTransport``."""
+@pytest.mark.parametrize("flavour", ["sync", "async"])
+class TestHealthCheck:
+    """``health.check`` sends one bare, authenticated ``GET``."""
 
-    async def test_check_forwards_to_transport(self) -> None:
-        http = mock(AsyncHttpTransport)
-        when(http).request_void("GET", "/b2b/api/v1/health").thenReturn(None)
+    async def test_sends_get_to_health_endpoint(self, flavour: str) -> None:
+        broker = await _check(flavour)
 
-        await AsyncHealth(cast(AsyncHttpTransport, http)).check()
+        assert [(request.method, str(request.url)) for request in broker.requests] == [
+            ("GET", _HEALTH_URL),
+        ]
 
-        verify(http).request_void("GET", "/b2b/api/v1/health")
+    async def test_sends_bearer_and_no_body(self, flavour: str) -> None:
+        sent = (await _check(flavour)).requests
+
+        assert sent[0].headers["Authorization"] == default_headers()["Authorization"]
+        assert sent[0].content == b""

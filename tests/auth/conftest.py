@@ -1,7 +1,5 @@
 """Shared test helpers for OAuth2 auth tests."""
 
-# Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
-
 from typing import cast
 
 import httpx

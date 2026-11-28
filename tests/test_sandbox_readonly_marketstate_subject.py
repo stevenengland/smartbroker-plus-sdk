@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.sandbox.readonly.test_marketstate_get import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.readonly.test_marketstate_get import (
     CRYPTO_ISIN_OVERRIDE_VAR,
     VENDOR_SAMPLE_CRYPTO_ISIN,
     resolve_crypto_subject,

@@ -1,789 +1,708 @@
-"""Tests for the `orders modification` CLI sub-app."""
+"""Tests for the ``orders modification`` CLI sub-app, driven through ``sbplus``."""
+
+from __future__ import annotations
 
 import json
-from io import StringIO
+from pathlib import Path
 from typing import Any
 
 import pytest
-import smartbroker_plus_sdk._cli._output as _output_mod
-from mockito import when
-from rich.console import Console
 
-from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._output import render_list
-from smartbroker_plus_sdk._cli._output_format import OutputFormat
-from smartbroker_plus_sdk import (
-    AssetQuotation,
-    InstrumentType,
-    OrderDirection,
-    OrderModel,
-    OrderState,
-    ValidityType,
+from tests._captured_responses import (
+    captured_response,
+    carries,
 )
-from smartbroker_plus_sdk import (
-    ModificationCalculationRequest,
-    ModificationCapabilities,
-    ModificationHistoryEntry,
-    ModificationProperties,
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
+    Route,
 )
-from smartbroker_plus_sdk import CalculatedOrder, CalculationResponse, Order
-from tests.cli._help_assertions import (  # private-import-allow: test-suite-internal helper
+from tests._recorded_requests import (
+    json_of,
+)
+from tests.cli._harness import (
+    Sbplus,
+)
+from tests.cli._help_assertions import (
     assert_help_documents,
 )
 
+_ORDER = f"{B2B}/portfolios/{{portfolio}}/orders/{{order}}"
+_PROPERTIES = f"{_ORDER}/modification-properties"
+_HISTORY = f"{_ORDER}/modification-history"
+_CALCULATE = f"{_ORDER}/calculate-modification"
+_MODIFY = f"{_ORDER}/modify"
+_CORPUS = "limit/sell"
+_EXANTE_REQUEST_ID = "52DDF88E-878B-0702-E063-150C260AAC6C"
+_CURRENT_LIMIT = 62.45
+_NEW_LIMIT = 62.46
 
-def _make_order_stub() -> Order:
-    return Order.model_validate(
-        {
-            "id": 1,
-            "number": "ORD0001",
-            "isin": "DE0001234567",
-            "assetName": "Test",
-            "assetQuotation": AssetQuotation.UNIT,
-            "instrumentType": InstrumentType.SHARE,
-            "direction": OrderDirection.BUY,
-            "exchange": "XETRA",
-            "units": 1.0,
-            "model": OrderModel.MARKET,
-            "status": OrderState.OPEN,
-            "validityType": ValidityType.GOOD_FOR_THE_DAY,
-            "isCancellable": False,
-            "isModifiable": True,
-            "creationDateTime": "2024-01-01T10:00:00Z",
-            "tradeCurrency": "EUR",
-        }
+
+def _properties_body() -> Any:
+    return captured_response(f"{_CORPUS}/GET_modification-properties.json")
+
+
+def _order_data() -> dict[str, Any]:
+    order: dict[str, Any] = _properties_body()["orderData"]
+    return order
+
+
+def _calc_request() -> dict[str, Any]:
+    return {"order_data": _order_data(), "limit": _NEW_LIMIT}
+
+
+def _modify_request(**modification_values: Any) -> dict[str, Any]:
+    calculated = captured_response(f"{_CORPUS}/POST_calculate_modification.json")
+    return {
+        "order_data": _order_data(),
+        "calculated": calculated["modificationValues"],
+        "modification_values": modification_values or {"limit": _NEW_LIMIT},
+    }
+
+
+def _write(tmp_path: Path, payload: dict[str, Any]) -> str:
+    path = tmp_path / "request.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return str(path)
+
+
+def _path(route: Route) -> str:
+    assert route.hits == 1, f"expected one request, got {route.hits}"
+    return route.requests[0].url.path
+
+
+def _serve_modify(broker: FakeBroker) -> Route:
+    return broker.on(
+        "POST", _MODIFY, json=captured_response(f"{_CORPUS}/POST_modify.json")
     )
 
 
-def _make_calculated_order() -> CalculatedOrder:
-    return CalculationResponse.model_validate(
-        {
-            "orderData": {
-                "orderType": "MARKET",
-                "buyingPower": "10000.00",
-                "isin": "DE0001234567",
-                "securityIdentifier": "DE0001234567",
-                "depotNumber": "12345",
-                "accountNumberForPayment": "67890",
-                "exchange": "XETRA",
-                "transactionDirection": "BUY",
-                "exanteRequestid": "req-001",
-                "validity": "GOOD_FOR_THE_DAY",
-                "quotation": "UNIT",
-                "custodyCountry": "DE",
-                "tradeCurrency": "EUR",
-                "numbers": 1.0,
-                "totalFee": "0.99",
-                "totalTax": "0.00",
-                "settleAmount": "52.32",
-                "accountBalance": "5000.00",
-                "lastPrice": "105.00",
-            },
-            "fees": [],
-        }
-    ).order_data
+def _modify(sbplus: Sbplus, *argv: str, **kwargs: Any) -> Any:
+    return sbplus("orders", "modification", "modify", "7915715", *argv, **kwargs)
 
 
-def _make_props() -> ModificationProperties:
-    caps = ModificationCapabilities.model_validate(
-        {
-            "canChangeModel": True,
-            "canChangeLimit": False,
-            "canChangeStopLimit": False,
-            "canChangeTrailingStop": True,
-            "canChangeValidity": True,
-        }
-    )
-    return ModificationProperties.model_validate(
-        {
-            "orderData": _make_order_stub().model_dump(by_alias=True),
-            "currentValues": {},
-            "capabilities": caps.model_dump(by_alias=True),
-        }
-    )
+class TestHelp:
+    def test_group_help_lists_all_subcommands(self, sbplus: Sbplus) -> None:
+        result = sbplus("orders", "modification", "--help")
+        assert result.exit_code == 0
+        for subcmd in ("properties", "history", "calculate", "modify"):
+            assert subcmd in result.output
+
+    def test_properties_help_documents_order_id(self, sbplus: Sbplus) -> None:
+        result = sbplus("orders", "modification", "properties", "--help")
+        assert result.exit_code == 0
+        assert "--portfolio" in result.output
+        assert_help_documents(result.output, "ORDER_ID")
+        assert "Order ID." in result.output
+
+    def test_history_help_documents_order_number(self, sbplus: Sbplus) -> None:
+        result = sbplus("orders", "modification", "history", "--help")
+        assert result.exit_code == 0
+        assert "--portfolio" in result.output
+        assert_help_documents(result.output, "ORDER_NUMBER")
+        assert "Order number." in result.output
+
+    def test_calculate_help_lists_order_data_file_flag(self, sbplus: Sbplus) -> None:
+        result = sbplus("orders", "modification", "calculate", "--help")
+        assert result.exit_code == 0
+        assert "--order-data-file" in result.output
+
+    def test_modify_help_lists_flags(self, sbplus: Sbplus) -> None:
+        result = sbplus("orders", "modification", "modify", "--help")
+        assert result.exit_code == 0
+        assert "--order-data-file" in result.output
+        assert "--yes" in result.output
+        assert "--2fa-token" not in result.output
+
+    def test_properties_help_advertises_portfolio_env_var(self, sbplus: Sbplus) -> None:
+        result = sbplus("orders", "modification", "properties", "--help")
+        assert result.exit_code == 0
+        assert "SMARTBROKER_PORTFOLIO" in result.output
 
 
-def _make_history_entry() -> ModificationHistoryEntry:
-    return ModificationHistoryEntry.model_validate(
-        {
-            "id": 10,
-            "requestNumber": "REQ-001",
-            "createdOn": "2024-01-01T10:00:00Z",
-            "modifiedOn": "2024-01-01T11:00:00Z",
-            "model": "LIMIT",
-            "limit": 100.0,
-            "stopLimit": 90.0,
-            "validityType": "GOOD_FOR_THE_DAY",
-        }
-    )
-
-
-class _FakeHistory:
-    def __init__(self, entries: list[ModificationHistoryEntry]) -> None:
-        self.modification_history = entries
-
-
-class _FakeOrderModificationsRead:
-    def __init__(
-        self,
-        *,
-        props: ModificationProperties | None = None,
-        history_entries: list[ModificationHistoryEntry] | None = None,
+class TestProperties:
+    def test_fetches_the_order_in_the_portfolio(
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        self._props = props
-        self._history_entries = history_entries or []
-        self.last_portfolio_id: str | None = None
-        self.last_order_id: str | None = None
+        route = serve.on("GET", _PROPERTIES, json=_properties_body())
 
-    def get_modification_properties(
-        self, portfolio_id: str, order_id: str
-    ) -> ModificationProperties:
-        self.last_portfolio_id = portfolio_id
-        self.last_order_id = order_id
-        assert self._props is not None
-        return self._props
-
-    def get_modification_history(
-        self, portfolio_id: str, order_id: str
-    ) -> _FakeHistory:
-        self.last_portfolio_id = portfolio_id
-        self.last_order_id = order_id
-        return _FakeHistory(self._history_entries)
-
-
-class _FakeClient:
-    def __init__(self, order_modifications: Any) -> None:
-        self.order_modifications = order_modifications
-
-
-def test_orders_modification_help_lists_all_subcommands(runner: Any) -> None:
-    result = runner.invoke(app, ["orders", "modification", "--help"])
-    assert result.exit_code == 0
-    for subcmd in ("properties", "history", "calculate", "modify"):
-        assert subcmd in result.output
-
-
-def test_orders_modification_properties_help_text(runner: Any) -> None:
-    result = runner.invoke(app, ["orders", "modification", "properties", "--help"])
-    assert result.exit_code == 0
-    assert "--portfolio" in result.output
-    assert_help_documents(result.output, "ORDER_ID")
-    assert "Order ID." in result.output
-
-
-def test_orders_modification_history_help_text(runner: Any) -> None:
-    result = runner.invoke(app, ["orders", "modification", "history", "--help"])
-    assert result.exit_code == 0
-    assert "--portfolio" in result.output
-    assert_help_documents(result.output, "ORDER_NUMBER")
-    assert "Order number." in result.output
-
-
-def test_orders_modification_properties_renders_via_render_detail(
-    runner: Any,
-) -> None:
-    import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
-
-    fake_resource = _FakeOrderModificationsRead(props=_make_props())
-    fake_client = _FakeClient(fake_resource)
-    when(mod).make_client(...).thenReturn(fake_client)
-
-    result = runner.invoke(
-        app,
-        [
+        result = sbplus(
+            "-o",
+            "json",
             "orders",
             "modification",
             "properties",
             "1234567",
             "--portfolio",
             "P1",
-        ],
-    )
+        )
 
-    assert result.exit_code == 0
-    assert fake_resource.last_portfolio_id == "P1"
-    assert fake_resource.last_order_id == "1234567"
+        assert result.exit_code == 0, result.output
+        assert (
+            _path(route)
+            == f"{B2B}/portfolios/P1/orders/1234567/modification-properties"
+        )
+        assert carries(json.loads(result.stdout), _properties_body())
+
+    def test_wide_table_shows_every_capability_column(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        serve.on("GET", _PROPERTIES, json=_properties_body())
+
+        result = sbplus(
+            "-o",
+            "wide",
+            "orders",
+            "modification",
+            "properties",
+            "1234567",
+            "--portfolio",
+            "P1",
+        )
+
+        assert result.exit_code == 0, result.output
+        for header in (
+            "Order ID",
+            "Modifiable",
+            "Can Change Limit",
+            "Can Change Stop Limit",
+            "Can Change Model",
+            "Can Change Trailing Stop",
+            "Can Change Validity Datetime",
+        ):
+            assert header in result.stdout, f"Missing header: {header!r}"
+        assert "7915715" in result.stdout
+
+    def test_detail_lists_the_capabilities(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        serve.on("GET", _PROPERTIES, json=_properties_body())
+
+        result = sbplus(
+            "-o",
+            "detail",
+            "orders",
+            "modification",
+            "properties",
+            "1234567",
+            "--portfolio",
+            "P1",
+        )
+
+        assert result.exit_code == 0, result.output
+        assert "Order ID: 7915715" in result.stdout
+        assert "CanChangeLimit: True" in result.stdout
+        assert "CanChangeModel: False" in result.stdout
+        assert "CanChangeValidity: True" in result.stdout
+
+    def test_env_supplies_portfolio_when_flag_absent(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = serve.on("GET", _PROPERTIES, json=_properties_body())
+
+        result = sbplus(
+            "orders",
+            "modification",
+            "properties",
+            "1234567",
+            env={"SMARTBROKER_PORTFOLIO": "P-ENV"},
+        )
+
+        assert result.exit_code == 0, result.output
+        assert _path(route).startswith(f"{B2B}/portfolios/P-ENV/")
+
+    def test_explicit_flag_overrides_env(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = serve.on("GET", _PROPERTIES, json=_properties_body())
+
+        result = sbplus(
+            "orders",
+            "modification",
+            "properties",
+            "1234567",
+            "--portfolio",
+            "P-FLAG",
+            env={"SMARTBROKER_PORTFOLIO": "P-ENV"},
+        )
+
+        assert result.exit_code == 0, result.output
+        assert _path(route).startswith(f"{B2B}/portfolios/P-FLAG/")
+
+    def test_rejects_legacy_positional_portfolio_argument(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        serve.on("GET", _PROPERTIES, json=_properties_body())
+
+        result = sbplus("orders", "modification", "properties", "P1", "1234567")
+
+        assert result.exit_code == 2
+        assert serve.api_requests() == []
 
 
-def test_orders_modification_history_renders_via_render_list(runner: Any) -> None:
-    import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+class TestHistory:
+    def _serve(self, broker: FakeBroker) -> Route:
+        return broker.on(
+            "GET",
+            _HISTORY,
+            json=captured_response(f"{_CORPUS}/GET_modification-history.json"),
+        )
 
-    fake_resource = _FakeOrderModificationsRead(history_entries=[_make_history_entry()])
-    fake_client = _FakeClient(fake_resource)
-    when(mod).make_client(...).thenReturn(fake_client)
+    def test_fetches_the_order_number_in_the_portfolio(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = self._serve(serve)
 
-    result = runner.invoke(
-        app,
-        ["orders", "modification", "history", "1234567", "--portfolio", "P1"],
-    )
+        result = sbplus(
+            "-o",
+            "json",
+            "orders",
+            "modification",
+            "history",
+            "7941498",
+            "--portfolio",
+            "P1",
+        )
 
-    assert result.exit_code == 0
-    assert fake_resource.last_portfolio_id == "P1"
-    assert fake_resource.last_order_id == "1234567"
+        assert result.exit_code == 0, result.output
+        assert (
+            _path(route) == f"{B2B}/portfolios/P1/orders/7941498/modification-history"
+        )
+        entries = json.loads(result.stdout)
+        assert len(entries) == 1, entries
+        entry = entries[0]
+        assert entry["id"] == 12515
+        assert entry["requestNumber"] == "01"
 
+    def test_wide_table_shows_every_history_column(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        self._serve(serve)
 
-def _render_wide(view: Any, rows: list[Any]) -> str:
-    buf = StringIO()
-    orig = _output_mod._console
-    _output_mod._console = Console(
-        file=buf, width=300, no_color=True, force_terminal=False, legacy_windows=False
-    )
-    try:
-        cli_ctx = CliContext(output_format=OutputFormat.WIDE)
-        render_list(cli_ctx, rows, total=len(rows), view=view)
-        return buf.getvalue()
-    finally:
-        _output_mod._console = orig
+        result = sbplus(
+            "-o",
+            "wide",
+            "orders",
+            "modification",
+            "history",
+            "7941498",
+            "--portfolio",
+            "P1",
+        )
 
+        assert result.exit_code == 0, result.output
+        for header in (
+            "ID",
+            "Status",
+            "Created",
+            "Modified",
+            "Request Number",
+            "Model",
+            "Limit",
+            "Stop Limit",
+            "Validity Type",
+        ):
+            assert header in result.stdout, f"Missing header: {header!r}"
+        assert "Modification History (1 total)" in result.stdout
+        assert "12515" in result.stdout
+        assert "63.48" in result.stdout
 
-def test_orders_modification_props_view_columns() -> None:
-    from smartbroker_plus_sdk._cli._orders_modification_cmd import PROPS_VIEW
+    def test_detail_lists_each_entry(self, sbplus: Sbplus, serve: FakeBroker) -> None:
+        self._serve(serve)
 
-    output = _render_wide(PROPS_VIEW, [_make_props()])
-    for header in (
-        "Order ID",
-        "Can Change Limit",
-        "Can Change Stop Limit",
-        "Can Change Model",
-        "Can Change Trailing Stop",
-        "Can Change Validity Datetime",
-    ):
-        assert header in output, f"Missing header: {header!r}"
+        result = sbplus(
+            "-o",
+            "detail",
+            "orders",
+            "modification",
+            "history",
+            "7941498",
+            "--portfolio",
+            "P1",
+        )
 
-
-def test_orders_modification_history_view_columns() -> None:
-    from smartbroker_plus_sdk._cli._orders_modification_cmd import HISTORY_VIEW
-
-    output = _render_wide(HISTORY_VIEW, [_make_history_entry()])
-    for header in (
-        "ID",
-        "Status",
-        "Created",
-        "Model",
-        "Limit",
-        "Stop Limit",
-        "Validity Type",
-        "Request Number",
-    ):
-        assert header in output, f"Missing header: {header!r}"
-
-
-def _calc_request_json() -> dict[str, Any]:
-    return {
-        "order_data": _make_order_stub().model_dump(by_alias=True),
-        "limit": 105.0,
-    }
-
-
-class _FakeOrderModificationsCalc:
-    def __init__(self, response: Any) -> None:
-        self._response = response
-        self.last_portfolio_id: str | None = None
-        self.last_order_id: str | None = None
-        self.last_request: ModificationCalculationRequest | None = None
-
-    def calculate_modification(
-        self,
-        portfolio_id: str,
-        order_id: str,
-        request: ModificationCalculationRequest,
-    ) -> Any:
-        self.last_portfolio_id = portfolio_id
-        self.last_order_id = order_id
-        self.last_request = request
-        return self._response
+        assert result.exit_code == 0, result.output
+        assert result.stdout.splitlines() == [
+            "ID: 12515",
+            "Status: ACTIVE",
+            "Created: 2026-05-29T08:03:57",
+            "Modified: 2026-05-29T08:03:57",
+        ]
 
 
 class TestCalculateModification:
-    def test_help_lists_order_data_file_flag(self, runner: Any) -> None:
-        result = runner.invoke(app, ["orders", "modification", "calculate", "--help"])
-        assert result.exit_code == 0
-        assert "--order-data-file" in result.output
-
-    def test_happy_path_renders_json(self, runner: Any, tmp_path: Any) -> None:
-        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
-
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_calc_request_json()), encoding="utf-8")
-
-        fake_resource = _FakeOrderModificationsCalc(_make_calculated_order())
-        fake_client = _FakeClient(fake_resource)
-        when(mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "modification",
-                "calculate",
-                "1234567",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-            ],
+    def _serve(self, broker: FakeBroker) -> Route:
+        return broker.on(
+            "POST",
+            _CALCULATE,
+            json=captured_response(f"{_CORPUS}/POST_calculate_modification.json"),
         )
 
-        assert result.exit_code == 0
-        assert fake_resource.last_portfolio_id == "P1"
-        assert fake_resource.last_order_id == "1234567"
-        assert fake_resource.last_request is not None
-        assert fake_resource.last_request.limit == pytest.approx(105.0)
+    def test_posts_the_requested_values_for_the_order(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        route = self._serve(serve)
 
-    def test_stdin_input_behaves_like_file(self, runner: Any) -> None:
-        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
-
-        fake_resource = _FakeOrderModificationsCalc(_make_calculated_order())
-        fake_client = _FakeClient(fake_resource)
-        when(mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "modification",
-                "calculate",
-                "1234567",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                "-",
-            ],
-            input=json.dumps(_calc_request_json()),
+        result = sbplus(
+            "orders",
+            "modification",
+            "calculate",
+            "1234567",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _calc_request()),
         )
 
-        assert result.exit_code == 0
-        assert fake_resource.last_request is not None
-        assert fake_resource.last_request.limit == pytest.approx(105.0)
+        assert result.exit_code == 0, result.output
+        assert (
+            _path(route) == f"{B2B}/portfolios/P1/orders/1234567/calculate-modification"
+        )
+        body = json_of(route.requests[0])
+        assert body["limit"] == pytest.approx(_NEW_LIMIT)
+        assert body["orderData"]["id"] == 7915715
 
-    def test_malformed_input_rejected(self, runner: Any, tmp_path: Any) -> None:
-        bad_file = tmp_path / "bad.json"
-        bad_file.write_text(json.dumps({"unknown": "shape"}), encoding="utf-8")
+    def test_stdin_input_behaves_like_file(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = self._serve(serve)
 
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "modification",
-                "calculate",
-                "1234567",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(bad_file),
-            ],
+        result = sbplus(
+            "orders",
+            "modification",
+            "calculate",
+            "1234567",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            "-",
+            input=json.dumps(_calc_request()),
+        )
+
+        assert result.exit_code == 0, result.output
+        assert json_of(route.requests[0])["limit"] == pytest.approx(_NEW_LIMIT)
+
+    def test_malformed_input_rejected_before_the_wire(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        self._serve(serve)
+
+        result = sbplus(
+            "orders",
+            "modification",
+            "calculate",
+            "1234567",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, {"unknown": "shape"}),
         )
 
         assert result.exit_code != 0
+        assert serve.api_requests() == []
 
+    def test_table_shows_the_standard_columns(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        self._serve(serve)
 
-def _modify_request_json() -> dict[str, Any]:
-    order_data = _make_order_stub().model_dump(by_alias=True)
-    order_data["limit"] = 100.0
-    return {
-        "order_data": order_data,
-        "calculated": {
-            "limit": 105.0,
-            "exanteRequestid": "exante-1",
-        },
-        "modification_values": {
-            "limit": 105.0,
-        },
-    }
+        result = sbplus(
+            "-o",
+            "table",
+            "orders",
+            "modification",
+            "calculate",
+            "1234567",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _calc_request()),
+        )
 
+        assert result.exit_code == 0, result.output
+        for header in ("Model", "Limit", "Stop Limit", "Validity Type"):
+            assert header in result.stdout, f"Missing header: {header!r}"
+        assert "Request ID" not in result.stdout
+        assert "62.46" in result.stdout
 
-def _make_modified_order() -> Order:
-    return Order.model_validate(
-        {
-            "id": 1234567,
-            "number": "ORD9999",
-            "isin": "DE0001234567",
-            "assetName": "Test",
-            "assetQuotation": AssetQuotation.UNIT,
-            "instrumentType": InstrumentType.SHARE,
-            "direction": OrderDirection.BUY,
-            "exchange": "XETRA",
-            "units": 1.0,
-            "model": OrderModel.LIMIT,
-            "status": OrderState.OPEN,
-            "validityType": ValidityType.GOOD_FOR_THE_DAY,
-            "limit": 105.0,
-            "isCancellable": True,
-            "isModifiable": True,
-            "creationDateTime": "2024-01-01T10:00:00Z",
-            "tradeCurrency": "EUR",
-        }
-    )
+    def test_json_is_the_wire_shape(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        self._serve(serve)
 
+        result = sbplus(
+            "-o",
+            "json",
+            "orders",
+            "modification",
+            "calculate",
+            "1234567",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _calc_request()),
+        )
 
-class _FakeOrderModificationsModify:
-    def __init__(self, result: Order) -> None:
-        self._result = result
-        self.last_portfolio_id: str | None = None
-        self.last_order_id: str | None = None
-        self.last_request: Any = None
-        self.call_count = 0
+        assert result.exit_code == 0, result.output
+        rendered = json.loads(result.stdout)["modificationValues"]
+        assert rendered["exanteRequestid"] == _EXANTE_REQUEST_ID
+        assert rendered["limit"] == pytest.approx(_NEW_LIMIT)
+        assert rendered["model"] == "LIMIT"
+        assert rendered["validityType"] == "GOOD_FOR_THE_DAY"
 
-    def modify_order(self, portfolio_id: str, order_id: str, request: Any) -> Order:
-        self.last_portfolio_id = portfolio_id
-        self.last_order_id = order_id
-        self.last_request = request
-        self.call_count += 1
-        return self._result
+    def test_detail_groups_the_calculated_values(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        self._serve(serve)
+
+        result = sbplus(
+            "-o",
+            "detail",
+            "orders",
+            "modification",
+            "calculate",
+            "1234567",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _calc_request()),
+        )
+
+        assert result.exit_code == 0, result.output
+        assert [line.strip() for line in result.stdout.splitlines()] == [
+            "─── Identity ───",
+            f"Request ID: {_EXANTE_REQUEST_ID}",
+            "─── Modification params ───",
+            "Model: LIMIT",
+            "Limit: 62.46",
+            "Stop Limit: -",
+            "Trailing Stop: -",
+            "Trailing Stop Type: -",
+            "─── Validity ───",
+            "Type: GOOD_FOR_THE_DAY",
+            "Date Time: 2026-05-28T00:00:00",
+        ]
 
 
 class TestModifyOrder:
-    def test_help_lists_flags(self, runner: Any) -> None:
-        result = runner.invoke(app, ["orders", "modification", "modify", "--help"])
-        assert result.exit_code == 0
-        assert "--order-data-file" in result.output
-        assert "--yes" in result.output
-        assert "--2fa-token" not in result.output
+    def test_yes_posts_the_modification_and_renders_the_order(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        route = _serve_modify(serve)
 
-    def test_tracer_yes_renders_order_json(self, runner: Any, tmp_path: Any) -> None:
-        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
-
-        modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
-
-        fake_resource = _FakeOrderModificationsModify(_make_modified_order())
-        fake_client = _FakeClient(fake_resource)
-
-        when(mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "-o",
-                "table",
-                "orders",
-                "modification",
-                "modify",
-                "1234567",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(modify_file),
-                "--yes",
-            ],
+        result = _modify(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _modify_request()),
+            "--yes",
         )
 
-        assert result.exit_code == 0
-        assert fake_resource.call_count == 1
-        assert fake_resource.last_portfolio_id == "P1"
-        assert fake_resource.last_order_id == "1234567"
-        assert fake_resource.last_request is not None
-        assert fake_resource.last_request.modification_values.limit == pytest.approx(
-            105.0
-        )
-        assert "ISIN" in result.output
+        assert result.exit_code == 0, result.output
+        assert _path(route) == f"{B2B}/portfolios/P1/orders/7915715/modify"
+        body = json_of(route.requests[0])
+        assert body["modificationValues"] == {"limit": _NEW_LIMIT}
+        assert body["exanteRequestid"] == _EXANTE_REQUEST_ID
+        assert body["orderData"]["limit"] == pytest.approx(_CURRENT_LIMIT)
 
-    def test_stdin_input_behaves_like_file(self, runner: Any) -> None:
-        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+    def test_stdin_input_behaves_like_file(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = _serve_modify(serve)
 
-        fake_resource = _FakeOrderModificationsModify(_make_modified_order())
-        fake_client = _FakeClient(fake_resource)
-
-        when(mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "modification",
-                "modify",
-                "1234567",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                "-",
-                "--yes",
-            ],
-            input=json.dumps(_modify_request_json()),
+        result = _modify(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            "-",
+            "--yes",
+            input=json.dumps(_modify_request()),
         )
 
-        assert result.exit_code == 0
-        assert fake_resource.call_count == 1
+        assert result.exit_code == 0, result.output
+        assert route.hits == 1
 
     def test_n_answer_aborts_without_modifying(
-        self, runner: Any, tmp_path: Any
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
-        from smartbroker_plus_sdk._cli._order_confirm import ConfirmResult
+        route = _serve_modify(serve)
 
-        modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
-
-        fake_resource = _FakeOrderModificationsModify(_make_modified_order())
-        fake_client = _FakeClient(fake_resource)
-
-        when(mod).make_client(...).thenReturn(fake_client)
-        when(mod).confirm_modification(...).thenReturn(ConfirmResult.DECLINED)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "modification",
-                "modify",
-                "1234567",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(modify_file),
-            ],
+        result = _modify(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _modify_request()),
+            tty=True,
+            input="n\n",
         )
 
-        assert result.exit_code == 0
-        assert fake_resource.call_count == 0
-        assert "aborted by user" in result.output
+        assert result.exit_code == 0, result.output
+        assert "aborted by user" in result.stdout
+        assert route.hits == 0
 
-    def test_non_tty_prints_pointer_message(self, runner: Any, tmp_path: Any) -> None:
-        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+    def test_non_tty_prints_pointer_message(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        route = _serve_modify(serve)
 
-        modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
-
-        fake_resource = _FakeOrderModificationsModify(_make_modified_order())
-        fake_client = _FakeClient(fake_resource)
-
-        when(mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "modification",
-                "modify",
-                "1234567",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(modify_file),
-            ],
+        result = _modify(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _modify_request()),
         )
 
-        assert result.exit_code == 0
-        assert fake_resource.call_count == 0
-        assert "--yes" in result.output
+        assert result.exit_code == 0, result.output
+        assert "pass --yes to modify in a non-interactive context" in result.stdout
+        assert route.hits == 0
 
     def test_empty_diff_aborts_without_modifying(
-        self, runner: Any, tmp_path: Any
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+        route = _serve_modify(serve)
+        unchanged = _modify_request(limit=_CURRENT_LIMIT)
 
-        no_diff_payload = _modify_request_json()
-        no_diff_payload["modification_values"] = {"limit": 100.0}
-        modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(no_diff_payload), encoding="utf-8")
-
-        fake_resource = _FakeOrderModificationsModify(_make_modified_order())
-        fake_client = _FakeClient(fake_resource)
-
-        when(mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "modification",
-                "modify",
-                "1234567",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(modify_file),
-            ],
+        result = _modify(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, unchanged),
         )
 
-        assert result.exit_code == 0
-        assert fake_resource.call_count == 0
-        assert "no changes requested" in result.output
+        assert result.exit_code == 0, result.output
+        assert "no changes requested" in result.stdout
+        assert route.hits == 0
 
-    def test_malformed_input_rejected(self, runner: Any, tmp_path: Any) -> None:
-        bad_file = tmp_path / "bad.json"
-        bad_file.write_text(
-            json.dumps({"not_a_modify_request": True}), encoding="utf-8"
-        )
+    def test_malformed_input_rejected_before_the_wire(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        _serve_modify(serve)
 
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "modification",
-                "modify",
-                "1234567",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(bad_file),
-                "--yes",
-            ],
+        result = _modify(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, {"not_a_modify_request": True}),
+            "--yes",
         )
 
         assert result.exit_code != 0
+        assert serve.api_requests() == []
 
-    def test_vendor_4xx_surfaces_through_error_handler(
-        self, runner: Any, tmp_path: Any
+    def test_vendor_rejection_surfaces_as_validation_error(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
-        from smartbroker_plus_sdk import ValidationError
-
-        modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
-
-        fake_resource = _FakeOrderModificationsModify(_make_modified_order())
-        when(fake_resource).modify_order(...).thenRaise(
-            ValidationError("ORDER_REJECTED: order rejected by vendor")
-        )
-        fake_client = _FakeClient(fake_resource)
-
-        when(mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "modification",
-                "modify",
-                "1234567",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(modify_file),
-                "--yes",
-            ],
+        route = serve.on(
+            "POST",
+            _MODIFY,
+            status=400,
+            json={
+                "title": "Bad Request",
+                "status": 400,
+                "detail": "order rejected by vendor",
+            },
         )
 
-        assert result.exit_code != 0
+        result = _modify(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _modify_request()),
+            "--yes",
+        )
 
+        assert result.exit_code == 4
+        assert "order rejected by vendor" in result.stderr
+        assert route.hits == 1
 
-class TestOrdersModificationPortfolioEnvSupport:
-    def test_properties_help_advertises_portfolio_env_var(self, runner: Any) -> None:
-        result = runner.invoke(app, ["orders", "modification", "properties", "--help"])
-        assert result.exit_code == 0
-        assert "SMARTBROKER_PORTFOLIO" in result.output
-
-    def test_properties_env_supplies_portfolio_when_flag_absent(
-        self, runner: Any, monkeypatch: Any
+    def test_table_shows_the_order_view_columns(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+        _serve_modify(serve)
 
-        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
-        fake_resource = _FakeOrderModificationsRead(props=_make_props())
-        fake_client = _FakeClient(fake_resource)
-        when(mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            ["orders", "modification", "properties", "1234567"],
+        result = _modify(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _modify_request()),
+            "--yes",
+            stdout_tty=True,
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake_resource.last_portfolio_id == "P-ENV"
+        assert result.exit_code == 0, result.output
+        for header in (
+            "ID",
+            "Number",
+            "ISIN",
+            "Name",
+            "Direction",
+            "Units",
+            "Model",
+            "Status",
+        ):
+            assert header in result.stdout, f"Missing header: {header!r}"
+        assert "DE0007100000" in result.stdout
 
-    def test_properties_explicit_flag_overrides_env(
-        self, runner: Any, monkeypatch: Any
+    def test_json_is_the_wire_shape(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+        _serve_modify(serve)
 
-        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
-        fake_resource = _FakeOrderModificationsRead(props=_make_props())
-        fake_client = _FakeClient(fake_resource)
-        when(mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "modification",
-                "properties",
-                "1234567",
-                "--portfolio",
-                "P-FLAG",
-            ],
+        result = _modify(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _modify_request()),
+            "--yes",
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake_resource.last_portfolio_id == "P-FLAG"
-
-    def test_properties_rejects_legacy_positional_portfolio_argument(
-        self, runner: Any
-    ) -> None:
-        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
-
-        fake_resource = _FakeOrderModificationsRead(props=_make_props())
-        fake_client = _FakeClient(fake_resource)
-        when(mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app, ["orders", "modification", "properties", "P1", "1234567"]
-        )
-
-        assert result.exit_code != 0
+        assert result.exit_code == 0, result.output
+        wire = captured_response(f"{_CORPUS}/POST_modify.json")
+        assert carries(json.loads(result.stdout), wire)
 
 
 class TestModifyConfirmPromptPortfolioRendering:
-    """Modify prompt surfaces the resolved portfolio (and env source)."""
+    """The modify prompt surfaces the resolved portfolio (and env source)."""
 
     def test_env_sourced_portfolio_annotated_in_confirm_prompt(
-        self, runner: Any, tmp_path: Any, monkeypatch: Any
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+        route = _serve_modify(serve)
 
-        modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
-        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
-
-        fake_resource = _FakeOrderModificationsModify(_make_modified_order())
-        fake_client = _FakeClient(fake_resource)
-
-        when(mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "modification",
-                "modify",
-                "1234567",
-                "--order-data-file",
-                str(modify_file),
-            ],
+        result = _modify(
+            sbplus,
+            "--order-data-file",
+            _write(tmp_path, _modify_request()),
+            env={"SMARTBROKER_PORTFOLIO": "P-ENV"},
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert "Portfolio: P-ENV  [env: SMARTBROKER_PORTFOLIO]" in result.output
-        assert fake_resource.call_count == 0
+        assert result.exit_code == 0, result.output
+        assert "Portfolio: P-ENV  [env: SMARTBROKER_PORTFOLIO]" in result.stdout
+        assert route.hits == 0
 
     def test_flag_sourced_portfolio_renders_without_annotation(
-        self, runner: Any, tmp_path: Any
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        import smartbroker_plus_sdk._cli._orders_modification_cmd as mod
+        route = _serve_modify(serve)
 
-        modify_file = tmp_path / "modify.json"
-        modify_file.write_text(json.dumps(_modify_request_json()), encoding="utf-8")
-
-        fake_resource = _FakeOrderModificationsModify(_make_modified_order())
-        fake_client = _FakeClient(fake_resource)
-
-        when(mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "modification",
-                "modify",
-                "1234567",
-                "--portfolio",
-                "P-FLAG",
-                "--order-data-file",
-                str(modify_file),
-            ],
+        result = _modify(
+            sbplus,
+            "--portfolio",
+            "P-FLAG",
+            "--order-data-file",
+            _write(tmp_path, _modify_request()),
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert "Portfolio: P-FLAG" in result.output
-        assert "[env: SMARTBROKER_PORTFOLIO]" not in result.output
+        assert result.exit_code == 0, result.output
+        assert "Portfolio: P-FLAG" in result.stdout
+        assert "[env: SMARTBROKER_PORTFOLIO]" not in result.stdout
+        assert route.hits == 0

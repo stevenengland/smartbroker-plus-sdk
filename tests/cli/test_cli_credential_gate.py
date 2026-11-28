@@ -1,201 +1,121 @@
-"""Unit tests for require_active_credential() and require_any_credential() gates."""
+"""The credential gate: what a command says when no credential can serve it."""
 
-import time
-from pathlib import Path
-from typing import Any
+from __future__ import annotations
 
-import pytest
-
-from smartbroker_plus_sdk import ActiveCredential
-from smartbroker_plus_sdk import ActiveCredentialStore
-from smartbroker_plus_sdk import CachedToken
-from smartbroker_plus_sdk import FileTokenCache
-from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._credential_gate import (
-    require_active_credential,
-    require_any_credential,
+from smartbroker_plus_sdk import ActiveCredential, ActiveCredentialStore
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
 )
-from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
-from smartbroker_plus_sdk._cli._environments import (
-    Environment,
-    resolve_environment,
+from tests._fake_browser import (
+    FakeBrowser,
 )
-
-_SAND_ENDPOINTS = resolve_environment(Environment.SAND)
+from tests._seeding import (
+    CLIENT_ID,
+    CLIENT_SECRET,
+    Seeder,
+)
+from tests.cli._harness import (
+    Sbplus,
+)
 
 _ZERO_MSG = "No credential configured. Run 'sbplus auth login' to get started."
 _INACTIVE_MSG = "No active credential. Run 'sbplus auth use <alias>' to select one."
-_BASE_URL = "http://api.example.com"
-_CLIENT_ID = "test-client"
+_AUTH_USE_ZERO_MSG = "No credentials to switch to. Run 'sbplus auth login' first."
+_SAND_URL = "https://api.sand.paas.winning.wocio.de"
 
 
-class TestRequireActiveCredentialZeroCredential:
-    """raises NotConfiguredError with zero-credential message when both
-    the active-credential store and the multi-credential cache are empty."""
+class TestDataCommandGate:
+    def test_an_empty_cache_exits_two_with_the_zero_credential_message(
+        self, sbplus: Sbplus, broker: FakeBroker
+    ) -> None:
+        result = sbplus("portfolios", "list")
 
-    def test_raises_zero_credential_message(self, tmp_path: Path) -> None:
-        ctx = CliContext(cache_dir=str(tmp_path))
-
-        with pytest.raises(NotConfiguredError) as exc_info:
-            require_active_credential(ctx)
-        assert exc_info.value.message == _ZERO_MSG
-
-
-class TestRequireActiveCredentialInactive:
-    """raises NotConfiguredError with inactive-credential message when
-    the multi-credential cache is non-empty but no active pointer is set."""
-
-    def test_raises_inactive_credential_message(self, tmp_path: Path) -> None:
-        ctx = CliContext(cache_dir=str(tmp_path))
-        cache = FileTokenCache(tmp_path)
-
-        key = f"{_BASE_URL}|{_CLIENT_ID}"
-        cache.save(
-            key,
-            CachedToken(
-                access_token="at",
-                refresh_token="rt",
-                expires_at=time.time() + 3600,
-            ),
-        )
-
-        with pytest.raises(NotConfiguredError) as exc_info:
-            require_active_credential(ctx)
-        assert exc_info.value.message == _INACTIVE_MSG
-
-
-class TestRequireActiveCredentialActiveSet:
-    """returns without raising when an active credential is set."""
-
-    def test_returns_silently_when_active_set(self, tmp_path: Path) -> None:
-        ctx = CliContext(cache_dir=str(tmp_path))
-        store = ActiveCredentialStore(tmp_path)
-
-        store.save(ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID))
-
-        require_active_credential(ctx)
-
-
-class TestErrorHandlerCatchesNotConfiguredError:
-    """CLI error-handler catches NotConfiguredError, writes the carried
-    message to stderr, and exits with status 2."""
-
-    def test_catches_and_exits_2(self, runner: Any) -> None:
-        import typer
-
-        from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
-
-        app = typer.Typer()
-
-        def raise_gate(ctx: typer.Context) -> None:
-            raise NotConfiguredError(_ZERO_MSG)
-
-        app.command()(cli_error_handler(raise_gate))
-
-        result = runner.invoke(app, [])
         assert result.exit_code == 2
         assert _ZERO_MSG in result.stderr
+        assert broker.requests == []
 
+    def test_a_cache_without_an_active_pointer_names_auth_use(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        seed.credential(active=False)
 
-class TestCliPortfoliosListEmptyCache:
-    """sbplus portfolios list against an empty cache exits with status 2
-    and prints the zero-credential remediation message to stderr; no prompt
-    is emitted to stdin."""
+        result = sbplus("portfolios", "list")
 
-    def test_zero_credential_exit_2(self, runner: Any, tmp_path: Path) -> None:
-        from smartbroker_plus_sdk._cli._app import app
-
-        result = runner.invoke(
-            app, ["--cache-dir", str(tmp_path), "portfolios", "list"]
-        )
-        assert result.exit_code == 2
-        assert _ZERO_MSG in result.stderr
-
-
-class TestCliPortfoliosListInactiveCredential:
-    """sbplus portfolios list against a cache that contains credentials but
-    no active pointer exits with status 2 and prints the inactive-credential
-    remediation message referencing ``sbplus auth use <alias>``."""
-
-    def test_inactive_credential_exit_2(self, runner: Any, tmp_path: Path) -> None:
-        from smartbroker_plus_sdk._cli._app import app
-
-        cache = FileTokenCache(tmp_path)
-        cache.save(
-            f"{_BASE_URL}|{_CLIENT_ID}",
-            CachedToken(
-                access_token="at",
-                refresh_token="rt",
-                expires_at=time.time() + 3600,
-            ),
-        )
-
-        result = runner.invoke(
-            app, ["--cache-dir", str(tmp_path), "portfolios", "list"]
-        )
         assert result.exit_code == 2
         assert _INACTIVE_MSG in result.stderr
+        assert broker.requests == []
 
-
-class TestCliAuthLoginEmptyCache:
-    """sbplus auth login against an empty cache bypasses the gate.
-
-    auth login uses make_client_no_auth (not make_client), so
-    require_active_credential is never reached during the login flow.
-    Verify that make_client() raises on empty cache while
-    make_client_no_auth() does not invoke the gate.
-    """
-
-    def test_make_client_raises_on_empty_cache(self, tmp_path: Path) -> None:
-        ctx = CliContext(cache_dir=str(tmp_path))
-        with pytest.raises(NotConfiguredError):
-            require_active_credential(ctx)
-
-    def test_make_client_no_auth_skips_gate(self, tmp_path: Path) -> None:
-        import smartbroker_plus_sdk._cli._client_factory as factory_mod
-        from smartbroker_plus_sdk._cli._credential import Credential
-
-        credential = Credential(base_url=_BASE_URL, client_id=_CLIENT_ID)
-        ctx = CliContext(
-            base_url=_BASE_URL,
-            client_id=_CLIENT_ID,
-            environment="sand",
-            cache_dir=str(tmp_path),
-        )
-        factory_mod.make_client_no_auth(
-            credential, _SAND_ENDPOINTS, ctx.client_secret, ctx.timeout
+    def test_an_active_pointer_without_a_cached_pair_names_auth_login(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        ActiveCredentialStore(seed.cache_dir).save(
+            ActiveCredential(base_url=_SAND_URL, client_id=CLIENT_ID)
         )
 
+        result = sbplus("portfolios", "list")
 
-_AUTH_USE_ZERO_MSG = "No credentials to switch to. Run 'sbplus auth login' first."
+        assert result.exit_code == 2
+        assert "No cached credentials. Run 'sbplus auth login' first." in (
+            result.stderr
+        )
+        assert broker.requests == []
+
+    def test_an_active_credential_passes_the_gate(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        seed.credential()
+        listed = broker.on("GET", f"{B2B}/portfolios", json=[])
+
+        result = sbplus("portfolios", "list")
+
+        assert result.exit_code == 0, result.output
+        assert listed.hits == 1
 
 
-class TestRequireAnyCredentialEmptyCache:
-    """require_any_credential raises NotConfiguredError with the auth-use
-    remediation message when the multi-credential cache is empty."""
-
-    def test_raises_auth_use_message(self, tmp_path: Path) -> None:
-        ctx = CliContext(cache_dir=str(tmp_path))
-
-        with pytest.raises(NotConfiguredError) as exc_info:
-            require_any_credential(ctx)
-        assert exc_info.value.message == _AUTH_USE_ZERO_MSG
-
-
-class TestRequireAnyCredentialNonEmptyCache:
-    """require_any_credential returns without raising when at least one
-    credential exists in the cache, regardless of whether an active pointer is set."""
-
-    def test_returns_silently_with_credential_no_active(self, tmp_path: Path) -> None:
-        ctx = CliContext(cache_dir=str(tmp_path))
-        cache = FileTokenCache(tmp_path)
-        cache.save(
-            f"{_BASE_URL}|{_CLIENT_ID}",
-            CachedToken(
-                access_token="at",
-                refresh_token="rt",
-                expires_at=time.time() + 3600,
-            ),
+class TestLoginBypassesTheGate:
+    def test_auth_login_on_an_empty_cache_logs_in(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        result = sbplus(
+            "--redirect-uri",
+            browser.redirect_uri,
+            "--client-id",
+            CLIENT_ID,
+            "--client-secret",
+            CLIENT_SECRET,
+            "auth",
+            "login",
+            "--env",
+            "sand",
+            input="y\n\n",
         )
 
-        require_any_credential(ctx)
+        assert result.exit_code == 0, result.output
+        assert _ZERO_MSG not in result.output
+        assert seed.active() == ActiveCredential(
+            base_url=_SAND_URL, client_id=CLIENT_ID
+        )
+
+
+class TestAuthUseGate:
+    def test_an_empty_cache_has_nothing_to_switch_to(
+        self, sbplus: Sbplus, seed: Seeder
+    ) -> None:
+        result = sbplus("auth", "use", "sand")
+
+        assert result.exit_code == 2
+        assert _AUTH_USE_ZERO_MSG in result.stderr
+        assert seed.active() is None
+
+    def test_a_cached_credential_without_an_active_pointer_can_be_selected(
+        self, sbplus: Sbplus, seed: Seeder
+    ) -> None:
+        seed.credential(active=False)
+
+        result = sbplus("auth", "use", "sand")
+
+        assert result.exit_code == 0, result.output
+        assert seed.active() == ActiveCredential(
+            base_url=_SAND_URL, client_id=CLIENT_ID
+        )

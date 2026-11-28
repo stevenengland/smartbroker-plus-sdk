@@ -1,67 +1,68 @@
-"""Render tests for `orders calculate` dispatched through CALCULATED_ORDER_VIEW."""
+"""How ``sbplus orders calculate`` renders the priced order in every format."""
 
-from io import StringIO
-from typing import Any, Optional
+import json
+from pathlib import Path
 
-from mockito import unstub, when
-from rich.console import Console
+import pytest
 
-import smartbroker_plus_sdk._cli._orders_cmd as orders_cmd_mod
-import smartbroker_plus_sdk._cli._output as output_mod
-from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._cli._orders_cmd import CALCULATED_ORDER_VIEW
-from smartbroker_plus_sdk._cli._output import render_json
-from smartbroker_plus_sdk import CalculationResponse, OrderRequest
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
+)
+from tests._recorded_requests import (
+    json_of,
+)
+from tests._wire_shapes import (
+    calculated_order_json,
+)
+from tests.cli._box_glyphs import (
+    cells,
+    header_cells,
+)
+from tests.cli._harness import (
+    Sbplus,
+)
+
+_ORDERS = f"{B2B}/portfolios/P1/orders"
+_STANDARD_HEADERS = ("ISIN", "Direction", "Units", "Model", "Last Price")
+_WIDE_HEADERS = (
+    "Total Fee",
+    "Total Tax",
+    "Settle Amount",
+    "Buying Power",
+    "Account Balance",
+)
 
 
-def _make_calc_response() -> CalculationResponse:
-    return CalculationResponse.model_validate(
-        {
-            "orderData": {
-                "orderType": "MARKET",
-                "buyingPower": "10000.00",
-                "isin": "US67066G1040",
-                "securityIdentifier": "US67066G1040",
-                "depotNumber": "12345",
-                "accountNumberForPayment": "67890",
-                "exchange": "NAD",
-                "transactionDirection": "BUY",
-                "exanteRequestid": "req-001",
-                "validity": "GOOD_FOR_THE_DAY",
-                "quotation": "UNIT",
-                "custodyCountry": "DE",
-                "tradeCurrency": "EUR",
-                "numbers": 1.0,
-                "totalFee": "0.99",
-                "totalTax": "0.00",
-                "settleAmount": "52.32",
-                "accountBalance": "5000.00",
-                "lastPrice": "51.33",
-            },
-            "fees": [],
-        }
+def _order_data_json() -> dict[str, object]:
+    return calculated_order_json(
+        securityIdentifier="US67066G1040",
+        depotNumber="12345",
+        accountNumberForPayment="67890",
+        exanteRequestid="req-001",
+        totalFee="0.99",
+        totalTax="0.00",
+        settleAmount="52.32",
+        accountBalance="5000.00",
+        lastPrice="51.33",
     )
 
 
-class _FakeOrdersCalculate:
-    def __init__(self, response: CalculationResponse) -> None:
-        self._response = response
-        self.last_request: Optional[OrderRequest] = None
-
-    def calculate(
-        self, portfolio_id: str, request: OrderRequest
-    ) -> CalculationResponse:
-        self.last_request = request
-        return self._response
+def _calc_response_json() -> dict[str, object]:
+    return {"orderData": _order_data_json(), "fees": []}
 
 
-class _FakeClient:
-    def __init__(self, orders: _FakeOrdersCalculate) -> None:
-        self.orders = orders
+@pytest.fixture()
+def serve(serve: FakeBroker) -> FakeBroker:
+    """A logged-in credential and a calculate endpoint answering the fixture."""
+    serve.on("POST", f"{_ORDERS}/calculate/basic", json=_calc_response_json())
+    return serve
 
 
-def _calculate_argv() -> list[str]:
-    return [
+def _calculate(sbplus: Sbplus, fmt: str) -> str:
+    result = sbplus(
+        "-o",
+        fmt,
         "orders",
         "calculate",
         "--portfolio",
@@ -74,112 +75,125 @@ def _calculate_argv() -> list[str]:
         "buy",
         "--units",
         "1",
-    ]
-
-
-def _capture(callable_fn: Any) -> str:
-    buf = StringIO()
-    orig = output_mod._console
-    output_mod._console = Console(
-        file=buf, width=300, no_color=True, force_terminal=False, legacy_windows=False
     )
-    try:
-        callable_fn()
-        return buf.getvalue()
-    finally:
-        output_mod._console = orig
+    assert result.exit_code == 0, result.output
+    return result.stdout
 
 
 class TestCalculateRendersDefaultTable:
-    def teardown_method(self) -> None:
-        unstub()
+    def test_default_output_emits_standard_headers(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        output = _calculate(sbplus, "table")
 
-    def test_default_output_emits_standard_headers(self, runner: Any) -> None:
-        fake_orders = _FakeOrdersCalculate(_make_calc_response())
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+        assert header_cells(output) == list(_STANDARD_HEADERS)
+        assert "51.33" in output
 
-        output = _capture(
-            lambda: runner.invoke(app, ["-o", "table", *_calculate_argv()])
+
+class TestCalculateJson:
+    def test_json_output_is_the_whole_priced_order(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        output = _calculate(sbplus, "json")
+
+        rendered = json.loads(output)
+        assert rendered["fees"] == []
+        for key, value in _order_data_json().items():
+            assert rendered["orderData"][key] == value, key
+        assert output == f"{json.dumps(rendered, indent=2)}\n"
+
+    def test_json_output_is_what_place_consumes(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        calc_file = tmp_path / "calc.json"
+        calc_file.write_text(_calculate(sbplus, "json"), encoding="utf-8")
+        place = serve.on(
+            "POST",
+            f"{_ORDERS}/create/basic",
+            json={
+                "id": 42,
+                "number": "ORD0042",
+                "isin": "US67066G1040",
+                "assetName": "NVIDIA Corp",
+                "assetQuotation": "UNIT",
+                "instrumentType": "SHARE",
+                "direction": "BUY",
+                "exchange": "NAD",
+                "units": 1.0,
+                "model": "MARKET",
+                "status": "OPEN",
+                "validityType": "GOOD_FOR_THE_DAY",
+                "isCancellable": True,
+                "isModifiable": True,
+                "creationDateTime": "2026-05-17T10:00:00Z",
+                "tradeCurrency": "EUR",
+            },
         )
 
-        for col in CALCULATED_ORDER_VIEW.standard:
-            assert col.header in output, f"Missing standard header: {col.header!r}"
-
-
-class TestCalculateJsonByteIdentity:
-    def teardown_method(self) -> None:
-        unstub()
-
-    def test_json_output_byte_identical_to_render_json(self, runner: Any) -> None:
-        calc_response = _make_calc_response()
-        fake_orders = _FakeOrdersCalculate(calc_response)
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
-
-        post_change = _capture(
-            lambda: runner.invoke(app, ["-o", "json", *_calculate_argv()])
+        result = sbplus(
+            "orders",
+            "place",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            str(calc_file),
+            "--yes",
         )
-        pre_change = _capture(lambda: render_json(calc_response))
 
-        assert post_change == pre_change
+        assert result.exit_code == 0, result.output
+        sent = json_of(place.requests[0])["orderData"]
+        assert sent["exanteRequestid"] == "req-001"
+        assert sent["lastPrice"] == "51.33"
 
 
 class TestCalculateDetailSections:
-    def teardown_method(self) -> None:
-        unstub()
+    def test_detail_emits_three_section_headers_in_order(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        output = _calculate(sbplus, "detail")
 
-    def test_detail_emits_three_section_headers_in_order(self, runner: Any) -> None:
-        fake_orders = _FakeOrdersCalculate(_make_calc_response())
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
-
-        result = runner.invoke(app, ["-o", "detail", *_calculate_argv()])
-
-        assert result.exit_code == 0
-        identity_idx = result.output.find("─── Identity ───")
-        params_idx = result.output.find("─── Order params ───")
-        fees_idx = result.output.find("─── Fees & costs ───")
+        identity_idx = output.find("─── Identity ───")
+        params_idx = output.find("─── Order params ───")
+        fees_idx = output.find("─── Fees & costs ───")
         assert identity_idx != -1, "Identity section missing"
         assert params_idx != -1, "Order params section missing"
         assert fees_idx != -1, "Fees & costs section missing"
         assert identity_idx < params_idx < fees_idx, "sections out of order"
 
-    def test_detail_emits_indented_field_lines(self, runner: Any) -> None:
-        fake_orders = _FakeOrdersCalculate(_make_calc_response())
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+    def test_detail_emits_indented_field_lines(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        output = _calculate(sbplus, "detail")
 
-        result = runner.invoke(app, ["-o", "detail", *_calculate_argv()])
-
-        assert result.exit_code == 0
-        assert "  ISIN: US67066G1040" in result.output
+        assert "  ISIN: US67066G1040" in output
+        assert "  Request ID: req-001" in output
+        assert "  Limit: -" in output
+        assert "  Account Balance: 5000.00" in output
 
 
 class TestCalculateWideHeaders:
-    def teardown_method(self) -> None:
-        unstub()
+    def test_wide_emits_standard_then_wide_no_dup(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        output = _calculate(sbplus, "wide")
 
-    def test_wide_emits_standard_then_wide_no_dup(self, runner: Any) -> None:
-        fake_orders = _FakeOrdersCalculate(_make_calc_response())
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+        assert header_cells(output) == [*_STANDARD_HEADERS, *_WIDE_HEADERS]
 
-        output = _capture(
-            lambda: runner.invoke(app, ["-o", "wide", *_calculate_argv()])
-        )
+    def test_wide_renders_every_column_from_the_response(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        output = _calculate(sbplus, "wide")
 
-        for col in CALCULATED_ORDER_VIEW.standard:
-            assert col.header in output, f"Missing std header: {col.header!r}"
-        for col in CALCULATED_ORDER_VIEW.wide:
-            assert col.header in output, f"Missing wide header: {col.header!r}"
-
-        std_headers = [c.header for c in CALCULATED_ORDER_VIEW.standard]
-        wide_headers = [c.header for c in CALCULATED_ORDER_VIEW.wide]
-        assert not (
-            set(std_headers) & set(wide_headers)
-        ), "wide must not duplicate any standard header"
-
-
-def test_calculated_order_view_is_for_calculation_response() -> None:
-    sample = _make_calc_response()
-    assert isinstance(sample, CalculationResponse)
-    for col in CALCULATED_ORDER_VIEW.standard:
-        col.accessor(sample)
-    for col in CALCULATED_ORDER_VIEW.wide:
-        col.accessor(sample)
+        row = next(line for line in output.splitlines() if "US67066G1040" in line)
+        assert [cell for cell in cells(row) if cell] == [
+            "US67066G1040",
+            "BUY",
+            "1.0",
+            "MARKET",
+            "51.33",
+            "0.99",
+            "0.00",
+            "52.32",
+            "10000.00",
+            "5000.00",
+        ]

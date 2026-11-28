@@ -20,11 +20,11 @@ from mockito import unstub
 
 from smartbroker_plus_sdk import Positions, SmartbrokerClient
 from smartbroker_plus_sdk.exceptions import ValidationError
-from tests.sandbox.mutating._assets import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._assets import (
     DEUTSCHE_TELEKOM_GETTEX,
     MERCEDES_BENZ_GETTEX,
 )
-from tests.sandbox.mutating.test_positions_paging import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating.test_positions_paging import (
     WALK_ASSETS,
     _assert_depot_flattened,
     _assert_walk_paginated,

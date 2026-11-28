@@ -2,7 +2,6 @@
 
 import sys
 from enum import Enum
-from typing import Optional
 
 import typer
 
@@ -31,20 +30,20 @@ def _format_portfolio_line(portfolio: str, from_env: bool) -> str:
 
 def _echo_portfolio_and_account(
     order_data: dict[str, object],
-    portfolio: Optional[str],
+    portfolio: str,
     portfolio_from_env: bool,
 ) -> None:
     """Render the resolved portfolio/account lines used by both prompts.
 
-    Portfolio is shown when supplied; an env-sourced portfolio gains a trailing
-    ``[env: SMARTBROKER_PORTFOLIO]`` annotation. The account is rendered
-    whenever the payload exposes ``accountNumberForPayment`` (camelCase, place
-    flow) or ``account_number_for_payment`` (snake_case, modify flow) and is
-    never env-annotated — env-backed accounts are out of scope for the place
-    and modify commands.
+    An env-sourced portfolio gains a trailing ``[env: SMARTBROKER_PORTFOLIO]``
+    annotation. The account is rendered whenever the payload exposes
+    ``accountNumberForPayment`` or its field name ``account_number_for_payment``
+    — the place command accepts either spelling, as a calculate response or a
+    non-aliased model dump, and only a calculated order carries one, so the
+    modify prompt never shows it. The account is never env-annotated:
+    env-backed accounts are out of scope for the place and modify commands.
     """
-    if portfolio is not None:
-        typer.echo(_format_portfolio_line(portfolio, portfolio_from_env))
+    typer.echo(_format_portfolio_line(portfolio, portfolio_from_env))
     account = order_data.get("accountNumberForPayment") or order_data.get(
         "account_number_for_payment"
     )
@@ -61,7 +60,7 @@ def confirm_place(
     order_data: dict[str, object],
     auto_yes: bool,
     *,
-    portfolio: Optional[str] = None,
+    portfolio: str,
     portfolio_from_env: bool = False,
 ) -> bool:
     """Print a one-line order summary and ask the user to confirm.
@@ -75,8 +74,7 @@ def confirm_place(
     Args:
         order_data: Raw ``orderData`` dict from a calculate response.
         auto_yes: When ``True``, skips the prompt and returns ``True``.
-        portfolio: Resolved portfolio identifier. Rendered before the summary;
-            omitted when ``None``.
+        portfolio: Resolved portfolio identifier, rendered before the summary.
         portfolio_from_env: When ``True``, annotate the portfolio line with
             ``[env: SMARTBROKER_PORTFOLIO]``.
 
@@ -131,7 +129,7 @@ def confirm_modification(
     modification_values: dict[str, object],
     auto_yes: bool,
     *,
-    portfolio: Optional[str] = None,
+    portfolio: str,
     portfolio_from_env: bool = False,
 ) -> ConfirmResult:
     """Print a diff-focused modification summary and ask the user to confirm.
@@ -145,8 +143,7 @@ def confirm_modification(
         order_data: Current order field values (snake_case keys).
         modification_values: New field values to apply (snake_case keys).
         auto_yes: When ``True``, skips the prompt and returns ``ConfirmResult.CONFIRMED``.
-        portfolio: Resolved portfolio identifier. Rendered before the diff;
-            omitted when ``None``.
+        portfolio: Resolved portfolio identifier, rendered before the diff.
         portfolio_from_env: When ``True``, annotate the portfolio line with
             ``[env: SMARTBROKER_PORTFOLIO]``.
 

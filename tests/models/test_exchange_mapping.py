@@ -1,7 +1,7 @@
 """Unit tests for ExchangeMapping and ExchangeMappingList models."""
 
 from smartbroker_plus_sdk import ExchangeMapping, ExchangeMappingList
-from tests._exchange_mapping_fixtures import (  # private-import-allow: test-suite-internal helper
+from tests._exchange_mapping_fixtures import (
     entry_json,
     list_json,
 )

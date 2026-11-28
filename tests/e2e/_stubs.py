@@ -15,7 +15,7 @@ from typing import Optional
 
 import httpx
 
-from tests._order_fixtures import (  # private-import-allow: test-suite-internal helper
+from tests._order_fixtures import (
     depot_booking_json,
 )
 

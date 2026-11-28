@@ -8,25 +8,22 @@ error (exit 2). Data commands keep accepting the globals because they
 feed ``make_client`` rather than credential resolution.
 """
 
-import time
-from pathlib import Path
-from typing import Any
+import pytest
 
-import smartbroker_plus_sdk._cli._positions_cmd as pos_cmd_mod
-from mockito import when
-from smartbroker_plus_sdk._auth._credential_prefs import (
-    CredentialPreferences,
-    CredentialPreferencesStore,
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
 )
-from smartbroker_plus_sdk import CachedToken
-from smartbroker_plus_sdk import FileTokenCache
-from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._cli._credential_gate import reject_login_globals
-from smartbroker_plus_sdk.trading import Positions
+from tests._seeding import (
+    SeededCredential,
+    Seeder,
+)
+from tests.cli._harness import (
+    CliResult,
+    Sbplus,
+)
 
-_PROD_URL = "https://api.smartbrokerplus.de"
-_CLIENT = "test-client"
-
+_USAGE_EXIT = 2
 _SHARED_MSG = (
     "--base-url and --client-id are only accepted on 'auth login'. "
     "Pass the credential alias as a positional: "
@@ -34,191 +31,96 @@ _SHARED_MSG = (
 )
 
 
-def _fresh_token() -> CachedToken:
-    return CachedToken(
-        access_token="access",
-        refresh_token="refresh",
-        expires_at=time.time() + 3600,
-    )
+@pytest.fixture()
+def prod(seed: Seeder) -> SeededCredential:
+    """A logged-in production credential aliased ``prod``."""
+    return seed.credential("prod")
 
 
-def _seed_prod(tmp_path: Path) -> str:
-    key = f"{_PROD_URL}|{_CLIENT}"
-    FileTokenCache(tmp_path).save(key, _fresh_token())
-    CredentialPreferencesStore(tmp_path).save(
-        key,
-        CredentialPreferences(
-            schema_version=1,
-            environment="prod",
-            auth_base_override=None,
-            alias="prod",
-        ),
-    )
-    return key
-
-
-def _combined(result: Any) -> str:
-    return " ".join((result.output + result.stderr).split())
-
-
-class _FakePositionsResource:
-    def get_positions_for_account(
-        self,
-        _portfolio_id: str,
-        _account_id: str,
-        **_kwargs: Any,
-    ) -> Positions:
-        return Positions.model_validate({"items": [], "size": 0, "total": 0})
-
-
-class _FakeClient:
-    def __init__(self) -> None:
-        self.positions = _FakePositionsResource()
+def _assert_rejected(result: CliResult, broker: FakeBroker) -> None:
+    assert result.exit_code == _USAGE_EXIT
+    assert _SHARED_MSG in result.flat
+    assert broker.requests == []
 
 
 class TestRefreshRejectsLoginGlobals:
     """``auth refresh`` exits 2 when ``--base-url`` or ``--client-id`` is set."""
 
-    def test_base_url_global_rejected(self, runner: Any, tmp_path: Path) -> None:
-        _seed_prod(tmp_path)
+    def test_base_url_global_rejected(
+        self, sbplus: Sbplus, prod: SeededCredential, broker: FakeBroker
+    ) -> None:
+        result = sbplus("--base-url", "https://x", "auth", "refresh")
 
-        result = runner.invoke(
-            app,
-            [
-                "--cache-dir",
-                str(tmp_path),
-                "--base-url",
-                "https://x",
-                "auth",
-                "refresh",
-            ],
-        )
-
-        assert result.exit_code == 2
-        assert _SHARED_MSG in _combined(result)
+        _assert_rejected(result, broker)
 
     def test_client_id_global_with_positional_alias_still_rejected(
-        self, runner: Any, tmp_path: Path
+        self, sbplus: Sbplus, prod: SeededCredential, broker: FakeBroker
     ) -> None:
-        _seed_prod(tmp_path)
+        result = sbplus("--client-id", "abc", "auth", "refresh", "prod")
 
-        result = runner.invoke(
-            app,
-            [
-                "--cache-dir",
-                str(tmp_path),
-                "--client-id",
-                "abc",
-                "auth",
-                "refresh",
-                "prod",
-            ],
-        )
-
-        assert result.exit_code == 2
-        assert _SHARED_MSG in _combined(result)
+        _assert_rejected(result, broker)
 
 
 class TestLogoutRejectsLoginGlobals:
     """``auth logout`` exits 2 when either selector global is set."""
 
-    def test_both_globals_rejected(self, runner: Any, tmp_path: Path) -> None:
-        _seed_prod(tmp_path)
-
-        result = runner.invoke(
-            app,
-            [
-                "--cache-dir",
-                str(tmp_path),
-                "--base-url",
-                "https://x",
-                "--client-id",
-                "abc",
-                "auth",
-                "logout",
-            ],
+    def test_both_globals_rejected(
+        self, sbplus: Sbplus, prod: SeededCredential, broker: FakeBroker
+    ) -> None:
+        result = sbplus(
+            "--base-url", "https://x", "--client-id", "abc", "auth", "logout"
         )
 
-        assert result.exit_code == 2
-        assert _SHARED_MSG in _combined(result)
+        _assert_rejected(result, broker)
 
 
 class TestStatusRejectsLoginGlobals:
     """``auth status`` exits 2 when ``--base-url`` is set."""
 
-    def test_base_url_global_rejected(self, runner: Any, tmp_path: Path) -> None:
-        _seed_prod(tmp_path)
+    def test_base_url_global_rejected(
+        self, sbplus: Sbplus, prod: SeededCredential, broker: FakeBroker
+    ) -> None:
+        result = sbplus("--base-url", "https://x", "auth", "status")
 
-        result = runner.invoke(
-            app,
-            [
-                "--cache-dir",
-                str(tmp_path),
-                "--base-url",
-                "https://x",
-                "auth",
-                "status",
-            ],
-        )
-
-        assert result.exit_code == 2
-        assert _SHARED_MSG in _combined(result)
+        _assert_rejected(result, broker)
 
 
 class TestLoginStillAcceptsGlobals:
     """``auth login`` keeps the globals — the gate is not wired there."""
 
-    def test_login_help_does_not_trip_the_gate(
-        self, runner: Any, tmp_path: Path
-    ) -> None:
-        result = runner.invoke(
-            app,
-            [
-                "--cache-dir",
-                str(tmp_path),
-                "--base-url",
-                "https://x",
-                "auth",
-                "login",
-                "--help",
-            ],
-        )
+    def test_login_help_does_not_trip_the_gate(self, sbplus: Sbplus) -> None:
+        result = sbplus("--base-url", "https://x", "auth", "login", "--help")
 
         assert result.exit_code == 0
-        assert _SHARED_MSG not in _combined(result)
+        assert _SHARED_MSG not in result.flat
 
 
 class TestDataCommandsUnaffected:
     """Data commands keep working with both the globals and ``--account``."""
 
     def test_positions_list_with_globals_and_account(
-        self, runner: Any, tmp_path: Path
+        self, sbplus: Sbplus, prod: SeededCredential, broker: FakeBroker
     ) -> None:
-        _seed_prod(tmp_path)
-        when(pos_cmd_mod).make_client(...).thenReturn(_FakeClient())
-
-        result = runner.invoke(
-            app,
-            [
-                "--cache-dir",
-                str(tmp_path),
-                "--base-url",
-                _PROD_URL,
-                "positions",
-                "list",
-                "--portfolio",
-                "8904485001",
-                "--account",
-                "DE0099999999",
-            ],
+        route = broker.on(
+            "GET",
+            f"{B2B}/portfolios/{{portfolio}}/account/{{account}}/positions",
+            json={"items": [], "size": 0, "total": 0},
         )
 
-        assert result.exit_code == 0
-        assert _SHARED_MSG not in _combined(result)
+        result = sbplus(
+            "--base-url",
+            prod.base_url,
+            "positions",
+            "list",
+            "--portfolio",
+            "8904485001",
+            "--account",
+            "DE0099999999",
+        )
 
-
-class TestGateFunctionExists:
-    """Structural — the shared gate is in ``_credential_gate``."""
-
-    def test_reject_login_globals_is_importable(self) -> None:
-        assert callable(reject_login_globals)
+        assert result.exit_code == 0, result.output
+        assert _SHARED_MSG not in result.flat
+        assert route.hits == 1
+        assert route.requests[0].headers["authorization"] == (
+            f"Bearer {prod.access_token}"
+        )

@@ -406,11 +406,11 @@ promise.
 
 ## The Documentation Contract
 
-`tests/cli/test_documentation_contract.py` treats this repository's own
-markdown as an executable specification. It governs every **git-tracked**
-`.md` file — the gitignored vendor mirror under `docs/api_official/_vendor/`
-is deliberately outside it, because it is absent in CI — and checks four
-kinds of documented construct:
+`tests/architecture/test_documentation_contract.py` treats this
+repository's own markdown as an executable specification. It governs every
+**git-tracked** `.md` file — the gitignored vendor mirror under
+`docs/api_official/_vendor/` is deliberately outside it, because it is absent
+in CI — and checks four kinds of documented construct:
 
 - every `sbplus` invocation parses against the real Typer command tree;
 - every fenced Python block compiles, and every name it imports from
@@ -424,12 +424,15 @@ A documented command is verified by parsing only, and a documented method by
 attribute resolution. A developer machine has a warm token cache, so running
 an `sbplus` command — `--help` included — reaches the live vendor API.
 
-The harvesting lives in `tests/cli/_doc_sources.py`. Both files sit under
-`tests/cli/` because `check-no-private-import` permits
-`smartbroker_plus_sdk._cli` imports only from there. Run it on its own with:
+The harvesting lives in `tests/architecture/_doc_sources.py`. Both files
+sit under `tests/architecture/` because parsing a documented command needs
+the real command tree, which has no public spelling: the contract is a
+structural check, and that tree is exempt from the rule that tests reach the
+SDK through its public surface. Each internal import there carries a
+`# private-import-allow:` pragma naming why. Run it on its own with:
 
 ```bash
-python ./tools/tests.py --short tests/cli/test_documentation_contract.py
+python ./tools/tests.py --short tests/architecture/test_documentation_contract.py
 ```
 
 A required option that declares an `envvar` may be omitted in documented
@@ -496,12 +499,26 @@ Pre-commit hooks run automatically on `git commit`. They execute:
   mockito throughout
 - **check-no-basic-config** — rejects `logging.basicConfig` under `src/` and
   `tests/`; a library never configures the root logger
-- **check-no-private-import** — enforces the public-surface boundary, with
-  per-directory exemptions listed in the configuration
+- **check-no-private-import** — rejects imports of underscore modules; tests
+  reach the SDK through its public surface. Only `tests/architecture/` imports
+  internals (two `--allow-in-tests` entries, otherwise a
+  `# private-import-allow:` pragma), plus the sandbox operator tool
+  `tests/sandbox/bootstrap_token.py` under a pragma
 
 The last three come from the shared
 [sten-precommit-hooks](https://github.com/stevenengland/sten-precommit-hooks)
 repository; the rest run from this environment.
+
+The hook reads import lines only. The same rule, extended to attribute chains,
+`sys.modules` lookups and module paths handed to the import machinery, mockito
+or `monkeypatch`, is enforced by an architecture test, which also rejects any
+import of `tests/architecture/` from outside it. It walks the syntax tree, so a
+module path computed at run time is beyond it; see
+[`docs/decisions/tests-through-the-public-surface.md`](decisions/tests-through-the-public-surface.md):
+
+```bash
+python ./tools/tests.py --short tests/architecture/test_tests_use_the_public_surface.py
+```
 
 > **Sync/async twins:** edit the async `_X_async.py` source, then run
 > `python tools/unasync.py` to regenerate its committed sync `_X.py`

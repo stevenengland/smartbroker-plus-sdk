@@ -22,7 +22,6 @@ from smartbroker_plus_sdk._transport._response import (
     deserialize,
     deserialize_list,
 )
-from smartbroker_plus_sdk._transport._retry import RetryPolicy
 from smartbroker_plus_sdk._transport._translation import translating
 
 logger = logging.getLogger(__name__)
@@ -33,13 +32,15 @@ _LOG_RETRY = "retry %d/%d after %d ms (%s)"
 _LOG_RETRY_EXHAUSTED = "retry exhausted for %s %s after %d attempts"
 
 _RETRYABLE_EXCEPTIONS = (ServerError, NetworkError)
-_SAFE_METHODS = frozenset(("GET", "HEAD", "OPTIONS"))
+_SAFE_METHODS = frozenset(("GET",))
+_MAX_RETRIES = 3
+_BASE_DELAY_SECONDS = 1.0
 _Ret = TypeVar("_Ret")
 
 
-def _backoff_delay(policy: RetryPolicy, attempt: int) -> float:
+def _backoff_delay(attempt: int) -> float:
     """Calculate the exponential backoff delay for the given attempt number."""
-    return min(policy.base_delay * (2**attempt), policy.max_delay)
+    return _BASE_DELAY_SECONDS * (2**attempt)
 
 
 def _should_retry(exc: Exception) -> bool:
@@ -54,24 +55,23 @@ def _should_retry(exc: Exception) -> bool:
     return exc.retryable if isinstance(exc, NetworkError) else True
 
 
-def _log_retry(policy: RetryPolicy, attempt: int, delay: float, exc: Exception) -> None:
+def _log_retry(attempt: int, delay: float, exc: Exception) -> None:
     """Announce the pause before the next attempt."""
     logger.warning(
         _LOG_RETRY,
         attempt + 1,
-        policy.max_retries,
+        _MAX_RETRIES,
         round(delay * 1000),
         type(exc).__name__,
     )
 
 
 def _exhausted(
-    policy: RetryPolicy, method: str, path: str, final: SmartbrokerApiError
+    method: str, path: str, final: SmartbrokerApiError
 ) -> RetryExhaustedError:
     """Report the spent retry budget and build the error that says so.
 
     Args:
-        policy: The retry policy in force.
         method: HTTP method of the request.
         path: URL path of the request.
         final: The failure the final attempt raised.
@@ -79,19 +79,18 @@ def _exhausted(
     Returns:
         The exhaustion error carrying ``final`` as its ``last_error``.
     """
-    logger.warning(_LOG_RETRY_EXHAUSTED, method, path, policy.max_retries + 1)
+    logger.warning(_LOG_RETRY_EXHAUSTED, method, path, _MAX_RETRIES + 1)
     return RetryExhaustedError(
-        f"All {policy.max_retries} retries exhausted", last_error=final
+        f"All {_MAX_RETRIES} retries exhausted", last_error=final
     )
 
 
 def _give_up_unless_replayable(
-    policy: RetryPolicy, method: str, path: str, attempt: int, exc: SmartbrokerApiError
+    method: str, path: str, attempt: int, exc: SmartbrokerApiError
 ) -> None:
     """Raise the error a failed attempt ends the request with, if it ends it.
 
     Args:
-        policy: The retry policy in force.
         method: HTTP method of the request.
         path: URL path of the request.
         attempt: Zero-based index of the attempt that just failed.
@@ -104,43 +103,41 @@ def _give_up_unless_replayable(
     """
     if method not in _SAFE_METHODS or not _should_retry(exc):
         raise exc
-    if attempt == policy.max_retries:
-        raise _exhausted(policy, method, path, exc) from exc
+    if attempt == _MAX_RETRIES:
+        raise _exhausted(method, path, exc) from exc
 
 
 def _pause_before_retry(
-    policy: RetryPolicy, method: str, path: str, attempt: int, exc: SmartbrokerApiError
+    method: str, path: str, attempt: int, exc: SmartbrokerApiError
 ) -> None:
     """Back off before the next attempt, or give up on this failure.
 
     Args:
-        policy: The retry policy in force.
         method: HTTP method of the request.
         path: URL path of the request.
         attempt: Zero-based index of the attempt that just failed.
         exc: The failure that attempt raised.
     """
-    _give_up_unless_replayable(policy, method, path, attempt, exc)
-    delay = _backoff_delay(policy, attempt)
-    _log_retry(policy, attempt, delay, exc)
+    _give_up_unless_replayable(method, path, attempt, exc)
+    delay = _backoff_delay(attempt)
+    _log_retry(attempt, delay, exc)
     time.sleep(delay)
 
 
 async def _apause_before_retry(
-    policy: RetryPolicy, method: str, path: str, attempt: int, exc: SmartbrokerApiError
+    method: str, path: str, attempt: int, exc: SmartbrokerApiError
 ) -> None:
     """Await the backoff before the next attempt, or give up on this failure.
 
     Args:
-        policy: The retry policy in force.
         method: HTTP method of the request.
         path: URL path of the request.
         attempt: Zero-based index of the attempt that just failed.
         exc: The failure that attempt raised.
     """
-    _give_up_unless_replayable(policy, method, path, attempt, exc)
-    delay = _backoff_delay(policy, attempt)
-    _log_retry(policy, attempt, delay, exc)
+    _give_up_unless_replayable(method, path, attempt, exc)
+    delay = _backoff_delay(attempt)
+    _log_retry(attempt, delay, exc)
     await asyncio.sleep(delay)
 
 
@@ -148,7 +145,6 @@ def _authorize(
     auth: AuthPolicy,
     method: str,
     path: str,
-    extra_headers: Optional[dict[str, str]],
 ) -> dict[str, str]:
     """Resolve the headers one attempt sends, auth applied.
 
@@ -156,12 +152,11 @@ def _authorize(
         auth: The auth policy to apply.
         method: HTTP method of the request.
         path: URL path of the request.
-        extra_headers: Caller headers the policy adds to.
 
     Returns:
         A fresh header dict; the policy mutates it in place.
     """
-    built: dict[str, str] = dict(extra_headers or {})
+    built: dict[str, str] = {}
     with translating(method, path):
         auth.apply(built)
     return built
@@ -171,7 +166,6 @@ async def _aauthorize(
     auth: AsyncAuthPolicy,
     method: str,
     path: str,
-    extra_headers: Optional[dict[str, str]],
 ) -> dict[str, str]:
     """Await the headers one attempt sends, auth applied.
 
@@ -179,12 +173,11 @@ async def _aauthorize(
         auth: The auth policy to apply.
         method: HTTP method of the request.
         path: URL path of the request.
-        extra_headers: Caller headers the policy adds to.
 
     Returns:
         A fresh header dict; the policy mutates it in place.
     """
-    built: dict[str, str] = dict(extra_headers or {})
+    built: dict[str, str] = {}
     with translating(method, path):
         await auth.apply(built)
     return built
@@ -193,7 +186,7 @@ async def _aauthorize(
 class HttpTransport:
     """Sync HTTP transport for the Smartbroker+ API.
 
-    Wraps ``httpx.Client`` with pluggable auth policy and optional
+    Wraps ``httpx.Client`` with pluggable auth policy and
     exponential-backoff retry for safe HTTP methods.
     """
 
@@ -201,11 +194,9 @@ class HttpTransport:
         self,
         client: httpx.Client,
         auth: AuthPolicy,
-        retry_policy: Optional[RetryPolicy] = None,
     ) -> None:
         self._client = client
         self._auth = auth
-        self._retry_policy = retry_policy or RetryPolicy()
 
     def request(  # noqa: WPS211
         self,
@@ -215,7 +206,6 @@ class HttpTransport:
         response_model: type[ModelT],
         json_body: Optional[object] = None,
         query_params: QueryParams = None,
-        headers: Optional[dict[str, str]] = None,
     ) -> ModelT:
         """Send an HTTP request and return the deserialized response.
 
@@ -227,7 +217,6 @@ class HttpTransport:
             response_model: Pydantic model class to deserialize into.
             json_body: JSON-serializable request body.
             query_params: Query parameters.
-            headers: Extra headers merged before auth policy is applied.
 
         Returns:
             Deserialized response as the specified Pydantic model.
@@ -239,7 +228,6 @@ class HttpTransport:
         return self._run_with_retry(
             method,
             path,
-            headers,
             lambda authorized: self._attempt(
                 method,
                 path,
@@ -256,8 +244,6 @@ class HttpTransport:
         path: str,
         *,
         response_model: type[ModelT],
-        query_params: QueryParams = None,
-        headers: Optional[dict[str, str]] = None,
     ) -> list[ModelT]:
         """Send an HTTP request and return a deserialized list of models.
 
@@ -265,8 +251,6 @@ class HttpTransport:
             method: HTTP method (GET, etc.).
             path: URL path relative to the base URL.
             response_model: Pydantic model class for each list item.
-            query_params: Query parameters.
-            headers: Extra headers merged before auth policy is applied.
 
         Returns:
             List of deserialized Pydantic models.
@@ -278,12 +262,10 @@ class HttpTransport:
         return self._run_with_retry(
             method,
             path,
-            headers,
             lambda authorized: self._attempt_list(
                 method,
                 path,
                 response_model=response_model,
-                query_params=query_params,
                 authorized=authorized,
             ),
         )
@@ -292,15 +274,12 @@ class HttpTransport:
         self,
         method: str,
         path: str,
-        *,
-        headers: Optional[dict[str, str]] = None,
     ) -> None:
         """Send an HTTP request that expects no response body.
 
         Args:
             method: HTTP method (DELETE, etc.).
             path: URL path relative to the base URL.
-            headers: Extra headers merged before auth policy is applied.
 
         Raises:
             SmartbrokerApiError: On any HTTP error response.
@@ -308,48 +287,7 @@ class HttpTransport:
         self._run_with_retry(
             method,
             path,
-            headers,
             lambda authorized: self._attempt_void(method, path, authorized=authorized),
-        )
-
-    def request_raw(
-        self,
-        method: str,
-        path: str,
-        *,
-        headers: Optional[dict[str, str]] = None,
-        json_body: Optional[object] = None,
-    ) -> httpx.Response:
-        """Send a raw HTTP request, returning the response without error-checking.
-
-        Applies the auth policy and dispatches the request. The caller is
-        responsible for inspecting the status code and raising exceptions.
-        No retry logic is applied.
-
-        A response the caller's own client refuses is the one exception
-        to that: a client configured to raise for an error status — a
-        response hook calling ``raise_for_status`` — leaves no response
-        to hand back, so the failure is raised, mapped by status like
-        any other error response.
-
-        Args:
-            method: HTTP method (GET, POST, etc.).
-            path: URL path relative to the base URL.
-            headers: Extra headers merged before auth policy is applied.
-            json_body: Optional JSON-serializable request body.
-
-        Returns:
-            The raw ``httpx.Response``.
-
-        Raises:
-            SmartbrokerApiError: On a transport failure, or when the
-                caller's client raised for the response status.
-        """
-        return self._send(
-            method,
-            path,
-            _authorize(self._auth, method, path, headers),
-            json_body=json_body,
         )
 
     def _send(
@@ -399,10 +337,9 @@ class HttpTransport:
         path: str,
         *,
         response_model: type[ModelT],
-        query_params: QueryParams,
         authorized: dict[str, str],
     ) -> list[ModelT]:
-        response = self._send(method, path, authorized, query_params=query_params)
+        response = self._send(method, path, authorized)
         if response.is_error:
             raise exception_for_response(response)
         return deserialize_list(response, response_model)
@@ -422,16 +359,15 @@ class HttpTransport:
         self,
         method: str,
         path: str,
-        headers: Optional[dict[str, str]],
         fn: Callable[[dict[str, str]], _Ret],
     ) -> _Ret:
         attempt = 0
         while True:
-            authorized = _authorize(self._auth, method, path, headers)
+            authorized = _authorize(self._auth, method, path)
             try:
                 return fn(authorized)
             except _RETRYABLE_EXCEPTIONS as exc:
-                _pause_before_retry(self._retry_policy, method, path, attempt, exc)
+                _pause_before_retry(method, path, attempt, exc)
             attempt += 1
 
 
@@ -447,11 +383,9 @@ class AsyncHttpTransport:
         self,
         client: httpx.AsyncClient,
         auth: AsyncAuthPolicy,
-        retry_policy: Optional[RetryPolicy] = None,
     ) -> None:
         self._client = client
         self._auth = auth
-        self._retry_policy = retry_policy or RetryPolicy()
 
     async def request(  # noqa: WPS211
         self,
@@ -461,7 +395,6 @@ class AsyncHttpTransport:
         response_model: type[ModelT],
         json_body: Optional[object] = None,
         query_params: QueryParams = None,
-        headers: Optional[dict[str, str]] = None,
     ) -> ModelT:
         """Send an async HTTP request and return the deserialized response.
 
@@ -473,7 +406,6 @@ class AsyncHttpTransport:
             response_model: Pydantic model class to deserialize into.
             json_body: JSON-serializable request body.
             query_params: Query parameters.
-            headers: Extra headers merged before auth policy is applied.
 
         Returns:
             Deserialized response as the specified Pydantic model.
@@ -485,7 +417,6 @@ class AsyncHttpTransport:
         return await self._arun_with_retry(  # noqa: WPS476
             method,
             path,
-            headers,
             lambda authorized: self._attempt(
                 method,
                 path,
@@ -502,8 +433,6 @@ class AsyncHttpTransport:
         path: str,
         *,
         response_model: type[ModelT],
-        query_params: QueryParams = None,
-        headers: Optional[dict[str, str]] = None,
     ) -> list[ModelT]:
         """Send an async HTTP request and return a deserialized list of models.
 
@@ -511,8 +440,6 @@ class AsyncHttpTransport:
             method: HTTP method (GET, etc.).
             path: URL path relative to the base URL.
             response_model: Pydantic model class for each list item.
-            query_params: Query parameters.
-            headers: Extra headers merged before auth policy is applied.
 
         Returns:
             List of deserialized Pydantic models.
@@ -524,12 +451,10 @@ class AsyncHttpTransport:
         return await self._arun_with_retry(  # noqa: WPS476
             method,
             path,
-            headers,
             lambda authorized: self._attempt_list(
                 method,
                 path,
                 response_model=response_model,
-                query_params=query_params,
                 authorized=authorized,
             ),
         )
@@ -538,15 +463,12 @@ class AsyncHttpTransport:
         self,
         method: str,
         path: str,
-        *,
-        headers: Optional[dict[str, str]] = None,
     ) -> None:
         """Send an async HTTP request that expects no response body.
 
         Args:
             method: HTTP method (DELETE, etc.).
             path: URL path relative to the base URL.
-            headers: Extra headers merged before auth policy is applied.
 
         Raises:
             SmartbrokerApiError: On any HTTP error response.
@@ -554,48 +476,7 @@ class AsyncHttpTransport:
         await self._arun_with_retry(
             method,
             path,
-            headers,
             lambda authorized: self._attempt_void(method, path, authorized=authorized),
-        )
-
-    async def request_raw(
-        self,
-        method: str,
-        path: str,
-        *,
-        headers: Optional[dict[str, str]] = None,
-        json_body: Optional[object] = None,
-    ) -> httpx.Response:
-        """Send a raw async HTTP request, returning the response without error-checking.
-
-        Applies the auth policy and dispatches the request. The caller is
-        responsible for inspecting the status code and raising exceptions.
-        No retry logic is applied.
-
-        A response the caller's own client refuses is the one exception
-        to that: a client configured to raise for an error status — a
-        response hook calling ``raise_for_status`` — leaves no response
-        to hand back, so the failure is raised, mapped by status like
-        any other error response.
-
-        Args:
-            method: HTTP method (GET, POST, etc.).
-            path: URL path relative to the base URL.
-            headers: Extra headers merged before auth policy is applied.
-            json_body: Optional JSON-serializable request body.
-
-        Returns:
-            The raw ``httpx.Response``.
-
-        Raises:
-            SmartbrokerApiError: On a transport failure, or when the
-                caller's client raised for the response status.
-        """
-        return await self._send(
-            method,
-            path,
-            await _aauthorize(self._auth, method, path, headers),
-            json_body=json_body,
         )
 
     async def _send(
@@ -645,10 +526,9 @@ class AsyncHttpTransport:
         path: str,
         *,
         response_model: type[ModelT],
-        query_params: QueryParams,
         authorized: dict[str, str],
     ) -> list[ModelT]:
-        response = await self._send(method, path, authorized, query_params=query_params)
+        response = await self._send(method, path, authorized)
         if response.is_error:
             raise exception_for_response(response)
         return deserialize_list(response, response_model)
@@ -668,18 +548,13 @@ class AsyncHttpTransport:
         self,
         method: str,
         path: str,
-        headers: Optional[dict[str, str]],
         fn: Callable[[dict[str, str]], Awaitable[_Ret]],
     ) -> _Ret:
         attempt = 0
         while True:
-            authorized = await _aauthorize(  # noqa: WPS476
-                self._auth, method, path, headers
-            )
+            authorized = await _aauthorize(self._auth, method, path)  # noqa: WPS476
             try:
                 return await fn(authorized)  # noqa: WPS476
             except _RETRYABLE_EXCEPTIONS as exc:
-                await _apause_before_retry(  # noqa: WPS476
-                    self._retry_policy, method, path, attempt, exc
-                )
+                await _apause_before_retry(method, path, attempt, exc)  # noqa: WPS476
             attempt += 1

@@ -1,22 +1,32 @@
-"""Unit tests for the _entrypoint CLI shim module."""
+"""The ``sbplus`` entry point without, and with, the ``[cli]`` extra installed.
+
+``pip install smartbroker-plus-sdk`` without the extra still installs the
+``sbplus`` script; running it must name the missing packages and the install
+command rather than die on an import error. The stdlib ``find_spec`` is the
+seam: it is how the entry point asks whether Typer and Rich are importable.
+"""
 
 from __future__ import annotations
 
-import importlib
-import sys
 from importlib import util as importlib_util
 
 import pytest
-from mockito import mock, verify, when
+from mockito import when
 
-from smartbroker_plus_sdk._cli import _app, _entrypoint
+from tests._fake_broker import (
+    FakeBroker,
+)
+from tests.cli._harness import (
+    Sbplus,
+)
+
+_INSTALL_HINT = "pip install 'smartbroker-plus-sdk[cli]'"
+_USAGE_ERROR = 2
 
 
-def _stub_find_spec(typer_present: bool, rich_present: bool) -> None:
-    typer_spec = object() if typer_present else None
-    rich_spec = object() if rich_present else None
-    when(importlib_util).find_spec("typer").thenReturn(typer_spec)
-    when(importlib_util).find_spec("rich").thenReturn(rich_spec)
+def _installed(*, typer: bool, rich: bool) -> None:
+    when(importlib_util).find_spec("typer").thenReturn(object() if typer else None)
+    when(importlib_util).find_spec("rich").thenReturn(object() if rich else None)
 
 
 @pytest.mark.parametrize(
@@ -27,54 +37,32 @@ def _stub_find_spec(typer_present: bool, rich_present: bool) -> None:
         pytest.param(False, False, "missing: typer, rich", id="both-missing"),
     ],
 )
-def test_main_exits_when_deps_missing(
-    capsys: pytest.CaptureFixture[str],
+def test_names_the_missing_packages_and_the_install_command(
+    sbplus: Sbplus,
+    broker: FakeBroker,
     typer_present: bool,
     rich_present: bool,
     expected_missing: str,
 ) -> None:
-    _stub_find_spec(typer_present=typer_present, rich_present=rich_present)
+    _installed(typer=typer_present, rich=rich_present)
 
-    with pytest.raises(SystemExit) as exc_info:
-        _entrypoint.main()
+    result = sbplus("portfolios", "list")
 
-    assert exc_info.value.code == 1
-    captured = capsys.readouterr()
-    assert expected_missing in captured.err
-    assert "pip install 'smartbroker-plus-sdk[cli]'" in captured.err
+    assert result.exit_code == 1
+    assert expected_missing in result.stderr
+    assert _INSTALL_HINT in result.stderr
+    assert result.stdout == ""
+    assert broker.requests == []
 
 
-def test_main_delegates_to_app_when_deps_present(
-    capsys: pytest.CaptureFixture[str],
+def test_runs_the_cli_with_the_argv_unchanged_when_the_extra_is_installed(
+    sbplus: Sbplus,
 ) -> None:
-    _stub_find_spec(typer_present=True, rich_present=True)
+    _installed(typer=True, rich=True)
 
-    fake_app_module = mock()
-    when(fake_app_module).run_cli().thenReturn(None)
-    when(importlib).import_module("smartbroker_plus_sdk._cli._app").thenReturn(
-        fake_app_module,
-    )
+    result = sbplus("portfolios", "no-such-command")
 
-    _entrypoint.main()
-
-    verify(fake_app_module, times=1).run_cli()
-    captured = capsys.readouterr()
-    assert captured.err == ""
-
-
-def test_main_hands_argv_to_the_app_unchanged() -> None:
-    """The production entry path rewrites nothing before Typer parses it."""
-    _stub_find_spec(typer_present=True, rich_present=True)
-    parsed: list[list[str]] = []
-    when(_app).app(args=..., prog_name="sbplus").thenAnswer(
-        lambda args, prog_name: parsed.append(args)
-    )
-    original_argv = sys.argv
-
-    sys.argv = ["sbplus", "orders", "list", "--state", "open"]
-    try:
-        _entrypoint.main()
-    finally:
-        sys.argv = original_argv
-
-    assert parsed == [["orders", "list", "--state", "open"]]
+    assert result.exit_code == _USAGE_ERROR
+    assert "Usage: sbplus portfolios" in result.output
+    assert "No such command 'no-such-command'" in result.output
+    assert _INSTALL_HINT not in result.output

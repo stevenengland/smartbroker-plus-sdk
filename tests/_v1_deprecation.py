@@ -8,21 +8,19 @@ entries that matter.
 
 The filter is scoped to this one message rather than to ``DeprecationWarning``
 as a category, so an unrelated deprecation raised beneath the same call still
-reaches the summary.
+reaches the summary. The message is recognised by its opening clause, the
+part that names the deprecated method and endpoint.
 """
-
-# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
 
 import re
 import warnings
 from collections.abc import Generator
 from contextlib import contextmanager
 
-from smartbroker_plus_sdk._resources._account_transactions_requests import (  # private-import-allow: test-suite-internal helper
-    _V1_DEPRECATION,
+V1_DEPRECATION_PREFIX = (
+    "get_account_transactions reads the V1 account-transactions endpoint"
 )
-
-_MESSAGE_PATTERN = re.escape(_V1_DEPRECATION)
+V1_DEPRECATION_PATTERN = re.escape(V1_DEPRECATION_PREFIX)
 
 
 @contextmanager
@@ -31,7 +29,7 @@ def v1_deprecation_muted() -> Generator[None]:
     with warnings.catch_warnings():
         warnings.filterwarnings(
             "ignore",
-            message=_MESSAGE_PATTERN,
+            message=V1_DEPRECATION_PATTERN,
             category=DeprecationWarning,
         )
         yield

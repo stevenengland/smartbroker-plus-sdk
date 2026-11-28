@@ -1,7 +1,5 @@
 """The OAuth client is the second egress point, and translates like the first."""
 
-# Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
-
 from typing import cast
 
 import httpx

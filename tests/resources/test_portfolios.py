@@ -1,57 +1,60 @@
-"""Dispatch tests for the Portfolios resource.
+"""Wire-level tests for ``client.portfolios``, sync and async."""
 
-Verifies that ``Portfolios`` / ``AsyncPortfolios`` forward the
-descriptor produced by ``build_get_portfolios_request`` to the
-transport unchanged. Behavior of the descriptor itself lives in
-``tests/resources/test_portfolios_requests.py``.
-"""
-
-# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
-
-from typing import cast
+from typing import Any
 
 import pytest
-from mockito import mock, verify, when
 
 from smartbroker_plus_sdk import Portfolio
-from smartbroker_plus_sdk._resources._portfolios import Portfolios
-from smartbroker_plus_sdk._resources._portfolios_async import AsyncPortfolios
-from smartbroker_plus_sdk._transport._http_transport import (
-    AsyncHttpTransport,
-    HttpTransport,
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
+)
+from tests._public_client import (
+    BASE_URL,
+    async_wire_client,
+    wire_client,
+)
+from tests._wire_shapes import (
+    portfolio_json,
 )
 
+_PORTFOLIOS_PATH = f"{B2B}/portfolios"
+_PORTFOLIOS_URL = f"{BASE_URL}{_PORTFOLIOS_PATH}"
 
-class TestPortfoliosSync:
-    """Sync dispatch forwards descriptor fields to ``HttpTransport``."""
 
-    def test_get_portfolios_forwards_to_transport(self) -> None:
-        http = mock(HttpTransport)
-        when(http).request_list(
-            "GET", "/b2b/api/v1/portfolios", response_model=Portfolio
-        ).thenReturn([])
-
-        result = Portfolios(cast(HttpTransport, http)).get_portfolios()
-
-        assert result == []
-        verify(http).request_list(
-            "GET", "/b2b/api/v1/portfolios", response_model=Portfolio
-        )
+async def _get_portfolios(
+    flavour: str, body: Any
+) -> tuple[list[Portfolio], FakeBroker]:
+    broker = FakeBroker()
+    broker.on("GET", _PORTFOLIOS_PATH, json=body)
+    if flavour == "sync":
+        return wire_client(broker).portfolios.get_portfolios(), broker
+    return await async_wire_client(broker).portfolios.get_portfolios(), broker
 
 
 @pytest.mark.asyncio
-class TestPortfoliosAsync:
-    """Async dispatch forwards descriptor fields to ``AsyncHttpTransport``."""
+@pytest.mark.parametrize("flavour", ["sync", "async"])
+class TestGetPortfolios:
+    """``portfolios.get_portfolios`` lists the caller's portfolios."""
 
-    async def test_get_portfolios_forwards_to_transport(self) -> None:
-        http = mock(AsyncHttpTransport)
-        when(http).request_list(
-            "GET", "/b2b/api/v1/portfolios", response_model=Portfolio
-        ).thenReturn([])
+    async def test_sends_get_to_portfolios_endpoint(self, flavour: str) -> None:
+        _, broker = await _get_portfolios(flavour, [])
 
-        result = await AsyncPortfolios(cast(AsyncHttpTransport, http)).get_portfolios()
+        assert [(request.method, str(request.url)) for request in broker.requests] == [
+            ("GET", _PORTFOLIOS_URL),
+        ]
+
+    async def test_empty_list_returns_empty_list(self, flavour: str) -> None:
+        result, _ = await _get_portfolios(flavour, [])
 
         assert result == []
-        verify(http).request_list(
-            "GET", "/b2b/api/v1/portfolios", response_model=Portfolio
-        )
+
+    async def test_returns_parsed_portfolios(self, flavour: str) -> None:
+        body = [portfolio_json(id="P-100", value=50000.0)]
+
+        result, _ = await _get_portfolios(flavour, body)
+
+        assert len(result) == 1
+        assert isinstance(result[0], Portfolio)
+        assert result[0].id == "P-100"
+        assert result[0].currency == "EUR"

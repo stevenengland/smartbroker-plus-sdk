@@ -1,14 +1,12 @@
 """Architecture invariants for centralized error mapping (issue #68)."""
 
-# Exercises internal source paths; retains internal imports per public-surface exception rule (see issue #45).
-
 import ast
 import pathlib
 
 import httpx
 import pytest
 
-from tests.architecture._ast_support import (  # private-import-allow: test-suite-internal helper
+from tests.architecture._ast_support import (
     parse_module,
 )
 

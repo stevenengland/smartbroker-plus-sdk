@@ -18,7 +18,9 @@ from typer._click import (  # private-import-allow: Typer vendors its own click
 )
 from typer.main import get_command
 
-from smartbroker_plus_sdk._cli._app import app
+from smartbroker_plus_sdk._cli._app import (  # private-import-allow: parses documented commands against the real command tree
+    app,
+)
 
 _LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 _EXTERNAL = ("http://", "https://", "mailto:", "#")

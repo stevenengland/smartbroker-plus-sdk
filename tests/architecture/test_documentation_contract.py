@@ -13,8 +13,12 @@ from typer._click import (  # private-import-allow: Typer vendors its own click
 )
 
 from smartbroker_plus_sdk import SmartbrokerClient, resolve_cache_dir
-from smartbroker_plus_sdk._cli._entrypoint import _INSTALL_HINT
-from tests.cli import _doc_sources  # private-import-allow: test-suite-internal helper
+from smartbroker_plus_sdk._cli._entrypoint import (  # private-import-allow: the hint the missing-extra shim prints, pinned against the docs
+    _INSTALL_HINT,
+)
+from tests.architecture import (
+    _doc_sources,
+)
 
 _VENDOR_MIRROR = pathlib.Path("docs/api_official/_vendor")
 _UNREACHABLE = "https://example.invalid"
@@ -166,6 +170,11 @@ class TestCommandContract:
 
         # when / then — no exception: the operator guide says to omit the flag
         _doc_sources.parse(argv)
+
+    def test_a_documented_version_invocation_parses(self) -> None:
+        # The documentation contract only parses, but click runs an eager
+        # option's callback during parsing, and --version finishes the run there.
+        _doc_sources.parse(["--version"])
 
     @pytest.mark.parametrize(
         "command",

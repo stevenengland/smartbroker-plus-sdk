@@ -21,17 +21,17 @@ from mockito import mock, unstub, verify, when
 
 from smartbroker_plus_sdk import SmartbrokerClient
 from tests.sandbox import capture_responses
-from tests.sandbox._url_redactor import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._url_redactor import (
     load_url_templates,
     redact_urls,
 )
-from tests.sandbox.mutating._assets import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._assets import (
     MERCEDES_BENZ_GETTEX,
 )
-from tests.sandbox.mutating._cleanup_registry import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._cleanup_registry import (
     CleanupRegistry,
 )
-from tests.sandbox.mutating._descriptors import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._descriptors import (
     MarketDescriptor,
     QuoteDescriptor,
 )

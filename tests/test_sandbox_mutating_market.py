@@ -14,11 +14,11 @@ import pytest
 from mockito import unstub
 
 from smartbroker_plus_sdk import SmartbrokerClient
-from tests.sandbox.mutating._assets import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._assets import (
     BITCOIN_CRYPTO,
     MERCEDES_BENZ_GETTEX,
 )
-from tests.sandbox.mutating._descriptors import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._descriptors import (
     MarketDescriptor,
 )
 from tests.sandbox.mutating.test_market import _resolve_account_lookup_or_skip

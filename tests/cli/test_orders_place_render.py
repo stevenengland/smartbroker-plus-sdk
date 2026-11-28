@@ -1,105 +1,72 @@
-"""Render tests for `orders place` dispatched through ORDER_VIEW."""
+"""How ``sbplus orders place`` renders the order the broker accepted."""
 
 import json
-from io import StringIO
-from typing import Any
+from pathlib import Path
 
-from mockito import unstub, when
-from rich.console import Console
+import pytest
 
-import smartbroker_plus_sdk._cli._orders_cmd as orders_cmd_mod
-import smartbroker_plus_sdk._cli._output as output_mod
-from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
-from smartbroker_plus_sdk._cli._output import render_json
-from smartbroker_plus_sdk import (
-    AssetQuotation,
-    InstrumentType,
-    OrderDirection,
-    OrderModel,
-    OrderState,
-    ValidityType,
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
+    Route,
 )
-from smartbroker_plus_sdk import Order
+from tests._seeding import (
+    Seeder,
+)
+from tests._wire_shapes import (
+    calculation_json,
+    order_json,
+)
+from tests.cli._box_glyphs import (
+    header_cells,
+)
+from tests.cli._harness import (
+    Sbplus,
+)
+
+_ORDERS = f"{B2B}/portfolios/P1/orders"
+_STANDARD_HEADERS = (
+    "ID",
+    "Number",
+    "ISIN",
+    "Name",
+    "Direction",
+    "Units",
+    "Model",
+    "Status",
+)
 
 
-def _make_order() -> Order:
-    return Order.model_validate(
-        {
-            "id": 42,
-            "number": "ORD0042",
-            "isin": "US0378331005",
-            "assetName": "Apple Inc.",
-            "assetQuotation": AssetQuotation.UNIT,
-            "instrumentType": InstrumentType.SHARE,
-            "direction": OrderDirection.BUY,
-            "exchange": "EDG",
-            "units": 1.0,
-            "model": OrderModel.MARKET,
-            "status": OrderState.OPEN,
-            "validityType": ValidityType.GOOD_FOR_THE_DAY,
-            "isCancellable": True,
-            "isModifiable": True,
-            "creationDateTime": "2026-05-17T10:00:00Z",
-            "tradeCurrency": "EUR",
-        }
-    )
+def _order_json() -> dict[str, object]:
+    return order_json(id=42, number="ORD0042")
 
 
 def _raw_calc_payload() -> dict[str, object]:
-    return {
-        "orderData": {
-            "orderType": "MARKET",
-            "buyingPower": "10000.00",
-            "isin": "US0378331005",
-            "securityIdentifier": "US0378331005",
-            "depotNumber": "12345",
-            "accountNumberForPayment": "67890",
-            "exchange": "EDG",
-            "transactionDirection": "BUY",
-            "exanteRequestid": "req-001",
-            "validity": "GOOD_FOR_THE_DAY",
-            "quotation": "UNIT",
-            "custodyCountry": "DE",
-            "tradeCurrency": "EUR",
-            "numbers": 1.0,
-            "totalFee": "0.99",
-            "settleAmount": "52.32",
-        },
-        "fees": [],
-    }
-
-
-class _FakeOrdersPlace:
-    def __init__(self, result: Order) -> None:
-        self._result = result
-        self.call_count = 0
-
-    def place(self, portfolio_id: str, order_data: object) -> Order:
-        self.call_count += 1
-        return self._result
-
-
-class _FakeClient:
-    def __init__(self, orders: _FakeOrdersPlace) -> None:
-        self.orders = orders
-
-
-def _capture(callable_fn: Any) -> str:
-    buf = StringIO()
-    orig = output_mod._console
-    output_mod._console = Console(
-        file=buf, width=300, no_color=True, force_terminal=False, legacy_windows=False
+    return calculation_json(
+        isin="US0378331005",
+        securityIdentifier="US0378331005",
+        depotNumber="12345",
+        accountNumberForPayment="67890",
+        exchange="EDG",
+        exanteRequestid="req-001",
+        totalFee="0.99",
+        settleAmount="52.32",
     )
-    try:
-        callable_fn()
-        return buf.getvalue()
-    finally:
-        output_mod._console = orig
 
 
-def _place_argv(calc_file: Any, *extra: str) -> list[str]:
-    return [
+@pytest.fixture()
+def place(seed: Seeder, broker: FakeBroker) -> Route:
+    """A logged-in credential and a create endpoint accepting the order."""
+    seed.credential()
+    return broker.on("POST", f"{_ORDERS}/create/basic", json=_order_json())
+
+
+def _place(sbplus: Sbplus, tmp_path: Path, fmt: str) -> str:
+    calc_file = tmp_path / "calc.json"
+    calc_file.write_text(json.dumps(_raw_calc_payload()), encoding="utf-8")
+    result = sbplus(
+        "-o",
+        fmt,
         "orders",
         "place",
         "--portfolio",
@@ -107,47 +74,29 @@ def _place_argv(calc_file: Any, *extra: str) -> list[str]:
         "--order-data-file",
         str(calc_file),
         "--yes",
-        *extra,
-    ]
+    )
+    assert result.exit_code == 0, result.output
+    return result.stdout
 
 
 class TestPlaceRendersDefaultTable:
-    def teardown_method(self) -> None:
-        unstub()
-
     def test_default_output_emits_order_view_standard_headers(
-        self, runner: Any, tmp_path: Any
+        self, sbplus: Sbplus, place: Route, tmp_path: Path
     ) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_raw_calc_payload()), encoding="utf-8")
-        fake_orders = _FakeOrdersPlace(_make_order())
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+        output = _place(sbplus, tmp_path, "table")
 
-        output = _capture(
-            lambda: runner.invoke(app, ["-o", "table", *_place_argv(calc_file)])
-        )
-
-        assert fake_orders.call_count == 1
-        for col in ORDER_VIEW.standard:
-            assert col.header in output, f"Missing ORDER_VIEW header: {col.header!r}"
+        assert place.hits == 1
+        assert header_cells(output) == list(_STANDARD_HEADERS)
+        assert "ORD0042" in output
 
 
-class TestPlaceJsonByteIdentity:
-    def teardown_method(self) -> None:
-        unstub()
-
-    def test_json_output_byte_identical_to_render_json(
-        self, runner: Any, tmp_path: Any
+class TestPlaceJson:
+    def test_json_output_is_the_accepted_order(
+        self, sbplus: Sbplus, place: Route, tmp_path: Path
     ) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_raw_calc_payload()), encoding="utf-8")
-        order = _make_order()
-        fake_orders = _FakeOrdersPlace(order)
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+        output = _place(sbplus, tmp_path, "json")
 
-        post_change = _capture(
-            lambda: runner.invoke(app, ["-o", "json", *_place_argv(calc_file)])
-        )
-        pre_change = _capture(lambda: render_json(order))
-
-        assert post_change == pre_change
+        rendered = json.loads(output)
+        for key, value in _order_json().items():
+            assert rendered[key] == value, key
+        assert output == f"{json.dumps(rendered, indent=2)}\n"

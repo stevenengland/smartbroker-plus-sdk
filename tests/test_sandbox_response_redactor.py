@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.sandbox._response_redactor import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._response_redactor import (
     JsonValue,
     load_redaction_config,
     redact,

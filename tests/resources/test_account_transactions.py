@@ -1,11 +1,9 @@
-"""Tests for the AccountTransactions resource."""
+"""Tests for the V1 account-transactions listing, asserted on the wire."""
 
-# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+from typing import Optional
 
-import inspect
-
+import httpx
 import pytest
-from mockito import verify
 
 from smartbroker_plus_sdk import (
     AccountTransactionListFilters,
@@ -14,20 +12,44 @@ from smartbroker_plus_sdk import (
     RestAccountTransaction,
     SortDirection,
 )
-from tests._v1_deprecation import (  # private-import-allow: test-suite-internal helper
+from tests._recorded_requests import (
+    query_of,
+)
+from tests._v1_deprecation import (
     v1_deprecation_muted,
 )
-from tests.resources._account_transactions_stubs import (  # private-import-allow: test-suite-internal helper
+from tests.resources._account_transactions_stubs import (
     async_stub,
     sync_stub,
 )
-from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
+from tests.resources._stub_credentials import (
     default_headers,
 )
 
 _PORTFOLIO = "P-1"
 _ACCOUNT = "ACC-42"
 _PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/accounttransactions/{_ACCOUNT}"
+
+_INVALID_PATH_CASES = (
+    ("", _ACCOUNT, "portfolio_id.*invalid characters"),
+    ("P/1", _ACCOUNT, "portfolio_id.*invalid characters"),
+    ("P 1", _ACCOUNT, "portfolio_id.*invalid characters"),
+    ("../admin", _ACCOUNT, "portfolio_id.*invalid characters"),
+    (_PORTFOLIO, "", "account_id.*invalid characters"),
+    (_PORTFOLIO, "ACC/42", "account_id.*invalid characters"),
+    (_PORTFOLIO, "ACC 42", "account_id.*invalid characters"),
+    (_PORTFOLIO, "../evil", "account_id.*invalid characters"),
+)
+_INVALID_PATH_IDS = (
+    "empty-portfolio",
+    "slash-portfolio",
+    "space-portfolio",
+    "traversal-portfolio",
+    "empty-account",
+    "slash-account",
+    "space-account",
+    "traversal-account",
+)
 
 
 def _transaction_json() -> dict[str, object]:
@@ -52,17 +74,17 @@ def _account_transactions_json() -> dict[str, object]:
 class _SyncAdapter:
     def __init__(self) -> None:
         stub = sync_stub(_account_transactions_json())
-        self.resource = stub.resource
-        self.raw_client = stub.raw_client
+        self.client = stub.client
+        self.sent = stub.sent
 
     async def get_account_transactions(
         self,
         portfolio_id: str,
         account_id: str,
-        filters: AccountTransactionListFilters | None = None,
+        filters: Optional[AccountTransactionListFilters] = None,
     ) -> AccountTransactions:
         with v1_deprecation_muted():
-            return self.resource.get_account_transactions(
+            return self.client.account_transactions.get_account_transactions(
                 portfolio_id, account_id=account_id, filters=filters
             )
 
@@ -70,19 +92,24 @@ class _SyncAdapter:
 class _AsyncAdapter:
     def __init__(self) -> None:
         stub = async_stub(_account_transactions_json())
-        self.resource = stub.resource
-        self.raw_client = stub.raw_client
+        self.client = stub.client
+        self.sent = stub.sent
 
     async def get_account_transactions(
         self,
         portfolio_id: str,
         account_id: str,
-        filters: AccountTransactionListFilters | None = None,
+        filters: Optional[AccountTransactionListFilters] = None,
     ) -> AccountTransactions:
         with v1_deprecation_muted():
-            return await self.resource.get_account_transactions(
+            return await self.client.account_transactions.get_account_transactions(
                 portfolio_id, account_id=account_id, filters=filters
             )
+
+
+def _only(sent: list[httpx.Request]) -> httpx.Request:
+    assert len(sent) == 1
+    return sent[0]
 
 
 @pytest.mark.asyncio
@@ -92,22 +119,21 @@ class _AsyncAdapter:
     ids=["sync", "async"],
 )
 class TestAccountTransactions:
-    """Sync and async AccountTransactions resource calls transport correctly."""
+    """Both clients send and parse the V1 listing identically."""
 
-    async def test_dispatches_to_correct_path(
+    async def test_sends_an_unfiltered_get_to_the_v1_path(
         self,
         make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
     ) -> None:
         adapter = make_adapter()
+
         await adapter.get_account_transactions(_PORTFOLIO, _ACCOUNT)
 
-        verify(adapter.raw_client).request(
-            "GET",
-            _PATH,
-            headers=default_headers(),
-            json=None,
-            params=None,
-        )
+        request = _only(adapter.sent)
+        assert request.method == "GET"
+        assert request.url.path == _PATH
+        assert query_of(request) == {}
+        assert request.headers["Authorization"] == default_headers()["Authorization"]
 
     async def test_returns_typed_model(
         self,
@@ -122,7 +148,7 @@ class TestAccountTransactions:
         assert result.account_transaction_list[0].transaction_id == "TX-001"
         assert result.total_rows == 1
 
-    async def test_passes_pagination_params(
+    async def test_sends_paging_and_sorting_in_the_query(
         self,
         make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
     ) -> None:
@@ -132,23 +158,61 @@ class TestAccountTransactions:
             sort_direction=SortDirection.DESC,
             sort_columns=["bookingDate"],
         )
+
         await adapter.get_account_transactions(_PORTFOLIO, _ACCOUNT, filters=filters)
 
-        verify(adapter.raw_client).request(
-            "GET",
-            _PATH,
-            headers=default_headers(),
-            json=None,
-            params={
-                "pageOffset": "1",
-                "pageSize": "10",
-                "sortDirection": "DESC",
-                "sortColumns": ["bookingDate"],
-            },
+        assert query_of(_only(adapter.sent)) == {
+            "pageOffset": ["1"],
+            "pageSize": ["10"],
+            "sortDirection": ["DESC"],
+            "sortColumns": ["bookingDate"],
+        }
+
+    async def test_paging_is_sent_as_a_pair(
+        self,
+        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
+    ) -> None:
+        adapter = make_adapter()
+        filters = AccountTransactionListFilters(paging=Paging(page_offset=5))
+
+        await adapter.get_account_transactions(_PORTFOLIO, _ACCOUNT, filters=filters)
+
+        query = query_of(_only(adapter.sent))
+        assert query["pageOffset"] == ["5"]
+        assert "pageSize" in query
+
+    async def test_default_filters_send_the_first_row(
+        self,
+        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
+    ) -> None:
+        adapter = make_adapter()
+
+        await adapter.get_account_transactions(
+            _PORTFOLIO, _ACCOUNT, filters=AccountTransactionListFilters()
         )
 
+        assert query_of(_only(adapter.sent))["pageOffset"] == ["1"]
 
-def test_get_account_transactions_is_coroutine() -> None:
-    resource = async_stub(_account_transactions_json()).resource
+    @pytest.mark.parametrize(
+        ("portfolio_id", "account_id", "match_pattern"),
+        _INVALID_PATH_CASES,
+        ids=_INVALID_PATH_IDS,
+    )
+    async def test_rejects_invalid_path_segments_before_sending(
+        self,
+        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
+        portfolio_id: str,
+        account_id: str,
+        match_pattern: str,
+    ) -> None:
+        adapter = make_adapter()
 
-    assert inspect.iscoroutinefunction(resource.get_account_transactions)
+        with pytest.raises(ValueError, match=match_pattern):
+            await adapter.get_account_transactions(portfolio_id, account_id)
+
+        assert adapter.sent == []
+
+
+def test_page_offset_zero_raises() -> None:
+    with pytest.raises(ValueError, match="page_offset"):
+        AccountTransactionListFilters(paging=Paging(page_offset=0))

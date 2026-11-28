@@ -24,7 +24,7 @@ import httpx
 import pytest
 
 from smartbroker_plus_sdk import SmartbrokerClient
-from tests.sandbox._raw_probe import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._raw_probe import (
     RawGet,
     describe,
 )

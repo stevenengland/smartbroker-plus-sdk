@@ -157,21 +157,17 @@ def _status_for(exc: SmartbrokerApiError) -> Optional[int]:
     """Return the HTTP status worth showing for *exc*, if it has one.
 
     An exhausted retry has no status of its own, so its final attempt's
-    is used. The wire status wins; the problem document's status is the
-    fallback for an exception built without one.
+    is used. Only the wire status is shown: a problem document's own
+    ``status`` never stands in for it.
 
     Args:
         exc: The SDK exception being rendered.
 
     Returns:
-        The status to display, or ``None`` when there is none.
+        The status to display, or ``None`` when no response arrived.
     """
     source = exc.last_error if isinstance(exc, RetryExhaustedError) else exc
-    if source.status_code is not None:
-        return source.status_code
-    if source.problem_detail:
-        return source.problem_detail.status
-    return None
+    return source.status_code
 
 
 def _render_last_error(final: SmartbrokerApiError) -> None:

@@ -1,7 +1,5 @@
 """Tests for the OAuth token endpoint: exchange, refresh, and error translation."""
 
-# Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
-
 import logging
 import re
 import secrets
@@ -288,6 +286,20 @@ class TestOAuthRefreshToken:
                 oauth.refresh_access_token()
 
         assert "Refresh attempted without refresh token" in caplog.text
+
+    def test_refresh_raises_on_an_empty_seeded_refresh_token(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = make_oauth_client(raw_client)
+        oauth.seed_tokens(access_token="a", refresh_token="", expires_in=300)
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(AuthenticationError, match="No refresh token available"):
+                oauth.refresh_access_token()
+
+        assert "Refresh attempted without refresh token" in caplog.text
+        verify(raw_client, times=0).post(...)
 
     def test_refresh_raises_on_server_error(self) -> None:
         raw_client = cast(httpx.Client, mock(httpx.Client))
@@ -684,6 +696,21 @@ class TestAsyncOAuthRefresh:
                 await oauth.refresh_access_token()
 
         assert "Refresh attempted without refresh token" in caplog.text
+
+    @pytest.mark.asyncio()
+    async def test_refresh_raises_on_an_empty_seeded_refresh_token(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = make_async_oauth_client(raw_client)
+        oauth.seed_tokens(access_token="a", refresh_token="", expires_in=300)
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(AuthenticationError, match="No refresh token available"):
+                await oauth.refresh_access_token()
+
+        assert "Refresh attempted without refresh token" in caplog.text
+        verify(raw_client, times=0).post(...)
 
     @pytest.mark.asyncio()
     async def test_refresh_emits_info_on_success(

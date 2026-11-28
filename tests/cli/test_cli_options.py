@@ -1,75 +1,188 @@
-"""Tests for the shared CLI option factories."""
+"""The shared options: one spelling, one environment variable, every command.
 
-from smartbroker_plus_sdk._cli._options import (
-    account_option,
-    exchange_option,
-    page_offset_option,
-    page_size_option,
-    portfolio_option,
+``--portfolio``, ``--account``, ``--exchange`` and ``--page-size`` fall back
+to a ``SMARTBROKER_*`` variable; ``--page-offset`` deliberately does not. Each
+is read off the rendered ``--help`` of every command that takes it, and the
+variable is shown supplying the value on the request that reaches the broker.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
+    Route,
+)
+from tests._seeding import (
+    Seeder,
+)
+from tests.cli._harness import (
+    Sbplus,
+)
+from tests.cli._help_tree import (
+    panel_rows,
+    walk_leaves,
 )
 
-
-def test_page_offset_option_carries_canonical_flag_and_default() -> None:
-    option = page_offset_option()
-
-    assert option.param_decls == ("--page-offset",)
-    assert option.default == 1
-
-
-def test_page_offset_option_stays_off_the_environment() -> None:
-    """The row cursor is per-invocation; an ambient default would be a trap."""
-    assert page_offset_option().envvar is None
+_ENV_BOUND = {
+    "--portfolio": "SMARTBROKER_PORTFOLIO",
+    "--account": "SMARTBROKER_ACCOUNT",
+    "--exchange": "SMARTBROKER_EXCHANGE",
+    "--page-size": "SMARTBROKER_PAGE_SIZE",
+}
+_POSITIONS = f"{B2B}/portfolios/{{portfolio}}/positions"
+_EMPTY_PAGE = {"items": [], "size": 0, "total": 0}
+_REQUIRED_MARKER = "* "
 
 
-def test_page_offset_help_states_the_unit_is_a_row() -> None:
-    help_text = page_offset_option().help
+def _option_rows(help_output: str) -> dict[str, str]:
+    """Each option's help text, keyed by its long spelling.
 
-    assert "row cursor" in help_text
-    assert "not a page number" in help_text
-
-
-def test_page_size_option_carries_canonical_flag_and_envvar() -> None:
-    option = page_size_option()
-
-    assert option.param_decls == ("--page-size",)
-    assert option.envvar == "SMARTBROKER_PAGE_SIZE"
-
-
-def test_account_option_carries_canonical_flag_and_envvar() -> None:
-    option = account_option()
-
-    assert option.param_decls == ("--account",)
-    assert option.envvar == "SMARTBROKER_ACCOUNT"
+    Commands with a required option prefix every row with a ``*`` column,
+    so a row's first word after that marker is the spelling.
+    """
+    rows: dict[str, str] = {}
+    current = ""
+    for row in panel_rows(help_output, "Options"):
+        words = row.lstrip(_REQUIRED_MARKER).split()
+        if words and words[0].startswith("--"):
+            current = words[0]
+            rows[current] = " ".join(words[1:])
+        elif current and words:
+            rows[current] = f"{rows[current]} {' '.join(words)}"
+    return rows
 
 
-def test_exchange_option_carries_canonical_flag_and_envvar() -> None:
-    option = exchange_option()
+@pytest.fixture()
+def option_helps(sbplus: Sbplus) -> dict[str, dict[str, str]]:
+    """Every leaf command's help text per shared option it takes."""
 
-    assert option.param_decls == ("--exchange",)
-    assert option.envvar == "SMARTBROKER_EXCHANGE"
+    def help_for(path: list[str]) -> str:
+        return sbplus(*path, "--help").output
 
-
-def test_portfolio_option_carries_canonical_flag_and_envvar() -> None:
-    option = portfolio_option()
-
-    assert option.param_decls == ("--portfolio",)
-    assert option.envvar == "SMARTBROKER_PORTFOLIO"
-
-
-def test_each_factory_returns_a_fresh_object_per_call() -> None:
-    assert page_offset_option() is not page_offset_option()
-    assert page_size_option() is not page_size_option()
-    assert account_option() is not account_option()
-    assert exchange_option() is not exchange_option()
-    assert portfolio_option() is not portfolio_option()
+    found: dict[str, dict[str, str]] = {}
+    for path in walk_leaves(help_for):
+        rows = _option_rows(help_for(path))
+        for option in (*_ENV_BOUND, "--page-offset"):
+            row = rows.get(option)
+            if row is not None:
+                found.setdefault(option, {})[" ".join(path)] = row
+    return found
 
 
-def test_factories_honour_explicit_default_and_help() -> None:
-    option = account_option(default="DE001", help="Custom account help.")
+@pytest.fixture()
+def positions(seed: Seeder, broker: FakeBroker) -> Route:
+    """A logged-in sandbox credential and an empty positions page."""
+    seed.credential()
+    return broker.on("GET", _POSITIONS, json=_EMPTY_PAGE)
 
-    assert option.default == "DE001"
-    assert option.help == "Custom account help."
+
+def test_every_command_advertises_the_options_env_var(
+    option_helps: dict[str, dict[str, str]],
+) -> None:
+    assert set(option_helps) == {*_ENV_BOUND, "--page-offset"}
+    missing = [
+        f"{command} {option}"
+        for option, envvar in _ENV_BOUND.items()
+        for command, text in option_helps[option].items()
+        if f"[env var: {envvar}]" not in text
+    ]
+
+    assert not missing, f"options without their env var: {missing}"
 
 
-def test_page_size_option_defaults_to_twenty() -> None:
-    assert page_size_option().default == 20
+def test_paging_options_state_unit_default_and_binding(
+    option_helps: dict[str, dict[str, str]],
+) -> None:
+    for command, text in option_helps["--page-offset"].items():
+        assert "env var" not in text, command
+        assert "row cursor" in text, command
+        assert "not a page number" in text, command
+        assert "[default: 1]" in text, command
+    for command, text in option_helps["--page-size"].items():
+        assert "[default: 20]" in text, command
+
+
+def test_a_command_may_word_a_shared_option_its_own_way(
+    option_helps: dict[str, dict[str, str]],
+) -> None:
+    assert "Account ID (V2 only)." in option_helps["--account"]["tradeability check"]
+    assert "Filter by exchange." in option_helps["--exchange"]["orders list"]
+
+
+def test_paging_defaults_reach_the_broker(sbplus: Sbplus, positions: Route) -> None:
+    result = sbplus("positions", "list", "--portfolio", "P1")
+
+    assert result.exit_code == 0, result.output
+    requests = positions.requests
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.url.params["pageOffset"] == "1"
+    assert request.url.params["pageSize"] == "20"
+
+
+def test_env_vars_supply_portfolio_account_and_page_size(
+    sbplus: Sbplus, broker: FakeBroker, positions: Route
+) -> None:
+    for_account = broker.on(
+        "GET",
+        f"{B2B}/portfolios/{{portfolio}}/account/{{account}}/positions",
+        json=_EMPTY_PAGE,
+    )
+
+    result = sbplus(
+        "positions",
+        "list",
+        env={
+            "SMARTBROKER_PORTFOLIO": "P-ENV",
+            "SMARTBROKER_ACCOUNT": "ACC-ENV",
+            "SMARTBROKER_PAGE_SIZE": "50",
+        },
+    )
+
+    assert result.exit_code == 0, result.output
+    assert positions.hits == 0
+    requests = for_account.requests
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.url.path == f"{B2B}/portfolios/P-ENV/account/ACC-ENV/positions"
+    assert request.url.params["pageSize"] == "50"
+
+
+def test_page_offset_ignores_the_environment(sbplus: Sbplus, positions: Route) -> None:
+    result = sbplus(
+        "positions",
+        "list",
+        "--portfolio",
+        "P1",
+        env={"SMARTBROKER_PAGE_OFFSET": "41"},
+    )
+
+    assert result.exit_code == 0, result.output
+    requests = positions.requests
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.url.params["pageOffset"] == "1"
+
+
+def test_explicit_flags_win_over_the_environment(
+    sbplus: Sbplus, positions: Route
+) -> None:
+    result = sbplus(
+        "positions",
+        "list",
+        "--portfolio",
+        "P-FLAG",
+        "--page-size",
+        "5",
+        env={"SMARTBROKER_PORTFOLIO": "P-ENV", "SMARTBROKER_PAGE_SIZE": "50"},
+    )
+
+    assert result.exit_code == 0, result.output
+    requests = positions.requests
+    assert len(requests) == 1
+    request = requests[0]
+    assert request.url.path == f"{B2B}/portfolios/P-FLAG/positions"
+    assert request.url.params["pageSize"] == "5"

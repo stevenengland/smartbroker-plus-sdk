@@ -254,7 +254,7 @@ gateway page rather than a problem document. `problem_detail.status` is what
 the body *claims*; behind an intermediary the two can differ, and both stay
 readable.
 
-Safe requests (`GET`, `HEAD`, `OPTIONS`) are retried on a `ServerError` or a
+`GET` requests are retried on a `ServerError` or a
 retryable `NetworkError`. When the retries run out the SDK raises
 `RetryExhaustedError`, whose `last_error` is the exception the final attempt
 raised — always present, and the same object as `__cause__`:

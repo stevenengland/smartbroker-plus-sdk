@@ -21,7 +21,7 @@ from typing import Optional
 
 import pytest
 
-from tests.architecture._ast_support import (  # private-import-allow: test-suite-internal helper
+from tests.architecture._ast_support import (
     parse_module,
 )
 
@@ -39,7 +39,7 @@ def _swept_modules() -> list[pathlib.Path]:
     Asking git rather than walking the directories drops pytest's scratch
     tree, the caches and every other untracked leftover at once, and by
     construction rather than by an exclusion this module has to keep in step
-    with ``--basetemp``. ``tests/cli/_doc_sources.py`` sources the documented
+    with ``--basetemp``. ``tests/architecture/_doc_sources.py`` sources the documented
     markdown the same way, for the same reason.
     """
     listed = subprocess.run(

@@ -2,45 +2,13 @@
 # Run `python tools/unasync.py` to regenerate after editing the source.
 """Concrete authentication policy implementations for HTTP transport."""
 
-import inspect
 from collections.abc import MutableMapping
-from typing import Callable, Union
 
-BearerTokenSource = Union[str, Callable[[], object]]
+from smartbroker_plus_sdk._transport._bearer_token_source import (
+    BearerTokenSource,
+)
 
 _AUTH_HEADER = "Authorization"
-
-
-def _resolve_token(source: BearerTokenSource) -> object:
-    """Resolve a bearer token from a string or callable, awaiting if needed.
-
-    Args:
-        source: A raw token string or a callable returning a token (which
-            may itself be awaitable).
-
-    Returns:
-        The resolved token, ready to render into the Authorization header.
-    """
-    if callable(source):
-        called = source()
-        if inspect.isawaitable(called):
-            return called
-        return called
-    return source
-
-
-def _apply_bearer(
-    headers: MutableMapping[str, str],
-    source: BearerTokenSource,
-) -> None:
-    """Set the Authorization header from the token source.
-
-    Args:
-        headers: Mutable header mapping to inject the bearer into.
-        source: A raw token string or a callable returning a token.
-    """
-    token = _resolve_token(source)
-    headers[_AUTH_HEADER] = f"Bearer {token}"
 
 
 class BearerOnlyPolicy:
@@ -55,4 +23,5 @@ class BearerOnlyPolicy:
         Args:
             headers: Mutable header mapping to inject credentials into.
         """
-        _apply_bearer(headers, self._bearer_source)
+        token = self._bearer_source()
+        headers[_AUTH_HEADER] = f"Bearer {token}"

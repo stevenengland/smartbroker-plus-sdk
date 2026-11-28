@@ -13,81 +13,42 @@ Covers the two behavior ACs of #437:
 
 from __future__ import annotations
 
-import time
-from pathlib import Path
-from typing import Any
+from tests._fake_broker import (
+    FakeBroker,
+)
+from tests._seeding import (
+    Seeder,
+)
+from tests.cli._harness import (
+    CliResult,
+    Sbplus,
+)
 
-from smartbroker_plus_sdk import ActiveCredential
-from smartbroker_plus_sdk import ActiveCredentialStore
-from smartbroker_plus_sdk import CachedToken
-from smartbroker_plus_sdk import FileTokenCache
-from smartbroker_plus_sdk._cli._app import app
-
-_BASE_URL = "http://api.example.com"
-_CLIENT_ID = "test-client"
-_ACCOUNT_KEY = f"{_BASE_URL}|{_CLIENT_ID}"
+_LIST_ORDERS = ("orders", "list", "--portfolio", "1234567")
 
 
-def _seed_active_credential_without_env(cache_dir: Path) -> None:
-    """Seed an active credential with NO env preference persisted."""
-    cache = FileTokenCache(cache_dir)
-    cache.save(
-        _ACCOUNT_KEY,
-        CachedToken(
-            access_token="access",
-            refresh_token="refresh",
-            expires_at=time.time() + 3600,
-        ),
-    )
-    store = ActiveCredentialStore(cache_dir)
-    store.save(ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID))
+def _without_env(sbplus: Sbplus, seed: Seeder) -> CliResult:
+    """Run a command for an active credential with NO env preference persisted."""
+    seed.without_prefs("http://api.example.com")
+    return sbplus(*_LIST_ORDERS)
 
 
 class TestConfigurationErrorPanel:
     """AC1: missing-config renders the Configuration Error Rich panel."""
 
     def test_missing_env_renders_configuration_error_panel(
-        self,
-        runner: Any,
-        tmp_path: Path,
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
-        _seed_active_credential_without_env(tmp_path)
-
-        result = runner.invoke(
-            app,
-            [
-                "--cache-dir",
-                str(tmp_path),
-                "orders",
-                "list",
-                "--portfolio",
-                "1234567",
-            ],
-        )
+        result = _without_env(sbplus, seed)
 
         assert result.exit_code == 2
         assert "Configuration Error" in result.output
         assert "No environment configured" in result.output
         assert "sbplus auth login" in result.output
+        assert broker.requests == []
 
-    def test_missing_env_has_no_usage_block(
-        self,
-        runner: Any,
-        tmp_path: Path,
-    ) -> None:
-        _seed_active_credential_without_env(tmp_path)
-
-        result = runner.invoke(
-            app,
-            [
-                "--cache-dir",
-                str(tmp_path),
-                "orders",
-                "list",
-                "--portfolio",
-                "1234567",
-            ],
-        )
+    def test_missing_env_has_no_usage_block(self, sbplus: Sbplus, seed: Seeder) -> None:
+        result = _without_env(sbplus, seed)
 
         assert "Usage:" not in result.output
 
@@ -96,23 +57,9 @@ class TestParseErrorPanel:
     """AC2: --env=garbage still surfaces Click's BadParameter panel."""
 
     def test_garbage_env_renders_click_bad_parameter_panel(
-        self,
-        runner: Any,
-        tmp_path: Path,
+        self, sbplus: Sbplus
     ) -> None:
-        result = runner.invoke(
-            app,
-            [
-                "--cache-dir",
-                str(tmp_path),
-                "--env",
-                "garbage",
-                "orders",
-                "list",
-                "--portfolio",
-                "1234567",
-            ],
-        )
+        result = sbplus("--env", "garbage", *_LIST_ORDERS)
 
         assert result.exit_code == 2
         assert "Invalid value for '--env'" in result.output

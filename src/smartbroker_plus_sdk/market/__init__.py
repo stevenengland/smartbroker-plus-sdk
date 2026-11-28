@@ -4,6 +4,7 @@ Re-exports models and enums related to market state and tradeability.
 Resource classes remain internal; SmartbrokerClient stays the single entry-point client.
 """
 
+from .._models._common import ApiVersion as ApiVersion
 from .._models._common import AssetQuotation as AssetQuotation
 from .._models._common import InstrumentType as InstrumentType
 from .._models._marketstate import CloseData as CloseData
@@ -30,4 +31,5 @@ __all__ = [
     "TURBOCERTIFICATE_NOT_ALLOWED",
     "AssetQuotation",
     "InstrumentType",
+    "ApiVersion",
 ]

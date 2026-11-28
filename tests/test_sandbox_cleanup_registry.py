@@ -8,10 +8,10 @@ import pytest
 from mockito import ANY, captor, mock, unstub, verify, when
 
 from smartbroker_plus_sdk import NotFoundError
-from tests.sandbox.mutating._assets import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._assets import (
     MERCEDES_BENZ_GETTEX,
 )
-from tests.sandbox.mutating._cleanup_registry import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._cleanup_registry import (
     _DRAIN_POLL_MAX,
     CleanupRegistry,
 )

@@ -1,522 +1,220 @@
-"""Tests for the orders realtime CLI subcommand."""
+"""Tests for the ``orders realtime`` CLI sub-app, driven through ``sbplus``."""
+
+from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
-import smartbroker_plus_sdk._cli._orders_realtime_cmd as orders_realtime_cmd_mod
 
-from mockito import when
-from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk import (
-    AssetQuotation,
-    InstrumentType,
-    OrderDirection,
-    OrderModel,
-    OrderState,
-    ValidityType,
+from tests._captured_responses import (
+    captured_response,
+    carries,
 )
-from smartbroker_plus_sdk import (
-    CalculatedOrder,
-    CalculationResponse,
-    CalculationRealtimeResponse,
-    Order,
-    RealtimeOrderRequest,
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
+    Route,
+)
+from tests._recorded_requests import (
+    json_of,
+)
+from tests.cli._harness import (
+    CliResult,
+    Sbplus,
 )
 
+_CALCULATE = f"{B2B}/portfolios/{{portfolio}}/orders/calculate/realtime"
+_PLACE = f"{B2B}/portfolios/{{portfolio}}/orders/create/realtime"
+_ACCOUNT = "67890"
+_PROBLEM = {"title": "Bad Request", "status": 400, "detail": "rejected by vendor"}
 
-def _make_realtime_calc_response(
-    direction: OrderDirection = OrderDirection.BUY,
-) -> CalculationRealtimeResponse:
-    return CalculationRealtimeResponse.model_validate(
-        {
-            "orderData": {
-                "depotNumber": "12345",
-                "accountNumberForPayment": "67890",
-                "transactionDirection": direction.value,
-                "isin": "US0378331005",
-                "securityIdentifier": "US0378331005",
-                "custodyCountry": "DE",
-                "exchange": "EDG",
-                "tradeCurrency": "EUR",
-                "exanteRequestid": "req-001",
-                "buyingPower": "10000.00",
-                "transactionNumber": "TXN001",
-                "numbers": 1.0,
-                "realtimePrice": 150.0,
-                "quotation": "UNIT",
-            },
-            "fees": [],
-        }
+
+def _calc_response() -> dict[str, Any]:
+    body: dict[str, Any] = captured_response("quote/buy/POST_calculate.json")
+    body["orderData"]["accountNumberForPayment"] = _ACCOUNT
+    return body
+
+
+def _write(tmp_path: Path, payload: dict[str, Any]) -> str:
+    path = tmp_path / "calc.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return str(path)
+
+
+def _only_request(route: Route) -> Any:
+    assert route.hits == 1, f"expected one request, got {route.hits}"
+    return route.requests[0]
+
+
+def _serve_calculate(broker: FakeBroker) -> Route:
+    return broker.on("POST", _CALCULATE, json=_calc_response())
+
+
+def _serve_place(broker: FakeBroker) -> Route:
+    return broker.on(
+        "POST", _PLACE, json=captured_response("quote/buy/POST_place.json")
     )
 
 
-def _make_order(order_id: int) -> Order:
-    return Order.model_validate(
-        {
-            "id": order_id,
-            "number": f"ORD{order_id:04d}",
-            "isin": "US0378331005",
-            "assetName": "Test Asset",
-            "assetQuotation": AssetQuotation.UNIT,
-            "instrumentType": InstrumentType.SHARE,
-            "direction": OrderDirection.BUY,
-            "exchange": "EDG",
-            "units": 1.0,
-            "model": OrderModel.MARKET,
-            "status": OrderState.OPEN,
-            "validityType": ValidityType.GOOD_FOR_THE_DAY,
-            "isCancellable": True,
-            "isModifiable": True,
-            "creationDateTime": "2024-01-01T10:00:00Z",
-            "tradeCurrency": "EUR",
-        }
-    )
+def _calculate(sbplus: Sbplus, *argv: str, **kwargs: Any) -> CliResult:
+    return sbplus("orders", "realtime", "calculate", *argv, **kwargs)
 
 
-def _make_raw_realtime_calc_response() -> dict[str, object]:
-    return {
-        "orderData": {
-            "depotNumber": "12345",
-            "accountNumberForPayment": "67890",
-            "transactionDirection": "BUY",
-            "isin": "US0378331005",
-            "securityIdentifier": "US0378331005",
-            "custodyCountry": "DE",
-            "exchange": "EDG",
-            "tradeCurrency": "EUR",
-            "exanteRequestid": "req-rt-001",
-            "buyingPower": "10000.00",
-            "transactionNumber": "TXN001",
-            "numbers": 1.0,
-            "realtimePrice": 150.0,
-            "quotation": "UNIT",
-        },
-        "fees": [],
-    }
+def _place(sbplus: Sbplus, *argv: str, **kwargs: Any) -> CliResult:
+    return sbplus("orders", "realtime", "place", *argv, **kwargs)
 
 
-def _make_render_compatible_response() -> CalculatedOrder:
-    return CalculationResponse.model_validate(
-        {
-            "orderData": {
-                "orderType": "MARKET",
-                "buyingPower": "10000.00",
-                "isin": "US0378331005",
-                "securityIdentifier": "US0378331005",
-                "depotNumber": "12345",
-                "accountNumberForPayment": "67890",
-                "exchange": "EDG",
-                "transactionDirection": "BUY",
-                "exanteRequestid": "req-001",
-                "validity": "GOOD_FOR_THE_DAY",
-                "quotation": "UNIT",
-                "custodyCountry": "DE",
-                "tradeCurrency": "EUR",
-                "numbers": 1.0,
-                "lastPrice": "150.00",
-            },
-            "fees": [],
-        }
-    ).order_data
-
-
-class _FakeOrdersRealtimeCalculate:
-    def __init__(self, response: Any) -> None:
-        self._response = response
-        self.last_request: RealtimeOrderRequest | None = None
-
-    def calculate_realtime(
-        self, _portfolio_id: str, request: RealtimeOrderRequest
-    ) -> Any:
-        self.last_request = request
-        return self._response
-
-
-class _FakeOrdersRealtimePlace:
-    def __init__(self, result: Order) -> None:
-        self._result = result
-        self.last_portfolio_id: str | None = None
-        self.last_order_data: object = None
-        self.last_customer_id: str | None = None
-        self.call_count = 0
-
-    def place_realtime(
-        self,
-        portfolio_id: str,
-        order_data: object,
-        customer_id: str | None = None,
-    ) -> Order:
-        self.last_portfolio_id = portfolio_id
-        self.last_order_data = order_data
-        self.last_customer_id = customer_id
-        self.call_count += 1
-        return self._result
-
-
-class _FakeClient:
-    def __init__(
-        self,
-        orders: _FakeOrdersRealtimeCalculate | _FakeOrdersRealtimePlace,
-    ) -> None:
-        self.orders = orders
+_BUY = (
+    "--portfolio",
+    "P1",
+    "--isin",
+    "DE0007100000",
+    "--exchange",
+    "GETTEX",
+    "--direction",
+    "buy",
+    "--units",
+    "1",
+)
 
 
 class TestCalculateRealtimeOrder:
+    def test_sell_with_model_quote_wires_all_fields(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = _serve_calculate(serve)
 
-    def test_sell_with_model_quote_wires_all_fields(self, runner: Any) -> None:
-        fake_orders = _FakeOrdersRealtimeCalculate(_make_render_compatible_response())
-        fake_client = _FakeClient(fake_orders)
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "calculate",
-                "--portfolio",
-                "P",
-                "--isin",
-                "US0378331005",
-                "--exchange",
-                "EDG",
-                "--direction",
-                "sell",
-                "--units",
-                "1",
-                "--custody-country",
-                "DE",
-                "--model",
-                "quote",
-            ],
+        result = _calculate(
+            sbplus,
+            "--portfolio",
+            "P",
+            "--isin",
+            "US0378331005",
+            "--exchange",
+            "EDG",
+            "--direction",
+            "sell",
+            "--units",
+            "1",
+            "--custody-country",
+            "DE",
+            "--model",
+            "quote",
         )
 
-        assert result.exit_code == 0
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.direction == OrderDirection.SELL
-        assert fake_orders.last_request.isin == "US0378331005"
-        assert fake_orders.last_request.exchange == "EDG"
-        assert fake_orders.last_request.units == 1
-        assert fake_orders.last_request.custody_country == "DE"
-        assert fake_orders.last_request.model == OrderModel.QUOTE
+        assert result.exit_code == 0, result.output
+        request = _only_request(route)
+        assert request.url.path == f"{B2B}/portfolios/P/orders/calculate/realtime"
+        assert json_of(request) == {
+            "direction": "SELL",
+            "isin": "US0378331005",
+            "exchange": "EDG",
+            "units": 1.0,
+            "custodyCountry": "DE",
+            "model": "QUOTE",
+        }
 
-    def test_buy_omits_optional_fields(self, runner: Any) -> None:
-        fake_orders = _FakeOrdersRealtimeCalculate(_make_render_compatible_response())
-        fake_client = _FakeClient(fake_orders)
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
+    def test_buy_omits_optional_fields(self, sbplus: Sbplus, serve: FakeBroker) -> None:
+        route = _serve_calculate(serve)
 
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "calculate",
-                "--portfolio",
-                "P",
-                "--isin",
-                "DE0007100000",
-                "--exchange",
-                "EDG",
-                "--direction",
-                "buy",
-                "--units",
-                "1",
-            ],
-        )
+        result = _calculate(sbplus, *_BUY)
 
-        assert result.exit_code == 0
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.direction == OrderDirection.BUY
-        assert fake_orders.last_request.custody_country is None
-        assert fake_orders.last_request.model is None
+        assert result.exit_code == 0, result.output
+        body = json_of(_only_request(route))
+        assert body["direction"] == "BUY"
+        assert "custodyCountry" not in body
+        assert "model" not in body
 
-    def test_invalid_direction_rejected(self, runner: Any) -> None:
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "calculate",
-                "--portfolio",
-                "P",
-                "--isin",
-                "US0378331005",
-                "--exchange",
-                "EDG",
-                "--direction",
-                "xyz",
-                "--units",
-                "1",
-            ],
+    def test_invalid_direction_rejected(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        result = _calculate(
+            sbplus,
+            "--portfolio",
+            "P",
+            "--isin",
+            "US0378331005",
+            "--exchange",
+            "EDG",
+            "--direction",
+            "xyz",
+            "--units",
+            "1",
         )
 
         assert result.exit_code == 2
+        assert serve.api_requests() == []
 
-    def test_missing_units_rejected(self, runner: Any) -> None:
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "calculate",
-                "--portfolio",
-                "P",
-                "--isin",
-                "US0378331005",
-                "--exchange",
-                "EDG",
-                "--direction",
-                "buy",
-            ],
+    def test_missing_units_rejected(self, sbplus: Sbplus, serve: FakeBroker) -> None:
+        result = _calculate(
+            sbplus,
+            "--portfolio",
+            "P",
+            "--isin",
+            "US0378331005",
+            "--exchange",
+            "EDG",
+            "--direction",
+            "buy",
         )
 
         assert result.exit_code == 2
+        assert serve.api_requests() == []
 
-    def test_vendor_4xx_surfaces_through_cli(self, runner: Any) -> None:
-        from smartbroker_plus_sdk import ValidationError
-
-        calc_response = _make_realtime_calc_response(OrderDirection.BUY)
-        fake_orders = _FakeOrdersRealtimeCalculate(calc_response)
-        when(fake_orders).calculate_realtime(...).thenRaise(
-            ValidationError("Invalid custody country")
-        )
-        fake_client = _FakeClient(fake_orders)
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "calculate",
-                "--portfolio",
-                "P",
-                "--isin",
-                "US0378331005",
-                "--exchange",
-                "EDG",
-                "--direction",
-                "buy",
-                "--custody-country",
-                "INVALID",
-                "--units",
-                "1",
-            ],
-        )
-
-        assert result.exit_code != 0
-
-
-class TestOrdersRealtimePlace:
-
-    def test_happy_path_places_order_and_renders(
-        self, runner: Any, tmp_path: Any
+    def test_vendor_rejection_surfaces_as_validation_error(
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(
-            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
-        )
+        route = serve.on("POST", _CALCULATE, status=400, json=_PROBLEM)
 
-        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
+        result = _calculate(sbplus, *_BUY, "--custody-country", "INVALID")
 
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
+        assert result.exit_code == 4
+        assert "rejected by vendor" in result.stderr
+        assert route.hits == 1
 
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-                "--yes",
-            ],
-        )
-
-        assert result.exit_code == 0
-        assert fake_orders.call_count == 1
-        assert fake_orders.last_portfolio_id == "P1"
-
-    def test_customer_id_passed_when_supplied(self, runner: Any, tmp_path: Any) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(
-            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
-        )
-
-        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-                "--yes",
-                "--customer-id",
-                "CUST-42",
-            ],
-        )
-
-        assert result.exit_code == 0
-        assert fake_orders.last_customer_id == "CUST-42"
-
-    def test_customer_id_none_when_omitted(self, runner: Any, tmp_path: Any) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(
-            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
-        )
-
-        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-                "--yes",
-            ],
-        )
-
-        assert result.exit_code == 0
-        assert fake_orders.last_customer_id is None
-
-    def test_stdin_input_behaves_like_file(self, runner: Any) -> None:
-        raw = json.dumps(_make_raw_realtime_calc_response())
-
-        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                "-",
-                "--yes",
-            ],
-            input=raw,
-        )
-
-        assert result.exit_code == 0
-        assert fake_orders.call_count == 1
-
-    def test_confirm_n_aborts_without_placing(self, runner: Any, tmp_path: Any) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(
-            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
-        )
-
-        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-            ],
-            input="n\n",
-        )
-
-        assert result.exit_code == 0
-        assert "aborted by user" in result.output
-        assert fake_orders.call_count == 0
-
-    def test_malformed_input_missing_order_data_key(
-        self, runner: Any, tmp_path: Any
+    def test_table_shows_the_standard_columns(
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        bad_file = tmp_path / "bad.json"
-        bad_file.write_text(json.dumps({"someOtherKey": "value"}), encoding="utf-8")
+        _serve_calculate(serve)
 
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(bad_file),
-                "--yes",
-            ],
-        )
+        result = sbplus("-o", "table", "orders", "realtime", "calculate", *_BUY)
 
-        assert result.exit_code != 0
+        assert result.exit_code == 0, result.output
+        for header in ("ISIN", "Direction", "Units", "Realtime Price", "Buying Power"):
+            assert header in result.stdout, f"Missing header: {header!r}"
+        assert "Total Fee" not in result.stdout
+        assert "50.32" in result.stdout
 
-    def test_vendor_4xx_surfaces_through_error_handler(
-        self, runner: Any, tmp_path: Any
+    def test_json_is_the_wire_shape(self, sbplus: Sbplus, serve: FakeBroker) -> None:
+        _serve_calculate(serve)
+
+        result = sbplus("-o", "json", "orders", "realtime", "calculate", *_BUY)
+
+        assert result.exit_code == 0, result.output
+        assert carries(json.loads(result.stdout), _calc_response())
+
+    def test_detail_groups_identity_params_and_costs(
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        from smartbroker_plus_sdk import ValidationError
+        _serve_calculate(serve)
 
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(
-            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
-        )
+        result = sbplus("-o", "detail", "orders", "realtime", "calculate", *_BUY)
 
-        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
-        when(fake_orders).place_realtime(...).thenRaise(
-            ValidationError("ORDER_REJECTED: order rejected by vendor")
-        )
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-                "--yes",
-            ],
-        )
-
-        assert result.exit_code != 0
+        assert result.exit_code == 0, result.output
+        lines = [line.strip() for line in result.stdout.splitlines()]
+        assert lines[0] == "─── Identity ───"
+        assert "Transaction Number: 3WLWY638QSY0IHHF" in lines
+        assert "Direction: BUY" in lines
+        assert "Realtime Price: 50.32" in lines
+        assert "Quotation: UNIT" in lines
+        assert "Settle Amount: 51.32" in lines
+        assert "Account Balance: 149937.94" in lines
 
 
 class TestRealtimeExchangeEnvSupport:
-
-    def _calc_args(self, *, exchange: list[str]) -> list[str]:
+    def _argv(self, *exchange: str) -> list[str]:
         return [
-            "orders",
-            "realtime",
-            "calculate",
             "--portfolio",
             "P",
             "--isin",
@@ -529,53 +227,33 @@ class TestRealtimeExchangeEnvSupport:
         ]
 
     def test_env_supplies_exchange_when_flag_absent(
-        self, runner: Any, monkeypatch: Any
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        monkeypatch.setenv("SMARTBROKER_EXCHANGE", "EDG")
-        fake_orders = _FakeOrdersRealtimeCalculate(_make_render_compatible_response())
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(
-            _FakeClient(fake_orders)
+        route = _serve_calculate(serve)
+
+        result = _calculate(sbplus, *self._argv(), env={"SMARTBROKER_EXCHANGE": "EDG"})
+
+        assert result.exit_code == 0, result.output
+        assert json_of(_only_request(route))["exchange"] == "EDG"
+
+    def test_explicit_flag_overrides_env(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = _serve_calculate(serve)
+
+        result = _calculate(
+            sbplus,
+            *self._argv("--exchange", "NAD"),
+            env={"SMARTBROKER_EXCHANGE": "EDG"},
         )
 
-        result = runner.invoke(app, self._calc_args(exchange=[]))
-
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.exchange == "EDG"
-
-    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
-        monkeypatch.setenv("SMARTBROKER_EXCHANGE", "EDG")
-        fake_orders = _FakeOrdersRealtimeCalculate(_make_render_compatible_response())
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(
-            _FakeClient(fake_orders)
-        )
-
-        result = runner.invoke(app, self._calc_args(exchange=["--exchange", "NAD"]))
-
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.exchange == "NAD"
-
-
-class _CapturingRealtimeCalculate(_FakeOrdersRealtimeCalculate):
-    def __init__(self, response: Any) -> None:
-        super().__init__(response)
-        self.last_portfolio_id: str | None = None
-
-    def calculate_realtime(
-        self, _portfolio_id: str, request: RealtimeOrderRequest
-    ) -> Any:
-        self.last_portfolio_id = _portfolio_id
-        return super().calculate_realtime(_portfolio_id, request)
+        assert result.exit_code == 0, result.output
+        assert json_of(_only_request(route))["exchange"] == "NAD"
 
 
 class TestRealtimePortfolioEnvSupport:
-
-    def _calc_args(self, *, portfolio: list[str]) -> list[str]:
+    def _argv(self, *portfolio: str) -> list[str]:
         return [
-            "orders",
-            "realtime",
-            "calculate",
             *portfolio,
             "--isin",
             "US0378331005",
@@ -588,90 +266,241 @@ class TestRealtimePortfolioEnvSupport:
         ]
 
     def test_env_supplies_portfolio_when_flag_absent(
-        self, runner: Any, monkeypatch: Any
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
-        fake = _CapturingRealtimeCalculate(_make_render_compatible_response())
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(_FakeClient(fake))
+        route = _serve_calculate(serve)
 
-        result = runner.invoke(app, self._calc_args(portfolio=[]))
-
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake.last_portfolio_id == "P-ENV"
-
-    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
-        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
-        fake = _CapturingRealtimeCalculate(_make_render_compatible_response())
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(_FakeClient(fake))
-
-        result = runner.invoke(
-            app, self._calc_args(portfolio=["--portfolio", "P-FLAG"])
+        result = _calculate(
+            sbplus, *self._argv(), env={"SMARTBROKER_PORTFOLIO": "P-ENV"}
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake.last_portfolio_id == "P-FLAG"
+        assert result.exit_code == 0, result.output
+        assert _only_request(route).url.path.startswith(f"{B2B}/portfolios/P-ENV/")
 
-    def test_help_advertises_portfolio_env_var(self, runner: Any) -> None:
-        result = runner.invoke(app, ["orders", "realtime", "calculate", "--help"])
+    def test_explicit_flag_overrides_env(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = _serve_calculate(serve)
+
+        result = _calculate(
+            sbplus,
+            *self._argv("--portfolio", "P-FLAG"),
+            env={"SMARTBROKER_PORTFOLIO": "P-ENV"},
+        )
+
+        assert result.exit_code == 0, result.output
+        assert _only_request(route).url.path.startswith(f"{B2B}/portfolios/P-FLAG/")
+
+    def test_help_advertises_portfolio_env_var(self, sbplus: Sbplus) -> None:
+        result = sbplus("orders", "realtime", "calculate", "--help")
 
         assert result.exit_code == 0
         assert "SMARTBROKER_PORTFOLIO" in result.output
 
 
+class TestOrdersRealtimePlace:
+    def test_yes_places_the_calculated_order(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        route = _serve_place(serve)
+        calc = _calc_response()
+
+        result = _place(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, calc),
+            "--yes",
+        )
+
+        assert result.exit_code == 0, result.output
+        request = _only_request(route)
+        assert request.url.path == f"{B2B}/portfolios/P1/orders/create/realtime"
+        assert json_of(request) == {"orderData": calc["orderData"]}
+
+    def test_customer_id_sent_when_supplied(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        route = _serve_place(serve)
+
+        result = _place(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _calc_response()),
+            "--yes",
+            "--customer-id",
+            "CUST-42",
+        )
+
+        assert result.exit_code == 0, result.output
+        assert json_of(_only_request(route))["customerId"] == "CUST-42"
+
+    def test_stdin_input_behaves_like_file(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = _serve_place(serve)
+
+        result = _place(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            "-",
+            "--yes",
+            input=json.dumps(_calc_response()),
+        )
+
+        assert result.exit_code == 0, result.output
+        assert route.hits == 1
+
+    def test_confirm_n_aborts_without_placing(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        route = _serve_place(serve)
+
+        result = _place(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _calc_response()),
+            tty=True,
+            input="n\n",
+        )
+
+        assert result.exit_code == 0, result.output
+        assert "aborted by user" in result.stdout
+        assert route.hits == 0
+
+    def test_malformed_input_missing_order_data_key(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        _serve_place(serve)
+
+        result = _place(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, {"someOtherKey": "value"}),
+            "--yes",
+        )
+
+        assert result.exit_code == 2
+        assert "Payload missing 'orderData' key" in result.stderr
+        assert serve.api_requests() == []
+
+    def test_vendor_rejection_surfaces_as_validation_error(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        route = serve.on("POST", _PLACE, status=400, json=_PROBLEM)
+
+        result = _place(
+            sbplus,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _calc_response()),
+            "--yes",
+        )
+
+        assert result.exit_code == 4
+        assert "rejected by vendor" in result.stderr
+        assert route.hits == 1
+
+    def test_table_shows_the_order_view_columns(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        _serve_place(serve)
+
+        result = sbplus(
+            "-o",
+            "table",
+            "orders",
+            "realtime",
+            "place",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _calc_response()),
+            "--yes",
+        )
+
+        assert result.exit_code == 0, result.output
+        for header in (
+            "ID",
+            "Number",
+            "ISIN",
+            "Name",
+            "Direction",
+            "Units",
+            "Model",
+            "Status",
+        ):
+            assert header in result.stdout, f"Missing header: {header!r}"
+        assert "7918960" in result.stdout
+
+    def test_json_is_the_wire_shape(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        _serve_place(serve)
+
+        result = sbplus(
+            "-o",
+            "json",
+            "orders",
+            "realtime",
+            "place",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            _write(tmp_path, _calc_response()),
+            "--yes",
+        )
+
+        assert result.exit_code == 0, result.output
+        wire = captured_response("quote/buy/POST_place.json")
+        assert carries(json.loads(result.stdout), wire)
+
+
 class TestRealtimePlaceConfirmPromptPortfolioRendering:
-    """Realtime place prompt surfaces the resolved portfolio (and env source)."""
+    """The realtime place prompt surfaces the resolved portfolio (and env source)."""
 
     def test_env_sourced_portfolio_annotated_in_confirm_prompt(
-        self, runner: Any, tmp_path: Any, monkeypatch: Any
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(
-            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
-        )
-        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        route = _serve_place(serve)
 
-        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            ["orders", "realtime", "place", "--order-data-file", str(calc_file)],
+        result = _place(
+            sbplus,
+            "--order-data-file",
+            _write(tmp_path, _calc_response()),
+            env={"SMARTBROKER_PORTFOLIO": "P-ENV"},
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert "Portfolio: P-ENV  [env: SMARTBROKER_PORTFOLIO]" in result.output
-        assert "aborted by user" in result.output
-        assert fake_orders.call_count == 0
+        assert result.exit_code == 0, result.output
+        assert "Portfolio: P-ENV  [env: SMARTBROKER_PORTFOLIO]" in result.stdout
+        assert "aborted by user" in result.stdout
+        assert route.hits == 0
 
     def test_flag_sourced_portfolio_renders_without_annotation(
-        self, runner: Any, tmp_path: Any
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(
-            json.dumps(_make_raw_realtime_calc_response()), encoding="utf-8"
+        route = _serve_place(serve)
+
+        result = _place(
+            sbplus,
+            "--portfolio",
+            "P-FLAG",
+            "--order-data-file",
+            _write(tmp_path, _calc_response()),
         )
 
-        fake_orders = _FakeOrdersRealtimePlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_realtime_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "realtime",
-                "place",
-                "--portfolio",
-                "P-FLAG",
-                "--order-data-file",
-                str(calc_file),
-            ],
-        )
-
-        assert result.exit_code == 0, result.output + result.stderr
-        assert "Portfolio: P-FLAG" in result.output
-        assert "[env: SMARTBROKER_PORTFOLIO]" not in result.output
-        assert "Account: 67890" in result.output
+        assert result.exit_code == 0, result.output
+        assert "Portfolio: P-FLAG" in result.stdout
+        assert "[env: SMARTBROKER_PORTFOLIO]" not in result.stdout
+        assert f"Account: {_ACCOUNT}" in result.stdout
+        assert route.hits == 0

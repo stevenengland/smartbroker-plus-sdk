@@ -19,7 +19,12 @@ from pathlib import Path
 import pytest
 
 from ._stubs import _PORTFOLIO_ID, stub_invalid_grant_on_refresh
-from ._support import seed_token_cache
+from tests._seeding import (
+    Seeder,
+)
+from tests._token_state import (
+    EXPIRED,
+)
 
 CliRunner = Callable[..., subprocess.CompletedProcess[str]]
 TEST_TOKEN = "e2e-fixture-token"
@@ -75,7 +80,13 @@ def test_portfolios_list_invalid_grant_non_tty_exits_cleanly(
     relogin browser path is intentionally skipped, so the CLI exits with
     code 11 and renders an actionable session-expired message on stderr.
     """
-    seed_token_cache(tmp_path, seeded_wiremock, TEST_TOKEN, ttl_seconds=-1.0)
+    Seeder(tmp_path).without_prefs(
+        seeded_wiremock,
+        client_secret=None,
+        access_token=TEST_TOKEN,
+        refresh_token=TEST_TOKEN,
+        token=EXPIRED,
+    )
     stub_invalid_grant_on_refresh(seeded_wiremock)
 
     result = cli_runner("-o", "json", "portfolios", "list")

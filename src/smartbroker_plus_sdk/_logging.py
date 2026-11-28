@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 
 from smartbroker_plus_sdk._sbp_log import resolve_sbp_log_tier
 from smartbroker_plus_sdk._transport import _log_formatting
@@ -41,6 +42,7 @@ _PARENT_LOGGER = "smartbroker_plus_sdk"
 _TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._http_transport"
 _HTTPX_LOGGER = "httpx"
 _HTTPCORE_LOGGER = "httpcore"
+_auto_configure_lock = threading.Lock()
 
 
 def apply_tier(tier: int) -> None:
@@ -90,15 +92,19 @@ def auto_configure_from_env() -> None:
       ``-v`` path, or an earlier client, configured logging first and
       that resolution wins (CLI ``-v`` count beats ``SBP_LOG``).
 
+    The check and the setup run under one lock, so clients constructed on
+    several threads at once still configure logging once.
+
     Exits non-zero, via :func:`resolve_sbp_log_tier`, on an unknown
     ``SBP_LOG`` value.
     """
-    if _handler_attached(logging.getLogger(_PARENT_LOGGER)):
-        return
-    tier = resolve_sbp_log_tier()
-    if tier < 1:
-        return
-    apply_tier(tier)
+    with _auto_configure_lock:
+        if _handler_attached(logging.getLogger(_PARENT_LOGGER)):
+            return
+        tier = resolve_sbp_log_tier()
+        if tier < 1:
+            return
+        apply_tier(tier)
 
 
 def _handler_attached(logger: logging.Logger) -> bool:

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import httpx
 
-from tests.sandbox._raw_probe import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._raw_probe import (
     describe,
 )
 

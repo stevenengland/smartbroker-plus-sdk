@@ -8,16 +8,16 @@ from decimal import Decimal
 from typing import Any
 
 from smartbroker_plus_sdk.trading import OrderModel, RealtimeOrderRequest
-from tests.sandbox._guards import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._guards import (
     AboveSpot,
     BelowSpot,
     SpotOffset,
 )
-from tests.sandbox.mutating._assets import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._assets import (
     BITCOIN_CRYPTO,
     MERCEDES_BENZ_GETTEX,
 )
-from tests.sandbox.mutating._descriptors import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._descriptors import (
     LimitDescriptor,
     MarketDescriptor,
     OcoDescriptor,
@@ -27,7 +27,7 @@ from tests.sandbox.mutating._descriptors import (  # private-import-allow: test-
     StopLossDescriptor,
     TrailingStopDescriptor,
 )
-from tests.sandbox.mutating._run_nudge import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox.mutating._run_nudge import (
     PRICE_NUDGE_TICK_SPACE,
     derive_price_nudge,
     stamp_descriptor,

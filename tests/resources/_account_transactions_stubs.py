@@ -1,75 +1,56 @@
-"""One builder for an account-transactions resource over a mocked httpx client.
+"""One builder for a signed-in client whose account-transactions calls are answered.
 
-Every account-transactions test needs the same three-layer construction —
-mocked client, transport, resource — differing only in the JSON body the
-client is stubbed to answer with. Building it here keeps a change to
-``HttpTransport``'s construction or to the auth policies a one-file change.
+Every account-transactions test needs the same construction — a public client
+over the fake network, both listing versions routed — differing only in the
+JSON body the listing answers with. The stub hands back the client and the
+requests the network recorded, so a test asserts what reached the wire.
 """
 
-# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
-
-from typing import NamedTuple, cast
+from typing import NamedTuple
 
 import httpx
-from mockito import mock, when
 
-from smartbroker_plus_sdk._resources._account_transactions import (
-    AccountTransactions as AccountTransactionsResource,
+from smartbroker_plus_sdk import AsyncSmartbrokerClient, SmartbrokerClient
+from tests._fake_broker import (
+    FakeBroker,
 )
-from smartbroker_plus_sdk._resources._account_transactions_async import (
-    AsyncAccountTransactions as AsyncAccountTransactionsResource,
+from tests._public_client import (
+    async_wire_client,
+    wire_client,
 )
-from smartbroker_plus_sdk._transport._auth_policy import (
-    AsyncBearerOnlyPolicy,
-    BearerOnlyPolicy,
-)
-from smartbroker_plus_sdk._transport._http_transport import (
-    AsyncHttpTransport,
-    HttpTransport,
-)
-from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
-    BEARER,
-)
+
+V1_ROUTE = "/b2b/api/v1/portfolios/{portfolio}/accounttransactions/{account}"
+V2_ROUTE = "/b2b/api/v2/portfolios/{portfolio}/account/{account}/transactions"
 
 
 class SyncStub(NamedTuple):
-    """A sync resource and the mocked client underneath it, for verification."""
+    """A sync client and every request it sent."""
 
-    resource: AccountTransactionsResource
-    raw_client: httpx.Client
+    client: SmartbrokerClient
+    sent: list[httpx.Request]
 
 
 class AsyncStub(NamedTuple):
-    """An async resource and the mocked client underneath it, for verification."""
+    """An async client and every request it sent."""
 
-    resource: AsyncAccountTransactionsResource
-    raw_client: httpx.AsyncClient
+    client: AsyncSmartbrokerClient
+    sent: list[httpx.Request]
 
 
-def _stubbed_response(json_body: object) -> httpx.Response:
-    """Build the 200 the mocked client answers with."""
-    return httpx.Response(
-        200,
-        json=json_body,
-        request=httpx.Request("GET", "http://test/"),
-    )
+def _listing(json_body: object) -> FakeBroker:
+    broker = FakeBroker()
+    broker.on("GET", V1_ROUTE, json=json_body)
+    broker.on("GET", V2_ROUTE, json=json_body)
+    return broker
 
 
 def sync_stub(json_body: object) -> SyncStub:
-    """Build a sync resource whose transport always answers with ``json_body``."""
-    raw = mock(httpx.Client)
-    when(raw).request(...).thenReturn(_stubbed_response(json_body))
-    resource = AccountTransactionsResource(
-        HttpTransport(client=raw, auth=BearerOnlyPolicy(BEARER)),
-    )
-    return SyncStub(resource, cast(httpx.Client, raw))
+    """Build a sync client whose listing calls are answered with ``json_body``."""
+    broker = _listing(json_body)
+    return SyncStub(wire_client(broker), broker.requests)
 
 
 def async_stub(json_body: object) -> AsyncStub:
-    """Build an async resource whose transport always answers with ``json_body``."""
-    raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-    when(raw).request(...).thenReturn(_stubbed_response(json_body))
-    resource = AsyncAccountTransactionsResource(
-        AsyncHttpTransport(client=raw, auth=AsyncBearerOnlyPolicy(BEARER)),
-    )
-    return AsyncStub(resource, raw)
+    """Build an async client whose listing calls are answered with ``json_body``."""
+    broker = _listing(json_body)
+    return AsyncStub(async_wire_client(broker), broker.requests)

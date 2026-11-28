@@ -1,175 +1,158 @@
 """Tests for the tradeability CLI command."""
 
-from typing import Any
+import pytest
 
-import smartbroker_plus_sdk._cli._tradeability_cmd as tradeability_cmd_mod
-from mockito import when
-from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._output import render_list
-from smartbroker_plus_sdk._cli._output_format import OutputFormat
-from smartbroker_plus_sdk._cli._tradeability_cmd import TRADEABILITY_VIEW
-from smartbroker_plus_sdk import Tradeability, TradeableExchanges
+from tests._fake_broker import (
+    FakeBroker,
+)
+from tests.cli._harness import (
+    Sbplus,
+)
+
+_V2 = "/b2b/api/v2"
+_ISIN = "US67066G1040"
+_PORTFOLIO_SCOPED = f"{_V2}/portfolios/{{portfolio}}/tradeability/{{isin}}"
+_ACCOUNT_SCOPED = (
+    f"{_V2}/portfolios/{{portfolio}}/account/{{account}}/tradeability/{{isin}}"
+)
 
 
-def test_tradeability_help(runner: Any) -> None:
-    result = runner.invoke(app, ["tradeability", "--help"])
+def _tradeability_json() -> dict[str, object]:
+    side = {"authorized": True, "tradeable": True, "exchanges": []}
+    return {"tradeable": True, "buy": dict(side), "sell": dict(side)}
+
+
+@pytest.fixture()
+def serve(serve: FakeBroker) -> FakeBroker:
+    """A logged-in sandbox credential answering both tradeability scopes."""
+    serve.on("GET", _ACCOUNT_SCOPED, json=_tradeability_json())
+    serve.on("GET", _PORTFOLIO_SCOPED, json=_tradeability_json())
+    return serve
+
+
+def _requested_paths(broker: FakeBroker) -> list[str]:
+    return [request.url.path for request in broker.api_requests()]
+
+
+def test_tradeability_help(sbplus: Sbplus) -> None:
+    result = sbplus("tradeability", "--help")
     assert result.exit_code == 0
     assert "check" in result.output
 
 
-def test_tradeability_check_subcommand_exists(runner: Any) -> None:
-    result = runner.invoke(app, ["tradeability", "check", "--help"])
+def test_tradeability_check_subcommand_exists(sbplus: Sbplus) -> None:
+    result = sbplus("tradeability", "check", "--help")
     assert result.exit_code == 0
     assert "--portfolio" in result.output
     assert "--isin" in result.output
     assert "--account" in result.output
 
 
-def _make_tradeability() -> Tradeability:
-    side = TradeableExchanges.model_validate(
-        {"authorized": True, "tradeable": True, "exchanges": []}
-    )
-    return Tradeability.model_validate(
-        {
-            "tradeable": True,
-            "buy": side.model_dump(by_alias=True),
-            "sell": side.model_dump(by_alias=True),
-        }
+def test_tradeability_wide_renamed_headers(sbplus: Sbplus, serve: FakeBroker) -> None:
+    result = sbplus(
+        "-o", "wide", "tradeability", "check", "--portfolio", "P1", "--isin", _ISIN
     )
 
-
-def _wide_tradeability_output() -> str:
-    import smartbroker_plus_sdk._cli._output as _output_mod
-    from io import StringIO
-
-    from rich.console import Console
-
-    buf = StringIO()
-    orig = _output_mod._console
-    _output_mod._console = Console(
-        file=buf, width=300, no_color=True, force_terminal=False, legacy_windows=False
-    )
-    try:
-        cli_ctx = CliContext(output_format=OutputFormat.WIDE)
-        render_list(cli_ctx, [_make_tradeability()], total=1, view=TRADEABILITY_VIEW)
-        return buf.getvalue()
-    finally:
-        _output_mod._console = orig
-
-
-def test_tradeability_wide_renamed_headers() -> None:
-    output = _wide_tradeability_output()
+    assert result.exit_code == 0, result.output
+    output = result.stdout
     assert "Buy Auth" in output, "Missing renamed header: 'Buy Auth'"
     assert "Sell Auth" in output, "Missing renamed header: 'Sell Auth'"
     assert "BuyAuth" not in output, "Old header still present: 'BuyAuth'"
     assert "SellAuth" not in output, "Old header still present: 'SellAuth'"
 
 
-class _CapturingTradeabilityResource:
-    def __init__(self, tradeability: Tradeability) -> None:
-        self._data = tradeability
-        self.account_id: str | None = None
-        self.portfolio_id: str | None = None
-
-    def check_tradeability(
-        self, *, portfolio_id: str, isin: str, account_id: str | None
-    ) -> Tradeability:
-        self.account_id = account_id
-        self.portfolio_id = portfolio_id
-        return self._data
-
-
-class _CapturingClient:
-    def __init__(self, tradeability: Tradeability) -> None:
-        self.tradeability = _CapturingTradeabilityResource(tradeability)
-
-
 class TestTradeabilityAccountEnvSupport:
 
     def test_env_supplies_account_when_flag_absent(
-        self, runner: Any, monkeypatch: Any
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        monkeypatch.setenv("SMARTBROKER_ACCOUNT", "ACC-ENV")
-        client = _CapturingClient(_make_tradeability())
-        when(tradeability_cmd_mod).make_client(...).thenReturn(client)
-
-        result = runner.invoke(
-            app,
-            [
-                "tradeability",
-                "check",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "US67066G1040",
-            ],
+        result = sbplus(
+            "tradeability",
+            "check",
+            "--portfolio",
+            "P1",
+            "--isin",
+            _ISIN,
+            env={"SMARTBROKER_ACCOUNT": "ACC-ENV"},
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert client.tradeability.account_id == "ACC-ENV"
+        assert result.exit_code == 0, result.output
+        assert _requested_paths(serve) == [
+            f"{_V2}/portfolios/P1/account/ACC-ENV/tradeability/{_ISIN}"
+        ]
 
-    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
-        monkeypatch.setenv("SMARTBROKER_ACCOUNT", "ACC-ENV")
-        client = _CapturingClient(_make_tradeability())
-        when(tradeability_cmd_mod).make_client(...).thenReturn(client)
-
-        result = runner.invoke(
-            app,
-            [
-                "tradeability",
-                "check",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "US67066G1040",
-                "--account",
-                "ACC-FLAG",
-            ],
+    def test_explicit_flag_overrides_env(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        result = sbplus(
+            "tradeability",
+            "check",
+            "--portfolio",
+            "P1",
+            "--isin",
+            _ISIN,
+            "--account",
+            "ACC-FLAG",
+            env={"SMARTBROKER_ACCOUNT": "ACC-ENV"},
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert client.tradeability.account_id == "ACC-FLAG"
+        assert result.exit_code == 0, result.output
+        assert _requested_paths(serve) == [
+            f"{_V2}/portfolios/P1/account/ACC-FLAG/tradeability/{_ISIN}"
+        ]
 
 
 class TestTradeabilityPortfolioEnvSupport:
     def test_env_supplies_portfolio_when_flag_absent(
-        self, runner: Any, monkeypatch: Any
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
-        client = _CapturingClient(_make_tradeability())
-        when(tradeability_cmd_mod).make_client(...).thenReturn(client)
-
-        result = runner.invoke(
-            app,
-            ["tradeability", "check", "--isin", "US67066G1040"],
+        result = sbplus(
+            "tradeability",
+            "check",
+            "--isin",
+            _ISIN,
+            env={"SMARTBROKER_PORTFOLIO": "P-ENV"},
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert client.tradeability.portfolio_id == "P-ENV"
+        assert result.exit_code == 0, result.output
+        assert _requested_paths(serve) == [
+            f"{_V2}/portfolios/P-ENV/tradeability/{_ISIN}"
+        ]
 
-    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
-        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
-        client = _CapturingClient(_make_tradeability())
-        when(tradeability_cmd_mod).make_client(...).thenReturn(client)
-
-        result = runner.invoke(
-            app,
-            [
-                "tradeability",
-                "check",
-                "--portfolio",
-                "P-FLAG",
-                "--isin",
-                "US67066G1040",
-            ],
+    def test_explicit_flag_overrides_env(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        result = sbplus(
+            "tradeability",
+            "check",
+            "--portfolio",
+            "P-FLAG",
+            "--isin",
+            _ISIN,
+            env={"SMARTBROKER_PORTFOLIO": "P-ENV"},
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert client.tradeability.portfolio_id == "P-FLAG"
+        assert result.exit_code == 0, result.output
+        assert _requested_paths(serve) == [
+            f"{_V2}/portfolios/P-FLAG/tradeability/{_ISIN}"
+        ]
 
-    def test_help_advertises_portfolio_env_var(self, runner: Any) -> None:
-        result = runner.invoke(app, ["tradeability", "check", "--help"])
+    def test_help_advertises_portfolio_env_var(self, sbplus: Sbplus) -> None:
+        result = sbplus("tradeability", "check", "--help")
 
         assert result.exit_code == 0
         assert "SMARTBROKER_PORTFOLIO" in result.output
+
+
+def test_tradeability_detail_renders_both_sides(
+    sbplus: Sbplus, serve: FakeBroker
+) -> None:
+    result = sbplus(
+        "-o", "detail", "tradeability", "check", "--portfolio", "P1", "--isin", _ISIN
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "Tradeable: True" in result.stdout
+    assert "Buy" in result.stdout
+    assert "Sell" in result.stdout
+    assert "Authorized: True" in result.stdout

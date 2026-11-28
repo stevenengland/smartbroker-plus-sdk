@@ -169,21 +169,14 @@ def is_alias_used(alias: str, existing: Iterable[Optional[str]]) -> bool:
 
 
 def display_label(entry: CredentialEntry) -> str:
-    """Return the short display form: alias, hostname, or cache key.
+    """Return the short display form: the alias, else the cache key.
 
     Per addendum F1, this is the *picker* form — preserves today's
     one-line picker UX. ``display_long`` returns the canonical user-
-    visible form.
+    visible form. Every entry built from a preferences row carries an
+    alias, because loading the rows migrates legacy ones first.
     """
-    if entry.alias:
-        return entry.alias
-    if entry.auth_base_override:
-        parsed = urlparse(entry.auth_base_override)
-        hostname = parsed.hostname or entry.auth_base_override
-        if parsed.port and parsed.port not in (80, 443):
-            return f"{hostname}:{parsed.port}"
-        return hostname
-    return entry.cache_key
+    return entry.alias or entry.cache_key
 
 
 def display_long(entry: CredentialEntry) -> str:

@@ -1,107 +1,79 @@
 """Tests for the cost report CLI command."""
 
-from typing import Any
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
+)
+from tests.cli._harness import (
+    Sbplus,
+)
 
-import smartbroker_plus_sdk._cli._cost_report_cmd as cost_report_cmd_mod
-from mockito import when
-from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk import CostReport
-
-
-def _make_report_with_n_positions(n: int) -> CostReport:
-    return CostReport.model_validate(
-        {
-            "orderData": {"isin": "DE0001234567"},
-            "costsData": [
-                {"amount": f"{i}.00", "percentage": "1.0"} for i in range(1, n + 1)
-            ],
-        }
-    )
+_COST_REPORT = f"{B2B}/portfolios/{{portfolio}}/orders/costreport/{{exante}}"
 
 
-class _FakeCostReportResource:
-    def __init__(self, report: CostReport) -> None:
-        self._report = report
-
-    def get_cost_estimation(
-        self, portfolio_id: str, exante_request_id: str
-    ) -> CostReport:
-        return self._report
-
-
-class _FakeClient:
-    def __init__(self, report: CostReport) -> None:
-        self.cost_report = _FakeCostReportResource(report)
+def _report_with_n_positions(n: int) -> dict[str, object]:
+    return {
+        "orderData": {"isin": "DE0001234567"},
+        "costsData": [
+            {"amount": f"{i}.00", "percentage": "1.0"} for i in range(1, n + 1)
+        ],
+    }
 
 
-def test_cost_report_help(runner: Any) -> None:
-    result = runner.invoke(app, ["cost-report", "--help"])
+def test_cost_report_help(sbplus: Sbplus) -> None:
+    result = sbplus("cost-report", "--help")
     assert result.exit_code == 0
     assert "estimate" in result.output
 
 
-def test_cost_report_estimate_subcommand_exists(runner: Any) -> None:
-    result = runner.invoke(app, ["cost-report", "estimate", "--help"])
+def test_cost_report_estimate_subcommand_exists(sbplus: Sbplus) -> None:
+    result = sbplus("cost-report", "estimate", "--help")
     assert result.exit_code == 0
     assert "--portfolio" in result.output
     assert "--exante-request-id" in result.output
 
 
-class _PortfolioCapturingCostReportResource:
-    def __init__(self, report: CostReport) -> None:
-        self._report = report
-        self.portfolio_id: str | None = None
-
-    def get_cost_estimation(
-        self, portfolio_id: str, exante_request_id: str
-    ) -> CostReport:
-        self.portfolio_id = portfolio_id
-        return self._report
-
-
-class _PortfolioCapturingClient:
-    def __init__(self, report: CostReport) -> None:
-        self.cost_report = _PortfolioCapturingCostReportResource(report)
-
-
 class TestCostReportPortfolioEnvSupport:
     def test_env_supplies_portfolio_when_flag_absent(
-        self, runner: Any, monkeypatch: Any
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
-        client = _PortfolioCapturingClient(_make_report_with_n_positions(1))
-        when(cost_report_cmd_mod).make_client(...).thenReturn(client)
+        route = serve.on("GET", _COST_REPORT, json=_report_with_n_positions(1))
 
-        result = runner.invoke(
-            app,
-            ["cost-report", "estimate", "--exante-request-id", "E1"],
+        result = sbplus(
+            "cost-report",
+            "estimate",
+            "--exante-request-id",
+            "E1",
+            env={"SMARTBROKER_PORTFOLIO": "P-ENV"},
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert client.cost_report.portfolio_id == "P-ENV"
+        assert result.exit_code == 0, result.output
+        assert [req.url.path for req in route.requests] == [
+            f"{B2B}/portfolios/P-ENV/orders/costreport/E1"
+        ]
 
-    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
-        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
-        client = _PortfolioCapturingClient(_make_report_with_n_positions(1))
-        when(cost_report_cmd_mod).make_client(...).thenReturn(client)
+    def test_explicit_flag_overrides_env(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = serve.on("GET", _COST_REPORT, json=_report_with_n_positions(1))
 
-        result = runner.invoke(
-            app,
-            [
-                "cost-report",
-                "estimate",
-                "--portfolio",
-                "P-FLAG",
-                "--exante-request-id",
-                "E1",
-            ],
+        result = sbplus(
+            "cost-report",
+            "estimate",
+            "--portfolio",
+            "P-FLAG",
+            "--exante-request-id",
+            "E1",
+            env={"SMARTBROKER_PORTFOLIO": "P-ENV"},
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert client.cost_report.portfolio_id == "P-FLAG"
+        assert result.exit_code == 0, result.output
+        assert [req.url.path for req in route.requests] == [
+            f"{B2B}/portfolios/P-FLAG/orders/costreport/E1"
+        ]
 
-    def test_help_advertises_portfolio_env_var(self, runner: Any) -> None:
-        result = runner.invoke(app, ["cost-report", "estimate", "--help"])
+    def test_help_advertises_portfolio_env_var(self, sbplus: Sbplus) -> None:
+        result = sbplus("cost-report", "estimate", "--help")
 
         assert result.exit_code == 0
         assert "SMARTBROKER_PORTFOLIO" in result.output
@@ -109,26 +81,45 @@ class TestCostReportPortfolioEnvSupport:
 
 class TestCostReportDetailFormat:
     def test_detail_renders_report_once_with_multiple_positions(
-        self,
-        runner: Any,
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        report = _make_report_with_n_positions(3)
-        when(cost_report_cmd_mod).make_client(...).thenReturn(_FakeClient(report))
+        serve.on("GET", _COST_REPORT, json=_report_with_n_positions(3))
 
-        result = runner.invoke(
-            app,
-            [
-                "--output",
-                "detail",
-                "cost-report",
-                "estimate",
-                "--portfolio",
-                "P1",
-                "--exante-request-id",
-                "E1",
-            ],
+        result = sbplus(
+            "--output",
+            "detail",
+            "cost-report",
+            "estimate",
+            "--portfolio",
+            "P1",
+            "--exante-request-id",
+            "E1",
         )
 
-        assert result.exit_code == 0
-        assert result.output.count("Order Data") == 1
-        assert result.output.count("Costs") == 1
+        assert result.exit_code == 0, result.output
+        assert result.stdout.count("Order Data") == 1
+        assert result.stdout.count("Costs") == 1
+
+
+class TestCostReportTableFormat:
+    def test_table_lists_one_row_per_cost_position(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        serve.on("GET", _COST_REPORT, json=_report_with_n_positions(2))
+
+        result = sbplus(
+            "-o",
+            "table",
+            "cost-report",
+            "estimate",
+            "--portfolio",
+            "P1",
+            "--exante-request-id",
+            "E1",
+        )
+
+        assert result.exit_code == 0, result.output
+        for header in ("Type", "Amount", "Percentage"):
+            assert header in result.stdout
+        assert "1.00" in result.stdout
+        assert "2.00" in result.stdout

@@ -1,126 +1,73 @@
-"""Tests for the Orders resource."""
+"""Tests for ``client.orders``."""
 
-# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
-
-from typing import AsyncIterator, Iterator, Optional, TypeVar, cast
+from typing import AsyncIterator, Iterator, Optional, TypeVar
 
 import httpx
 import pytest
-from mockito import mock, verify, when
 
 from smartbroker_plus_sdk import (
+    AsyncSmartbrokerClient,
     CalculatedOrder,
     CalculatedRealtimeOrder,
     CalculationRealtimeResponse,
     CalculationResponse,
     Order,
+)
+from smartbroker_plus_sdk import (
     OrderDirection,
     OrderDirectionFilter,
     OrderListFilters,
-)
-from smartbroker_plus_sdk import (
     OrderModel,
     OrderRequest,
-    OrderStateScope,
     Orders,
+    OrderStateScope,
+)
+from smartbroker_plus_sdk import (
     OrdersV2,
-    RealtimeOrderRequest,
-)
-from smartbroker_plus_sdk._resources._orders import Orders as OrdersResource
-from smartbroker_plus_sdk._resources._orders_async import AsyncOrders
-from smartbroker_plus_sdk._transport._http_transport import (
-    AsyncHttpTransport,
-    HttpTransport,
-)
-from smartbroker_plus_sdk import (
-    AssetQuotation,
-    InstrumentType,
-    OrderState,
-    ValidityType,
-)
-from smartbroker_plus_sdk.trading import Orders as OrdersModel
-from smartbroker_plus_sdk import (
-    AsyncSmartbrokerClient,
     Paging,
+    RealtimeOrderRequest,
     SmartbrokerClient,
 )
-from tests._order_fixtures import (  # private-import-allow: test-suite-internal helper
+from smartbroker_plus_sdk.trading import Orders as OrdersModel
+from tests._fake_broker import (
+    REQUEST_CAP,
+    FakeBroker,
+    Route,
+)
+from tests._order_fixtures import (
     depot_booking_json,
 )
-from tests.resources._order_builders import (  # private-import-allow: test-suite-internal helper
-    async_orders,
-    sync_orders,
+from tests._public_client import (
+    async_wire_client,
+    wire_client,
 )
-from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
-    BEARER,
-    default_headers,
+from tests._wire_shapes import (
+    JsonObject,
+    calculation_json,
+    order_json,
+    realtime_calculation_json,
+)
+from tests.resources._sent import (
+    assert_sent_once,
+    expect_request,
 )
 
 _PORTFOLIO = "P-1"
-_BASE_URL = "https://api.example.com"
-_TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
-_CREDENTIAL_LIFETIME_S = 300
 _ORDER_NUMBER = "ORD-001"
 _CREATE_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/create/basic"
 _CREATE_REALTIME_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/create/realtime"
 _CANCEL_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}"
 
 
-def _make_response(json_body: object) -> httpx.Response:
-    return httpx.Response(
-        200,
-        json=json_body,
-        request=httpx.Request("POST", "http://test/"),
+def _calculation_response_json() -> JsonObject:
+    return calculation_json(
+        numbers=10.0,
+        fees=[{"feeTypeLabel": "Transaction Fee", "feeInPaymentCurrency": "1.50"}],
     )
 
 
-def _calculation_response_json() -> dict[str, object]:
-    return {
-        "orderData": {
-            "orderType": "MARKET",
-            "buyingPower": "10000.00",
-            "isin": "US67066G1040",
-            "securityIdentifier": "SEC-1",
-            "depotNumber": "D-1",
-            "accountNumberForPayment": "ACC-1",
-            "exchange": "NAD",
-            "transactionDirection": "BUY",
-            "exanteRequestid": "req-abc",
-            "validity": "GOOD_FOR_THE_DAY",
-            "quotation": "UNIT",
-            "custodyCountry": "DE",
-            "tradeCurrency": "EUR",
-            "numbers": 10.0,
-        },
-        "fees": [
-            {
-                "feeTypeLabel": "Transaction Fee",
-                "feeInPaymentCurrency": "1.50",
-            }
-        ],
-    }
-
-
-def _calculation_realtime_response_json() -> dict[str, object]:
-    return {
-        "orderData": {
-            "depotNumber": "D-1",
-            "accountNumberForPayment": "ACC-1",
-            "transactionDirection": "BUY",
-            "isin": "US67066G1040",
-            "securityIdentifier": "SEC-1",
-            "custodyCountry": "DE",
-            "exchange": "NAD",
-            "tradeCurrency": "EUR",
-            "exanteRequestid": "req-rt",
-            "buyingPower": "10000.00",
-            "transactionNumber": "TXN-1",
-            "numbers": 5.0,
-            "realtimePrice": 135.5,
-            "quotation": "UNIT",
-        },
-        "fees": [],
-    }
+def _calculation_realtime_response_json() -> JsonObject:
+    return realtime_calculation_json()
 
 
 def _order_request_payload() -> dict[str, object]:
@@ -152,25 +99,8 @@ def _basic_order_request() -> OrderRequest:
     )
 
 
-def _order_response_json() -> dict[str, object]:
-    return {
-        "id": 12345,
-        "number": "ORD-001",
-        "isin": "US67066G1040",
-        "assetName": "NVIDIA Corp",
-        "assetQuotation": "UNIT",
-        "instrumentType": "SHARE",
-        "direction": "BUY",
-        "exchange": "NAD",
-        "units": 10.0,
-        "model": "MARKET",
-        "status": "OPEN",
-        "validityType": "GOOD_FOR_THE_DAY",
-        "isCancellable": True,
-        "isModifiable": True,
-        "creationDateTime": "2026-04-04T10:00:00Z",
-        "tradeCurrency": "EUR",
-    }
+def _order_response_json() -> JsonObject:
+    return order_json(id=12345, number=_ORDER_NUMBER, isin="US67066G1040")
 
 
 def _calculated_order() -> CalculatedOrder:
@@ -245,58 +175,51 @@ class TestOrdersGetFacade:
     """Orders.get dispatches to portfolio- and account-scoped paths."""
 
     def test_get_portfolio_scope(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=default_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(_make_response(_single_order_response_json()))
+            _single_order_response_json(),
+        )
 
-        result = sync_orders(raw).get("P-1", "ORD-001")
+        result = wire_client(broker).orders.get("P-1", "ORD-001")
 
         assert isinstance(result, Orders)
-        verify(raw).request(
+        assert_sent_once(
+            broker,
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=default_headers(),
-            json=None,
-            params=None,
         )
 
     @pytest.mark.asyncio
     async def test_get_portfolio_scope_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=default_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(_make_response(_single_order_response_json()))
+            _single_order_response_json(),
+        )
 
-        result = await async_orders(raw).get("P-1", "ORD-001")
+        result = await async_wire_client(broker).orders.get("P-1", "ORD-001")
         assert isinstance(result, Orders)
 
     def test_get_issues_single_request_and_returns_parsed_order(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=default_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(_make_response(_single_order_response_json()))
+            _single_order_response_json(),
+        )
 
-        result = sync_orders(raw).get("P-1", "ORD-001")
+        result = wire_client(broker).orders.get("P-1", "ORD-001")
 
-        verify(raw, times=1).request(
+        assert_sent_once(
+            broker,
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=default_headers(),
-            json=None,
-            params=None,
         )
         assert result.items[0].isin == "US67066G1040"
 
@@ -304,23 +227,20 @@ class TestOrdersGetFacade:
     async def test_get_async_issues_single_request_and_returns_parsed_order(
         self,
     ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=default_headers(),
-            json=None,
-            params=None,
-        ).thenReturn(_make_response(_single_order_response_json()))
+            _single_order_response_json(),
+        )
 
-        result = await async_orders(raw).get("P-1", "ORD-001")
+        result = await async_wire_client(broker).orders.get("P-1", "ORD-001")
 
-        verify(raw, times=1).request(
+        assert_sent_once(
+            broker,
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/ORD-001",
-            headers=default_headers(),
-            json=None,
-            params=None,
         )
         assert result.items[0].isin == "US67066G1040"
 
@@ -329,41 +249,40 @@ class TestOrdersListFacade:
     """Orders.list dispatches to v1 and v2 endpoints based on parameters."""
 
     def test_list_v1_portfolio_scope(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/open",
-            headers=default_headers(),
-            json=None,
+            _orders_response_json(),
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
-        ).thenReturn(_make_response(_orders_response_json()))
+        )
 
-        result = sync_orders(raw).list(
+        result = wire_client(broker).orders.list(
             "P-1",
             scope=OrderStateScope.OPEN,
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
         )
 
         assert isinstance(result, Orders)
-        verify(raw).request(
+        assert_sent_once(
+            broker,
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/open",
-            headers=default_headers(),
-            json=None,
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         )
 
     def test_list_v2_account_scope_returns_ordersv2(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "GET",
             "/b2b/api/v2/portfolios/P-1/account/ACC-9/orders/all",
-            headers=default_headers(),
-            json=None,
+            _orders_v2_response_json(),
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
-        ).thenReturn(_make_response(_orders_v2_response_json()))
+        )
 
-        result = sync_orders(raw).list(
+        result = wire_client(broker).orders.list(
             "P-1",
             scope=OrderStateScope.ALL,
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
@@ -373,26 +292,25 @@ class TestOrdersListFacade:
 
         assert isinstance(result, OrdersV2)
         assert result.partial_execution_summaries is not None
-        verify(raw).request(
+        assert_sent_once(
+            broker,
             "GET",
             "/b2b/api/v2/portfolios/P-1/account/ACC-9/orders/all",
-            headers=default_headers(),
-            json=None,
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
         )
 
     @pytest.mark.asyncio
     async def test_list_v2_account_scope_returns_ordersv2_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "GET",
             "/b2b/api/v2/portfolios/P-1/account/ACC-9/orders/all",
-            headers=default_headers(),
-            json=None,
+            _orders_v2_response_json(),
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
-        ).thenReturn(_make_response(_orders_v2_response_json()))
+        )
 
-        result = await async_orders(raw).list(
+        result = await async_wire_client(broker).orders.list(
             "P-1",
             scope=OrderStateScope.ALL,
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
@@ -405,16 +323,16 @@ class TestOrdersListFacade:
 
     @pytest.mark.asyncio
     async def test_list_v1_portfolio_scope_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/open",
-            headers=default_headers(),
-            json=None,
+            _orders_response_json(),
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
-        ).thenReturn(_make_response(_orders_response_json()))
+        )
 
-        result = await async_orders(raw).list(
+        result = await async_wire_client(broker).orders.list(
             "P-1",
             scope=OrderStateScope.OPEN,
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
@@ -427,16 +345,16 @@ class TestOrdersListPageHoldingADepotBooking:
     """A page mixing a trade and a depot booking survives deserialization."""
 
     def test_list_returns_every_order_on_the_page(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/all",
-            headers=default_headers(),
-            json=None,
+            _mixed_page_response_json(),
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
-        ).thenReturn(_make_response(_mixed_page_response_json()))
+        )
 
-        result = sync_orders(raw).list(
+        result = wire_client(broker).orders.list(
             "P-1",
             scope=OrderStateScope.ALL,
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
@@ -447,16 +365,16 @@ class TestOrdersListPageHoldingADepotBooking:
 
     @pytest.mark.asyncio
     async def test_list_returns_every_order_on_the_page_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "GET",
             "/b2b/api/v1/portfolios/P-1/orders/all",
-            headers=default_headers(),
-            json=None,
+            _mixed_page_response_json(),
             params={"orderDirection": "ALL", "pageOffset": "1", "pageSize": "20"},
-        ).thenReturn(_make_response(_mixed_page_response_json()))
+        )
 
-        result = await async_orders(raw).list(
+        result = await async_wire_client(broker).orders.list(
             "P-1",
             scope=OrderStateScope.ALL,
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
@@ -470,79 +388,82 @@ class TestOrdersCalculateFacade:
     """Orders.calculate and Orders.calculate_realtime dispatch via helpers."""
 
     def test_calculate_calls_basic_path_with_serialized_body(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/basic",
-            headers=default_headers(),
+            _calculation_response_json(),
             json=_order_request_payload(),
-            params=None,
-        ).thenReturn(_make_response(_calculation_response_json()))
+        )
 
-        result = sync_orders(raw).calculate("P-1", _basic_order_request())
+        result = wire_client(broker).orders.calculate("P-1", _basic_order_request())
 
         assert isinstance(result, CalculationResponse)
-        verify(raw).request(
+        assert_sent_once(
+            broker,
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/basic",
-            headers=default_headers(),
             json=_order_request_payload(),
-            params=None,
         )
 
     def test_calculate_realtime_calls_realtime_path(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
-            headers=default_headers(),
+            _calculation_realtime_response_json(),
             json=_realtime_request_payload(),
-            params=None,
-        ).thenReturn(_make_response(_calculation_realtime_response_json()))
+        )
 
-        result = sync_orders(raw).calculate_realtime("P-1", _realtime_order_request())
+        result = wire_client(broker).orders.calculate_realtime(
+            "P-1", _realtime_order_request()
+        )
         assert isinstance(result, CalculationRealtimeResponse)
 
     @pytest.mark.asyncio
     async def test_calculate_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/basic",
-            headers=default_headers(),
+            _calculation_response_json(),
             json=_order_request_payload(),
-            params=None,
-        ).thenReturn(_make_response(_calculation_response_json()))
+        )
 
-        result = await async_orders(raw).calculate("P-1", _basic_order_request())
+        result = await async_wire_client(broker).orders.calculate(
+            "P-1", _basic_order_request()
+        )
         assert isinstance(result, CalculationResponse)
 
     @pytest.mark.asyncio
     async def test_calculate_realtime_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
-            headers=default_headers(),
+            _calculation_realtime_response_json(),
             json=_realtime_request_payload(),
-            params=None,
-        ).thenReturn(_make_response(_calculation_realtime_response_json()))
+        )
 
-        result = await async_orders(raw).calculate_realtime(
+        result = await async_wire_client(broker).orders.calculate_realtime(
             "P-1", _realtime_order_request()
         )
         assert isinstance(result, CalculationRealtimeResponse)
 
     def test_calculate_realtime_sends_model_quote_in_payload(self) -> None:
         expected_payload = {**_realtime_request_payload(), "model": "QUOTE"}
-        raw = mock(httpx.Client)
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
-            headers=default_headers(),
+            _calculation_realtime_response_json(),
             json=expected_payload,
-            params=None,
-        ).thenReturn(_make_response(_calculation_realtime_response_json()))
+        )
 
         req = RealtimeOrderRequest(
             direction=OrderDirection.BUY,
@@ -551,28 +472,27 @@ class TestOrdersCalculateFacade:
             units=5.0,
             model=OrderModel.QUOTE,
         )
-        result = sync_orders(raw).calculate_realtime("P-1", req)
+        result = wire_client(broker).orders.calculate_realtime("P-1", req)
 
         assert isinstance(result, CalculationRealtimeResponse)
-        verify(raw).request(
+        assert_sent_once(
+            broker,
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
-            headers=default_headers(),
             json=expected_payload,
-            params=None,
         )
 
     @pytest.mark.asyncio
     async def test_calculate_realtime_async_sends_model_quote_in_payload(self) -> None:
         expected_payload = {**_realtime_request_payload(), "model": "QUOTE"}
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(
+        broker = FakeBroker()
+        expect_request(
+            broker,
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
-            headers=default_headers(),
+            _calculation_realtime_response_json(),
             json=expected_payload,
-            params=None,
-        ).thenReturn(_make_response(_calculation_realtime_response_json()))
+        )
 
         req = RealtimeOrderRequest(
             direction=OrderDirection.BUY,
@@ -581,208 +501,234 @@ class TestOrdersCalculateFacade:
             units=5.0,
             model=OrderModel.QUOTE,
         )
-        result = await async_orders(raw).calculate_realtime("P-1", req)
+        result = await async_wire_client(broker).orders.calculate_realtime("P-1", req)
 
         assert isinstance(result, CalculationRealtimeResponse)
-        verify(raw).request(
+        assert_sent_once(
+            broker,
             "POST",
             "/b2b/api/v1/portfolios/P-1/orders/calculate/realtime",
-            headers=default_headers(),
             json=expected_payload,
-            params=None,
         )
-
-
-def _wire_call(
-    method: str, path: str, body: Optional[dict[str, object]] = None
-) -> tuple[tuple[str, str], dict[str, object]]:
-    return (method, path), {"headers": default_headers(), "json": body, "params": None}
 
 
 class TestOrdersPlaceFacade:
     """Orders.place and Orders.place_realtime send through the bearer transport."""
 
     def test_place_sends_the_calculated_order(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(...).thenReturn(_make_response(_order_response_json()))
+        broker = FakeBroker()
+        broker.on("POST", _CREATE_PATH, json=_order_response_json())
 
-        result = sync_orders(raw).place(_PORTFOLIO, _calculated_order())
+        result = wire_client(broker).orders.place(_PORTFOLIO, _calculated_order())
 
         assert isinstance(result, Order)
-        args, kwargs = _wire_call("POST", _CREATE_PATH, _calculated_order_body())
-        verify(raw).request(*args, **kwargs)
+        assert_sent_once(broker, "POST", _CREATE_PATH, json=_calculated_order_body())
 
     def test_place_realtime_includes_customer_id(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(...).thenReturn(_make_response(_order_response_json()))
+        broker = FakeBroker()
+        broker.on("POST", _CREATE_REALTIME_PATH, json=_order_response_json())
 
-        sync_orders(raw).place_realtime(
+        wire_client(broker).orders.place_realtime(
             _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
         )
 
-        args, kwargs = _wire_call(
+        assert_sent_once(
+            broker,
             "POST",
             _CREATE_REALTIME_PATH,
-            _calculated_realtime_order_body(customer_id="CUST-1"),
+            json=_calculated_realtime_order_body(customer_id="CUST-1"),
         )
-        verify(raw).request(*args, **kwargs)
 
     @pytest.mark.asyncio
     async def test_place_sends_the_calculated_order_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_response(_order_response_json()))
+        broker = FakeBroker()
+        broker.on("POST", _CREATE_PATH, json=_order_response_json())
 
-        result = await async_orders(raw).place(_PORTFOLIO, _calculated_order())
+        result = await async_wire_client(broker).orders.place(
+            _PORTFOLIO, _calculated_order()
+        )
 
         assert isinstance(result, Order)
-        args, kwargs = _wire_call("POST", _CREATE_PATH, _calculated_order_body())
-        verify(raw).request(*args, **kwargs)
+        assert_sent_once(broker, "POST", _CREATE_PATH, json=_calculated_order_body())
 
     @pytest.mark.asyncio
     async def test_place_realtime_async_includes_customer_id(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_response(_order_response_json()))
+        broker = FakeBroker()
+        broker.on("POST", _CREATE_REALTIME_PATH, json=_order_response_json())
 
-        await async_orders(raw).place_realtime(
+        await async_wire_client(broker).orders.place_realtime(
             _PORTFOLIO, _calculated_realtime_order(), customer_id="CUST-1"
         )
 
-        args, kwargs = _wire_call(
+        assert_sent_once(
+            broker,
             "POST",
             _CREATE_REALTIME_PATH,
-            _calculated_realtime_order_body(customer_id="CUST-1"),
+            json=_calculated_realtime_order_body(customer_id="CUST-1"),
         )
-        verify(raw).request(*args, **kwargs)
 
 
 class TestOrdersCancelFacade:
     """Orders.cancel sends through the bearer transport."""
 
     def test_cancel_sends_a_delete(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(...).thenReturn(_make_response(None))
+        broker = FakeBroker()
+        broker.on("DELETE", _CANCEL_PATH, json=None)
 
-        sync_orders(raw).cancel(_PORTFOLIO, _ORDER_NUMBER)
+        wire_client(broker).orders.cancel(_PORTFOLIO, _ORDER_NUMBER)
 
-        args, kwargs = _wire_call("DELETE", _CANCEL_PATH)
-        verify(raw).request(*args, **kwargs)
+        assert_sent_once(broker, "DELETE", _CANCEL_PATH)
 
     def test_cancel_validates_order_number(self) -> None:
-        resource = sync_orders(mock(httpx.Client))
+        broker = FakeBroker()
+        resource = wire_client(broker).orders
         with pytest.raises(ValueError, match="invalid characters"):
             resource.cancel(_PORTFOLIO, "../evil")
+        assert broker.requests == []
 
     @pytest.mark.asyncio
     async def test_cancel_sends_a_delete_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_response(None))
+        broker = FakeBroker()
+        broker.on("DELETE", _CANCEL_PATH, json=None)
 
-        await async_orders(raw).cancel(_PORTFOLIO, _ORDER_NUMBER)
+        await async_wire_client(broker).orders.cancel(_PORTFOLIO, _ORDER_NUMBER)
 
-        args, kwargs = _wire_call("DELETE", _CANCEL_PATH)
-        verify(raw).request(*args, **kwargs)
-
-
-def _order_json(order_id: int) -> dict[str, object]:
-    return {
-        "id": order_id,
-        "number": f"ORD{order_id:04d}",
-        "isin": "US67066G1040",
-        "assetName": "NVIDIA Corp",
-        "assetQuotation": AssetQuotation.UNIT.value,
-        "instrumentType": InstrumentType.SHARE.value,
-        "direction": "BUY",
-        "exchange": "NAD",
-        "units": 10.0,
-        "model": "MARKET",
-        "status": OrderState.OPEN.value,
-        "validityType": ValidityType.GOOD_FOR_THE_DAY.value,
-        "isCancellable": True,
-        "isModifiable": True,
-        "creationDateTime": "2026-04-04T10:00:00Z",
-        "tradeCurrency": "EUR",
-    }
+        assert_sent_once(broker, "DELETE", _CANCEL_PATH)
 
 
-_request_cap = 50
+def _order_json(order_id: int) -> JsonObject:
+    return order_json(id=order_id, number=f"ORD{order_id:04d}", isin="US67066G1040")
+
+
 _row_cursor_order_ids = [1, 2, 3, 4, 5, 6, 7]
 _row_cursor_page_size = 3
 _row_cursor_offsets = [1, 4, 7]
+
+_V1_LIST_PATH = (
+    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{OrderStateScope.ALL.value}"
+)
+_V2_LIST_PATH = (
+    f"/b2b/api/v2/portfolios/{_PORTFOLIO}/orders/{OrderStateScope.ALL.value}"
+)
+
+
+def _listing_page(rows: list[JsonObject], total: int) -> JsonObject:
+    return {"items": rows, "total": total, "size": len(rows)}
+
+
+def _listing_page_with_summaries(rows: list[JsonObject], total: int) -> JsonObject:
+    """Wrap a page with a summaries map the way swagger declares it.
+
+    The vendor types ``partialExecutionSummaries`` as an object whose
+    additional properties are order items, keyed by order number — the shape
+    :class:`OrdersV2` already models. The fixture keys by the order numbers on
+    the page it accompanies, so a merge across pages is observable.
+    """
+    summaries = {str(row["number"]): row for row in rows}
+    return {**_listing_page(rows, total), "partialExecutionSummaries": summaries}
+
+
+def _page_length_total_page(rows: list[JsonObject], total: int) -> JsonObject:
+    """Wrap a page whose ``total`` reports its own length.
+
+    The production shape of the orders listing: ``total`` tracks the number of
+    items in the answer rather than the size of the collection, so a walk that
+    reads it as a collection count believes the first page exhausted the
+    listing.
+    """
+    return _listing_page(rows, len(rows))
+
+
+_LIST_PATH_ANY_VERSION = (
+    f"/b2b/api/{{version}}/portfolios/{_PORTFOLIO}/orders/{OrderStateScope.ALL.value}"
+)
+
+
+def _paths(route: Route) -> list[str]:
+    return [request.url.path for request in route.requests]
+
+
+def _order_pages(
+    order_ids: list[int],
+    *,
+    with_summaries: bool = False,
+) -> tuple[FakeBroker, Route]:
+    """Serve a row-cursor listing on both API versions, recording each page.
+
+    The request path is the only place the V1/V2 routing decision becomes
+    visible, and it has to be re-made for every page rather than for the first
+    one alone, so the route answers either version and the test reads the
+    path of every page off it.
+    """
+    page_body = _listing_page_with_summaries if with_summaries else _listing_page
+    broker = FakeBroker()
+    route = broker.paged(
+        "GET",
+        _LIST_PATH_ANY_VERSION,
+        [_order_json(order_id) for order_id in order_ids],
+        envelope=page_body,
+    )
+    return broker, route
+
+
+def _page_length_total_pages(order_ids: list[int]) -> tuple[FakeBroker, Route]:
+    broker = FakeBroker()
+    route = broker.paged(
+        "GET",
+        _LIST_PATH_ANY_VERSION,
+        [_order_json(order_id) for order_id in order_ids],
+        envelope=_page_length_total_page,
+    )
+    return broker, route
+
+
+def _totalless_order_pages(pages: list[list[int]]) -> tuple[FakeBroker, Route]:
+    """Serve pages that omit ``total``, so only an empty page ends the walk."""
+    served: list[list[int]] = []
+
+    def _answer(request: httpx.Request) -> httpx.Response:
+        if len(served) >= REQUEST_CAP:
+            raise AssertionError(f"iteration did not terminate: {route.offsets}")
+        index = len(served)
+        window = pages[index] if index < len(pages) else []
+        served.append(window)
+        return httpx.Response(
+            200,
+            json={
+                "items": [_order_json(order_id) for order_id in window],
+                "size": len(window),
+            },
+        )
+
+    broker = FakeBroker()
+    route = broker.on("GET", _LIST_PATH_ANY_VERSION, answer=_answer)
+    return broker, route
+
+
+def _client_of(
+    flavor: str,
+    broker: FakeBroker,
+) -> SmartbrokerClient | AsyncSmartbrokerClient:
+    if flavor == "sync":
+        return wire_client(broker)
+    return async_wire_client(broker)
 
 
 async def _drain_orders(iterator: AsyncIterator[Order]) -> list[Order]:
     return [order async for order in iterator]
 
 
-class _RowCursorOrderPages:
-    """Serve a fixture list the way the vendor does — ``pageOffset`` is a row.
-
-    A stub that answers any offset with a canned page cannot fail against a
-    broken walk, which is why the pre-fix suite stayed green. This one indexes
-    the fixture list by the offset it is handed and records the sequence. It
-    answers at the HTTP boundary, so the walk under test runs through the whole
-    client stack rather than through a resource wired by the test.
-    """
-
-    def __init__(self, order_ids: list[int]) -> None:
-        self._order_ids = order_ids
-        self.offsets: list[int] = []
-
-    def __call__(self, *args: object, **kwargs: object) -> httpx.Response:
-        params = cast(dict[str, str], kwargs["params"])
-        offset = int(params["pageOffset"])
-        page_size = int(params["pageSize"])
-        self.offsets.append(offset)
-        if len(self.offsets) > _request_cap:
-            raise AssertionError(f"iter_all did not terminate: {self.offsets}")
-        window = self._order_ids[offset - 1 : offset - 1 + page_size]
-        return _make_response(
-            {
-                "items": [_order_json(order_id) for order_id in window],
-                "total": len(self._order_ids),
-                "size": len(window),
-            },
-        )
-
-
 class TestOrdersIterAllWalksARowCursor:
     """iter_all advances pageOffset by the page size, yielding each order once.
 
-    The walk runs through ``SmartbrokerClient.orders``, so a break in the
-    client's own wiring fails these tests too. The fixture list is deliberately
-    not a multiple of the page size, so a walk that miscounts the final partial
-    page shows up as a missing order rather than as a coincidentally correct
-    total.
+    The fixture list is deliberately not a multiple of the page size, so a walk
+    that miscounts the final partial page shows up as a missing order rather
+    than as a coincidentally correct total.
     """
 
-    def _client_answering(self, pages: _RowCursorOrderPages) -> SmartbrokerClient:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenAnswer(pages)
-        client = SmartbrokerClient(
-            base_url=_BASE_URL,
-            token_url=_TOKEN_URL,
-            httpx_client=raw,
-        )
-        client.set_credentials(BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
-        return client
-
-    def _async_client_answering(
-        self,
-        pages: _RowCursorOrderPages,
-    ) -> AsyncSmartbrokerClient:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenAnswer(pages)
-        client = AsyncSmartbrokerClient(
-            base_url=_BASE_URL,
-            token_url=_TOKEN_URL,
-            httpx_client=raw,
-        )
-        client.set_credentials(BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
-        return client
-
     def test_emits_offsets_advancing_by_the_page_size(self) -> None:
-        pages = _RowCursorOrderPages(_row_cursor_order_ids)
-        client = self._client_answering(pages)
+        broker, pages = _order_pages(_row_cursor_order_ids)
+        client = wire_client(broker)
 
         list(
             client.orders.iter_all(
@@ -796,7 +742,7 @@ class TestOrdersIterAllWalksARowCursor:
         assert pages.offsets == _row_cursor_offsets
 
     def test_yields_every_order_exactly_once(self) -> None:
-        client = self._client_answering(_RowCursorOrderPages(_row_cursor_order_ids))
+        client = wire_client(_order_pages(_row_cursor_order_ids)[0])
 
         collected = list(
             client.orders.iter_all(
@@ -809,10 +755,27 @@ class TestOrdersIterAllWalksARowCursor:
 
         assert [order.id for order in collected] == _row_cursor_order_ids
 
+    def test_a_short_last_page_ends_the_walk_after_the_total(self) -> None:
+        broker, pages = _order_pages([1, 2, 3])
+        client = wire_client(broker)
+
+        collected = list(
+            client.orders.iter_all(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+                page_size=2,
+            )
+        )
+
+        assert [order.id for order in collected] == [1, 2, 3]
+        assert pages.offsets == [1, 3]
+        assert len(broker.requests) == 2
+
     @pytest.mark.asyncio
     async def test_async_emits_offsets_advancing_by_the_page_size(self) -> None:
-        pages = _RowCursorOrderPages(_row_cursor_order_ids)
-        client = self._async_client_answering(pages)
+        broker, pages = _order_pages(_row_cursor_order_ids)
+        client = async_wire_client(broker)
 
         await _drain_orders(
             client.orders.iter_all(
@@ -827,9 +790,7 @@ class TestOrdersIterAllWalksARowCursor:
 
     @pytest.mark.asyncio
     async def test_async_yields_every_order_exactly_once(self) -> None:
-        client = self._async_client_answering(
-            _RowCursorOrderPages(_row_cursor_order_ids),
-        )
+        client = async_wire_client(_order_pages(_row_cursor_order_ids)[0])
 
         collected = await _drain_orders(
             client.orders.iter_all(
@@ -842,220 +803,31 @@ class TestOrdersIterAllWalksARowCursor:
 
         assert [order.id for order in collected] == _row_cursor_order_ids
 
-
-class TestOrdersIterAllFacade:
-    """Orders.iter_all walks all pages until exhaustion."""
-
-    def test_iter_all_walks_all_pages(self) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
-        page1 = OrdersModel.model_validate(
-            {"items": [_order_json(1), _order_json(2)], "total": 3, "size": 2},
-        )
-        page2 = OrdersModel.model_validate(
-            {"items": [_order_json(3)], "total": 3, "size": 1},
-        )
-        when(http).request(...).thenReturn(page1).thenReturn(page2)
-        resource = OrdersResource(http)
-
-        filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
-        collected = list(
-            resource.iter_all(
-                _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters, page_size=2
-            )
-        )
-
-        assert [o.id for o in collected] == [1, 2, 3]
-        verify(http, times=2).request(...)
-
-    def test_iter_all_rejects_preset_page_offset(self) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
-        resource = OrdersResource(http)
-        filters = OrderListFilters(
-            order_direction=OrderDirectionFilter.ALL, paging=Paging(page_offset=5)
-        )
-
-        with pytest.raises(ValueError, match="paging"):
-            list(
-                resource.iter_all(
-                    _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters
-                )
-            )
-
-    def test_iter_all_rejects_preset_page_size(self) -> None:
-        http = cast(HttpTransport, mock(HttpTransport))
-        resource = OrdersResource(http)
-        filters = OrderListFilters(
-            order_direction=OrderDirectionFilter.ALL, paging=Paging(page_size=5)
-        )
-
-        with pytest.raises(ValueError, match="paging"):
-            list(
-                resource.iter_all(
-                    _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters
-                )
-            )
-
     @pytest.mark.asyncio
-    async def test_async_iter_all_walks_all_pages(self) -> None:
-        http = cast(AsyncHttpTransport, mock(AsyncHttpTransport))
-        page1 = OrdersModel.model_validate(
-            {"items": [_order_json(1), _order_json(2)], "total": 3, "size": 2},
-        )
-        page2 = OrdersModel.model_validate(
-            {"items": [_order_json(3)], "total": 3, "size": 1},
-        )
-        when(http).request(...).thenReturn(page1).thenReturn(page2)
-        resource = AsyncOrders(http)
+    async def test_async_a_short_last_page_ends_the_walk_after_the_total(
+        self,
+    ) -> None:
+        broker, pages = _order_pages([1, 2, 3])
+        client = async_wire_client(broker)
 
-        collected = []
-        filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
-        async for order in resource.iter_all(
-            _PORTFOLIO, scope=OrderStateScope.ALL, filters=filters, page_size=2
-        ):
-            collected.append(order)
-
-        assert [o.id for o in collected] == [1, 2, 3]
-
-
-_V1_LIST_PATH = (
-    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{OrderStateScope.ALL.value}"
-)
-_V2_LIST_PATH = (
-    f"/b2b/api/v2/portfolios/{_PORTFOLIO}/orders/{OrderStateScope.ALL.value}"
-)
-
-
-def _summaries_json(order_ids: list[int]) -> dict[str, object]:
-    """Build a summaries map the way swagger declares it.
-
-    The vendor types ``partialExecutionSummaries`` as an object whose
-    additional properties are order items, keyed by order number — the shape
-    :class:`OrdersV2` already models. The fixture keys by the order numbers on
-    the page it accompanies, so a merge across pages is observable.
-    """
-    return {f"ORD{order_id:04d}": _order_json(order_id) for order_id in order_ids}
-
-
-class _PathRecordingOrderPages:
-    """Serve a row-cursor listing, recording the path each page was read from.
-
-    Answering at the HTTP boundary is what makes the recorded paths evidence:
-    the request path is the only place the V1/V2 routing decision becomes
-    visible, and it has to be re-made for every page rather than for the first
-    one alone.
-    """
-
-    def __init__(self, order_ids: list[int], *, with_summaries: bool = False) -> None:
-        self._order_ids = order_ids
-        self._with_summaries = with_summaries
-        self.paths: list[str] = []
-        self.offsets: list[int] = []
-
-    def __call__(self, *args: object, **kwargs: object) -> httpx.Response:
-        params = cast(dict[str, str], kwargs["params"])
-        offset = int(params["pageOffset"])
-        page_size = int(params["pageSize"])
-        self.paths.append(str(args[1]))
-        self.offsets.append(offset)
-        if len(self.offsets) > _request_cap:
-            raise AssertionError(f"iteration did not terminate: {self.offsets}")
-        window = self._order_ids[offset - 1 : offset - 1 + page_size]
-        body: dict[str, object] = {
-            "items": [_order_json(order_id) for order_id in window],
-            "total": len(self._order_ids),
-            "size": len(window),
-        }
-        if self._with_summaries:
-            body["partialExecutionSummaries"] = _summaries_json(window)
-        return _make_response(body)
-
-
-class _PageLengthTotalOrderPages:
-    """Serve a row-cursor listing whose every page reports its own length as ``total``.
-
-    The production shape of the orders listing: ``total`` tracks the number of
-    items in the answer rather than the size of the collection, so a walk that
-    reads it as a collection count believes the first page exhausted the
-    listing.
-    """
-
-    def __init__(self, order_ids: list[int]) -> None:
-        self._order_ids = order_ids
-        self.offsets: list[int] = []
-
-    def __call__(self, *args: object, **kwargs: object) -> httpx.Response:
-        params = cast(dict[str, str], kwargs["params"])
-        offset = int(params["pageOffset"])
-        page_size = int(params["pageSize"])
-        self.offsets.append(offset)
-        if len(self.offsets) > _request_cap:
-            raise AssertionError(f"iteration did not terminate: {self.offsets}")
-        window = self._order_ids[offset - 1 : offset - 1 + page_size]
-        return _make_response(
-            {
-                "items": [_order_json(order_id) for order_id in window],
-                "total": len(window),
-                "size": len(window),
-            },
+        collected = await _drain_orders(
+            client.orders.iter_all(
+                _PORTFOLIO,
+                scope=OrderStateScope.ALL,
+                filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
+                page_size=2,
+            )
         )
 
-
-class _TotallessOrderPages:
-    """Serve pages that omit ``total``, so only an empty page ends the walk."""
-
-    def __init__(self, pages: list[list[int]]) -> None:
-        self._pages = pages
-        self.offsets: list[int] = []
-
-    def __call__(self, *args: object, **kwargs: object) -> httpx.Response:
-        params = cast(dict[str, str], kwargs["params"])
-        self.offsets.append(int(params["pageOffset"]))
-        if len(self.offsets) > _request_cap:
-            raise AssertionError(f"iteration did not terminate: {self.offsets}")
-        index = len(self.offsets) - 1
-        window = self._pages[index] if index < len(self._pages) else []
-        return _make_response(
-            {
-                "items": [_order_json(order_id) for order_id in window],
-                "size": len(window),
-            },
-        )
-
-
-def _sync_client_answering(pages: object) -> SmartbrokerClient:
-    raw = cast(httpx.Client, mock(httpx.Client))
-    when(raw).request(...).thenAnswer(pages)
-    client = SmartbrokerClient(
-        base_url=_BASE_URL,
-        token_url=_TOKEN_URL,
-        httpx_client=raw,
-    )
-    client.set_credentials(BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
-    return client
-
-
-def _async_client_answering(pages: object) -> AsyncSmartbrokerClient:
-    raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-    when(raw).request(...).thenAnswer(pages)
-    client = AsyncSmartbrokerClient(
-        base_url=_BASE_URL,
-        token_url=_TOKEN_URL,
-        httpx_client=raw,
-    )
-    client.set_credentials(BEARER, "refresh", _CREDENTIAL_LIFETIME_S)
-    return client
+        assert [order.id for order in collected] == [1, 2, 3]
+        assert pages.offsets == [1, 3]
+        assert len(broker.requests) == 2
 
 
 _PageT = TypeVar("_PageT")
 
 _OrderPage = OrdersModel | OrdersV2
 _AnyOrderPages = Iterator[_OrderPage] | AsyncIterator[_OrderPage]
-
-
-def _orders_of(flavor: str, pages: object) -> "OrdersResource | AsyncOrders":
-    if flavor == "sync":
-        return _sync_client_answering(pages).orders
-    return _async_client_answering(pages).orders
 
 
 def _all_orders_filters() -> OrderListFilters:
@@ -1076,8 +848,8 @@ class TestOrdersIterPagesWithPartialExecutions:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("flavor", ["sync", "async"])
     async def test_reads_every_page_from_the_v2_path(self, flavor: str) -> None:
-        pages = _PathRecordingOrderPages(_row_cursor_order_ids, with_summaries=True)
-        orders = _orders_of(flavor, pages)
+        broker, pages = _order_pages(_row_cursor_order_ids, with_summaries=True)
+        orders = _client_of(flavor, broker).orders
 
         await _drain_pages(
             orders.iter_pages(
@@ -1089,7 +861,7 @@ class TestOrdersIterPagesWithPartialExecutions:
             ),
         )
 
-        assert pages.paths == [_V2_LIST_PATH for _ in _row_cursor_offsets]
+        assert _paths(pages) == [_V2_LIST_PATH for _ in _row_cursor_offsets]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("flavor", ["sync", "async"])
@@ -1097,8 +869,8 @@ class TestOrdersIterPagesWithPartialExecutions:
         self,
         flavor: str,
     ) -> None:
-        pages = _PathRecordingOrderPages(_row_cursor_order_ids, with_summaries=True)
-        orders = _orders_of(flavor, pages)
+        broker, _ = _order_pages(_row_cursor_order_ids, with_summaries=True)
+        orders = _client_of(flavor, broker).orders
 
         walked = await _drain_pages(
             orders.iter_pages(
@@ -1122,8 +894,8 @@ class TestOrdersIterPagesWithPartialExecutions:
         self,
         flavor: str,
     ) -> None:
-        pages = _PathRecordingOrderPages(_row_cursor_order_ids, with_summaries=True)
-        orders = _orders_of(flavor, pages)
+        broker, _ = _order_pages(_row_cursor_order_ids, with_summaries=True)
+        orders = _client_of(flavor, broker).orders
 
         walked = await _drain_pages(
             orders.iter_pages(
@@ -1147,8 +919,8 @@ class TestOrdersIterPagesDefaultPath:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("flavor", ["sync", "async"])
     async def test_reads_every_page_from_the_v1_path(self, flavor: str) -> None:
-        pages = _PathRecordingOrderPages(_row_cursor_order_ids)
-        orders = _orders_of(flavor, pages)
+        broker, pages = _order_pages(_row_cursor_order_ids)
+        orders = _client_of(flavor, broker).orders
 
         await _drain_pages(
             orders.iter_pages(
@@ -1159,7 +931,7 @@ class TestOrdersIterPagesDefaultPath:
             ),
         )
 
-        assert pages.paths == [_V1_LIST_PATH for _ in _row_cursor_offsets]
+        assert _paths(pages) == [_V1_LIST_PATH for _ in _row_cursor_offsets]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("flavor", ["sync", "async"])
@@ -1167,8 +939,8 @@ class TestOrdersIterPagesDefaultPath:
         self,
         flavor: str,
     ) -> None:
-        pages = _PathRecordingOrderPages(_row_cursor_order_ids)
-        orders = _orders_of(flavor, pages)
+        broker, pages = _order_pages(_row_cursor_order_ids)
+        orders = _client_of(flavor, broker).orders
 
         walked = await _drain_pages(
             orders.iter_pages(
@@ -1196,8 +968,8 @@ class TestOrdersIterAllFlagged:
         self,
         flavor: str,
     ) -> None:
-        pages = _PathRecordingOrderPages(_row_cursor_order_ids, with_summaries=True)
-        orders = _orders_of(flavor, pages)
+        broker, pages = _order_pages(_row_cursor_order_ids, with_summaries=True)
+        orders = _client_of(flavor, broker).orders
 
         collected = await _drain_pages(
             orders.iter_all(
@@ -1209,14 +981,14 @@ class TestOrdersIterAllFlagged:
             ),
         )
 
-        assert pages.paths == [_V2_LIST_PATH for _ in _row_cursor_offsets]
+        assert _paths(pages) == [_V2_LIST_PATH for _ in _row_cursor_offsets]
         assert [order.id for order in collected] == _row_cursor_order_ids
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("flavor", ["sync", "async"])
     async def test_reads_the_v1_path_at_the_default_setting(self, flavor: str) -> None:
-        pages = _PathRecordingOrderPages(_row_cursor_order_ids)
-        orders = _orders_of(flavor, pages)
+        broker, pages = _order_pages(_row_cursor_order_ids)
+        orders = _client_of(flavor, broker).orders
 
         collected = await _drain_pages(
             orders.iter_all(
@@ -1227,7 +999,7 @@ class TestOrdersIterAllFlagged:
             ),
         )
 
-        assert pages.paths == [_V1_LIST_PATH for _ in _row_cursor_offsets]
+        assert _paths(pages) == [_V1_LIST_PATH for _ in _row_cursor_offsets]
         assert [order.id for order in collected] == _row_cursor_order_ids
 
 
@@ -1236,10 +1008,10 @@ class TestOrdersIterAllIsAFlattenedIterPages:
 
     def _pages_of(self, flavor: str, flagged: bool) -> _AnyOrderPages:
         """Forward a runtime bool, the shape a caller threading a setting uses."""
-        orders = _orders_of(
+        orders = _client_of(
             flavor,
-            _PathRecordingOrderPages(_row_cursor_order_ids, with_summaries=flagged),
-        )
+            _order_pages(_row_cursor_order_ids, with_summaries=flagged)[0],
+        ).orders
         return orders.iter_pages(
             _PORTFOLIO,
             scope=OrderStateScope.ALL,
@@ -1255,10 +1027,10 @@ class TestOrdersIterAllIsAFlattenedIterPages:
         pages = await _drain_pages(self._pages_of(flavor, flagged))
         flattened = [order.id for page in pages for order in page.items]
 
-        orders = _orders_of(
+        orders = _client_of(
             flavor,
-            _PathRecordingOrderPages(_row_cursor_order_ids, with_summaries=flagged),
-        )
+            _order_pages(_row_cursor_order_ids, with_summaries=flagged)[0],
+        ).orders
         walked = await _drain_pages(
             orders.iter_all(
                 _PORTFOLIO,
@@ -1278,8 +1050,8 @@ class TestOrdersWalkPastAPageLengthTotal:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("flavor", ["sync", "async"])
     async def test_iter_pages_yields_every_page(self, flavor: str) -> None:
-        pages = _PageLengthTotalOrderPages(_row_cursor_order_ids)
-        orders = _orders_of(flavor, pages)
+        broker, _ = _page_length_total_pages(_row_cursor_order_ids)
+        orders = _client_of(flavor, broker).orders
 
         walked = await _drain_pages(
             orders.iter_pages(
@@ -1302,7 +1074,9 @@ class TestOrdersWalkPastAPageLengthTotal:
         self,
         flavor: str,
     ) -> None:
-        orders = _orders_of(flavor, _PageLengthTotalOrderPages(_row_cursor_order_ids))
+        orders = _client_of(
+            flavor, _page_length_total_pages(_row_cursor_order_ids)[0]
+        ).orders
 
         walked = await _drain_pages(
             orders.iter_pages(
@@ -1318,8 +1092,8 @@ class TestOrdersWalkPastAPageLengthTotal:
     @pytest.mark.asyncio
     @pytest.mark.parametrize("flavor", ["sync", "async"])
     async def test_iter_all_yields_every_order(self, flavor: str) -> None:
-        pages = _PageLengthTotalOrderPages(_row_cursor_order_ids)
-        orders = _orders_of(flavor, pages)
+        broker, pages = _page_length_total_pages(_row_cursor_order_ids)
+        orders = _client_of(flavor, broker).orders
 
         walked = await _drain_pages(
             orders.iter_all(
@@ -1349,7 +1123,7 @@ class TestOrdersPageIterationEdges:
         flavor: str,
         preset: Paging,
     ) -> None:
-        orders = _orders_of(flavor, _PathRecordingOrderPages(_row_cursor_order_ids))
+        orders = _client_of(flavor, _order_pages(_row_cursor_order_ids)[0]).orders
         filters = OrderListFilters(
             order_direction=OrderDirectionFilter.ALL,
             paging=preset,
@@ -1376,7 +1150,7 @@ class TestOrdersPageIterationEdges:
         flavor: str,
         preset: Paging,
     ) -> None:
-        orders = _orders_of(flavor, _PathRecordingOrderPages(_row_cursor_order_ids))
+        orders = _client_of(flavor, _order_pages(_row_cursor_order_ids)[0]).orders
         filters = OrderListFilters(
             order_direction=OrderDirectionFilter.ALL,
             paging=preset,
@@ -1397,8 +1171,8 @@ class TestOrdersPageIterationEdges:
         self,
         flavor: str,
     ) -> None:
-        pages = _TotallessOrderPages([[1, 2], [3, 4]])
-        orders = _orders_of(flavor, pages)
+        broker, pages = _totalless_order_pages([[1, 2], [3, 4]])
+        orders = _client_of(flavor, broker).orders
 
         walked = await _drain_pages(
             orders.iter_pages(
@@ -1421,7 +1195,7 @@ class TestOrdersPageIterationEdges:
         self,
         flavor: str,
     ) -> None:
-        orders = _orders_of(flavor, _PathRecordingOrderPages([1, 2, 3, 4]))
+        orders = _client_of(flavor, _order_pages([1, 2, 3, 4])[0]).orders
 
         walked = await _drain_pages(
             orders.iter_pages(

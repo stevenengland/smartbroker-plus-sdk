@@ -1,421 +1,253 @@
-"""Pure-helper tests for the OrderModifications request builders.
-
-No httpx, no mockito — just assertions over descriptors returned by
-``build_*_request`` functions.
+"""What each OrderModifications call puts on the wire, and which model it returns.
 
 The modification-properties, calculate-modification, and modify endpoints
 address an order by its integer **id**; modification-history addresses it
 by the string **number** (issue #362).
 """
 
-# Exercises internal resource layer; retains internal imports per public-surface exception rule (see issue #45).
+from collections.abc import Callable
 
-import dataclasses
-
+import httpx
 import pytest
 
-from smartbroker_plus_sdk._resources._order_modifications_requests import (
-    calculate_modification_path,
-    modification_history_path,
-    modification_properties_path,
-    modify_order_path,
-    serialize_calculation_request,
-    serialize_modify_request,
-)
-from smartbroker_plus_sdk._resources._order_modifications_requests import (
-    build_calculate_modification_request,
-    build_get_modification_history_request,
-    build_get_modification_properties_request,
-    build_modify_order_request,
-    prepare_calculate_modification,
-    prepare_get_modification_history,
-    prepare_get_modification_properties,
-    prepare_modify_order,
-)
-from smartbroker_plus_sdk._resources._request import ResourceRequest
-from smartbroker_plus_sdk import (
-    CalculatedModificationValuesResponse,
-    ModificationHistory,
-    ModificationProperties,
-)
 from smartbroker_plus_sdk import (
     CalculatedModificationValues,
+    CalculatedModificationValuesResponse,
     ModificationCalculationRequest,
+    ModificationHistory,
+    ModificationProperties,
     ModificationRequest,
     ModificationValues,
     Order,
+)
+from smartbroker_plus_sdk import (
     OrderModel,
+    SmartbrokerClient,
+)
+from tests._fake_broker import (
+    FakeBroker,
+)
+from tests._public_client import (
+    wire_client,
+)
+from tests._recorded_requests import (
+    json_of,
+)
+from tests._wire_shapes import (
+    JsonObject,
+    order_json,
 )
 
 _PORTFOLIO = "P-1"
 _ORDER_ID = "1234567"
 _ORDER_NUMBER = "ORD-001"
+_ORDER_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders"
 
-_PROPS_PATH = (
-    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_ID}/modification-properties"
-)
-_CALC_PATH = (
-    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_ID}/calculate-modification"
-)
-_MODIFY_PATH = f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_ID}/modify"
-_HISTORY_PATH = (
-    f"/b2b/api/v1/portfolios/{_PORTFOLIO}/orders/{_ORDER_NUMBER}/modification-history"
+_INVALID_SEGMENTS = pytest.mark.parametrize(
+    "segment",
+    ["", "P/1", "a b", "../etc"],
+    ids=["empty", "slash", "space", "traversal"],
 )
 
-_INVALID_SEGMENT_CASES = (
-    ("", ".*invalid characters"),
-    ("P/1", ".*invalid characters"),
-    ("a b", ".*invalid characters"),
-    ("../etc", ".*invalid characters"),
-)
-_INVALID_SEGMENT_IDS = ("empty", "slash", "space", "traversal")
+Call = Callable[[SmartbrokerClient, str, str], object]
 
 
-def _order_json() -> dict[str, object]:
-    return {
-        "id": 1234567,
-        "number": _ORDER_NUMBER,
-        "isin": "DE000A0F5UF5",
-        "assetName": "Test AG",
-        "assetQuotation": "UNIT",
-        "instrumentType": "SHARE",
-        "direction": "BUY",
-        "exchange": "NAD",
-        "units": 10.0,
-        "model": "LIMIT",
-        "status": "OPEN",
-        "validityType": "GOOD_FOR_THE_DAY",
-        "isCancellable": True,
-        "isModifiable": True,
-        "creationDateTime": "2024-01-15T10:00:00Z",
-        "tradeCurrency": "EUR",
-        "limit": 42.5,
-    }
-
-
-def _make_modification_request(
-    exante_request_id: str = "req-mod-123",
-) -> ModificationRequest:
-    order = Order.model_validate(_order_json())
-    calculated = CalculatedModificationValues.model_validate(
-        {"model": "LIMIT", "limit": 45.0, "exanteRequestid": exante_request_id}
+def _order_json() -> JsonObject:
+    return order_json(
+        id=int(_ORDER_ID), number=_ORDER_NUMBER, model="LIMIT", limit=42.5
     )
+
+
+def _order_on_the_wire() -> JsonObject:
+    """The order as the SDK serialises it back: defaulted lists included."""
+    return {**_order_json(), "partialExecutionOrders": []}
+
+
+def _order() -> Order:
+    return Order.model_validate(_order_json())
+
+
+def _modification_request(exante_request_id: str | None) -> ModificationRequest:
+    calculated: JsonObject = {"model": "LIMIT", "limit": 45.0}
+    if exante_request_id is not None:
+        calculated["exanteRequestid"] = exante_request_id
     return ModificationRequest(
-        order_data=order,
-        calculated=calculated,
+        order_data=_order(),
+        calculated=CalculatedModificationValues.model_validate(calculated),
         modification_values=ModificationValues(model=OrderModel.LIMIT, limit=45.0),
     )
 
 
-# ---------------------------------------------------------------------------
-# modification_properties_path
-# ---------------------------------------------------------------------------
+def _serving(method: str, path: str, body: JsonObject) -> FakeBroker:
+    broker = FakeBroker()
+    broker.on(method, f"{_ORDER_PATH}/{path}", json=body)
+    return broker
 
 
-class TestModificationPropertiesPath:
-    def test_builds_expected_path(self) -> None:
-        assert modification_properties_path(_PORTFOLIO, _ORDER_ID) == _PROPS_PATH
+def _only(broker: FakeBroker) -> httpx.Request:
+    assert len(broker.requests) == 1
+    return broker.requests[0]
 
-    @pytest.mark.parametrize(
-        ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
+
+def _properties(client: SmartbrokerClient, portfolio_id: str, order_id: str) -> object:
+    return client.order_modifications.get_modification_properties(
+        portfolio_id, order_id
     )
-    def test_rejects_invalid_portfolio_id(self, segment: str, match: str) -> None:
-        with pytest.raises(ValueError, match=match):
-            modification_properties_path(segment, _ORDER_ID)
 
-    @pytest.mark.parametrize(
-        ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
+
+def _calculate(client: SmartbrokerClient, portfolio_id: str, order_id: str) -> object:
+    return client.order_modifications.calculate_modification(
+        portfolio_id, order_id, ModificationCalculationRequest(order_data=_order())
     )
-    def test_rejects_invalid_order_id(self, segment: str, match: str) -> None:
-        with pytest.raises(ValueError, match=match):
-            modification_properties_path(_PORTFOLIO, segment)
 
 
-# ---------------------------------------------------------------------------
-# calculate_modification_path
-# ---------------------------------------------------------------------------
-
-
-class TestCalculateModificationPath:
-    def test_builds_expected_path(self) -> None:
-        assert calculate_modification_path(_PORTFOLIO, _ORDER_ID) == _CALC_PATH
-
-    @pytest.mark.parametrize(
-        ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
+def _modify(client: SmartbrokerClient, portfolio_id: str, order_id: str) -> object:
+    return client.order_modifications.modify_order(
+        portfolio_id, order_id, _modification_request("req-mod-123")
     )
-    def test_rejects_invalid_portfolio_id(self, segment: str, match: str) -> None:
-        with pytest.raises(ValueError, match=match):
-            calculate_modification_path(segment, _ORDER_ID)
 
-    @pytest.mark.parametrize(
-        ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
+
+def _history(client: SmartbrokerClient, portfolio_id: str, order_number: str) -> object:
+    return client.order_modifications.get_modification_history(
+        portfolio_id, order_number
     )
-    def test_rejects_invalid_order_id(self, segment: str, match: str) -> None:
-        with pytest.raises(ValueError, match=match):
-            calculate_modification_path(_PORTFOLIO, segment)
 
 
-# ---------------------------------------------------------------------------
-# modify_order_path
-# ---------------------------------------------------------------------------
+_EVERY_CALL = pytest.mark.parametrize(
+    "call",
+    [_properties, _calculate, _modify, _history],
+    ids=["properties", "calculate", "modify", "history"],
+)
 
 
-class TestModifyOrderPath:
-    def test_builds_expected_path(self) -> None:
-        assert modify_order_path(_PORTFOLIO, _ORDER_ID) == _MODIFY_PATH
-
-    @pytest.mark.parametrize(
-        ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
-    )
-    def test_rejects_invalid_portfolio_id(self, segment: str, match: str) -> None:
-        with pytest.raises(ValueError, match=match):
-            modify_order_path(segment, _ORDER_ID)
-
-    @pytest.mark.parametrize(
-        ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
-    )
-    def test_rejects_invalid_order_id(self, segment: str, match: str) -> None:
-        with pytest.raises(ValueError, match=match):
-            modify_order_path(_PORTFOLIO, segment)
-
-
-# ---------------------------------------------------------------------------
-# modification_history_path
-# ---------------------------------------------------------------------------
-
-
-class TestModificationHistoryPath:
-    def test_builds_expected_path(self) -> None:
-        assert modification_history_path(_PORTFOLIO, _ORDER_NUMBER) == _HISTORY_PATH
-
-    @pytest.mark.parametrize(
-        ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
-    )
-    def test_rejects_invalid_portfolio_id(self, segment: str, match: str) -> None:
-        with pytest.raises(ValueError, match=match):
-            modification_history_path(segment, _ORDER_NUMBER)
-
-    @pytest.mark.parametrize(
-        ("segment", "match"), _INVALID_SEGMENT_CASES, ids=_INVALID_SEGMENT_IDS
-    )
-    def test_rejects_invalid_order_number(self, segment: str, match: str) -> None:
-        with pytest.raises(ValueError, match=match):
-            modification_history_path(_PORTFOLIO, segment)
-
-
-# ---------------------------------------------------------------------------
-# serialize_calculation_request
-# ---------------------------------------------------------------------------
-
-
-class TestSerializeCalculationRequest:
-    def test_serializes_with_alias_and_excludes_none(self) -> None:
-        order = Order.model_validate(_order_json())
-        req = ModificationCalculationRequest(order_data=order, limit=45.0)
-        result = serialize_calculation_request(req)
-        assert result == req.model_dump(by_alias=True, exclude_none=True)
-        assert "limit" in result
-
-    def test_excludes_none_fields(self) -> None:
-        order = Order.model_validate(_order_json())
-        req = ModificationCalculationRequest(order_data=order)
-        result = serialize_calculation_request(req)
-        assert "limit" not in result
-
-
-# ---------------------------------------------------------------------------
-# serialize_modify_request
-# ---------------------------------------------------------------------------
-
-
-class TestSerializeModifyRequest:
-    def test_serializes_expected_keys(self) -> None:
-        req = _make_modification_request()
-        result = serialize_modify_request(req)
-        assert set(result.keys()) == {
-            "orderData",
-            "modificationValues",
-            "exanteRequestid",
-        }
-
-    def test_exante_request_id_value(self) -> None:
-        req = _make_modification_request(exante_request_id="req-abc-999")
-        result = serialize_modify_request(req)
-        assert result["exanteRequestid"] == "req-abc-999"
-
-    def test_raises_on_missing_exante_request_id(self) -> None:
-        order = Order.model_validate(_order_json())
-        calculated = CalculatedModificationValues.model_validate({})
-        req = ModificationRequest(
-            order_data=order,
-            calculated=calculated,
-            modification_values=ModificationValues(model=OrderModel.LIMIT),
+class TestGetModificationProperties:
+    def test_gets_the_properties_of_the_order_by_id(self) -> None:
+        broker = _serving(
+            "GET",
+            f"{_ORDER_ID}/modification-properties",
+            {
+                "orderData": _order_json(),
+                "currentValues": {"model": "LIMIT", "limit": 42.5},
+                "capabilities": {"canChangeLimit": True},
+            },
         )
-        with pytest.raises(ValueError):
-            serialize_modify_request(req)
+        client = wire_client(broker)
 
-    def test_raises_on_empty_exante_request_id(self) -> None:
-        req = _make_modification_request(exante_request_id="")
-        with pytest.raises(ValueError):
-            serialize_modify_request(req)
-
-
-# ---------------------------------------------------------------------------
-# build_get_modification_properties_request
-# ---------------------------------------------------------------------------
-
-
-class TestBuildGetModificationPropertiesRequest:
-    def test_builds_expected_descriptor(self) -> None:
-        assert build_get_modification_properties_request(
+        result = client.order_modifications.get_modification_properties(
             _PORTFOLIO, _ORDER_ID
-        ) == ResourceRequest(method="GET", path=_PROPS_PATH)
-
-    def test_descriptor_is_frozen(self) -> None:
-        req = build_get_modification_properties_request(_PORTFOLIO, _ORDER_ID)
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            setattr(req, "method", "POST")
-
-    def test_propagates_path_validation_error(self) -> None:
-        with pytest.raises(ValueError):
-            build_get_modification_properties_request("P/1", _ORDER_ID)
-
-
-# ---------------------------------------------------------------------------
-# build_calculate_modification_request
-# ---------------------------------------------------------------------------
-
-
-class TestBuildCalculateModificationRequest:
-    def test_builds_expected_descriptor(self) -> None:
-        order = Order.model_validate(_order_json())
-        calc_req = ModificationCalculationRequest(order_data=order, limit=45.0)
-        descriptor = build_calculate_modification_request(
-            _PORTFOLIO, _ORDER_ID, calc_req
         )
-        assert descriptor.method == "POST"
-        assert descriptor.path == _CALC_PATH
-        assert descriptor.json_body == serialize_calculation_request(calc_req)
 
-    def test_descriptor_is_frozen(self) -> None:
-        order = Order.model_validate(_order_json())
-        calc_req = ModificationCalculationRequest(order_data=order)
-        req = build_calculate_modification_request(_PORTFOLIO, _ORDER_ID, calc_req)
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            setattr(req, "method", "GET")
-
-    def test_propagates_path_validation_error(self) -> None:
-        order = Order.model_validate(_order_json())
-        calc_req = ModificationCalculationRequest(order_data=order)
-        with pytest.raises(ValueError):
-            build_calculate_modification_request("P/1", _ORDER_ID, calc_req)
+        request = _only(broker)
+        assert request.method == "GET"
+        assert request.url.path == f"{_ORDER_PATH}/{_ORDER_ID}/modification-properties"
+        assert request.content == b""
+        assert isinstance(result, ModificationProperties)
 
 
-# ---------------------------------------------------------------------------
-# build_modify_order_request
-# ---------------------------------------------------------------------------
-
-
-class TestBuildModifyOrderRequest:
-    def test_builds_expected_descriptor(self) -> None:
-        mod_req = _make_modification_request()
-        descriptor = build_modify_order_request(_PORTFOLIO, _ORDER_ID, mod_req)
-        assert descriptor.method == "POST"
-        assert descriptor.path == _MODIFY_PATH
-        assert descriptor.json_body == serialize_modify_request(mod_req)
-
-    def test_descriptor_is_frozen(self) -> None:
-        mod_req = _make_modification_request()
-        req = build_modify_order_request(_PORTFOLIO, _ORDER_ID, mod_req)
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            setattr(req, "method", "GET")
-
-    def test_propagates_path_validation_error(self) -> None:
-        mod_req = _make_modification_request()
-        with pytest.raises(ValueError):
-            build_modify_order_request("P/1", _ORDER_ID, mod_req)
-
-    def test_propagates_missing_exante_request_id_error(self) -> None:
-        order = Order.model_validate(_order_json())
-        calculated = CalculatedModificationValues.model_validate({})
-        mod_req = ModificationRequest(
-            order_data=order,
-            calculated=calculated,
-            modification_values=ModificationValues(model=OrderModel.LIMIT),
+class TestCalculateModification:
+    def test_posts_the_aliased_request(self) -> None:
+        broker = _serving(
+            "POST",
+            f"{_ORDER_ID}/calculate-modification",
+            {"modificationValues": {"exanteRequestid": "req-1"}},
         )
-        with pytest.raises(ValueError):
-            build_modify_order_request(_PORTFOLIO, _ORDER_ID, mod_req)
+        client = wire_client(broker)
+
+        result = client.order_modifications.calculate_modification(
+            _PORTFOLIO,
+            _ORDER_ID,
+            ModificationCalculationRequest(order_data=_order(), limit=45.0),
+        )
+
+        request = _only(broker)
+        assert request.method == "POST"
+        assert request.url.path == f"{_ORDER_PATH}/{_ORDER_ID}/calculate-modification"
+        assert json_of(request) == {"orderData": _order_on_the_wire(), "limit": 45.0}
+        assert isinstance(result, CalculatedModificationValuesResponse)
+
+    def test_omits_unset_fields(self) -> None:
+        broker = _serving(
+            "POST", f"{_ORDER_ID}/calculate-modification", {"modificationValues": {}}
+        )
+        client = wire_client(broker)
+
+        _calculate(client, _PORTFOLIO, _ORDER_ID)
+
+        assert json_of(_only(broker)) == {"orderData": _order_on_the_wire()}
 
 
-# ---------------------------------------------------------------------------
-# build_get_modification_history_request
-# ---------------------------------------------------------------------------
+class TestModifyOrder:
+    def test_posts_order_values_and_the_exante_request_id(self) -> None:
+        broker = _serving("POST", f"{_ORDER_ID}/modify", _order_json())
+        client = wire_client(broker)
+
+        result = client.order_modifications.modify_order(
+            _PORTFOLIO, _ORDER_ID, _modification_request("req-abc-999")
+        )
+
+        request = _only(broker)
+        assert request.method == "POST"
+        assert request.url.path == f"{_ORDER_PATH}/{_ORDER_ID}/modify"
+        assert json_of(request) == {
+            "orderData": _order_on_the_wire(),
+            "modificationValues": {"model": "LIMIT", "limit": 45.0},
+            "exanteRequestid": "req-abc-999",
+        }
+        assert isinstance(result, Order)
+
+    @pytest.mark.parametrize("exante_request_id", [None, ""], ids=["missing", "empty"])
+    def test_refuses_without_an_exante_request_id_before_any_request(
+        self, exante_request_id: str | None
+    ) -> None:
+        broker = FakeBroker()
+        client = wire_client(broker)
+
+        with pytest.raises(ValueError, match="exanteRequestid is required"):
+            client.order_modifications.modify_order(
+                _PORTFOLIO, _ORDER_ID, _modification_request(exante_request_id)
+            )
+        assert broker.requests == []
 
 
-class TestBuildGetModificationHistoryRequest:
-    def test_builds_expected_descriptor(self) -> None:
-        assert build_get_modification_history_request(
+class TestGetModificationHistory:
+    def test_gets_the_history_of_the_order_by_number(self) -> None:
+        broker = _serving(
+            "GET",
+            f"{_ORDER_NUMBER}/modification-history",
+            {"orderData": _order_json(), "modificationHistory": []},
+        )
+        client = wire_client(broker)
+
+        result = client.order_modifications.get_modification_history(
             _PORTFOLIO, _ORDER_NUMBER
-        ) == ResourceRequest(method="GET", path=_HISTORY_PATH)
-
-    def test_descriptor_is_frozen(self) -> None:
-        req = build_get_modification_history_request(_PORTFOLIO, _ORDER_NUMBER)
-        with pytest.raises(dataclasses.FrozenInstanceError):
-            setattr(req, "method", "POST")
-
-    def test_propagates_path_validation_error(self) -> None:
-        with pytest.raises(ValueError):
-            build_get_modification_history_request(_PORTFOLIO, "ORD/001")
-
-
-# ---------------------------------------------------------------------------
-# prepare_* helpers
-# ---------------------------------------------------------------------------
-
-
-class TestPrepareGetModificationProperties:
-    def test_returns_request_and_model(self) -> None:
-        descriptor, model = prepare_get_modification_properties(_PORTFOLIO, _ORDER_ID)
-        assert model is ModificationProperties
-        assert descriptor == ResourceRequest(method="GET", path=_PROPS_PATH)
-
-
-class TestPrepareCalculateModification:
-    def test_returns_request_and_model(self) -> None:
-        order = Order.model_validate(_order_json())
-        calc_req = ModificationCalculationRequest(order_data=order, limit=45.0)
-        descriptor, model = prepare_calculate_modification(
-            _PORTFOLIO, _ORDER_ID, calc_req
         )
-        assert model is CalculatedModificationValuesResponse
-        assert descriptor.method == "POST"
-        assert descriptor.path == _CALC_PATH
-        assert descriptor.json_body == serialize_calculation_request(calc_req)
+
+        request = _only(broker)
+        assert request.method == "GET"
+        assert request.url.path == f"{_ORDER_PATH}/{_ORDER_NUMBER}/modification-history"
+        assert request.content == b""
+        assert isinstance(result, ModificationHistory)
 
 
-class TestPrepareModifyOrder:
-    def test_returns_request_and_model(self) -> None:
-        mod_req = _make_modification_request()
-        descriptor, model = prepare_modify_order(_PORTFOLIO, _ORDER_ID, mod_req)
-        assert model is Order
-        assert descriptor.method == "POST"
-        assert descriptor.path == _MODIFY_PATH
-        assert descriptor.json_body == serialize_modify_request(mod_req)
+class TestPathSegmentValidation:
+    """Every endpoint refuses an unsafe segment before anything is sent."""
 
-    def test_propagates_missing_exante_request_id_error(self) -> None:
-        order = Order.model_validate(_order_json())
-        calculated = CalculatedModificationValues.model_validate({})
-        mod_req = ModificationRequest(
-            order_data=order,
-            calculated=calculated,
-            modification_values=ModificationValues(model=OrderModel.LIMIT),
-        )
-        with pytest.raises(ValueError):
-            prepare_modify_order(_PORTFOLIO, _ORDER_ID, mod_req)
+    @_EVERY_CALL
+    @_INVALID_SEGMENTS
+    def test_rejects_an_invalid_portfolio_id(self, call: Call, segment: str) -> None:
+        broker = FakeBroker()
+        client = wire_client(broker)
 
+        with pytest.raises(ValueError, match="invalid characters"):
+            call(client, segment, _ORDER_ID)
+        assert broker.requests == []
 
-class TestPrepareGetModificationHistory:
-    def test_returns_request_and_model(self) -> None:
-        descriptor, model = prepare_get_modification_history(_PORTFOLIO, _ORDER_NUMBER)
-        assert model is ModificationHistory
-        assert descriptor == ResourceRequest(method="GET", path=_HISTORY_PATH)
+    @_EVERY_CALL
+    @_INVALID_SEGMENTS
+    def test_rejects_an_invalid_order_segment(self, call: Call, segment: str) -> None:
+        broker = FakeBroker()
+        client = wire_client(broker)
+
+        with pytest.raises(ValueError, match="invalid characters"):
+            call(client, _PORTFOLIO, segment)
+        assert broker.requests == []

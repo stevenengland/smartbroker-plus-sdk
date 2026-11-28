@@ -1,138 +1,91 @@
-"""Tests for HttpTransport and AsyncHttpTransport."""
+"""The HTTP transport as a caller meets it: through the public clients.
 
-# Exercises internal transport layer; retains internal imports per public-surface exception rule (see issue #45).
+Every request a resource makes passes the same transport: it carries the
+bearer, maps an error response to the exception hierarchy, keeps ``httpx``
+failures out of the public surface, and replays a failed GET under the
+default policy — three retries, backing off 1, 2 and 4 seconds — while a POST
+or a DELETE is never replayed. ``tests/transport/_wire.py`` maps each
+transport entry point to the resource call that reaches it.
+"""
 
-import asyncio
+import json
 import logging
 import re
-import time
-from collections.abc import Awaitable, Callable, MutableMapping
-from typing import Any, cast
+from typing import Any, Optional
 
 import httpx
+import pydantic
 import pytest
-from mockito import mock, verify, when
 
+import tests.transport._wire as wire
 from smartbroker_plus_sdk import (
+    AsyncSmartbrokerClient,
+    CalculationResponse,
+    CustomerProfileAccountNumbers,
+    Portfolio,
+    ResponseParseError,
+    RetryExhaustedError,
+    SmartbrokerApiError,
+    SmartbrokerClient,
+)
+from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
     AuthorizationError,
     NetworkError,
     NotFoundError,
-    ResponseParseError,
-    RetryExhaustedError,
     ServerError,
-    SmartbrokerApiError,
+    ValidationError,
 )
-from smartbroker_plus_sdk._transport._auth_policy import (
-    AsyncBearerOnlyPolicy,
-    BearerOnlyPolicy,
+from tests._fake_broker import (
+    FakeBroker,
 )
-from smartbroker_plus_sdk._transport._http_transport import (
-    AsyncHttpTransport,
-    HttpTransport,
-    _LOG_RESPONSE,
-    _SAFE_METHODS,
+from tests._public_client import (
+    BASE_URL,
+    TOKEN_URL,
+    signed_in,
 )
-from smartbroker_plus_sdk._transport._retry import RetryPolicy
-from tests.transport.conftest import SampleModel
+from tests._recorded_requests import (
+    json_of,
+)
+from tests._wire_shapes import (
+    account_numbers_json,
+    calculation_json,
+    portfolio_json,
+    problem_body,
+)
+from tests.resources._stub_credentials import (
+    BEARER,
+)
 
-_BEARER = "test-bearer-token"
-_URL = "/api/v1/test"
-_ABSOLUTE_URL = "https://other.host/v1/resource"
-_PORTFOLIO_ID = "8904485001"
-_ACCOUNT_NUMBER = "DE0001234567"  # pragma: allowlist secret
-_IDENTIFIED_URL = (
-    f"/b2b/api/v1/portfolios/{_PORTFOLIO_ID}/account/{_ACCOUNT_NUMBER}/positions"
-)
-_EXPECTED_BEARER_HEADERS = {"Authorization": f"Bearer {_BEARER}"}
+_DEFAULT_RETRIES = 3
+_DEFAULT_ATTEMPTS = _DEFAULT_RETRIES + 1
+_DEFAULT_BACKOFF = [1.0, 2.0, 4.0]
+_EXHAUSTED_MESSAGE = f"All {_DEFAULT_RETRIES} retries exhausted"
+
 _ERROR_CASES = [
-    pytest.param(400, Exception, id="400"),
+    pytest.param(400, ValidationError, id="400"),
     pytest.param(401, AuthenticationError, id="401"),
     pytest.param(403, AuthorizationError, id="403"),
     pytest.param(404, NotFoundError, id="404"),
     pytest.param(500, ServerError, id="500"),
 ]
 
+_EVERY_ENTRY_POINT = [
+    pytest.param(wire.get_one, id="get-one"),
+    pytest.param(wire.get_list, id="get-list"),
+    pytest.param(wire.get_void, id="get-void"),
+    pytest.param(wire.post, id="post"),
+    pytest.param(wire.delete, id="delete"),
+]
 
-# Fake-clock costs, chosen far apart so a duration names its source.
-_AUTH_COST_SECONDS = 5.0
-_ROUND_TRIP_SECONDS = 0.25
-
-
-def _no_delay_policy(max_retries: int) -> RetryPolicy:
-    return RetryPolicy(max_retries=max_retries, base_delay=0, max_delay=0)
-
-
-_RETRY_LINE = re.compile(r"^retry \d+/\d+ after \d+ ms \(\w+\)$")
-
-
-def _retry_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [
-        record.getMessage()
-        for record in caplog.records
-        if record.levelno == logging.WARNING
-        and record.name == "smartbroker_plus_sdk._transport._http_transport"
-        and record.getMessage().startswith("retry ")
-        and not record.getMessage().startswith("retry exhausted")
-    ]
-
-
-def _exhausted_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [
-        record.getMessage()
-        for record in caplog.records
-        if record.levelno == logging.WARNING
-        and record.name == "smartbroker_plus_sdk._transport._http_transport"
-        and record.getMessage().startswith("retry exhausted")
-    ]
-
-
-def _make_sync_ok(data: dict[str, Any] | list[Any] | None = None) -> httpx.Response:
-    if data is None:
-        data = {"name": "test", "value": 42}
-    return httpx.Response(200, json=data, request=httpx.Request("GET", _URL))
-
-
-def _make_error(status: int) -> httpx.Response:
-    return httpx.Response(
-        status,
-        json={"status": status, "title": "error"},
-        request=httpx.Request("GET", _URL),
-    )
-
-
-def _bearer_transport(
-    raw: httpx.Client, retry: RetryPolicy | None = None
-) -> HttpTransport:
-    return HttpTransport(
-        client=raw,
-        auth=BearerOnlyPolicy(_BEARER),
-        retry_policy=retry,
-    )
-
-
-def _async_bearer_transport(
-    raw: httpx.AsyncClient,
-    retry: RetryPolicy | None = None,
-) -> AsyncHttpTransport:
-    return AsyncHttpTransport(
-        client=raw,
-        auth=AsyncBearerOnlyPolicy(_BEARER),
-        retry_policy=retry,
-    )
-
-
-# An entry-point call, applied to either transport flavour. The sync
-# call returns its result and the async one an awaitable, which is the
-# only difference between the two — so one table drives both.
-_EntryPointCall = Callable[[Any], Any]
-
-_CONNECT_FAILED = httpx.ConnectError("connect failed")
-_READ_TIMED_OUT = httpx.ReadTimeout("read timed out")
+_GET_ENTRY_POINTS = [
+    pytest.param(wire.get_one, id="get-one"),
+    pytest.param(wire.get_list, id="get-list"),
+    pytest.param(wire.get_void, id="get-void"),
+]
 
 # Client failures that a replay cannot fix: the request the SDK built,
-# or the base URL it was given, is wrong. Retrying one only delays the
-# report and buries the cause under a retry-exhaustion message.
+# or the base URL it was given, is wrong.
 _DETERMINISTIC_FAILURES = [
     pytest.param(httpx.UnsupportedProtocol("unsupported"), id="unsupported-protocol"),
     pytest.param(httpx.LocalProtocolError("bad request"), id="local-protocol"),
@@ -140,6 +93,11 @@ _DETERMINISTIC_FAILURES = [
     pytest.param(httpx.DecodingError("bad encoding"), id="decoding"),
 ]
 
+_TRANSIENT_FAILURES = [
+    pytest.param(httpx.ConnectError("connect failed"), id="connect"),
+    pytest.param(httpx.ReadTimeout("read timed out"), id="read-timeout"),
+    pytest.param(httpx.ConnectTimeout("connect timed out"), id="connect-timeout"),
+]
 
 # httpx.HTTPError is not the base of everything httpx raises: these
 # descend from Exception and RuntimeError instead, so the dispatch
@@ -150,1732 +108,780 @@ _NON_HTTPERROR_FAILURES = [
     pytest.param(httpx.StreamConsumed(), id="stream-consumed"),
 ]
 
-
-def _token_source_offline() -> str:
-    """Stand in for a bearer refresh that cannot reach the token endpoint."""
-    raise _CONNECT_FAILED
+_RETRY_LINE = re.compile(r"^retry (\d+)/(\d+) after (\d+) ms \((\w+)\)$")
+_EXHAUSTED_LINE = re.compile(r"^retry exhausted for (\w+) (\S+) after (\d+) attempts$")
 
 
-async def _async_token_source_offline() -> str:
-    """Stand in for a bearer refresh that cannot reach the token endpoint."""
-    raise _CONNECT_FAILED
+def _transport_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.levelno == logging.WARNING and record.name == wire.TRANSPORT_LOGGER
+    ]
 
 
-_TRANSIENT_FAILURES = [
-    pytest.param(_CONNECT_FAILED, id="connect"),
-    pytest.param(_READ_TIMED_OUT, id="read-timeout"),
-    pytest.param(httpx.ConnectTimeout("connect timed out"), id="connect-timeout"),
-]
-
-# Entry points that reach the network without passing through the retry
-# wrapper: the non-safe methods, plus request_raw on any method.
-_UNRETRIED_CASES = [
-    pytest.param(
-        lambda transport: transport.request("POST", _URL, response_model=SampleModel),
-        _CONNECT_FAILED,
-        id="request-post-connect",
-    ),
-    pytest.param(
-        lambda transport: transport.request_list(
-            "POST", _URL, response_model=SampleModel
-        ),
-        _READ_TIMED_OUT,
-        id="request_list-post-timeout",
-    ),
-    pytest.param(
-        lambda transport: transport.request_void("DELETE", _URL),
-        _CONNECT_FAILED,
-        id="request_void-delete-connect",
-    ),
-    pytest.param(
-        lambda transport: transport.request_raw("POST", _URL),
-        _CONNECT_FAILED,
-        id="request_raw-post-connect",
-    ),
-    pytest.param(
-        lambda transport: transport.request_raw("GET", _URL),
-        _READ_TIMED_OUT,
-        id="request_raw-get-timeout",
-    ),
-]
+def _retry_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [line for line in _transport_warnings(caplog) if _RETRY_LINE.match(line)]
 
 
-# ── Auth header injection ──────────────────────────────────────────────────────
+def _exhausted_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [line for line in _transport_warnings(caplog) if _EXHAUSTED_LINE.match(line)]
 
 
-class TestAuthHeaders:
-    def test_bearer_only_policy_injects_one_header(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        _bearer_transport(raw).request("GET", _URL, response_model=SampleModel)
-        verify(raw).request(
-            "GET", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
-        )
-
-    @pytest.mark.asyncio()
-    async def test_async_bearer_only_policy_injects_one_header(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        await _async_bearer_transport(raw).request(
-            "GET", _URL, response_model=SampleModel
-        )
-        verify(raw).request(
-            "GET", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
-        )
+_TOKEN_PATH = httpx.URL(TOKEN_URL).path
 
 
-# ── Callable token source ─────────────────────────────────────────────────────
+def _problem(status: int) -> dict[str, Any]:
+    """Route keywords answering with a problem body of ``status``."""
+    return {"status": status, "json": problem_body("test.problem", status)}
 
 
-class TestCallableTokenSource:
-    def test_callable_bearer_resolved_per_request(self) -> None:
-        tokens = iter(["first", "second"])
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        transport = HttpTransport(
-            client=raw, auth=BearerOnlyPolicy(lambda: next(tokens))
-        )
-        transport.request("GET", _URL, response_model=SampleModel)
-        verify(raw).request(
-            "GET",
-            _URL,
-            headers={"Authorization": "Bearer first"},
-            json=None,
-            params=None,
-        )
-
-    @pytest.mark.asyncio()
-    async def test_async_callable_awaited_when_coroutine(self) -> None:
-        async def async_token() -> str:
-            return "async-tok"
-
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        transport = AsyncHttpTransport(
-            client=raw, auth=AsyncBearerOnlyPolicy(async_token)
-        )
-        await transport.request("GET", _URL, response_model=SampleModel)
-        verify(raw).request(
-            "GET",
-            _URL,
-            headers={"Authorization": "Bearer async-tok"},
-            json=None,
-            params=None,
-        )
+def _broker(call: wire.Call, **response: Any) -> FakeBroker:
+    """A broker whose route for ``call`` answers as ``response`` states."""
+    broker = FakeBroker()
+    wire.answer(broker, call, **response)
+    return broker
 
 
-# ── request() deserialization ─────────────────────────────────────────────────
+def _succeeding(call: wire.Call) -> FakeBroker:
+    broker = FakeBroker()
+    wire.answer_success(broker, call)
+    return broker
 
 
-class TestRequestDeserialization:
-    def test_returns_deserialized_model(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_sync_ok({"name": "hello", "value": 7}))
-        result = _bearer_transport(raw).request("GET", _URL, response_model=SampleModel)
-        assert result.name == "hello"
-        assert result.value == 7
-
-    def test_passes_json_body(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        _bearer_transport(raw).request(
-            "POST", _URL, response_model=SampleModel, json_body={"key": "val"}
-        )
-        verify(raw).request(
-            "POST",
-            _URL,
-            headers=_EXPECTED_BEARER_HEADERS,
-            json={"key": "val"},
-            params=None,
-        )
-
-    def test_passes_query_params(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        _bearer_transport(raw).request(
-            "GET", _URL, response_model=SampleModel, query_params={"q": "1"}
-        )
-        verify(raw).request(
-            "GET",
-            _URL,
-            headers=_EXPECTED_BEARER_HEADERS,
-            json=None,
-            params={"q": "1"},
-        )
-
-    @pytest.mark.asyncio()
-    async def test_async_returns_deserialized_model(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_sync_ok({"name": "async", "value": 3}))
-        result = await _async_bearer_transport(raw).request(
-            "GET", _URL, response_model=SampleModel
-        )
-        assert result.name == "async"
-        assert result.value == 3
-
-    def test_absolute_url_passthrough(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        _bearer_transport(raw).request("GET", _ABSOLUTE_URL, response_model=SampleModel)
-        verify(raw).request(
-            "GET",
-            _ABSOLUTE_URL,
-            headers=_EXPECTED_BEARER_HEADERS,
-            json=None,
-            params=None,
-        )
-
-    @pytest.mark.asyncio()
-    async def test_async_absolute_url_passthrough(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        await _async_bearer_transport(raw).request(
-            "GET", _ABSOLUTE_URL, response_model=SampleModel
-        )
-        verify(raw).request(
-            "GET",
-            _ABSOLUTE_URL,
-            headers=_EXPECTED_BEARER_HEADERS,
-            json=None,
-            params=None,
-        )
+def _in_turn(broker: FakeBroker, call: wire.Call, *responses: dict[str, Any]) -> None:
+    """Answer successive requests to the call's endpoint with ``responses``."""
+    for response in responses:
+        wire.answer(broker, call, times=1, **response)
 
 
-# ── request_list() ────────────────────────────────────────────────────────────
+def _token_requests(broker: FakeBroker) -> list[httpx.Request]:
+    return [request for request in broker.requests if broker.oauth.handles(request)]
 
 
-class TestRequestList:
-    def test_returns_list_of_models(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        data = [{"name": "a", "value": 1}, {"name": "b", "value": 2}]
-        when(raw).request(...).thenReturn(
-            httpx.Response(200, json=data, request=httpx.Request("GET", _URL))
-        )
-        result = _bearer_transport(raw).request_list(
-            "GET", _URL, response_model=SampleModel
-        )
-        assert len(result) == 2
-        assert result[0].name == "a"
-
-    @pytest.mark.asyncio()
-    async def test_async_returns_list_of_models(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        data = [{"name": "x", "value": 9}]
-        when(raw).request(...).thenReturn(
-            httpx.Response(200, json=data, request=httpx.Request("GET", _URL))
-        )
-        result = await _async_bearer_transport(raw).request_list(
-            "GET", _URL, response_model=SampleModel
-        )
-        assert len(result) == 1
-        assert result[0].name == "x"
+# ── Auth header ─────────────────────────────────────────────────────────
 
 
-# ── request_void() ────────────────────────────────────────────────────────────
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestBearerHeader:
+    """Every request carries the bearer, and nothing else to authenticate it."""
 
-
-class TestRequestVoid:
-    def test_succeeds_on_2xx(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(
-            httpx.Response(204, request=httpx.Request("DELETE", _URL))
-        )
-        _bearer_transport(raw).request_void("DELETE", _URL)
-        verify(raw).request(
-            "DELETE", _URL, headers=_EXPECTED_BEARER_HEADERS, json=None, params=None
-        )
-
-    def test_raises_on_error(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_error(404))
-        with pytest.raises(NotFoundError):
-            _bearer_transport(raw).request_void("DELETE", _URL)
-
-    @pytest.mark.asyncio()
-    async def test_async_succeeds_on_2xx(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(
-            httpx.Response(204, request=httpx.Request("DELETE", _URL))
-        )
-        await _async_bearer_transport(raw).request_void("DELETE", _URL)
-
-    @pytest.mark.asyncio()
-    async def test_async_raises_on_error(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_error(401))
-        with pytest.raises(AuthenticationError):
-            await _async_bearer_transport(raw).request_void("DELETE", _URL)
-
-    def test_void_retries_get_on_server_error(
-        self, caplog: pytest.LogCaptureFixture
+    @pytest.mark.parametrize("call", _EVERY_ENTRY_POINT)
+    async def test_every_entry_point_sends_the_bearer(
+        self, flavour: str, call: wire.Call
     ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(
-            _make_error(503),
-            httpx.Response(204, request=httpx.Request("GET", _URL)),
-        )
-        policy = _no_delay_policy(2)
-        with caplog.at_level(logging.WARNING):
-            _bearer_transport(raw, retry=policy).request_void("GET", _URL)
-        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
-        assert _retry_warnings(caplog)
+        broker = _succeeding(call)
+        await wire.drive(flavour, broker, call)
 
-    @pytest.mark.asyncio()
-    async def test_async_void_retries_get_on_server_error(
-        self, caplog: pytest.LogCaptureFixture
+        assert len(broker.requests) == 1
+        assert broker.requests[0].headers["Authorization"] == f"Bearer {BEARER}"
+
+
+# ── Successful responses ───────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestSuccessfulResponses:
+    """A 2xx body is deserialised into the resource's model."""
+
+    async def test_one_model(self, flavour: str) -> None:
+        result = await wire.drive(flavour, _succeeding(wire.get_one), wire.get_one)
+
+        assert result == CustomerProfileAccountNumbers.model_validate(
+            account_numbers_json()
+        )
+
+    async def test_a_list_of_models(self, flavour: str) -> None:
+        body = [portfolio_json(), portfolio_json(id="P-200")]
+
+        result = await wire.drive(
+            flavour, _broker(wire.get_list, json=body), wire.get_list
+        )
+
+        assert result == [Portfolio.model_validate(entry) for entry in body]
+
+    async def test_a_post_sends_its_body_and_parses_the_answer(
+        self, flavour: str
     ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(
-            _make_error(503),
-            httpx.Response(204, request=httpx.Request("GET", _URL)),
-        )
-        policy = _no_delay_policy(2)
-        with caplog.at_level(logging.WARNING):
-            await _async_bearer_transport(raw, retry=policy).request_void("GET", _URL)
-        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
-        assert _retry_warnings(caplog)
+        broker = _succeeding(wire.post)
+
+        result = await wire.drive(flavour, broker, wire.post)
+
+        assert result == CalculationResponse.model_validate(calculation_json())
+        assert broker.requests[0].method == "POST"
+        assert json_of(broker.requests[0]) == {
+            "direction": "BUY",
+            "isin": "US67066G1040",
+            "exchange": "NAD",
+            "model": "MARKET",
+            "units": 1.0,
+        }
+
+    async def test_no_body(self, flavour: str) -> None:
+        broker = _broker(wire.delete, status=204)
+        await wire.drive(flavour, broker, wire.delete)
+
+        assert [request.method for request in broker.requests] == ["DELETE"]
 
 
-# ── Error mapping ─────────────────────────────────────────────────────────────
+# ── Error mapping ──────────────────────────────────────────────────────
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
 class TestErrorMapping:
-    @pytest.mark.parametrize(("status_code", "exc_class"), _ERROR_CASES)
-    def test_raises_correct_exception(
-        self, status_code: int, exc_class: type[Exception]
+    """An error response maps by status, on every entry point."""
+
+    @pytest.mark.parametrize(("status", "expected"), _ERROR_CASES)
+    async def test_post_maps_by_status(
+        self, flavour: str, status: int, expected: type[Exception]
     ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_error(status_code))
-        with pytest.raises(exc_class):
-            # Use POST to bypass retry logic
-            _bearer_transport(raw).request("POST", _URL, response_model=SampleModel)
+        with pytest.raises(expected):
+            await wire.drive(flavour, _broker(wire.post, **_problem(status)), wire.post)
 
-    @pytest.mark.asyncio()
-    @pytest.mark.parametrize(("status_code", "exc_class"), _ERROR_CASES)
-    async def test_async_raises_correct_exception(
-        self, status_code: int, exc_class: type[Exception]
+    @pytest.mark.parametrize(
+        ("call", "status", "expected"),
+        [
+            pytest.param(wire.get_one, 404, NotFoundError, id="get-one"),
+            pytest.param(wire.get_list, 404, NotFoundError, id="get-list"),
+            pytest.param(wire.get_void, 403, AuthorizationError, id="get-void"),
+            pytest.param(wire.delete, 404, NotFoundError, id="delete"),
+            pytest.param(wire.delete, 401, AuthenticationError, id="delete-401"),
+        ],
+    )
+    async def test_every_entry_point_maps_a_client_error(
+        self, flavour: str, call: wire.Call, status: int, expected: type[Exception]
     ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_error(status_code))
-        with pytest.raises(exc_class):
-            # Use POST to bypass retry logic
-            await _async_bearer_transport(raw).request(
-                "POST", _URL, response_model=SampleModel
-            )
+        with pytest.raises(expected):
+            await wire.drive(flavour, _broker(call, **_problem(status)), call)
 
 
-# ── Transport failure translation ─────────────────────────────────────────────
+# ── Transport failure translation ──────────────────────────────────────
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
 class TestTransportFailureTranslation:
-    """Failures that never produced a response leave as ``NetworkError``.
+    """Failures that never produced a response leave as ``NetworkError``."""
 
-    Every entry point below skips the retry wrapper — the non-safe
-    methods because they are deliberately not retried, ``request_raw``
-    because it never retries at all. Before the dispatch boundary
-    translated, each of these handed the caller a raw ``httpx``
-    exception.
-    """
-
-    @pytest.mark.parametrize(("call", "raised"), _UNRETRIED_CASES)
-    def test_leaves_as_network_error(
-        self, call: _EntryPointCall, raised: httpx.HTTPError
+    @pytest.mark.parametrize(
+        ("call", "raised"),
+        [
+            pytest.param(
+                wire.post, httpx.ConnectError("connect failed"), id="post-connect"
+            ),
+            pytest.param(
+                wire.post, httpx.ReadTimeout("read timed out"), id="post-timeout"
+            ),
+            pytest.param(
+                wire.delete, httpx.ConnectError("connect failed"), id="delete-connect"
+            ),
+        ],
+    )
+    async def test_an_unreplayed_method_fails_once_as_network_error(
+        self,
+        flavour: str,
+        call: wire.Call,
+        raised: httpx.HTTPError,
+        recorded_sleeps: list[float],
     ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(raised)
+        broker = _broker(call, raises=raised)
 
         with pytest.raises(NetworkError) as exc_info:
-            call(_bearer_transport(raw))
+            await wire.drive(flavour, broker, call)
 
         assert exc_info.value.__cause__ is raised
-
-    @pytest.mark.asyncio()
-    @pytest.mark.parametrize(("call", "raised"), _UNRETRIED_CASES)
-    async def test_async_leaves_as_network_error(
-        self, call: _EntryPointCall, raised: httpx.HTTPError
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenRaise(raised)
-
-        with pytest.raises(NetworkError) as exc_info:
-            await call(_async_bearer_transport(raw))
-
-        assert exc_info.value.__cause__ is raised
+        assert len(broker.requests) == 1
+        assert recorded_sleeps == []
 
     @pytest.mark.parametrize("raised", _NON_HTTPERROR_FAILURES)
-    def test_translates_a_failure_outside_the_httperror_tree(
-        self, raised: Exception
+    async def test_translates_a_failure_outside_the_httperror_tree(
+        self, flavour: str, raised: Exception
     ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(raised)
-
         with pytest.raises(NetworkError) as exc_info:
-            _bearer_transport(raw).request_raw("POST", _URL)
+            await wire.drive(flavour, _broker(wire.post, raises=raised), wire.post)
 
         assert exc_info.value.__cause__ is raised
 
-    @pytest.mark.asyncio()
-    @pytest.mark.parametrize("raised", _NON_HTTPERROR_FAILURES)
-    async def test_async_translates_a_failure_outside_the_httperror_tree(
-        self, raised: Exception
+    async def test_translates_a_failure_raised_while_resolving_the_bearer(
+        self, flavour: str
     ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenRaise(raised)
+        offline = httpx.ConnectError("connect failed")
+        broker = _succeeding(wire.post)
+        broker.on("POST", _TOKEN_PATH, raises=offline)
+        client = wire.client_for(flavour, broker)
+        wire.expire_bearer(client)
 
         with pytest.raises(NetworkError) as exc_info:
-            await _async_bearer_transport(raw).request_raw("POST", _URL)
+            await wire.settle(wire.post(client))
 
-        assert exc_info.value.__cause__ is raised
-
-    def test_an_unparseable_path_does_not_replace_the_failure(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(_CONNECT_FAILED)
-
-        with pytest.raises(NetworkError) as exc_info:
-            _bearer_transport(raw).request_raw("POST", "http://[::1")
-
-        assert exc_info.value.__cause__ is _CONNECT_FAILED
-
-    def test_translates_a_failure_raised_while_applying_auth(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-
-        with pytest.raises(NetworkError) as exc_info:
-            HttpTransport(
-                client=raw, auth=BearerOnlyPolicy(_token_source_offline)
-            ).request("POST", _URL, response_model=SampleModel)
-
-        assert exc_info.value.__cause__ is _CONNECT_FAILED
-        verify(raw, times=0).request(...)
-
-    @pytest.mark.asyncio()
-    async def test_async_translates_a_failure_raised_while_applying_auth(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-
-        with pytest.raises(NetworkError) as exc_info:
-            await AsyncHttpTransport(
-                client=raw, auth=AsyncBearerOnlyPolicy(_async_token_source_offline)
-            ).request("POST", _URL, response_model=SampleModel)
-
-        assert exc_info.value.__cause__ is _CONNECT_FAILED
-        verify(raw, times=0).request(...)
-
-    def test_message_redacts_identifier_segments(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(_CONNECT_FAILED)
-
-        with pytest.raises(NetworkError) as exc_info:
-            _bearer_transport(raw).request_raw("POST", _IDENTIFIED_URL)
-
-        message = str(exc_info.value)
-        assert _PORTFOLIO_ID not in message
-        assert _ACCOUNT_NUMBER not in message
-        assert "/b2b/api/v1/portfolios/{id}/account/{id}/positions" in message
-
-    @pytest.mark.asyncio()
-    async def test_async_message_redacts_identifier_segments(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenRaise(_CONNECT_FAILED)
-
-        with pytest.raises(NetworkError) as exc_info:
-            await _async_bearer_transport(raw).request_raw("POST", _IDENTIFIED_URL)
-
-        message = str(exc_info.value)
-        assert _PORTFOLIO_ID not in message
-        assert _ACCOUNT_NUMBER not in message
-
-    def test_non_safe_method_is_still_not_retried(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(httpx.ConnectError("connect failed"))
-
-        with pytest.raises(NetworkError):
-            _bearer_transport(raw, retry=_no_delay_policy(3)).request(
-                "POST", _URL, response_model=SampleModel
-            )
-
-        verify(raw, times=1).request(...)
-
-    @pytest.mark.asyncio()
-    async def test_async_non_safe_method_is_still_not_retried(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenRaise(httpx.ConnectError("connect failed"))
-
-        with pytest.raises(NetworkError):
-            await _async_bearer_transport(raw, retry=_no_delay_policy(3)).request(
-                "POST", _URL, response_model=SampleModel
-            )
-
-        verify(raw, times=1).request(...)
+        assert exc_info.value.__cause__ is offline
+        assert len(_token_requests(broker)) == 1
+        assert broker.api_requests() == []
 
     @pytest.mark.parametrize("raised", _DETERMINISTIC_FAILURES)
-    def test_safe_method_does_not_retry_a_deterministic_failure(
-        self, raised: httpx.HTTPError
+    async def test_a_get_does_not_replay_a_deterministic_failure(
+        self, flavour: str, raised: httpx.HTTPError, recorded_sleeps: list[float]
     ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(raised)
+        broker = _broker(wire.get_one, raises=raised)
 
-        with pytest.raises(NetworkError):
-            _bearer_transport(raw, retry=_no_delay_policy(2)).request(
-                "GET", _URL, response_model=SampleModel
-            )
+        with pytest.raises(NetworkError) as exc_info:
+            await wire.drive(flavour, broker, wire.get_one)
 
-        verify(raw, times=1).request(...)
-
-    @pytest.mark.asyncio()
-    @pytest.mark.parametrize("raised", _DETERMINISTIC_FAILURES)
-    async def test_async_safe_method_does_not_retry_a_deterministic_failure(
-        self, raised: httpx.HTTPError
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenRaise(raised)
-
-        with pytest.raises(NetworkError):
-            await _async_bearer_transport(raw, retry=_no_delay_policy(2)).request(
-                "GET", _URL, response_model=SampleModel
-            )
-
-        verify(raw, times=1).request(...)
+        assert exc_info.value.retryable is False
+        assert len(broker.requests) == 1
+        assert recorded_sleeps == []
 
     @pytest.mark.parametrize("raised", _TRANSIENT_FAILURES)
-    def test_safe_method_retries_a_transient_failure(
-        self, raised: httpx.HTTPError, caplog: pytest.LogCaptureFixture
+    async def test_a_get_replays_a_transient_failure(
+        self,
+        flavour: str,
+        raised: httpx.HTTPError,
+        caplog: pytest.LogCaptureFixture,
+        recorded_sleeps: list[float],
     ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(raised)
-
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(RetryExhaustedError):
-                _bearer_transport(raw, retry=_no_delay_policy(2)).request(
-                    "GET", _URL, response_model=SampleModel
-                )
-
-        verify(raw, times=3).request(...)
-        assert len(_retry_warnings(caplog)) == 2
-        assert _exhausted_warnings(caplog)
-
-    def test_safe_method_still_retries_and_exhausts(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(httpx.ConnectError("connect failed"))
+        broker = _broker(wire.get_one, raises=raised)
 
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError) as exc_info:
-                _bearer_transport(raw, retry=_no_delay_policy(2)).request(
-                    "GET", _URL, response_model=SampleModel
-                )
+                await wire.drive(flavour, broker, wire.get_one)
 
         assert isinstance(exc_info.value.__cause__, NetworkError)
-        verify(raw, times=3).request(...)
-        assert len(_retry_warnings(caplog)) == 2
-        assert _exhausted_warnings(caplog)
-
-    @pytest.mark.asyncio()
-    async def test_async_safe_method_still_retries_and_exhausts(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenRaise(httpx.ConnectError("connect failed"))
-
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(RetryExhaustedError) as exc_info:
-                await _async_bearer_transport(raw, retry=_no_delay_policy(2)).request(
-                    "GET", _URL, response_model=SampleModel
-                )
-
-        assert isinstance(exc_info.value.__cause__, NetworkError)
-        verify(raw, times=3).request(...)
-        assert len(_retry_warnings(caplog)) == 2
-        assert _exhausted_warnings(caplog)
+        assert len(broker.requests) == _DEFAULT_ATTEMPTS
+        assert len(_retry_warnings(caplog)) == _DEFAULT_RETRIES
+        assert len(_exhausted_warnings(caplog)) == 1
 
 
-# ── Client errors that carry a response ───────────────────────────────────────
+# ── Client errors that carry a response ────────────────────────────────
 
 
-def _status_error(status: int) -> httpx.HTTPStatusError:
-    response = _make_error(status)
-    return httpx.HTTPStatusError(
-        f"{status} raised by hook",
-        request=response.request,
-        response=response,
+def _raise_for_status(response: httpx.Response) -> None:
+    response.raise_for_status()
+
+
+async def _araise_for_status(response: httpx.Response) -> None:
+    response.raise_for_status()
+
+
+def _hooked_client(
+    flavour: str, broker: FakeBroker
+) -> SmartbrokerClient | AsyncSmartbrokerClient:
+    """A client over an ``httpx`` client that raises for every error status."""
+    transport = httpx.MockTransport(broker)
+    if flavour == wire.SYNC:
+        raw = httpx.Client(
+            base_url=BASE_URL,
+            transport=transport,
+            event_hooks={"response": [_raise_for_status]},
+        )
+        return signed_in(SmartbrokerClient, raw)
+    async_raw = httpx.AsyncClient(
+        base_url=BASE_URL,
+        transport=transport,
+        event_hooks={"response": [_araise_for_status]},
     )
+    return signed_in(AsyncSmartbrokerClient, async_raw)
 
 
-def _unread_status_error(status: int) -> httpx.HTTPStatusError:
-    """Build the error in the state httpx actually hands over.
+def _unread(status: int) -> dict[str, Any]:
+    """Route keywords answering with a streamed body, unread when the hook raises.
 
-    A response hook runs before the body is read, and httpx closes the
-    response on its way out of the failing hook. The body is therefore
-    gone by the time the error is caught — reading it raises, and so
-    does asking it for JSON.
+    httpx closes the response on its way out of a failing hook, so the
+    body is gone by the time the error is caught.
     """
-    request = httpx.Request("GET", _URL)
-    response = httpx.Response(
-        status,
-        content=iter([b'{"status": %d, "title": "error"}' % status]),
-        request=request,
-    )
-    response.close()
-    return httpx.HTTPStatusError(
-        f"{status} raised by hook",
-        request=request,
-        response=response,
-    )
+    content = b'{"status": %d, "title": "error"}' % status
+
+    def _streamed(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, stream=httpx.ByteStream(content))
+
+    return {"answer": _streamed}
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
 class TestResponseBearingClientError:
-    """A caller-supplied client may raise an error that carries a response.
+    """A caller's client may raise for an error status; that still maps by status.
 
     ``httpx_client=`` is part of the public constructor, and a client
     configured with a ``raise_for_status`` response hook raises
-    ``HTTPStatusError`` out of ``request`` — a sibling of the transport
-    failures under ``httpx.HTTPError``, but one holding the very
-    response the status mapping needs. It maps by status like any other
-    error response instead of being flattened into a retryable
-    ``NetworkError``.
+    ``HTTPStatusError`` — a sibling of the transport failures under
+    ``httpx.HTTPError``, but one holding the very response the status
+    mapping needs. It is not flattened into a retryable ``NetworkError``.
     """
 
     @pytest.mark.parametrize(("status", "expected"), _ERROR_CASES)
-    def test_maps_by_status(self, status: int, expected: type[Exception]) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(_status_error(status))
+    async def test_maps_by_status(
+        self, flavour: str, status: int, expected: type[Exception]
+    ) -> None:
+        client = _hooked_client(flavour, _broker(wire.post, **_problem(status)))
 
         with pytest.raises(expected):
-            _bearer_transport(raw, retry=_no_delay_policy(0)).request(
-                "POST", _URL, response_model=SampleModel
-            )
-
-    @pytest.mark.asyncio()
-    @pytest.mark.parametrize(("status", "expected"), _ERROR_CASES)
-    async def test_async_maps_by_status(
-        self, status: int, expected: type[Exception]
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenRaise(_status_error(status))
-
-        with pytest.raises(expected):
-            await _async_bearer_transport(raw, retry=_no_delay_policy(0)).request(
-                "POST", _URL, response_model=SampleModel
-            )
-
-    def test_safe_method_does_not_retry_a_client_error(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(_status_error(404))
-
-        with pytest.raises(NotFoundError):
-            _bearer_transport(raw, retry=_no_delay_policy(2)).request(
-                "GET", _URL, response_model=SampleModel
-            )
-
-        verify(raw, times=1).request(...)
-
-    @pytest.mark.asyncio()
-    async def test_async_safe_method_does_not_retry_a_client_error(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenRaise(_status_error(404))
-
-        with pytest.raises(NotFoundError):
-            await _async_bearer_transport(raw, retry=_no_delay_policy(2)).request(
-                "GET", _URL, response_model=SampleModel
-            )
-
-        verify(raw, times=1).request(...)
-
-    def test_safe_method_still_retries_a_server_error(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(_status_error(500))
-
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(RetryExhaustedError) as exc_info:
-                _bearer_transport(raw, retry=_no_delay_policy(2)).request(
-                    "GET", _URL, response_model=SampleModel
-                )
-
-        assert isinstance(exc_info.value.__cause__, ServerError)
-        verify(raw, times=3).request(...)
-        assert len(_retry_warnings(caplog)) == 2
-        assert _exhausted_warnings(caplog)
+            await wire.settle(wire.post(client))
 
     @pytest.mark.parametrize(("status", "expected"), _ERROR_CASES)
-    def test_maps_an_unread_response_by_status(
-        self, status: int, expected: type[Exception]
+    async def test_maps_an_unread_response_by_status(
+        self, flavour: str, status: int, expected: type[Exception]
     ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(_unread_status_error(status))
+        client = _hooked_client(flavour, _broker(wire.post, **_unread(status)))
 
         with pytest.raises(expected):
-            _bearer_transport(raw, retry=_no_delay_policy(0)).request(
-                "POST", _URL, response_model=SampleModel
-            )
+            await wire.settle(wire.post(client))
 
-    @pytest.mark.asyncio()
-    async def test_async_maps_an_unread_response_by_status(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenRaise(_unread_status_error(404))
-
-        with pytest.raises(NotFoundError):
-            await _async_bearer_transport(raw, retry=_no_delay_policy(0)).request(
-                "POST", _URL, response_model=SampleModel
-            )
-
-    def test_unread_response_carries_no_problem_detail(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(_unread_status_error(404))
+    async def test_an_unread_response_carries_no_problem_detail(
+        self, flavour: str
+    ) -> None:
+        client = _hooked_client(flavour, _broker(wire.get_one, **_unread(404)))
 
         with pytest.raises(NotFoundError) as exc_info:
-            _bearer_transport(raw).request_raw("GET", _URL)
+            await wire.settle(wire.get_one(client))
 
         assert exc_info.value.problem_detail is None
 
-    def test_request_raw_maps_by_status(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenRaise(_status_error(401))
+    async def test_a_get_does_not_replay_a_client_error(
+        self, flavour: str, recorded_sleeps: list[float]
+    ) -> None:
+        broker = _broker(wire.get_one, **_problem(404))
 
-        with pytest.raises(AuthenticationError):
-            _bearer_transport(raw).request_raw("GET", _URL)
+        with pytest.raises(NotFoundError):
+            await wire.settle(wire.get_one(_hooked_client(flavour, broker)))
+
+        assert len(broker.requests) == 1
+        assert recorded_sleeps == []
+
+    async def test_a_get_still_replays_a_server_error(
+        self,
+        flavour: str,
+        caplog: pytest.LogCaptureFixture,
+        recorded_sleeps: list[float],
+    ) -> None:
+        broker = _broker(wire.get_one, **_problem(500))
+
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(RetryExhaustedError) as exc_info:
+                await wire.settle(wire.get_one(_hooked_client(flavour, broker)))
+
+        assert isinstance(exc_info.value.__cause__, ServerError)
+        assert len(broker.requests) == _DEFAULT_ATTEMPTS
+        assert len(_retry_warnings(caplog)) == _DEFAULT_RETRIES
 
 
-# ── Unusable success bodies ───────────────────────────────────────────────────
+# ── Unusable success bodies ────────────────────────────────────────────
 
 
 _NOT_JSON_BODY = "<html><body>502 Bad Gateway</body></html>"
-_WRONG_SHAPE_BODY = '{"name": "test", "value": "not-a-number"}'
-_WRONG_SHAPE_ENTRY = '["not-an-object"]'
+_NOT_JSON = "response body is not valid JSON"
+_NOT_A_LIST = "response body is not a JSON array"
+
+CauseType = Optional[type[Exception]]
+
+# Each kind of unusable body, the reason the error states, and the parser
+# failure it keeps as its cause. A JSON object handed to a list call has no
+# parser failure: it iterated as its keys, which silently yielded [].
+_UNUSABLE_BODIES = [
+    pytest.param(
+        wire.get_one, _NOT_JSON_BODY, _NOT_JSON, json.JSONDecodeError, id="one-not-json"
+    ),
+    pytest.param(
+        wire.get_one,
+        '{"accountNumber": 7}',
+        "response body does not match CustomerProfileAccountNumbers",
+        pydantic.ValidationError,
+        id="one-wrong-shape",
+    ),
+    pytest.param(
+        wire.post, _NOT_JSON_BODY, _NOT_JSON, json.JSONDecodeError, id="post-not-json"
+    ),
+    pytest.param(
+        wire.get_list,
+        _NOT_JSON_BODY,
+        _NOT_JSON,
+        json.JSONDecodeError,
+        id="list-not-json",
+    ),
+    pytest.param(
+        wire.get_list,
+        '["not-an-object"]',
+        "response body does not match Portfolio",
+        pydantic.ValidationError,
+        id="list-wrong-shape",
+    ),
+    pytest.param(wire.get_list, "{}", _NOT_A_LIST, None, id="list-given-an-object"),
+]
 
 
-def _make_body(body: str) -> httpx.Response:
-    return httpx.Response(200, text=body, request=httpx.Request("GET", _URL))
-
-
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
 class TestUnusableSuccessBody:
     """A 200 carrying a body the SDK cannot use leaves as ``ResponseParseError``.
 
-    Two distinct shapes reach here: a body that is not JSON at all — a
-    proxy error page standing in for the API's answer — and a body that
-    is valid JSON but does not satisfy the model. Both used to surface
-    as the parser's own exception type.
+    Two shapes reach here: a body that is not JSON at all — a proxy error
+    page standing in for the API's answer — and valid JSON that does not
+    satisfy the model. Neither is replayed: the same body comes back.
     """
 
-    @pytest.mark.parametrize(
-        "body",
-        [_NOT_JSON_BODY, _WRONG_SHAPE_BODY],
-        ids=["not-json", "wrong-shape"],
-    )
-    def test_single_model_body_leaves_as_parse_error(self, body: str) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_body(body))
-
-        with pytest.raises(ResponseParseError) as exc_info:
-            _bearer_transport(raw).request("POST", _URL, response_model=SampleModel)
-
-        assert exc_info.value.status_code == 200
-        assert exc_info.value.__cause__ is not None
-
-    @pytest.mark.parametrize(
-        "body",
-        [_NOT_JSON_BODY, _WRONG_SHAPE_ENTRY],
-        ids=["not-json", "wrong-shape"],
-    )
-    def test_list_body_leaves_as_parse_error(self, body: str) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_body(body))
-
-        with pytest.raises(ResponseParseError) as exc_info:
-            _bearer_transport(raw).request_list(
-                "POST", _URL, response_model=SampleModel
-            )
-
-        assert exc_info.value.status_code == 200
-        assert exc_info.value.__cause__ is not None
-
-    def test_object_body_is_rejected_where_a_list_is_expected(self) -> None:
-        """A JSON object iterates as its keys, which silently yielded ``[]``."""
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_body("{}"))
-
-        with pytest.raises(ResponseParseError) as exc_info:
-            _bearer_transport(raw).request_list(
-                "POST", _URL, response_model=SampleModel
-            )
-
-        assert exc_info.value.status_code == 200
-
-    @pytest.mark.asyncio()
-    @pytest.mark.parametrize(
-        "body",
-        [_NOT_JSON_BODY, _WRONG_SHAPE_BODY],
-        ids=["not-json", "wrong-shape"],
-    )
-    async def test_async_single_model_body_leaves_as_parse_error(
-        self, body: str
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_body(body))
-
-        with pytest.raises(ResponseParseError) as exc_info:
-            await _async_bearer_transport(raw).request(
-                "POST", _URL, response_model=SampleModel
-            )
-
-        assert exc_info.value.status_code == 200
-        assert exc_info.value.__cause__ is not None
-
-    @pytest.mark.asyncio()
-    @pytest.mark.parametrize(
-        "body",
-        [_NOT_JSON_BODY, _WRONG_SHAPE_ENTRY],
-        ids=["not-json", "wrong-shape"],
-    )
-    async def test_async_list_body_leaves_as_parse_error(self, body: str) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_body(body))
-
-        with pytest.raises(ResponseParseError) as exc_info:
-            await _async_bearer_transport(raw).request_list(
-                "POST", _URL, response_model=SampleModel
-            )
-
-        assert exc_info.value.status_code == 200
-        assert exc_info.value.__cause__ is not None
-
-    @pytest.mark.asyncio()
-    async def test_async_object_body_is_rejected_where_a_list_is_expected(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_body("{}"))
-
-        with pytest.raises(ResponseParseError) as exc_info:
-            await _async_bearer_transport(raw).request_list(
-                "POST", _URL, response_model=SampleModel
-            )
-
-        assert exc_info.value.status_code == 200
-
-    def test_parse_failure_is_not_retried_into_exhaustion(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_body(_NOT_JSON_BODY))
-
-        with pytest.raises(ResponseParseError):
-            _bearer_transport(raw, retry=_no_delay_policy(3)).request(
-                "GET", _URL, response_model=SampleModel
-            )
-
-        verify(raw, times=1).request(...)
-
-
-# ── Retry — safe methods ───────────────────────────────────────────────────────
-
-
-class TestRetrySafeMethods:
-    def test_retries_get_on_server_error(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(
-            _make_error(500),
-            _make_error(500),
-            _make_sync_ok(),
-        )
-        policy = _no_delay_policy(3)
-        with caplog.at_level(logging.WARNING):
-            result = _bearer_transport(raw, retry=policy).request(
-                "GET", _URL, response_model=SampleModel
-            )
-        assert result.name == "test"
-        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
-        assert _retry_warnings(caplog)
-
-    def test_exhausts_retries_and_raises(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_error(500))
-        policy = _no_delay_policy(2)
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(RetryExhaustedError):
-                _bearer_transport(raw, retry=policy).request(
-                    "GET", _URL, response_model=SampleModel
-                )
-        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
-        assert _retry_warnings(caplog)
-
-    def test_retry_only_for_safe_methods(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_error(500))
-        policy = _no_delay_policy(3)
-        with pytest.raises(ServerError):
-            _bearer_transport(raw, retry=policy).request(
-                "POST", _URL, response_model=SampleModel
-            )
-
-    def test_safe_methods_set_is_correct(self) -> None:
-        assert _SAFE_METHODS == frozenset({"GET", "HEAD", "OPTIONS"})
-
-    @pytest.mark.asyncio()
-    async def test_async_retries_get_on_connect_error(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        call_count = [0]
-        ok = _make_sync_ok()
-
-        async def fake_request(*args, **kwargs):  # noqa: WPS110
-            call_count[0] += 1
-            if call_count[0] < 3:
-                raise httpx.ConnectError("connect failed")
-            return ok
-
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenAnswer(fake_request)
-        policy = _no_delay_policy(3)
-        with caplog.at_level(logging.WARNING):
-            result = await _async_bearer_transport(raw, retry=policy).request(
-                "GET", _URL, response_model=SampleModel
-            )
-        assert result.name == "test"
-        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
-        assert _retry_warnings(caplog)
-
-    @pytest.mark.asyncio()
-    async def test_async_post_does_not_retry(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_error(500))
-        policy = _no_delay_policy(3)
-        with pytest.raises(ServerError):
-            await _async_bearer_transport(raw, retry=policy).request(
-                "POST", _URL, response_model=SampleModel
-            )
-
-    def test_retry_uses_backoff_delay(self, caplog: pytest.LogCaptureFixture) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_error(500), _make_sync_ok())
-        policy = RetryPolicy(max_retries=2, base_delay=1.0, max_delay=60.0)
-        slept: list[float] = []
-        when(time).sleep(...).thenAnswer(lambda d: slept.append(d))
-        with caplog.at_level(logging.WARNING):
-            _bearer_transport(raw, retry=policy).request(
-                "GET", _URL, response_model=SampleModel
-            )
-        assert len(slept) == 1
-        assert slept[0] == 1
-        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
-        assert _retry_warnings(caplog)
-
-    def test_retry_exhausted_error_has_cause(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_error(500))
-        policy = _no_delay_policy(1)
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(RetryExhaustedError) as exc_info:
-                _bearer_transport(raw, retry=policy).request(
-                    "GET", _URL, response_model=SampleModel
-                )
-        assert isinstance(exc_info.value.__cause__, ServerError)
-        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
-        assert _retry_warnings(caplog)
-
-    @pytest.mark.asyncio()
-    async def test_async_retry_exhausted_error_has_cause(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_error(500))
-        policy = _no_delay_policy(1)
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(RetryExhaustedError) as exc_info:
-                await _async_bearer_transport(raw, retry=policy).request(
-                    "GET", _URL, response_model=SampleModel
-                )
-        assert isinstance(exc_info.value.__cause__, ServerError)
-        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
-        assert _retry_warnings(caplog)
-
-    @pytest.mark.asyncio()
-    async def test_async_retry_uses_backoff_delay(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(
-            _make_error(500),
-            _make_sync_ok(),
-        )
-        policy = RetryPolicy(max_retries=2, base_delay=1.0, max_delay=60.0)
-        slept: list[float] = []
-
-        async def mock_sleep(delay: float) -> None:
-            slept.append(delay)
-
-        when(asyncio).sleep(...).thenAnswer(mock_sleep)
-        with caplog.at_level(logging.WARNING):
-            await _async_bearer_transport(raw, retry=policy).request(
-                "GET", _URL, response_model=SampleModel
-            )
-        assert len(slept) == 1
-        assert slept[0] == 1
-        assert all(_RETRY_LINE.match(line) for line in _retry_warnings(caplog))
-        assert _retry_warnings(caplog)
-
-
-class TestPathsThatAreNeverRetried:
-    """What ends a request without spending the retry budget keeps its shape.
-
-    A non-safe method raises the response's own error on the first
-    attempt, and a transport failure a replay cannot fix is raised as
-    itself on whichever attempt meets it. Neither is wrapped in
-    ``RetryExhaustedError``.
-    """
-
-    def test_non_safe_method_raises_its_server_error_with_the_status(self) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_error(503))
-
-        with pytest.raises(ServerError) as exc_info:
-            _bearer_transport(raw, retry=_no_delay_policy(3)).request(
-                "POST", _URL, response_model=SampleModel
-            )
-
-        assert exc_info.value.status_code == 503
-        verify(raw, times=1).request(...)
-
-    @pytest.mark.asyncio()
-    async def test_async_non_safe_method_raises_its_server_error_with_the_status(
+    @pytest.mark.parametrize(("call", "body", "reason", "cause"), _UNUSABLE_BODIES)
+    async def test_leaves_as_parse_error_after_one_attempt(
         self,
+        flavour: str,
+        call: wire.Call,
+        body: str,
+        reason: str,
+        cause: CauseType,
+        recorded_sleeps: list[float],
     ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_error(503))
+        broker = _broker(call, content=body.encode("utf-8"))
+
+        with pytest.raises(ResponseParseError) as exc_info:
+            await wire.drive(flavour, broker, call)
+
+        assert str(exc_info.value) == reason
+        assert exc_info.value.status_code == 200
+        assert len(broker.requests) == 1
+        assert recorded_sleeps == []
+
+    @pytest.mark.parametrize(("call", "body", "reason", "cause"), _UNUSABLE_BODIES)
+    async def test_keeps_the_parser_failure_as_its_cause(
+        self, flavour: str, call: wire.Call, body: str, reason: str, cause: CauseType
+    ) -> None:
+        with pytest.raises(ResponseParseError) as exc_info:
+            await wire.drive(flavour, _broker(call, content=body.encode("utf-8")), call)
+
+        if cause is None:
+            assert exc_info.value.__cause__ is None
+        else:
+            assert isinstance(exc_info.value.__cause__, cause)
+
+
+# ── Retry ──────────────────────────────────────────────────────────────
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestRetry:
+    """A GET is replayed on a 5xx or a transient failure; nothing else is."""
+
+    @pytest.mark.parametrize("call", _GET_ENTRY_POINTS)
+    async def test_a_get_recovers_after_a_server_error(
+        self,
+        flavour: str,
+        call: wire.Call,
+        caplog: pytest.LogCaptureFixture,
+        recorded_sleeps: list[float],
+    ) -> None:
+        broker = FakeBroker()
+        wire.answer(broker, call, times=1, **_problem(503))
+        wire.answer_success(broker, call)
+
+        with caplog.at_level(logging.WARNING):
+            await wire.drive(flavour, broker, call)
+
+        assert len(broker.requests) == 2
+        assert recorded_sleeps == [1.0]
+        assert _retry_warnings(caplog) == ["retry 1/3 after 1000 ms (ServerError)"]
+
+    async def test_a_get_recovers_after_a_transient_failure(
+        self,
+        flavour: str,
+        caplog: pytest.LogCaptureFixture,
+        recorded_sleeps: list[float],
+    ) -> None:
+        offline = {"raises": httpx.ConnectError("connect failed")}
+        broker = FakeBroker()
+        _in_turn(broker, wire.get_one, offline, offline)
+        wire.answer_success(broker, wire.get_one)
+
+        with caplog.at_level(logging.WARNING):
+            result = await wire.drive(flavour, broker, wire.get_one)
+
+        assert isinstance(result, CustomerProfileAccountNumbers)
+        assert _retry_warnings(caplog) == [
+            "retry 1/3 after 1000 ms (NetworkError)",
+            "retry 2/3 after 2000 ms (NetworkError)",
+        ]
+
+    async def test_the_final_permitted_attempt_returns_its_result(
+        self,
+        flavour: str,
+        caplog: pytest.LogCaptureFixture,
+        recorded_sleeps: list[float],
+    ) -> None:
+        broker = FakeBroker()
+        _in_turn(broker, wire.get_one, _problem(500), _problem(502), _problem(503))
+        wire.answer_success(broker, wire.get_one)
+
+        with caplog.at_level(logging.WARNING):
+            result = await wire.drive(flavour, broker, wire.get_one)
+
+        assert isinstance(result, CustomerProfileAccountNumbers)
+        assert len(broker.requests) == _DEFAULT_ATTEMPTS
+        assert recorded_sleeps == _DEFAULT_BACKOFF
+        assert _retry_warnings(caplog) == [
+            "retry 1/3 after 1000 ms (ServerError)",
+            "retry 2/3 after 2000 ms (ServerError)",
+            "retry 3/3 after 4000 ms (ServerError)",
+        ]
+
+    @pytest.mark.parametrize("call", [wire.post, wire.delete], ids=["post", "delete"])
+    async def test_an_unsafe_method_raises_its_server_error_at_once(
+        self, flavour: str, call: wire.Call, recorded_sleeps: list[float]
+    ) -> None:
+        broker = _broker(call, **_problem(503))
 
         with pytest.raises(ServerError) as exc_info:
-            await _async_bearer_transport(raw, retry=_no_delay_policy(3)).request(
-                "POST", _URL, response_model=SampleModel
-            )
+            await wire.drive(flavour, broker, call)
 
         assert exc_info.value.status_code == 503
-        verify(raw, times=1).request(...)
+        assert len(broker.requests) == 1
+        assert recorded_sleeps == []
 
-    def test_deterministic_failure_on_the_final_attempt_is_raised_unwrapped(
-        self, caplog: pytest.LogCaptureFixture
+    async def test_a_deterministic_failure_on_the_final_attempt_is_raised_unwrapped(
+        self,
+        flavour: str,
+        caplog: pytest.LogCaptureFixture,
+        recorded_sleeps: list[float],
     ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
         unsupported = httpx.UnsupportedProtocol("unsupported protocol")
-        when(raw).request(...).thenRaise(
-            httpx.ConnectError("connect failed")
-        ).thenRaise(unsupported)
+        offline = {"raises": httpx.ConnectError("connect failed")}
+        broker = FakeBroker()
+        _in_turn(
+            broker, wire.get_one, offline, offline, offline, {"raises": unsupported}
+        )
 
         with caplog.at_level(logging.WARNING):
             with pytest.raises(NetworkError) as exc_info:
-                _bearer_transport(raw, retry=_no_delay_policy(1)).request(
-                    "GET", _URL, response_model=SampleModel
-                )
+                await wire.drive(flavour, broker, wire.get_one)
 
         assert exc_info.value.retryable is False
         assert exc_info.value.__cause__ is unsupported
-        verify(raw, times=2).request(...)
-
-    @pytest.mark.asyncio()
-    async def test_async_deterministic_failure_on_the_final_attempt_is_raised_unwrapped(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        unsupported = httpx.UnsupportedProtocol("unsupported protocol")
-        when(raw).request(...).thenRaise(
-            httpx.ConnectError("connect failed")
-        ).thenRaise(unsupported)
-
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(NetworkError) as exc_info:
-                await _async_bearer_transport(raw, retry=_no_delay_policy(1)).request(
-                    "GET", _URL, response_model=SampleModel
-                )
-
-        assert exc_info.value.retryable is False
-        assert exc_info.value.__cause__ is unsupported
-        verify(raw, times=2).request(...)
+        assert len(broker.requests) == _DEFAULT_ATTEMPTS
+        assert _exhausted_warnings(caplog) == []
 
 
-class TestSuccessOnTheLastPermittedAttempt:
-    """A request that recovers on its final attempt returns its result.
-
-    With two retries there are three attempts. Two fail, the third
-    succeeds: the result comes back, after one pause per retry.
-    """
-
-    def test_result_of_the_final_attempt_is_returned(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(
-            _make_error(500), _make_error(502), _make_sync_ok()
-        )
-        pauses: list[float] = []
-        when(time).sleep(...).thenAnswer(lambda delay: pauses.append(delay))
-
-        with caplog.at_level(logging.WARNING):
-            result = _bearer_transport(raw, retry=_no_delay_policy(2)).request(
-                "GET", _URL, response_model=SampleModel
-            )
-
-        assert result.name == "test"
-        verify(raw, times=3).request(...)
-        assert len(pauses) == 2
-
-    @pytest.mark.asyncio()
-    async def test_async_result_of_the_final_attempt_is_returned(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(
-            _make_error(500), _make_error(502), _make_sync_ok()
-        )
-        pauses: list[float] = []
-
-        async def record_pause(delay: float) -> None:
-            pauses.append(delay)
-
-        when(asyncio).sleep(...).thenAnswer(record_pause)
-
-        with caplog.at_level(logging.WARNING):
-            result = await _async_bearer_transport(
-                raw, retry=_no_delay_policy(2)
-            ).request("GET", _URL, response_model=SampleModel)
-
-        assert result.name == "test"
-        verify(raw, times=3).request(...)
-        assert len(pauses) == 2
-
-
-# How every attempt of a doomed safe request ends. mockito stubs the sync
-# and the async client the same way, so one table drives both transports.
-_StubAttempts = Callable[[Any], None]
-
-
-def _ends_on_a_503(raw: Any) -> None:
-    when(raw).request(...).thenReturn(_make_error(503))
-
-
-def _never_answers(raw: Any) -> None:
-    when(raw).request(...).thenRaise(httpx.ConnectError("connect failed"))
-
-
-def _faults_then_times_out(raw: Any) -> None:
-    when(raw).request(...).thenReturn(_make_error(503)).thenRaise(
-        httpx.ReadTimeout("read timed out")
+def _fail_with(*statuses_or_failures: int | Exception) -> FakeBroker:
+    broker = FakeBroker()
+    _in_turn(
+        broker,
+        wire.get_one,
+        *(
+            {"raises": outcome} if isinstance(outcome, Exception) else _problem(outcome)
+            for outcome in statuses_or_failures
+        ),
     )
+    return broker
 
 
-def _times_out_then_faults(raw: Any) -> None:
-    when(raw).request(...).thenRaise(
-        httpx.ReadTimeout("read timed out"), httpx.ReadTimeout("read timed out")
-    ).thenReturn(_make_error(503))
+_TIMED_OUT = httpx.ReadTimeout("read timed out")
 
-
-def _faults_with_rising_statuses(raw: Any) -> None:
-    when(raw).request(...).thenReturn(
-        _make_error(500), _make_error(502), _make_error(503)
-    )
-
-
-# (how the attempts end, retries allowed, class and status of the final error)
+# (how the four attempts end, class and status of the final error)
 _FINAL_ATTEMPT_CASES = [
-    pytest.param(_ends_on_a_503, 2, ServerError, 503, id="5xx"),
-    pytest.param(_never_answers, 2, NetworkError, None, id="transport-failure"),
-    pytest.param(_faults_then_times_out, 2, NetworkError, None, id="5xx-then-timeouts"),
-    pytest.param(_times_out_then_faults, 2, ServerError, 503, id="timeouts-then-5xx"),
-    pytest.param(_faults_with_rising_statuses, 2, ServerError, 503, id="500-502-503"),
-    pytest.param(_ends_on_a_503, 0, ServerError, 503, id="zero-retries"),
+    pytest.param((503, 503, 503, 503), ServerError, 503, id="5xx"),
+    pytest.param(
+        (httpx.ConnectError("connect failed"),) * 4,
+        NetworkError,
+        None,
+        id="transport-failure",
+    ),
+    pytest.param(
+        (503, _TIMED_OUT, _TIMED_OUT, _TIMED_OUT),
+        NetworkError,
+        None,
+        id="5xx-then-timeouts",
+    ),
+    pytest.param(
+        (_TIMED_OUT, _TIMED_OUT, _TIMED_OUT, 503),
+        ServerError,
+        503,
+        id="timeouts-then-5xx",
+    ),
+    pytest.param((500, 502, 503, 504), ServerError, 504, id="rising-statuses"),
 ]
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
 class TestExhaustionExposesTheFinalAttempt:
     """``last_error`` is the final attempt's error and the exception's cause.
 
-    Earlier attempts leave no trace: a run that met a ``5xx`` and then
-    only timeouts reports the timeout, and a run of ``500``, ``502``,
-    ``503`` reports the ``503``. Every run makes one attempt more than
-    it has retries and pauses once per retry — so none at all when no
-    retry is allowed.
+    Earlier attempts leave no trace: a run that met a ``5xx`` and then only
+    timeouts reports the timeout, and a run of ``500`` … ``504`` reports the
+    ``504``. Every run makes four attempts and pauses 1, 2 and 4 seconds.
     """
 
     @pytest.mark.parametrize(
-        ("stub_attempts", "max_retries", "final_class", "final_status"),
-        _FINAL_ATTEMPT_CASES,
+        ("outcomes", "final_class", "final_status"), _FINAL_ATTEMPT_CASES
     )
-    def test_last_error_is_the_final_attempts_error(
+    async def test_last_error_is_the_final_attempts_error(
         self,
-        caplog: pytest.LogCaptureFixture,
-        stub_attempts: _StubAttempts,
-        max_retries: int,
+        flavour: str,
+        outcomes: tuple[int | Exception, ...],
         final_class: type[SmartbrokerApiError],
         final_status: int | None,
+        caplog: pytest.LogCaptureFixture,
+        recorded_sleeps: list[float],
     ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        stub_attempts(raw)
-        pauses: list[float] = []
-        when(time).sleep(...).thenAnswer(lambda delay: pauses.append(delay))
+        broker = _fail_with(*outcomes)
 
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError) as exc_info:
-                _bearer_transport(raw, retry=_no_delay_policy(max_retries)).request(
-                    "GET", _URL, response_model=SampleModel
-                )
+                await wire.drive(flavour, broker, wire.get_one)
 
         final = exc_info.value.last_error
         assert isinstance(final, final_class)
         assert final.status_code == final_status
         assert final is exc_info.value.__cause__
-        assert str(exc_info.value) == f"All {max_retries} retries exhausted"
-        verify(raw, times=max_retries + 1).request(...)
-        assert len(pauses) == max_retries
-
-    @pytest.mark.asyncio()
-    @pytest.mark.parametrize(
-        ("stub_attempts", "max_retries", "final_class", "final_status"),
-        _FINAL_ATTEMPT_CASES,
-    )
-    async def test_async_last_error_is_the_final_attempts_error(
-        self,
-        caplog: pytest.LogCaptureFixture,
-        stub_attempts: _StubAttempts,
-        max_retries: int,
-        final_class: type[SmartbrokerApiError],
-        final_status: int | None,
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        stub_attempts(raw)
-        pauses: list[float] = []
-
-        async def record_pause(delay: float) -> None:
-            pauses.append(delay)
-
-        when(asyncio).sleep(...).thenAnswer(record_pause)
-
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(RetryExhaustedError) as exc_info:
-                await _async_bearer_transport(
-                    raw, retry=_no_delay_policy(max_retries)
-                ).request("GET", _URL, response_model=SampleModel)
-
-        final = exc_info.value.last_error
-        assert isinstance(final, final_class)
-        assert final.status_code == final_status
-        assert final is exc_info.value.__cause__
-        assert str(exc_info.value) == f"All {max_retries} retries exhausted"
-        verify(raw, times=max_retries + 1).request(...)
-        assert len(pauses) == max_retries
+        assert str(exc_info.value) == _EXHAUSTED_MESSAGE
+        assert len(broker.requests) == _DEFAULT_ATTEMPTS
+        assert recorded_sleeps == _DEFAULT_BACKOFF
 
 
-# ── Retry logging — locked WARNING format (issue #302) ─────────────────────────
+# ── Retry logging — locked WARNING format (issue #302) ─────────────────
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
 class TestRetryWarningLogging:
-    def test_each_retry_attempt_emits_one_locked_warning(
-        self, caplog: pytest.LogCaptureFixture
+    """Each pause logs one locked line; giving up logs one more."""
+
+    async def test_each_retry_and_the_give_up_log_one_line_each(
+        self,
+        flavour: str,
+        caplog: pytest.LogCaptureFixture,
+        recorded_sleeps: list[float],
     ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(
-            _make_error(500),
-            _make_error(500),
-            _make_sync_ok(),
-        )
-        policy = _no_delay_policy(3)
         with caplog.at_level(logging.WARNING):
-            _bearer_transport(raw, retry=policy).request(
-                "GET", _URL, response_model=SampleModel
-            )
-        warnings = _retry_warnings(caplog)
-        assert len(warnings) == 2
-        assert warnings == [
-            "retry 1/3 after 0 ms (ServerError)",
-            "retry 2/3 after 0 ms (ServerError)",
+            with pytest.raises(RetryExhaustedError):
+                await wire.drive(
+                    flavour, _broker(wire.get_one, **_problem(500)), wire.get_one
+                )
+
+        assert _transport_warnings(caplog) == [
+            "retry 1/3 after 1000 ms (ServerError)",
+            "retry 2/3 after 2000 ms (ServerError)",
+            "retry 3/3 after 4000 ms (ServerError)",
+            f"retry exhausted for GET {wire.PROFILE_PATH} after 4 attempts",
         ]
 
-    @pytest.mark.asyncio()
-    async def test_async_each_retry_attempt_emits_one_locked_warning(
-        self, caplog: pytest.LogCaptureFixture
+    async def test_retry_warnings_surface_at_the_default_root_level(
+        self,
+        flavour: str,
+        caplog: pytest.LogCaptureFixture,
+        recorded_sleeps: list[float],
     ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(
-            _make_error(500),
-            _make_error(500),
-            _make_sync_ok(),
-        )
-        policy = _no_delay_policy(3)
-        with caplog.at_level(logging.WARNING):
-            await _async_bearer_transport(raw, retry=policy).request(
-                "GET", _URL, response_model=SampleModel
-            )
-        warnings = _retry_warnings(caplog)
-        assert len(warnings) == 2
-        assert warnings == [
-            "retry 1/3 after 0 ms (ServerError)",
-            "retry 2/3 after 0 ms (ServerError)",
-        ]
-
-    def test_retry_attempt_warning_uses_integer_milliseconds(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_error(500), _make_sync_ok())
-        policy = RetryPolicy(max_retries=2, base_delay=1.5, max_delay=60.0)
-        when(time).sleep(...).thenReturn(None)
-        with caplog.at_level(logging.WARNING):
-            _bearer_transport(raw, retry=policy).request(
-                "GET", _URL, response_model=SampleModel
-            )
-        assert _retry_warnings(caplog) == ["retry 1/2 after 1500 ms (ServerError)"]
-
-    def test_give_up_emits_one_retry_exhausted_warning(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_error(500))
-        policy = _no_delay_policy(2)
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(RetryExhaustedError):
-                _bearer_transport(raw, retry=policy).request(
-                    "GET", _URL, response_model=SampleModel
-                )
-        exhausted = _exhausted_warnings(caplog)
-        assert len(exhausted) == 1
-        assert exhausted[0].startswith("retry exhausted")
-        assert "GET" in exhausted[0]
-        assert _URL in exhausted[0]
-
-    @pytest.mark.asyncio()
-    async def test_async_give_up_emits_one_retry_exhausted_warning(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_error(500))
-        policy = _no_delay_policy(2)
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(RetryExhaustedError):
-                await _async_bearer_transport(raw, retry=policy).request(
-                    "GET", _URL, response_model=SampleModel
-                )
-        exhausted = _exhausted_warnings(caplog)
-        assert len(exhausted) == 1
-        assert exhausted[0].startswith("retry exhausted")
-        assert "GET" in exhausted[0]
-        assert _URL in exhausted[0]
-
-    def test_retry_warnings_surface_at_default_root_level(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_error(500))
-        policy = _no_delay_policy(1)
         with caplog.at_level(logging.WARNING, logger=""):
             with pytest.raises(RetryExhaustedError):
-                _bearer_transport(raw, retry=policy).request(
-                    "GET", _URL, response_model=SampleModel
+                await wire.drive(
+                    flavour, _broker(wire.get_one, **_problem(500)), wire.get_one
                 )
-        assert _retry_warnings(caplog)
-        assert _exhausted_warnings(caplog)
 
-    @pytest.mark.asyncio()
-    async def test_async_retry_warnings_surface_at_default_root_level(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_error(500))
-        policy = _no_delay_policy(1)
-        with caplog.at_level(logging.WARNING, logger=""):
-            with pytest.raises(RetryExhaustedError):
-                await _async_bearer_transport(raw, retry=policy).request(
-                    "GET", _URL, response_model=SampleModel
-                )
-        assert _retry_warnings(caplog)
-        assert _exhausted_warnings(caplog)
+        assert len(_retry_warnings(caplog)) == _DEFAULT_RETRIES
+        assert len(_exhausted_warnings(caplog)) == 1
 
 
-class _FakeClock:
-    """A ``perf_counter`` stand-in that advances only when told to."""
-
-    def __init__(self) -> None:
-        self.seconds: float = 0
-
-    def read(self) -> float:
-        return self.seconds
-
-    def advance(self, seconds: float) -> None:
-        self.seconds += seconds
-
-
-class _CostlyAuth:
-    """An auth policy whose bearer resolution costs time, as a refresh does."""
-
-    def __init__(self, clock: _FakeClock) -> None:
-        self._clock = clock
-
-    def apply(self, headers: MutableMapping[str, str]) -> None:
-        self._clock.advance(_AUTH_COST_SECONDS)
-        headers["Authorization"] = f"Bearer {_BEARER}"
-
-
-class _AsyncCostlyAuth:
-    """Async twin of :class:`_CostlyAuth`."""
-
-    def __init__(self, clock: _FakeClock) -> None:
-        self._clock = clock
-
-    async def apply(self, headers: MutableMapping[str, str]) -> None:
-        self._clock.advance(_AUTH_COST_SECONDS)
-        headers["Authorization"] = f"Bearer {_BEARER}"
-
-
-def _on_fake_clock() -> _FakeClock:
-    clock = _FakeClock()
-    when(time).perf_counter().thenAnswer(clock.read)
-    return clock
-
-
-def _response_log_ms(caplog: pytest.LogCaptureFixture) -> int:
-    logged = [
-        record
-        for record in caplog.records
-        if record.name == "smartbroker_plus_sdk._transport._http_transport"
-        and record.msg == _LOG_RESPONSE
-    ]
-    assert len(logged) == 1
-    return cast(int, cast(tuple[Any, ...], logged[0].args)[3])
-
-
-class TestResponseTimingLog:
-    """The response line reports the round trip, not the work before it.
-
-    Resolving a bearer can reach the token endpoint, so folding it into
-    the measurement would report a token refresh as the latency of the
-    request that triggered it.
-    """
-
-    def test_excludes_bearer_resolution(self, caplog: pytest.LogCaptureFixture) -> None:
-        clock = _on_fake_clock()
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        transport = HttpTransport(client=raw, auth=_CostlyAuth(clock))
-
-        with caplog.at_level(logging.DEBUG):
-            transport.request("GET", _URL, response_model=SampleModel)
-
-        assert _response_log_ms(caplog) == 0
-
-    @pytest.mark.asyncio()
-    async def test_async_excludes_bearer_resolution(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        clock = _on_fake_clock()
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_sync_ok())
-        transport = AsyncHttpTransport(client=raw, auth=_AsyncCostlyAuth(clock))
-
-        with caplog.at_level(logging.DEBUG):
-            await transport.request("GET", _URL, response_model=SampleModel)
-
-        assert _response_log_ms(caplog) == 0
-
-    def test_counts_the_round_trip_itself(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        """Guards the pair above against passing because nothing is measured."""
-        clock = _on_fake_clock()
-        raw = cast(httpx.Client, mock(httpx.Client))
-
-        def _slow_request(*args: Any, **kwargs: Any) -> httpx.Response:
-            clock.advance(_ROUND_TRIP_SECONDS)
-            return _make_sync_ok()
-
-        when(raw).request(...).thenAnswer(_slow_request)
-
-        with caplog.at_level(logging.DEBUG):
-            _bearer_transport(raw).request("GET", _URL, response_model=SampleModel)
-
-        assert _response_log_ms(caplog) == round(_ROUND_TRIP_SECONDS * 1000)
-
-
-def _get_one(transport: Any) -> Any:
-    return transport.request("GET", _URL, response_model=SampleModel)
-
-
-def _get_list(transport: Any) -> Any:
-    return transport.request_list("GET", _URL, response_model=SampleModel)
-
-
-def _get_void(transport: Any) -> Any:
-    return transport.request_void("GET", _URL)
-
-
-_SAFE_METHOD_CALLS = [
-    pytest.param(_get_one, id="request"),
-    pytest.param(_get_list, id="request_list"),
-    pytest.param(_get_void, id="request_void"),
-]
+# ── The auth step is not replayed ──────────────────────────────────────
 
 
 _AUTH_STEP_FAILURES = [
+    pytest.param(_problem(503), ServerError, id="token-endpoint-5xx"),
     pytest.param(
-        lambda: ServerError("HTTP 503", status_code=503),
-        ServerError,
-        id="server-error",
-    ),
-    pytest.param(
-        lambda: httpx.ReadTimeout("token endpoint timed out"),
+        {"raises": httpx.ReadTimeout("token endpoint timed out")},
         NetworkError,
-        id="timeout",
+        id="token-endpoint-timeout",
     ),
 ]
 
 
-def _failing_source(raised: Exception, calls: list[int]) -> Callable[[], str]:
-    def token_source() -> str:
-        calls.append(1)
-        raise raised
-
-    return token_source
+def _bearers(broker: FakeBroker) -> list[str]:
+    return [request.headers["Authorization"] for request in broker.api_requests()]
 
 
-def _afailing_source(
-    raised: Exception, calls: list[int]
-) -> Callable[[], Awaitable[str]]:
-    async def token_source() -> str:
-        calls.append(1)
-        raise raised
-
-    return token_source
-
-
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
 class TestAuthStepIsNotReplayed:
     """The retry loop replays the request it judged safe, never the auth step.
 
-    Resolving auth can reach the token endpoint (a lazy bearer refresh).
-    Replaying the attempt would replay that POST too, which nobody judged
-    safe, so whatever the auth step raises propagates once.
+    Resolving the bearer can reach the token endpoint: a refresh. Replaying
+    the attempt would replay that POST too, which nobody judged safe, so
+    whatever the refresh raises propagates once. The bearer is resolved
+    afresh for every attempt the loop does replay.
     """
 
-    @pytest.mark.parametrize(("make_failure", "expected"), _AUTH_STEP_FAILURES)
-    @pytest.mark.parametrize("call", _SAFE_METHOD_CALLS)
-    def test_auth_step_failure_propagates_once(
+    @pytest.mark.parametrize(("token_answer", "expected"), _AUTH_STEP_FAILURES)
+    @pytest.mark.parametrize("call", _GET_ENTRY_POINTS)
+    async def test_a_failed_refresh_propagates_once(
         self,
-        call: Any,
-        make_failure: Callable[[], Exception],
+        flavour: str,
+        call: wire.Call,
+        token_answer: dict[str, Any],
         expected: type[SmartbrokerApiError],
+        recorded_sleeps: list[float],
     ) -> None:
-        raised = make_failure()
-        auth_calls: list[int] = []
-        raw = cast(httpx.Client, mock(httpx.Client))
-        transport = HttpTransport(
-            client=raw,
-            auth=BearerOnlyPolicy(_failing_source(raised, auth_calls)),
-            retry_policy=_no_delay_policy(3),
-        )
+        broker = _succeeding(call)
+        broker.on("POST", _TOKEN_PATH, **token_answer)
+        client = wire.client_for(flavour, broker)
+        wire.expire_bearer(client)
 
-        with pytest.raises(expected) as caught:
-            call(transport)
+        with pytest.raises(expected) as exc_info:
+            await wire.settle(call(client))
 
-        assert raised in (caught.value, caught.value.__cause__)
-        assert getattr(caught.value, "retryable", True) is True
-        assert len(auth_calls) == 1
-        verify(raw, times=0).request(...)
+        assert getattr(exc_info.value, "retryable", True) is True
+        assert len(_token_requests(broker)) == 1
+        assert broker.api_requests() == []
+        assert recorded_sleeps == []
 
-    @pytest.mark.asyncio()
-    @pytest.mark.parametrize(("make_failure", "expected"), _AUTH_STEP_FAILURES)
-    @pytest.mark.parametrize("call", _SAFE_METHOD_CALLS)
-    async def test_async_auth_step_failure_propagates_once(
+    async def test_each_replayed_attempt_resolves_its_own_bearer(
         self,
-        call: Any,
-        make_failure: Callable[[], Exception],
-        expected: type[SmartbrokerApiError],
+        flavour: str,
+        caplog: pytest.LogCaptureFixture,
+        recorded_sleeps: list[float],
     ) -> None:
-        raised = make_failure()
-        auth_calls: list[int] = []
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        transport = AsyncHttpTransport(
-            client=raw,
-            auth=AsyncBearerOnlyPolicy(_afailing_source(raised, auth_calls)),
-            retry_policy=_no_delay_policy(3),
-        )
-
-        with pytest.raises(expected) as caught:
-            await call(transport)
-
-        assert raised in (caught.value, caught.value.__cause__)
-        assert getattr(caught.value, "retryable", True) is True
-        assert len(auth_calls) == 1
-        verify(raw, times=0).request(...)
-
-    def test_request_failure_is_still_replayed_with_auth_per_attempt(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        auth_calls: list[int] = []
-        bearers = iter(["tok-1", "tok-2", "tok-3"])
-
-        def token_source() -> str:
-            auth_calls.append(1)
-            return next(bearers)
-
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_error(503))
-        transport = HttpTransport(
-            client=raw,
-            auth=BearerOnlyPolicy(token_source),
-            retry_policy=_no_delay_policy(2),
-        )
+        broker = _broker(wire.get_one, **_problem(503))
+        broker.oauth.expires_in = 0
+        client = wire.client_for(flavour, broker)
+        wire.expire_bearer(client)
 
         with caplog.at_level(logging.WARNING):
-            with pytest.raises(RetryExhaustedError) as caught:
-                transport.request("GET", _URL, response_model=SampleModel)
+            with pytest.raises(RetryExhaustedError) as exc_info:
+                await wire.settle(wire.get_one(client))
 
-        assert len(auth_calls) == 3
-        verify(raw, times=3).request(...)
-        for bearer in ("tok-1", "tok-2", "tok-3"):
-            verify(raw, times=1).request(
-                "GET",
-                _URL,
-                headers={"Authorization": f"Bearer {bearer}"},
-                json=None,
-                params=None,
-            )
-        assert isinstance(caught.value.last_error, ServerError)
-        assert caught.value.last_error.status_code == 503
-
-    @pytest.mark.asyncio()
-    async def test_async_request_failure_is_still_replayed_with_auth_per_attempt(
-        self, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        auth_calls: list[int] = []
-        bearers = iter(["tok-1", "tok-2", "tok-3"])
-
-        async def token_source() -> str:
-            auth_calls.append(1)
-            return next(bearers)
-
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_error(503))
-        transport = AsyncHttpTransport(
-            client=raw,
-            auth=AsyncBearerOnlyPolicy(token_source),
-            retry_policy=_no_delay_policy(2),
-        )
-
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(RetryExhaustedError) as caught:
-                await transport.request("GET", _URL, response_model=SampleModel)
-
-        assert len(auth_calls) == 3
-        verify(raw, times=3).request(...)
-        for bearer in ("tok-1", "tok-2", "tok-3"):
-            verify(raw, times=1).request(
-                "GET",
-                _URL,
-                headers={"Authorization": f"Bearer {bearer}"},
-                json=None,
-                params=None,
-            )
-        assert isinstance(caught.value.last_error, ServerError)
-        assert caught.value.last_error.status_code == 503
+        assert _bearers(broker) == [
+            f"Bearer {tokens.access_token}" for tokens in broker.oauth.issued
+        ]
+        assert len(broker.oauth.issued) == _DEFAULT_ATTEMPTS
+        assert len(_token_requests(broker)) == _DEFAULT_ATTEMPTS
+        assert isinstance(exc_info.value.last_error, ServerError)
+        assert exc_info.value.last_error.status_code == 503
 
     @pytest.mark.parametrize(
-        "max_retries",
+        "sends_before_failure",
         [
-            pytest.param(1, id="on-the-final-attempt"),
-            pytest.param(3, id="inside-the-retry-loop"),
+            pytest.param(1, id="inside-the-retry-loop"),
+            pytest.param(_DEFAULT_RETRIES, id="on-the-final-attempt"),
         ],
     )
-    def test_auth_failure_after_a_failed_send_propagates_unwrapped(
-        self, max_retries: int, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        auth_calls: list[int] = []
-
-        def token_source() -> str:
-            auth_calls.append(1)
-            if len(auth_calls) > 1:
-                raise ServerError("HTTP 503", status_code=503)
-            return "tok-1"
-
-        raw = cast(httpx.Client, mock(httpx.Client))
-        when(raw).request(...).thenReturn(_make_error(502))
-        transport = HttpTransport(
-            client=raw,
-            auth=BearerOnlyPolicy(token_source),
-            retry_policy=_no_delay_policy(max_retries),
-        )
-
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(ServerError) as caught:
-                transport.request("GET", _URL, response_model=SampleModel)
-
-        assert caught.value.status_code == 503
-        assert len(auth_calls) == 2
-        verify(raw, times=1).request(...)
-
-    @pytest.mark.asyncio()
-    @pytest.mark.parametrize(
-        "max_retries",
-        [
-            pytest.param(1, id="on-the-final-attempt"),
-            pytest.param(3, id="inside-the-retry-loop"),
-        ],
-    )
-    async def test_async_auth_failure_after_a_failed_send_propagates_unwrapped(
-        self, max_retries: int, caplog: pytest.LogCaptureFixture
-    ) -> None:
-        auth_calls: list[int] = []
-
-        async def token_source() -> str:
-            auth_calls.append(1)
-            if len(auth_calls) > 1:
-                raise ServerError("HTTP 503", status_code=503)
-            return "tok-1"
-
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw).request(...).thenReturn(_make_error(502))
-        transport = AsyncHttpTransport(
-            client=raw,
-            auth=AsyncBearerOnlyPolicy(token_source),
-            retry_policy=_no_delay_policy(max_retries),
-        )
-
-        with caplog.at_level(logging.WARNING):
-            with pytest.raises(ServerError) as caught:
-                await transport.request("GET", _URL, response_model=SampleModel)
-
-        assert caught.value.status_code == 503
-        assert len(auth_calls) == 2
-        verify(raw, times=1).request(...)
-
-    def test_auth_failure_with_no_retries_propagates_unwrapped(self) -> None:
-        def token_source() -> str:
-            raise ServerError("HTTP 503", status_code=503)
-
-        raw = cast(httpx.Client, mock(httpx.Client))
-        transport = HttpTransport(
-            client=raw,
-            auth=BearerOnlyPolicy(token_source),
-            retry_policy=_no_delay_policy(0),
-        )
-
-        with pytest.raises(ServerError) as caught:
-            transport.request("GET", _URL, response_model=SampleModel)
-
-        assert caught.value.status_code == 503
-        verify(raw, times=0).request(...)
-
-    @pytest.mark.asyncio()
-    async def test_async_auth_failure_with_no_retries_propagates_unwrapped(
+    async def test_a_refresh_failure_after_a_failed_send_propagates_unwrapped(
         self,
+        flavour: str,
+        sends_before_failure: int,
+        caplog: pytest.LogCaptureFixture,
+        recorded_sleeps: list[float],
     ) -> None:
-        async def token_source() -> str:
-            raise ServerError("HTTP 503", status_code=503)
-
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        transport = AsyncHttpTransport(
-            client=raw,
-            auth=AsyncBearerOnlyPolicy(token_source),
-            retry_policy=_no_delay_policy(0),
+        broker = _broker(wire.get_one, **_problem(502))
+        broker.oauth.expires_in = 0
+        broker.on(
+            "POST", _TOKEN_PATH, answer=broker.oauth.answer, times=sends_before_failure
         )
+        broker.on("POST", _TOKEN_PATH, **_problem(503))
+        client = wire.client_for(flavour, broker)
+        wire.expire_bearer(client)
 
-        with pytest.raises(ServerError) as caught:
-            await transport.request("GET", _URL, response_model=SampleModel)
+        with caplog.at_level(logging.WARNING):
+            with pytest.raises(ServerError) as exc_info:
+                await wire.settle(wire.get_one(client))
 
-        assert caught.value.status_code == 503
-        verify(raw, times=0).request(...)
+        assert exc_info.value.status_code == 503
+        assert len(_retry_warnings(caplog)) == sends_before_failure
+        assert _exhausted_warnings(caplog) == []
+        assert len(broker.api_requests()) == sends_before_failure
+        assert len(_token_requests(broker)) == sends_before_failure + 1

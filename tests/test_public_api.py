@@ -58,6 +58,7 @@ EXPECTED_SYMBOLS = frozenset(
         "ValidityType",
         "InstrumentType",
         "AssetQuotation",
+        "ApiVersion",
         "OrderState",
         "StatusDetail",
         "TrailingStopType",

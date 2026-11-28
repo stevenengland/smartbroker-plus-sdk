@@ -42,7 +42,9 @@ from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier
 from smartbroker_plus_sdk import build_authorize_url, resolve_custom_environment
 from smartbroker_plus_sdk import Environment, resolve_environment
 from smartbroker_plus_sdk import resolve_cache_dir
-from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
+from smartbroker_plus_sdk._cli._oauth_browser import (  # private-import-allow: sandbox operator tool
+    wait_for_authorization_code,
+)
 
 _DEFAULT_REDIRECT_URI = "http://127.0.0.1:8765/callback"
 _REQUIRED_ENV_VARS = ("SB_SANDBOX_CLIENT_ID",)

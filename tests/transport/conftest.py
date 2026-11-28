@@ -1,21 +1,29 @@
-"""Shared fixtures and helpers for transport tests."""
+"""Shared fixtures for the transport tests.
 
-# Exercises internal transport layer; retains internal imports per public-surface exception rule (see issue #45).
+Retry backoff is instant in every transport test, so a test whose claim is
+"not retried" fails on its assertions rather than sleeping for real when a
+replay regresses. A test that asserts on the delays requests
+``recorded_sleeps`` by name and gets the same list.
+"""
 
-from typing import cast
+import pytest
 
-import httpx
-from mockito import mock, when
-from pydantic import BaseModel
-
-
-class SampleModel(BaseModel):
-    name: str
-    value: int
+from tests._public_client import (
+    recorded_sleeps as recorded_sleeps,
+)
+from tests._logging_state import (
+    logging_state as logging_state,
+)
 
 
-def mock_async_client(response: httpx.Response) -> httpx.AsyncClient:
-    """Create a mocked AsyncClient that returns the given response."""
-    raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-    when(raw_client).request(...).thenReturn(response)
-    return raw_client
+@pytest.fixture(autouse=True)
+def instant_backoff(recorded_sleeps: list[float]) -> list[float]:
+    """Apply ``recorded_sleeps`` to every transport test.
+
+    Args:
+        recorded_sleeps: The delays retry backoff asked for.
+
+    Returns:
+        The same list.
+    """
+    return recorded_sleeps

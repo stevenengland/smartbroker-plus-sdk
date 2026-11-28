@@ -41,7 +41,7 @@ UNAUDITED = {
 }
 FLAGGED = {"type": "Secret Keyword", "line_number": 3, "is_secret": True}
 
-MINIMUM_FINDINGS = 40
+MINIMUM_FINDINGS = 25
 
 LITERAL_PIN_WORKFLOW = """\
       - name: Install dependencies

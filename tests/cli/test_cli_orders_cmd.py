@@ -1,598 +1,111 @@
-"""Tests for the orders CLI command."""
+"""Tests for the orders CLI command: list, get, get-by-id, calculate, place, cancel.
+
+Every test drives ``sbplus`` through its public entry point against the fake
+broker, and asserts what an operator observes: the output, the exit code and
+the requests that reached the vendor.
+"""
 
 import json
-from typing import Any, Optional
+from pathlib import Path
+from typing import Any
 
-import smartbroker_plus_sdk._cli._orders_cmd as orders_cmd_mod
+import pytest
 
-from mockito import unstub, when
-from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._order_views import ORDER_VIEW
-from smartbroker_plus_sdk._cli._output import render_list
-from smartbroker_plus_sdk._cli._output_format import OutputFormat
-from smartbroker_plus_sdk import (
-    AssetQuotation,
-    InstrumentType,
-    OrderDirection,
-    OrderModel,
-    OrderState,
-    OrderStateScope,
-    ValidityType,
+from smartbroker_plus_sdk import CalculatedOrder
+
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
+    Route,
 )
-from smartbroker_plus_sdk._models._common import StatusDetail
-from smartbroker_plus_sdk import CalculationResponse, Order, OrderRequest, Orders
-from smartbroker_plus_sdk import OrderListFilters
-from tests._order_fixtures import (  # private-import-allow: test-suite-internal helper
+from tests._order_fixtures import (
     BOOKING_NUMBER,
-    make_depot_booking,
+    depot_booking_json,
 )
-from tests.cli._help_assertions import (  # private-import-allow: test-suite-internal helper
+from tests._recorded_requests import (
+    json_of,
+)
+from tests._wire_shapes import (
+    calculation_json,
+    order_json,
+)
+from tests.cli._box_glyphs import (
+    cells,
+)
+from tests.cli._harness import (
+    CliResult,
+    Sbplus,
+)
+from tests.cli._help_assertions import (
     assert_help_documents,
     assert_help_omits,
 )
 
+_ORDERS = f"{B2B}/portfolios/P1/orders"
+_CALCULATE = f"{_ORDERS}/calculate/basic"
+_PLACE = f"{_ORDERS}/create/basic"
 
-def _make_order(order_id: int) -> Order:
-    return Order.model_validate(
-        {
-            "id": order_id,
-            "number": f"ORD{order_id:04d}",
-            "isin": "DE0001234567",
-            "assetName": "Test Asset",
-            "assetQuotation": AssetQuotation.UNIT,
-            "instrumentType": InstrumentType.SHARE,
-            "direction": OrderDirection.BUY,
-            "exchange": "XETRA",
-            "units": 10.0,
-            "model": OrderModel.MARKET,
-            "status": OrderState.OPEN,
-            "validityType": ValidityType.GOOD_FOR_THE_DAY,
-            "isCancellable": True,
-            "isModifiable": True,
-            "creationDateTime": "2024-01-01T10:00:00Z",
-            "tradeCurrency": "EUR",
-        }
+
+def _order_json(order_id: int, **overrides: object) -> dict[str, object]:
+    return order_json(id=order_id, number=f"ORD{order_id:04d}", **overrides)
+
+
+def _wide_order_json() -> dict[str, object]:
+    return _order_json(
+        99,
+        assetShortCode="TSTSH",
+        units=5.0,
+        model="LIMIT",
+        statusDetail="CANCELLATION_REQUESTED",
+        validityDateTime="2024-12-31T23:59:00Z",
+        executionPrice=42.5,
+        executionDateTime="2024-01-02T09:30:00Z",
+        fee=3.99,
     )
 
 
-def _make_page(items: list[Order], total: int) -> Orders:
-    return Orders.model_validate({"items": items, "total": total, "size": len(items)})
+def _page(*items: dict[str, object]) -> dict[str, object]:
+    return {"items": list(items), "total": len(items), "size": len(items)}
 
 
-class _FakeOrdersGet:
-    def __init__(self, result: Orders) -> None:
-        self._result = result
-        self.last_portfolio_id: Optional[str] = None
-        self.last_order_number: Optional[str] = None
-        self.call_count = 0
-
-    def get(
-        self,
-        portfolio_id: str,
-        order_number: str,
-        *,
-        account_number: Optional[str] = None,
-    ) -> Orders:
-        self.last_portfolio_id = portfolio_id
-        self.last_order_number = order_number
-        self.call_count += 1
-        return self._result
-
-
-class _FakeOrdersGetByInternalId:
-    def __init__(self, result: Order) -> None:
-        self._result = result
-        self.last_portfolio_id: Optional[str] = None
-        self.last_internal_id: Optional[int] = None
-        self.call_count = 0
-
-    def get_by_internal_id(self, portfolio_id: str, internal_id: int) -> Order:
-        self.last_portfolio_id = portfolio_id
-        self.last_internal_id = internal_id
-        self.call_count += 1
-        return self._result
-
-
-class _FakeOrdersList:
-    def __init__(self, pages: list[Orders]) -> None:
-        self._pages = iter(pages)
-        self.last_scope: Optional[OrderStateScope] = None
-        self.last_filters: Optional[OrderListFilters] = None
-        self.last_account_number: Optional[str] = None
-        self.last_include_partial_executions: bool = False
-
-    def list(
-        self,
-        portfolio_id: str,
-        *,
-        scope: OrderStateScope,
-        filters: OrderListFilters,
-        account_number: str | None = None,
-        include_partial_executions: bool = False,
-    ) -> Orders:
-        self.last_scope = scope
-        self.last_filters = filters
-        self.last_account_number = account_number
-        self.last_include_partial_executions = include_partial_executions
-        return next(self._pages)
-
-
-def _make_calc_response(
-    direction: OrderDirection = OrderDirection.BUY,
-) -> CalculationResponse:
-    return CalculationResponse.model_validate(
-        {
-            "orderData": {
-                "orderType": "MARKET",
-                "buyingPower": "10000.00",
-                "isin": "US67066G1040",
-                "securityIdentifier": "US67066G1040",
-                "depotNumber": "12345",
-                "accountNumberForPayment": "67890",
-                "exchange": "NAD",
-                "transactionDirection": direction.value,
-                "exanteRequestid": "req-001",
-                "validity": "GOOD_FOR_THE_DAY",
-                "quotation": "UNIT",
-                "custodyCountry": "DE",
-                "tradeCurrency": "EUR",
-                "numbers": 10.0,
-            },
-            "fees": [],
-        }
+def _calc_response_json(direction: str = "BUY") -> dict[str, object]:
+    return calculation_json(
+        isin="US0378331005",
+        securityIdentifier="US0378331005",
+        depotNumber="12345",
+        accountNumberForPayment="67890",
+        exchange="EDG",
+        transactionDirection=direction,
+        exanteRequestid="req-001",
+        totalFee="0.99",
+        settleAmount="52.32",
     )
 
 
-class _FakeOrdersCalculate:
-    def __init__(self, response: CalculationResponse) -> None:
-        self._response = response
-        self.last_request: OrderRequest | None = None
+def _validation_problem(detail: str) -> dict[str, object]:
+    return {"title": "Bad Request", "status": 400, "detail": detail}
 
-    def calculate(
-        self, portfolio_id: str, request: OrderRequest
-    ) -> CalculationResponse:
-        self.last_request = request
-        return self._response
 
+@pytest.fixture()
+def calc_file(tmp_path: Path) -> Path:
+    """A saved calculate response, as ``orders calculate -o json`` leaves it."""
+    path = tmp_path / "calc.json"
+    path.write_text(json.dumps(_calc_response_json()), encoding="utf-8")
+    return path
 
-class _FakeOrdersPlace:
-    def __init__(self, result: Order) -> None:
-        self._result = result
-        self.last_portfolio_id: Optional[str] = None
-        self.last_order_data: Optional[object] = None
-        self.call_count = 0
 
-    def place(self, portfolio_id: str, order_data: object) -> Order:
-        self.last_portfolio_id = portfolio_id
-        self.last_order_data = order_data
-        self.call_count += 1
-        return self._result
-
-
-def _make_raw_calc_response() -> dict[str, object]:
-    return {
-        "orderData": {
-            "orderType": "MARKET",
-            "buyingPower": "10000.00",
-            "isin": "US0378331005",
-            "securityIdentifier": "US0378331005",
-            "depotNumber": "12345",
-            "accountNumberForPayment": "67890",
-            "exchange": "EDG",
-            "transactionDirection": "BUY",
-            "exanteRequestid": "req-001",
-            "validity": "GOOD_FOR_THE_DAY",
-            "quotation": "UNIT",
-            "custodyCountry": "DE",
-            "tradeCurrency": "EUR",
-            "numbers": 1.0,
-            "totalFee": "0.99",
-            "settleAmount": "52.32",
-        },
-        "fees": [],
-    }
-
-
-class _FakeOrdersCancel:
-    def __init__(self) -> None:
-        self.last_portfolio_id: Optional[str] = None
-        self.last_order_number: Optional[str] = None
-        self.call_count = 0
-
-    def cancel(self, portfolio_id: str, order_number: str) -> None:
-        self.last_portfolio_id = portfolio_id
-        self.last_order_number = order_number
-        self.call_count += 1
-
-
-class _FakeOrdersSearch:
-    def __init__(self, orders: list[Order]) -> None:
-        self._orders = orders
-        self.last_scope: Optional[OrderStateScope] = None
-        self.last_filters: Optional[OrderListFilters] = None
-
-    def iter_all(
-        self,
-        portfolio_id: str,
-        *,
-        scope: OrderStateScope,
-        filters: OrderListFilters,
-        account_number: str | None = None,
-        page_size: int = 100,
-    ) -> Any:
-        self.last_scope = scope
-        self.last_filters = filters
-        return iter(self._orders)
-
-
-class _FakeClient:
-    def __init__(
-        self,
-        orders: (
-            _FakeOrdersGet
-            | _FakeOrdersGetByInternalId
-            | _FakeOrdersList
-            | _FakeOrdersCalculate
-            | _FakeOrdersPlace
-            | _FakeOrdersCancel
-            | _FakeOrdersSearch
-        ),
-    ) -> None:
-        self.orders = orders
-
-
-def test_orders_help(runner: Any) -> None:
-    result = runner.invoke(app, ["orders", "--help"])
-    assert result.exit_code == 0
-    assert "list" in result.output
-    assert "get" in result.output
-
-
-def test_orders_list_help(runner: Any) -> None:
-    result = runner.invoke(app, ["orders", "list", "--help"])
-    assert result.exit_code == 0
-    assert "--portfolio" in result.output
-
-
-def test_orders_get_help(runner: Any) -> None:
-    result = runner.invoke(app, ["orders", "get", "--help"])
-    assert result.exit_code == 0
-    assert_help_documents(result.output, "ORDER_NUMBER")
-    assert_help_omits(result.output, "ORDER_ID")
-    assert "--portfolio" in result.output
-
-
-class TestShowOrder:
-    def test_get_retrieves_order_via_dedicated_endpoint(self, runner: Any) -> None:
-        target = _make_order(42)
-        fake_orders = _FakeOrdersGet(result=_make_page([target], total=1))
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(app, ["orders", "get", "ORD0042", "--portfolio", "P1"])
-
-        assert result.exit_code == 0, result.output
-        assert fake_orders.call_count == 1
-        assert fake_orders.last_portfolio_id == "P1"
-        assert fake_orders.last_order_number == "ORD0042"
-
-    def test_not_found_reports_message_naming_order_number(self, runner: Any) -> None:
-        fake_orders = _FakeOrdersGet(result=_make_page([], total=0))
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(app, ["orders", "get", "999", "--portfolio", "P1"])
-
-        assert result.exit_code == 3
-        assert "No order with number 999 found." in (result.output + result.stderr)
-
-    def test_not_found_on_transport_404_reports_message(self, runner: Any) -> None:
-        from smartbroker_plus_sdk import NotFoundError
-
-        fake_orders = _FakeOrdersGet(result=_make_page([], total=0))
-        when(fake_orders).get(...).thenRaise(NotFoundError("order not found"))
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(app, ["orders", "get", "999", "--portfolio", "P1"])
-
-        assert result.exit_code == 3
-        assert "No order with number 999 found." in (result.output + result.stderr)
-
-
-def test_orders_get_by_id_help(runner: Any) -> None:
-    result = runner.invoke(app, ["orders", "get-by-id", "--help"])
-    assert result.exit_code == 0
-    assert_help_documents(result.output, "INTERNAL_ID")
-    assert "--portfolio" in result.output
-
-
-class TestShowOrderByInternalId:
-    def test_the_internal_id_reaches_the_resource_as_an_int(self, runner: Any) -> None:
-        fake_orders = _FakeOrdersGetByInternalId(result=_make_order(8243697))
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
-
-        result = runner.invoke(
-            app, ["orders", "get-by-id", "8243697", "--portfolio", "P1"]
-        )
-
-        assert result.exit_code == 0, result.output
-        assert fake_orders.call_count == 1
-        assert fake_orders.last_portfolio_id == "P1"
-        assert fake_orders.last_internal_id == 8243697
-
-    def test_a_non_numeric_internal_id_is_rejected_by_the_parser(
-        self, runner: Any
-    ) -> None:
-        fake_orders = _FakeOrdersGetByInternalId(result=_make_order(1))
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
-
-        result = runner.invoke(
-            app, ["orders", "get-by-id", "not-a-number", "--portfolio", "P1"]
-        )
-
-        assert result.exit_code != 0
-        assert fake_orders.call_count == 0
-
-    def test_not_found_reports_message_naming_the_internal_id(
-        self, runner: Any
-    ) -> None:
-        from smartbroker_plus_sdk import NotFoundError
-
-        fake_orders = _FakeOrdersGetByInternalId(result=_make_order(1))
-        when(fake_orders).get_by_internal_id(...).thenRaise(
-            NotFoundError("order not found")
-        )
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
-
-        result = runner.invoke(app, ["orders", "get-by-id", "999", "--portfolio", "P1"])
-
-        assert result.exit_code == 3
-        assert "No order with internal id 999 found." in (result.output + result.stderr)
-
-
-class TestListOrders:
-    def test_list_renders_without_error(self, runner: Any) -> None:
-        page = _make_page([_make_order(1)], total=1)
-        fake_client = _FakeClient(_FakeOrdersList([page]))
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(app, ["orders", "list", "--portfolio", "P1"])
-
-        assert result.exit_code == 0
-
-    def test_list_state_open_flag(self, runner: Any) -> None:
-        page = _make_page([_make_order(1)], total=1)
-        fake_client = _FakeClient(_FakeOrdersList([page]))
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app, ["orders", "list", "--portfolio", "P1", "--state", "open"]
-        )
-
-        assert result.exit_code == 0
-
-    def test_list_state_executed_flag(self, runner: Any) -> None:
-        page = _make_page([_make_order(1)], total=1)
-        fake_client = _FakeClient(_FakeOrdersList([page]))
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app, ["orders", "list", "--portfolio", "P1", "--state", "executed"]
-        )
-
-        assert result.exit_code == 0
-
-    def test_list_state_all_flag(self, runner: Any) -> None:
-        page = _make_page([_make_order(1)], total=1)
-        fake_client = _FakeClient(_FakeOrdersList([page]))
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app, ["orders", "list", "--portfolio", "P1", "--state", "all"]
-        )
-
-        assert result.exit_code == 0
-
-    def test_list_rejects_old_boolean_flag(self, runner: Any) -> None:
-        result = runner.invoke(app, ["orders", "list", "--portfolio", "P1", "--open"])
-
-        assert result.exit_code != 0
-
-    def test_list_renders_all_formats(self, runner: Any) -> None:
-        for fmt in ("wide", "json", "detail", "table"):
-            page = _make_page([_make_order(1)], total=1)
-            fake_client = _FakeClient(_FakeOrdersList([page]))
-            when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-            result = runner.invoke(
-                app,
-                ["--output", fmt, "orders", "list", "--portfolio", "P1"],
-            )
-
-            assert result.exit_code == 0
-
-
-class TestListOrdersServerFilters:
-    def _run(self, runner: Any, args: list[str]) -> _FakeOrdersList:
-        fake_list = _FakeOrdersList([_make_page([_make_order(1)], total=1)])
-        fake_client = _FakeClient(fake_list)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(app, ["orders", "list", "--portfolio", "P1"] + args)
-
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake_list.last_filters is not None
-        return fake_list
-
-    def test_account_and_partial_executions_reach_v2(self, runner: Any) -> None:
-        fake_list = _FakeOrdersList([_make_page([_make_order(1)], total=1)])
-        fake_client = _FakeClient(fake_list)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "list",
-                "--portfolio",
-                "P1",
-                "--account",
-                "ACC-9",
-                "--with-partial-executions",
-            ],
-        )
-
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake_list.last_account_number == "ACC-9"
-        assert fake_list.last_include_partial_executions is True
-
-    def test_direction_flag_maps_to_filters(self, runner: Any) -> None:
-        from smartbroker_plus_sdk import OrderDirectionFilter
-
-        fake_list = self._run(runner, ["--direction", "buy"])
-        assert fake_list.last_filters is not None
-        assert fake_list.last_filters.order_direction == OrderDirectionFilter.BUY
-
-    def test_direction_omitted_defaults_to_all(self, runner: Any) -> None:
-        from smartbroker_plus_sdk import OrderDirectionFilter
-
-        fake_list = self._run(runner, [])
-        assert fake_list.last_filters is not None
-        assert fake_list.last_filters.order_direction == OrderDirectionFilter.ALL
-
-    def test_order_states_repeatable_maps_to_filters(self, runner: Any) -> None:
-        fake_list = self._run(
-            runner, ["--order-states", "open", "--order-states", "executed"]
-        )
-        assert fake_list.last_filters is not None
-        assert fake_list.last_filters.order_states == [
-            OrderState.OPEN,
-            OrderState.EXECUTED,
-        ]
-
-    def test_number_flag_maps_to_filters(self, runner: Any) -> None:
-        fake_list = self._run(runner, ["--number", "ORD0042"])
-        assert fake_list.last_filters is not None
-        assert fake_list.last_filters.number == "ORD0042"
-
-    def test_from_and_to_dates_map_to_filters(self, runner: Any) -> None:
-        from datetime import date
-
-        fake_list = self._run(runner, ["--from", "2024-01-01", "--to", "2024-12-31"])
-        assert fake_list.last_filters is not None
-        assert fake_list.last_filters.from_date == date(2024, 1, 1)
-        assert fake_list.last_filters.to_date == date(2024, 12, 31)
-
-    def test_invalid_from_date_rejected(self, runner: Any) -> None:
-        fake_list = _FakeOrdersList([_make_page([], total=0)])
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_list))
-
-        result = runner.invoke(
-            app,
-            ["orders", "list", "--portfolio", "P1", "--from", "01-01-2024"],
-        )
-
-        assert result.exit_code == 2
-
-    def test_sort_direction_flag_maps_to_filters(self, runner: Any) -> None:
-        from smartbroker_plus_sdk import SortDirection
-
-        fake_list = self._run(runner, ["--sort-direction", "desc"])
-        assert fake_list.last_filters is not None
-        assert fake_list.last_filters.sort_direction == SortDirection.DESC
-
-    def test_sort_columns_repeatable_maps_to_filters(self, runner: Any) -> None:
-        fake_list = self._run(
-            runner,
-            ["--sort-columns", "creationDateTime", "--sort-columns", "isin"],
-        )
-        assert fake_list.last_filters is not None
-        assert fake_list.last_filters.sort_columns == ["creationDateTime", "isin"]
-
-    def test_state_and_order_states_combine(self, runner: Any) -> None:
-        fake_list = self._run(
-            runner, ["--state", "executed", "--order-states", "executed"]
-        )
-        assert fake_list.last_scope == OrderStateScope.EXECUTED
-        assert fake_list.last_filters is not None
-        assert fake_list.last_filters.order_states == [OrderState.EXECUTED]
-
-    def test_filters_omitted_stay_none(self, runner: Any) -> None:
-        fake_list = self._run(runner, [])
-        assert fake_list.last_filters is not None
-        assert fake_list.last_filters.order_states is None
-        assert fake_list.last_filters.number is None
-        assert fake_list.last_filters.from_date is None
-        assert fake_list.last_filters.to_date is None
-        assert fake_list.last_filters.sort_direction is None
-        assert fake_list.last_filters.sort_columns is None
-
-
-def _make_order_wide() -> Order:
-    return Order.model_validate(
-        {
-            "id": 99,
-            "number": "ORD0099",
-            "isin": "DE0001234567",
-            "assetName": "Test Asset",
-            "assetShortCode": "TSTSH",
-            "assetQuotation": AssetQuotation.UNIT,
-            "instrumentType": InstrumentType.SHARE,
-            "direction": OrderDirection.BUY,
-            "exchange": "XETRA",
-            "units": 5.0,
-            "model": OrderModel.LIMIT,
-            "status": OrderState.OPEN,
-            "statusDetail": StatusDetail.CANCELLATION_REQUESTED,
-            "validityType": ValidityType.GOOD_FOR_THE_DAY,
-            "validityDateTime": "2024-12-31T23:59:00Z",
-            "isCancellable": True,
-            "isModifiable": True,
-            "creationDateTime": "2024-01-01T10:00:00Z",
-            "tradeCurrency": "EUR",
-            "executionPrice": 42.5,
-            "executionDateTime": "2024-01-02T09:30:00Z",
-            "fee": 3.99,
-        }
-    )
-
-
-def _render_orders(rows: list[Order], output_format: OutputFormat) -> str:
-    import smartbroker_plus_sdk._cli._output as _output_mod
-    from io import StringIO
-
-    from rich.console import Console
-
-    buf = StringIO()
-    orig = _output_mod._console
-    _output_mod._console = Console(
-        file=buf, width=300, no_color=True, force_terminal=False, legacy_windows=False
-    )
-    try:
-        cli_ctx = CliContext(output_format=output_format)
-        render_list(cli_ctx, rows, total=len(rows), view=ORDER_VIEW)
-        return buf.getvalue()
-    finally:
-        _output_mod._console = orig
+def _params(route: Route) -> Any:
+    assert route.hits == 1, f"expected one request, got {route.hits}"
+    return route.requests[0].url.params
 
 
 def _cell_under(output: str, header: str, row_marker: str) -> str:
     """Return the cell of *header*'s column on the row carrying *row_marker*.
 
-    The console pins everything Rich would otherwise sense from the
-    environment: ``no_color`` and ``force_terminal`` keep the cells free of
-    styling even under ``FORCE_COLOR``, and ``legacy_windows`` keeps the box
-    characters the same on every operating system. Rich therefore separates
-    the cells with a vertical rule — heavy on the header row, light on the
-    body — and the column can be located by index rather than by searching
-    the whole rendering for a substring.
+    Rich separates the cells with a vertical rule whose glyph depends on the
+    console, so the column is located by index rather than by searching the
+    whole rendering for a substring.
     """
-
-    def cells(line: str) -> list[str]:
-        return [cell.strip() for cell in line.replace("┃", "│").split("│")]
-
     lines = output.splitlines()
     header_line = next((line for line in lines if header in line), None)
     assert header_line is not None, f"no header row carrying {header!r}"
@@ -603,825 +116,823 @@ def _cell_under(output: str, header: str, row_marker: str) -> str:
     return cells(row_line)[header_cells.index(header)]
 
 
-def test_orders_list_wide_columns() -> None:
-    output = _render_orders([_make_order_wide()], OutputFormat.WIDE)
-
-    for header in (
-        "Asset Short Code",
-        "Execution Price",
-        "Execution Datetime",
-        "Fee",
-        "Validity Datetime",
-        "Status Detail",
-    ):
-        assert header in output, f"Missing wide column header: {header!r}"
+def test_orders_help(sbplus: Sbplus) -> None:
+    result = sbplus("orders", "--help")
+    assert result.exit_code == 0
+    assert "list" in result.output
+    assert "get" in result.output
 
 
-def test_orders_list_standard_shows_number_after_id() -> None:
-    output = _render_orders([_make_order_wide()], OutputFormat.TABLE)
-
-    assert "Number" in output, "Missing Number column header"
-    assert "ORD0099" in output, "Missing order number value"
-    assert output.index("ID") < output.index("Number") < output.index("ISIN")
+def test_orders_list_help(sbplus: Sbplus) -> None:
+    result = sbplus("orders", "list", "--help")
+    assert result.exit_code == 0
+    assert "--portfolio" in result.output
 
 
-def test_orders_list_wide_shows_number_after_id() -> None:
-    output = _render_orders([_make_order_wide()], OutputFormat.WIDE)
+def test_orders_get_help(sbplus: Sbplus) -> None:
+    result = sbplus("orders", "get", "--help")
+    assert result.exit_code == 0
+    assert_help_documents(result.output, "ORDER_NUMBER")
+    assert_help_omits(result.output, "ORDER_ID")
+    assert "--portfolio" in result.output
 
-    assert "Number" in output, "Missing Number column header"
-    assert "ORD0099" in output, "Missing order number value"
-    assert output.index("ID") < output.index("Number") < output.index("ISIN")
+
+class TestShowOrder:
+    def test_get_retrieves_order_via_dedicated_endpoint(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = serve.on("GET", f"{_ORDERS}/ORD0042", json=_page(_order_json(42)))
+
+        result = sbplus("orders", "get", "ORD0042", "--portfolio", "P1")
+
+        assert result.exit_code == 0, result.output
+        assert route.hits == 1
+        assert json.loads(result.stdout)["number"] == "ORD0042"
+
+    def test_not_found_reports_message_naming_order_number(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        serve.on("GET", f"{_ORDERS}/999", json=_page())
+
+        result = sbplus("orders", "get", "999", "--portfolio", "P1")
+
+        assert result.exit_code == 3
+        assert "No order with number 999 found." in result.output
+
+    def test_not_found_on_transport_404_reports_message(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        serve.on("GET", f"{_ORDERS}/999", status=404, json={"detail": "not found"})
+
+        result = sbplus("orders", "get", "999", "--portfolio", "P1")
+
+        assert result.exit_code == 3
+        assert "No order with number 999 found." in result.output
+
+
+def test_orders_get_by_id_help(sbplus: Sbplus) -> None:
+    result = sbplus("orders", "get-by-id", "--help")
+    assert result.exit_code == 0
+    assert_help_documents(result.output, "INTERNAL_ID")
+    assert "--portfolio" in result.output
+
+
+class TestShowOrderByInternalId:
+    def test_the_internal_id_reaches_the_byid_endpoint(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = serve.on("GET", f"{_ORDERS}/byid/8243697", json=_order_json(8243697))
+
+        result = sbplus("orders", "get-by-id", "8243697", "--portfolio", "P1")
+
+        assert result.exit_code == 0, result.output
+        assert route.hits == 1
+        assert json.loads(result.stdout)["id"] == 8243697
+
+    def test_a_non_numeric_internal_id_is_rejected_by_the_parser(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        result = sbplus("orders", "get-by-id", "not-a-number", "--portfolio", "P1")
+
+        assert result.exit_code == 2
+        assert serve.requests == []
+
+    def test_not_found_reports_message_naming_the_internal_id(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        serve.on("GET", f"{_ORDERS}/byid/999", status=404, json={"detail": "gone"})
+
+        result = sbplus("orders", "get-by-id", "999", "--portfolio", "P1")
+
+        assert result.exit_code == 3
+        assert "No order with internal id 999 found." in result.output
+
+
+class TestListOrders:
+    def test_list_renders_the_open_orders(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = serve.on("GET", f"{_ORDERS}/open", json=_page(_order_json(1)))
+
+        result = sbplus("orders", "list", "--portfolio", "P1")
+
+        assert result.exit_code == 0, result.output
+        assert route.hits == 1
+        assert [order["number"] for order in json.loads(result.stdout)] == ["ORD0001"]
+
+    @pytest.mark.parametrize("state", ["open", "executed", "all"])
+    def test_state_selects_the_path_scope(
+        self, sbplus: Sbplus, serve: FakeBroker, state: str
+    ) -> None:
+        route = serve.on("GET", f"{_ORDERS}/{state}", json=_page(_order_json(1)))
+
+        result = sbplus("orders", "list", "--portfolio", "P1", "--state", state)
+
+        assert result.exit_code == 0, result.output
+        assert route.hits == 1
+
+    def test_list_rejects_old_boolean_flag(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        result = sbplus("orders", "list", "--portfolio", "P1", "--open")
+
+        assert result.exit_code == 2
+        assert serve.requests == []
+
+    @pytest.mark.parametrize("fmt", ["wide", "json", "detail", "table"])
+    def test_list_renders_every_format(
+        self, sbplus: Sbplus, serve: FakeBroker, fmt: str
+    ) -> None:
+        serve.on("GET", f"{_ORDERS}/open", json=_page(_order_json(1)))
+
+        result = sbplus("--output", fmt, "orders", "list", "--portfolio", "P1")
+
+        assert result.exit_code == 0, result.output
+        assert "ORD0001" in result.stdout
+
+    def test_default_output_is_json_when_stdout_is_not_a_terminal(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        serve.on("GET", f"{_ORDERS}/open", json=_page(_order_json(1)))
+
+        result = sbplus("orders", "list", "--portfolio", "P1")
+
+        assert json.loads(result.stdout)[0]["number"] == "ORD0001"
+
+    def test_default_output_is_a_table_on_a_terminal(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        serve.on("GET", f"{_ORDERS}/open", json=_page(_order_json(1)))
+
+        result = sbplus("orders", "list", "--portfolio", "P1", stdout_tty=True)
+
+        assert result.exit_code == 0, result.output
+        assert _cell_under(result.stdout, "Number", "ORD0001") == "ORD0001"
+
+    def test_the_table_title_counts_the_whole_collection(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        page = {**_page(_order_json(1)), "total": 42}
+        serve.on("GET", f"{_ORDERS}/open", json=page)
+
+        result = sbplus("orders", "list", "--portfolio", "P1", stdout_tty=True)
+
+        assert result.exit_code == 0, result.output
+        assert result.stdout.splitlines()[0].strip() == "Orders (42 total)"
+
+
+class TestListOrdersServerFilters:
+    def _params(self, sbplus: Sbplus, serve: FakeBroker, *args: str) -> Any:
+        route = serve.on("GET", f"{_ORDERS}/{{scope}}", json=_page(_order_json(1)))
+        result = sbplus("orders", "list", "--portfolio", "P1", *args)
+        assert result.exit_code == 0, result.output
+        return _params(route)
+
+    def test_account_and_partial_executions_reach_v2(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = serve.on(
+            "GET",
+            "/b2b/api/v2/portfolios/P1/account/ACC-9/orders/open",
+            json=_page(_order_json(1)),
+        )
+
+        result = sbplus(
+            "orders",
+            "list",
+            "--portfolio",
+            "P1",
+            "--account",
+            "ACC-9",
+            "--with-partial-executions",
+        )
+
+        assert result.exit_code == 0, result.output
+        assert route.hits == 1
+
+    def test_direction_flag_maps_to_query(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        params = self._params(sbplus, serve, "--direction", "buy")
+        assert params["orderDirection"] == "BUY"
+
+    def test_direction_omitted_defaults_to_all(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        params = self._params(sbplus, serve)
+        assert params["orderDirection"] == "ALL"
+
+    def test_order_states_repeatable_maps_to_query(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        params = self._params(
+            sbplus, serve, "--order-states", "open", "--order-states", "executed"
+        )
+        assert params.get_list("orderStates") == ["OPEN", "EXECUTED"]
+
+    def test_isin_and_exchange_flags_map_to_query(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        params = self._params(
+            sbplus, serve, "--isin", "DE0007100000", "--exchange", "GAT"
+        )
+        assert params["isin"] == "DE0007100000"
+        assert params["exchange"] == "GAT"
+
+    def test_number_flag_maps_to_query(self, sbplus: Sbplus, serve: FakeBroker) -> None:
+        params = self._params(sbplus, serve, "--number", "ORD0042")
+        assert params["number"] == "ORD0042"
+
+    def test_from_and_to_dates_map_to_query(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        params = self._params(
+            sbplus, serve, "--from", "2024-01-01", "--to", "2024-12-31"
+        )
+        assert params["from"] == "2024-01-01"
+        assert params["to"] == "2024-12-31"
+
+    def test_invalid_from_date_rejected(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        result = sbplus("orders", "list", "--portfolio", "P1", "--from", "01-01-2024")
+
+        assert result.exit_code == 2
+        assert serve.requests == []
+
+    def test_sort_direction_flag_maps_to_query(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        params = self._params(sbplus, serve, "--sort-direction", "desc")
+        assert params["sortDirection"] == "DESC"
+
+    def test_sort_columns_repeatable_maps_to_query(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        params = self._params(
+            sbplus,
+            serve,
+            "--sort-columns",
+            "creationDateTime",
+            "--sort-columns",
+            "isin",
+        )
+        assert params.get_list("sortColumns") == ["creationDateTime", "isin"]
+
+    def test_state_and_order_states_combine(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = serve.on("GET", f"{_ORDERS}/executed", json=_page(_order_json(1)))
+
+        result = sbplus(
+            "orders",
+            "list",
+            "--portfolio",
+            "P1",
+            "--state",
+            "executed",
+            "--order-states",
+            "executed",
+        )
+
+        assert result.exit_code == 0, result.output
+        assert _params(route).get_list("orderStates") == ["EXECUTED"]
+
+    def test_filters_omitted_are_not_sent(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        params = self._params(sbplus, serve)
+        assert set(params.keys()) == {"orderDirection", "pageOffset", "pageSize"}
+
+
+class TestListRendering:
+    def _list(self, sbplus: Sbplus, serve: FakeBroker, fmt: str, order: Any) -> str:
+        serve.on("GET", f"{_ORDERS}/open", json=_page(order))
+        result = sbplus("-o", fmt, "orders", "list", "--portfolio", "P1")
+        assert result.exit_code == 0, result.output
+        return result.stdout
+
+    def test_orders_list_wide_columns(self, sbplus: Sbplus, serve: FakeBroker) -> None:
+        output = self._list(sbplus, serve, "wide", _wide_order_json())
+
+        for header in (
+            "Asset Short Code",
+            "Execution Price",
+            "Execution Datetime",
+            "Fee",
+            "Validity Datetime",
+            "Status Detail",
+        ):
+            assert header in output, f"Missing wide column header: {header!r}"
+
+    @pytest.mark.parametrize("fmt", ["table", "wide"])
+    def test_number_column_follows_id(
+        self, sbplus: Sbplus, serve: FakeBroker, fmt: str
+    ) -> None:
+        output = self._list(sbplus, serve, fmt, _wide_order_json())
+
+        assert _cell_under(output, "Number", "ORD0099") == "ORD0099"
+        assert output.index("ID") < output.index("Number") < output.index("ISIN")
 
 
 class TestRenderingAnOrderWithoutAnExchange:
     """An absent exchange reaches the user as the empty marker, never None."""
 
-    def test_wide_output_never_prints_none(self) -> None:
-        output = _render_orders([make_depot_booking()], OutputFormat.WIDE)
+    def _list(self, sbplus: Sbplus, serve: FakeBroker, fmt: str) -> str:
+        serve.on("GET", f"{_ORDERS}/open", json=_page(depot_booking_json()))
+        result = sbplus("-o", fmt, "orders", "list", "--portfolio", "P1")
+        assert result.exit_code == 0, result.output
+        return result.stdout
+
+    def test_wide_output_never_prints_none(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        output = self._list(sbplus, serve, "wide")
 
         assert BOOKING_NUMBER in output, "Missing the booking's order number"
         assert "None" not in output
 
-    def test_wide_output_marks_the_absent_exchange(self) -> None:
-        output = _render_orders([make_depot_booking()], OutputFormat.WIDE)
+    def test_wide_output_marks_the_absent_exchange(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        output = self._list(sbplus, serve, "wide")
 
         assert _cell_under(output, "Exchange", BOOKING_NUMBER) == "-"
 
-    def test_detail_output_omits_the_exchange_entirely(self) -> None:
+    def test_detail_output_omits_the_exchange_entirely(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
         """The detail view carries no ``Exchange`` line, by decision D4.
 
         Adding one would give every order's detail output a line it did not
-        have before, which the slice's own criterion forbids. No absent
-        exchange can therefore reach the user through this view, and this
-        test is what pins that — not the wide-column guard beside it.
+        have before. No absent exchange can therefore reach the user through
+        this view, and this test is what pins that.
         """
-        output = _render_orders([make_depot_booking()], OutputFormat.DETAIL)
+        output = self._list(sbplus, serve, "detail")
 
+        assert BOOKING_NUMBER in output
         assert "Exchange" not in output
         assert "None" not in output
 
-    def test_wide_output_keeps_a_present_exchange(self) -> None:
-        output = _render_orders([_make_order_wide()], OutputFormat.WIDE)
+    def test_wide_output_keeps_a_present_exchange(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        serve.on("GET", f"{_ORDERS}/open", json=_page(_wide_order_json()))
 
-        assert _cell_under(output, "Exchange", "ORD0099") == "XETRA"
+        result = sbplus("-o", "wide", "orders", "list", "--portfolio", "P1")
 
-
-# ---------------------------------------------------------------------------
-# Calculate tests
-# ---------------------------------------------------------------------------
+        assert _cell_under(result.stdout, "Exchange", "ORD0099") == "XETRA"
 
 
 class TestCalculateOrder:
-
-    def test_invalid_direction_rejected(self, runner: Any) -> None:
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "calculate",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "US67066G1040",
-                "--exchange",
-                "NAD",
-                "--direction",
-                "xyz",
-                "--units",
-                "1",
-            ],
+    def _calculate(
+        self, sbplus: Sbplus, serve: FakeBroker, *args: str, direction: str = "buy"
+    ) -> dict[str, object]:
+        route = serve.on(
+            "POST", _CALCULATE, json=_calc_response_json(direction.upper())
         )
+        result = sbplus(
+            "orders",
+            "calculate",
+            "--portfolio",
+            "P1",
+            "--isin",
+            "US67066G1040",
+            "--exchange",
+            "NAD",
+            "--direction",
+            direction,
+            "--units",
+            "1",
+            *args,
+        )
+        assert result.exit_code == 0, result.output
+        assert route.hits == 1
+        body: dict[str, object] = json_of(route.requests[0])
+        return body
+
+    def test_invalid_direction_rejected(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        result = sbplus(
+            "orders",
+            "calculate",
+            "--portfolio",
+            "P1",
+            "--isin",
+            "US67066G1040",
+            "--exchange",
+            "NAD",
+            "--direction",
+            "xyz",
+            "--units",
+            "1",
+        )
+
         assert result.exit_code == 2
+        assert serve.requests == []
 
-    def test_buy_returns_calculation(self, runner: Any) -> None:
-        calc_response = _make_calc_response(OrderDirection.BUY)
-        fake_orders = _FakeOrdersCalculate(calc_response)
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "calculate",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "US67066G1040",
-                "--exchange",
-                "NAD",
-                "--direction",
-                "buy",
-                "--units",
-                "1",
-            ],
+    @pytest.mark.parametrize(("given", "wire"), [("buy", "BUY"), ("sell", "SELL")])
+    def test_direction_input_round_trips_to_wire_direction(
+        self, sbplus: Sbplus, serve: FakeBroker, given: str, wire: str
+    ) -> None:
+        body = self._calculate(
+            sbplus, serve, "--custody-country", "DE", direction=given
         )
 
-        assert result.exit_code == 0
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.direction == OrderDirection.BUY
+        assert body["direction"] == wire
 
-    def test_sell_wires_sell_direction(self, runner: Any) -> None:
-        calc_response = _make_calc_response(OrderDirection.SELL)
-        fake_orders = _FakeOrdersCalculate(calc_response)
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "calculate",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "US67066G1040",
-                "--exchange",
-                "NAD",
-                "--direction",
-                "sell",
-                "--units",
-                "1",
-                "--custody-country",
-                "DE",
-            ],
+    def test_sell_with_custody_country(self, sbplus: Sbplus, serve: FakeBroker) -> None:
+        body = self._calculate(
+            sbplus, serve, "--custody-country", "DE", direction="sell"
         )
 
-        assert result.exit_code == 0
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.direction == OrderDirection.SELL
+        assert body["custodyCountry"] == "DE"
 
-    def test_direction_input_round_trips_to_wire_direction(self, runner: Any) -> None:
-        direction_pairs = (
-            ("buy", OrderDirection.BUY),
-            ("sell", OrderDirection.SELL),
-        )
-        for input_val, expected in direction_pairs:
-            calc_response = _make_calc_response(expected)
-            fake_orders = _FakeOrdersCalculate(calc_response)
-            fake_client = _FakeClient(fake_orders)
-            when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-            result = runner.invoke(
-                app,
-                [
-                    "orders",
-                    "calculate",
-                    "--portfolio",
-                    "P1",
-                    "--isin",
-                    "US67066G1040",
-                    "--exchange",
-                    "NAD",
-                    "--direction",
-                    input_val,
-                    "--units",
-                    "1",
-                    "--custody-country",
-                    "DE",
-                ],
-            )
-
-            assert result.exit_code == 0
-            assert fake_orders.last_request is not None
-            assert fake_orders.last_request.direction == expected
-            unstub()
-
-    def test_sell_with_custody_country(self, runner: Any) -> None:
-        calc_response = _make_calc_response(OrderDirection.SELL)
-        fake_orders = _FakeOrdersCalculate(calc_response)
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "calculate",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "US67066G1040",
-                "--exchange",
-                "NAD",
-                "--direction",
-                "sell",
-                "--custody-country",
-                "DE",
-                "--units",
-                "1",
-            ],
+    def test_crypto_buy_with_account_number(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        body = self._calculate(
+            sbplus,
+            serve,
+            "--custody-country",
+            "DE_CRYPTO",
+            "--account-number",
+            "CRYPTO-001",
         )
 
-        assert result.exit_code == 0
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.custody_country == "DE"
+        assert body["custodyCountry"] == "DE_CRYPTO"
+        assert body["accountNumber"] == "CRYPTO-001"
 
-    def test_crypto_buy_with_account_number(self, runner: Any) -> None:
-        calc_response = _make_calc_response(OrderDirection.BUY)
-        fake_orders = _FakeOrdersCalculate(calc_response)
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "calculate",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "XC000A2YY6Q6",
-                "--exchange",
-                "NAD",
-                "--direction",
-                "buy",
-                "--custody-country",
-                "DE_CRYPTO",
-                "--account-number",
-                "CRYPTO-001",
-                "--units",
-                "1",
-            ],
+    def test_tsl_happy_path(self, sbplus: Sbplus, serve: FakeBroker) -> None:
+        body = self._calculate(
+            sbplus,
+            serve,
+            "--model",
+            "trailing_stop_loss",
+            "--trailing-stop",
+            "10",
+            "--trailing-stop-type",
+            "absolute",
+            "--stop-limit",
+            "30",
         )
 
-        assert result.exit_code == 0
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.custody_country == "DE_CRYPTO"
-        assert fake_orders.last_request.account_number == "CRYPTO-001"
+        assert body["model"] == "TRAILING_STOP_LOSS"
+        assert body["trailingStop"] == 10
+        assert body["trailingStopType"] == "ABSOLUTE"
+        assert body["stopLimit"] == 30
 
-    def test_tsl_happy_path(self, runner: Any) -> None:
-        calc_response = _make_calc_response(OrderDirection.BUY)
-        fake_orders = _FakeOrdersCalculate(calc_response)
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "calculate",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "US67066G1040",
-                "--exchange",
-                "NAD",
-                "--direction",
-                "buy",
-                "--units",
-                "1",
-                "--model",
-                "trailing_stop_loss",
-                "--trailing-stop",
-                "10",
-                "--trailing-stop-type",
-                "absolute",
-                "--stop-limit",
-                "30",
-            ],
+    def test_good_for_date_with_validity_datetime(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        body = self._calculate(
+            sbplus,
+            serve,
+            "--validity-type",
+            "good_for_date",
+            "--validity-date-time",
+            "2026-12-31T17:00:00Z",
         )
 
-        assert result.exit_code == 0
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.trailing_stop == 10
-        assert fake_orders.last_request.trailing_stop_type is not None
-        assert fake_orders.last_request.trailing_stop_type.value == "ABSOLUTE"
-        assert fake_orders.last_request.stop_limit == 30
+        assert body["validityType"] == "GOOD_FOR_DATE"
+        assert body["validityDateTime"] == "2026-12-31T17:00:00Z"
 
-    def test_good_for_date_with_validity_datetime(self, runner: Any) -> None:
-        calc_response = _make_calc_response(OrderDirection.BUY)
-        fake_orders = _FakeOrdersCalculate(calc_response)
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+    def test_undefined_validity_type_is_accepted(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        body = self._calculate(sbplus, serve, "--validity-type", "undefined")
 
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "calculate",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "US67066G1040",
-                "--exchange",
-                "NAD",
-                "--direction",
-                "buy",
-                "--units",
-                "1",
-                "--validity-type",
-                "good_for_date",
-                "--validity-date-time",
-                "2026-12-31T17:00:00Z",
-            ],
+        assert body["validityType"] == "UNDEFINED"
+
+    def test_flags_omitted_are_not_sent(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        body = self._calculate(sbplus, serve)
+
+        assert body == {
+            "direction": "BUY",
+            "isin": "US67066G1040",
+            "exchange": "NAD",
+            "model": "MARKET",
+            "units": 1.0,
+            "validityType": "GOOD_FOR_THE_DAY",
+        }
+
+    def test_vendor_4xx_surfaces_through_cli(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        serve.on(
+            "POST",
+            _CALCULATE,
+            status=400,
+            json=_validation_problem("Invalid custody country"),
         )
 
-        assert result.exit_code == 0
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.validity_date_time == "2026-12-31T17:00:00Z"
-
-    def test_undefined_validity_type_is_accepted(self, runner: Any) -> None:
-        calc_response = _make_calc_response(OrderDirection.BUY)
-        fake_orders = _FakeOrdersCalculate(calc_response)
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "calculate",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "US67066G1040",
-                "--exchange",
-                "NAD",
-                "--direction",
-                "buy",
-                "--units",
-                "1",
-                "--validity-type",
-                "undefined",
-            ],
+        result = sbplus(
+            "orders",
+            "calculate",
+            "--portfolio",
+            "P1",
+            "--isin",
+            "US67066G1040",
+            "--exchange",
+            "NAD",
+            "--direction",
+            "buy",
+            "--custody-country",
+            "INVALID",
+            "--units",
+            "1",
         )
 
-        assert result.exit_code == 0
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.validity_type == ValidityType.UNDEFINED
+        assert result.exit_code == 4
+        assert "Validation Error" in result.output
 
-    def test_flags_omitted_sends_none(self, runner: Any) -> None:
-        calc_response = _make_calc_response(OrderDirection.BUY)
-        fake_orders = _FakeOrdersCalculate(calc_response)
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+    def test_market_buy_with_explicit_model_flag(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        body = self._calculate(sbplus, serve, "--model", "MARKET")
 
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "calculate",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "US67066G1040",
-                "--exchange",
-                "NAD",
-                "--direction",
-                "buy",
-                "--units",
-                "1",
-            ],
-        )
+        assert body["model"] == "MARKET"
+        assert body["direction"] == "BUY"
 
-        assert result.exit_code == 0
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.custody_country is None
-        assert fake_orders.last_request.account_number is None
-        assert fake_orders.last_request.trailing_stop is None
-        assert fake_orders.last_request.trailing_stop_type is None
-        assert fake_orders.last_request.validity_date_time is None
+    def test_limit_buy_dispatches(self, sbplus: Sbplus, serve: FakeBroker) -> None:
+        body = self._calculate(sbplus, serve, "--model", "LIMIT", "--limit", "5.0")
 
-    def test_vendor_4xx_surfaces_through_cli(self, runner: Any) -> None:
-        from smartbroker_plus_sdk import ValidationError
-
-        calc_response = _make_calc_response(OrderDirection.BUY)
-        fake_orders = _FakeOrdersCalculate(calc_response)
-        when(fake_orders).calculate(...).thenRaise(
-            ValidationError("Invalid custody country")
-        )
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "calculate",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "US67066G1040",
-                "--exchange",
-                "NAD",
-                "--direction",
-                "buy",
-                "--custody-country",
-                "INVALID",
-                "--units",
-                "1",
-            ],
-        )
-
-        assert result.exit_code != 0
-
-    def test_market_buy_with_explicit_model_flag(self, runner: Any) -> None:
-        calc_response = _make_calc_response(OrderDirection.BUY)
-        fake_orders = _FakeOrdersCalculate(calc_response)
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "calculate",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "DE0007100000",
-                "--exchange",
-                "GETTEX",
-                "--direction",
-                "buy",
-                "--units",
-                "1",
-                "--model",
-                "MARKET",
-            ],
-        )
-
-        assert result.exit_code == 0
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.model == OrderModel.MARKET
-        assert fake_orders.last_request.direction == OrderDirection.BUY
-
-    def test_limit_buy_dispatches(self, runner: Any) -> None:
-        calc_response = _make_calc_response(OrderDirection.BUY)
-        fake_orders = _FakeOrdersCalculate(calc_response)
-        fake_client = _FakeClient(fake_orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "calculate",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "DE0007100000",
-                "--exchange",
-                "GETTEX",
-                "--direction",
-                "buy",
-                "--units",
-                "1",
-                "--model",
-                "LIMIT",
-                "--limit",
-                "5.0",
-            ],
-        )
-
-        assert result.exit_code == 0
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.model == OrderModel.LIMIT
-        assert fake_orders.last_request.limit is not None
-
-
-# ---------------------------------------------------------------------------
-# Place tests
-# ---------------------------------------------------------------------------
+        assert body["model"] == "LIMIT"
+        assert body["limit"] == pytest.approx(5.0)
 
 
 class TestPlaceOrder:
+    def _place_route(self, serve: FakeBroker) -> Route:
+        return serve.on("POST", _PLACE, json=_order_json(42))
+
     def test_happy_path_places_order_renders_output(
-        self, runner: Any, tmp_path: Any
+        self, sbplus: Sbplus, serve: FakeBroker, calc_file: Path
     ) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
+        route = self._place_route(serve)
 
-        fake_orders = _FakeOrdersPlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-                "--yes",
-            ],
+        result = sbplus(
+            "-o",
+            "table",
+            "orders",
+            "place",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            str(calc_file),
+            "--yes",
         )
 
-        assert result.exit_code == 0
-        assert fake_orders.call_count == 1
-        assert fake_orders.last_portfolio_id == "P1"
-        assert "DE0001234567" in result.output
+        assert result.exit_code == 0, result.output
+        assert route.hits == 1
+        sent = json_of(route.requests[0])["orderData"]
+        assert sent["isin"] == "US0378331005"
+        assert sent["exanteRequestid"] == "req-001"
+        assert "DE0001234567" in result.stdout
 
-    def test_stdin_input_behaves_like_file(self, runner: Any) -> None:
-        raw = json.dumps(_make_raw_calc_response())
+    def test_stdin_input_behaves_like_file(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = self._place_route(serve)
 
-        fake_orders = _FakeOrdersPlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                "-",
-                "--yes",
-            ],
-            input=raw,
+        result = sbplus(
+            "orders",
+            "place",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            "-",
+            "--yes",
+            input=json.dumps(_calc_response_json()),
         )
 
-        assert result.exit_code == 0
-        assert fake_orders.call_count == 1
+        assert result.exit_code == 0, result.output
+        assert route.hits == 1
+        assert json_of(route.requests[0])["orderData"]["isin"] == "US0378331005"
 
-    def test_confirm_n_aborts_without_placing(self, runner: Any, tmp_path: Any) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
+    def test_confirm_n_aborts_without_placing(
+        self, sbplus: Sbplus, serve: FakeBroker, calc_file: Path
+    ) -> None:
+        route = self._place_route(serve)
 
-        fake_orders = _FakeOrdersPlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-            ],
+        result = sbplus(
+            "orders",
+            "place",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            str(calc_file),
             input="n\n",
+            tty=True,
         )
 
-        assert result.exit_code == 0
+        assert result.exit_code == 0, result.output
+        assert "Proceed?" in result.output
         assert "aborted by user" in result.output
-        assert fake_orders.call_count == 0
+        assert route.hits == 0
 
-    def test_yes_flag_skips_prompt_and_places(self, runner: Any, tmp_path: Any) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
+    def test_confirm_y_places(
+        self, sbplus: Sbplus, serve: FakeBroker, calc_file: Path
+    ) -> None:
+        route = self._place_route(serve)
 
-        fake_orders = _FakeOrdersPlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-                "--yes",
-            ],
+        result = sbplus(
+            "orders",
+            "place",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            str(calc_file),
+            input="y\n",
+            tty=True,
         )
 
-        assert result.exit_code == 0
-        assert fake_orders.call_count == 1
+        assert result.exit_code == 0, result.output
+        assert "About to place: BUY 1.0 ISIN US0378331005" in result.output
+        assert route.hits == 1
+
+    def test_yes_flag_skips_prompt_and_places(
+        self, sbplus: Sbplus, serve: FakeBroker, calc_file: Path
+    ) -> None:
+        route = self._place_route(serve)
+
+        result = sbplus(
+            "orders",
+            "place",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            str(calc_file),
+            "--yes",
+            tty=True,
+        )
+
+        assert result.exit_code == 0, result.output
+        assert "Proceed?" not in result.output
+        assert route.hits == 1
 
     def test_malformed_input_missing_order_data_key(
-        self, runner: Any, tmp_path: Any
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
         bad_file = tmp_path / "bad.json"
         bad_file.write_text(json.dumps({"someOtherKey": "value"}), encoding="utf-8")
 
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(bad_file),
-                "--yes",
-            ],
+        result = sbplus(
+            "orders",
+            "place",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            str(bad_file),
+            "--yes",
         )
 
-        assert result.exit_code != 0
+        assert result.exit_code == 2
+        assert "Payload missing 'orderData' key" in result.output
+        assert serve.api_requests() == []
 
-    def test_pipe_without_yes_aborts_without_placing(self, runner: Any) -> None:
-        raw = json.dumps(_make_raw_calc_response())
-
-        fake_orders = _FakeOrdersPlace(_make_order(42))
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                "-",
-            ],
-            input=raw,
-        )
-
-        assert result.exit_code == 0
-        assert "aborted by user" in result.output
-        assert fake_orders.call_count == 0
-
-    def test_vendor_4xx_surfaces_through_error_handler(
-        self, runner: Any, tmp_path: Any
+    def test_pipe_without_yes_aborts_without_placing(
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        from smartbroker_plus_sdk import ValidationError
+        route = self._place_route(serve)
 
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
-
-        fake_orders = _FakeOrdersPlace(_make_order(42))
-        when(fake_orders).place(...).thenRaise(
-            ValidationError("ORDER_REJECTED: order rejected by vendor")
-        )
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "place",
-                "--portfolio",
-                "P1",
-                "--order-data-file",
-                str(calc_file),
-                "--yes",
-            ],
-        )
-
-        assert result.exit_code != 0
-
-
-# ---------------------------------------------------------------------------
-# Cancel tests
-# ---------------------------------------------------------------------------
-
-
-class TestCancelOrder:
-    def test_cancel_forwards_order_number_to_resource(self, runner: Any) -> None:
-        fake_orders = _FakeOrdersCancel()
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        # "7881447" is the order *number*; the distinct integer id (7875347)
-        # is the value the vendor DELETE endpoint rejects (issue #362).
-        result = runner.invoke(
-            app,
-            ["orders", "cancel", "7881447", "--portfolio", "P1"],
+        result = sbplus(
+            "orders",
+            "place",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            "-",
+            input=json.dumps(_calc_response_json()),
         )
 
         assert result.exit_code == 0, result.output
-        assert fake_orders.call_count == 1
-        assert fake_orders.last_portfolio_id == "P1"
-        assert fake_orders.last_order_number == "7881447"
-        assert "7881447" in result.output
+        assert "aborted by user" in result.output
+        assert route.hits == 0
 
-    def test_cancel_order_requires_portfolio(self, runner: Any) -> None:
-        result = runner.invoke(app, ["orders", "cancel", "7881447"])
-        assert result.exit_code != 0
-        combined = (result.output + result.stderr).lower()
-        assert "--portfolio" in combined or "portfolio" in combined
+    def test_vendor_4xx_surfaces_through_error_handler(
+        self, sbplus: Sbplus, serve: FakeBroker, calc_file: Path
+    ) -> None:
+        serve.on(
+            "POST",
+            _PLACE,
+            status=400,
+            json=_validation_problem("ORDER_REJECTED: order rejected by vendor"),
+        )
 
-    def test_cancel_order_help_names_the_order_number(self, runner: Any) -> None:
-        result = runner.invoke(app, ["orders", "cancel", "--help"])
+        result = sbplus(
+            "orders",
+            "place",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            str(calc_file),
+            "--yes",
+        )
+
+        assert result.exit_code == 4
+        assert "Validation Error" in result.output
+
+
+class TestPlacePayloadFile:
+    """What ``--order-data-file`` refuses before anything reaches the broker."""
+
+    def _place(self, sbplus: Sbplus, path: Path) -> CliResult:
+        return sbplus(
+            "orders",
+            "place",
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            str(path),
+            "--yes",
+        )
+
+    def test_missing_file_is_reported(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        missing = tmp_path / "missing.json"
+
+        result = self._place(sbplus, missing)
+
+        assert result.exit_code == 1
+        assert f"File not found: {missing}" in result.output
+        assert serve.api_requests() == []
+
+    def test_invalid_json_is_reported(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        bad = tmp_path / "bad.json"
+        bad.write_text("not json!", encoding="utf-8")
+
+        result = self._place(sbplus, bad)
+
+        assert result.exit_code == 1
+        assert "Invalid JSON" in result.output
+        assert serve.api_requests() == []
+
+    def test_an_array_is_not_an_object(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        array = tmp_path / "array.json"
+        array.write_text(json.dumps([1, 2, 3]), encoding="utf-8")
+
+        result = self._place(sbplus, array)
+
+        assert result.exit_code == 1
+        assert "JSON payload must be an object" in result.output
+        assert serve.api_requests() == []
+
+
+class TestCancelOrder:
+    def test_cancel_forwards_order_number_to_resource(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        # "7881447" is the order *number*; the distinct integer id (7875347)
+        # is the value the vendor DELETE endpoint rejects (issue #362).
+        route = serve.on("DELETE", f"{_ORDERS}/7881447", status=204)
+
+        result = sbplus("orders", "cancel", "7881447", "--portfolio", "P1")
+
+        assert result.exit_code == 0, result.output
+        assert route.hits == 1
+        assert "7881447" in result.stdout
+
+    def test_cancel_order_requires_portfolio(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        result = sbplus("orders", "cancel", "7881447")
+
+        assert result.exit_code == 2
+        assert "--portfolio" in result.output
+        assert serve.requests == []
+
+    def test_cancel_order_help_names_the_order_number(self, sbplus: Sbplus) -> None:
+        result = sbplus("orders", "cancel", "--help")
         assert result.exit_code == 0
         assert_help_documents(result.output, "ORDER_NUMBER")
         assert_help_documents(result.output, "Order number")
 
-    def test_cancel_detail_and_table_label_the_order_number(self, runner: Any) -> None:
-        for fmt, expected in (("detail", "Cancelled order"), ("table", "Order number")):
-            fake_orders = _FakeOrdersCancel()
-            fake_client = _FakeClient(fake_orders)
+    @pytest.mark.parametrize(
+        ("fmt", "expected"),
+        [("detail", "Cancelled order"), ("table", "Order number")],
+    )
+    def test_cancel_detail_and_table_label_the_order_number(
+        self, sbplus: Sbplus, serve: FakeBroker, fmt: str, expected: str
+    ) -> None:
+        serve.on("DELETE", f"{_ORDERS}/7881447", status=204)
 
-            when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
+        result = sbplus("-o", fmt, "orders", "cancel", "7881447", "--portfolio", "P1")
 
-            result = runner.invoke(
-                app,
-                ["-o", fmt, "orders", "cancel", "7881447", "--portfolio", "P1"],
-            )
-
-            assert result.exit_code == 0, result.output
-            assert expected in result.output
-            assert "7881447" in result.output
-            unstub()
-
-
-def _search_order(order_id: int, **overrides: Any) -> Order:
-    data: dict[str, Any] = {
-        "id": order_id,
-        "number": f"ORD{order_id:04d}",
-        "isin": "US67066G1040",
-        "assetName": "NVIDIA Corp",
-        "assetQuotation": AssetQuotation.UNIT,
-        "instrumentType": InstrumentType.SHARE,
-        "direction": OrderDirection.BUY,
-        "exchange": "NAD",
-        "units": 10.0,
-        "model": OrderModel.MARKET,
-        "status": OrderState.OPEN,
-        "validityType": ValidityType.GOOD_FOR_THE_DAY,
-        "isCancellable": True,
-        "isModifiable": True,
-        "creationDateTime": "2024-06-15T10:00:00Z",
-        "tradeCurrency": "EUR",
-    }
-    data.update(overrides)
-    return Order.model_validate(data)
-
-
-class TestSearchOrders:
-    def _run(self, runner: Any, tokens: list[str], orders: list[Order]) -> Any:
-        fake_search = _FakeOrdersSearch(orders)
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_search))
-        result = runner.invoke(app, ["orders", "search", "--portfolio", "P1"] + tokens)
-        return fake_search, result
-
-    def test_search_pushes_server_keys_to_list_filters(self, runner: Any) -> None:
-        fake_search, result = self._run(
-            runner,
-            ["isin=US67066G1040", "status=OPEN"],
-            [_search_order(1)],
-        )
-
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake_search.last_filters is not None
-        assert fake_search.last_filters.isin == "US67066G1040"
-        assert fake_search.last_filters.order_states == [OrderState.OPEN]
-
-    def test_search_renders_matching_orders_in_table(self, runner: Any) -> None:
-        _, result = self._run(runner, ["isin=US67066G1040"], [_search_order(42)])
-
-        assert result.exit_code == 0, result.output + result.stderr
-        assert "ORD0042" in result.output
-
-    def test_search_by_id_is_a_client_side_filter(self, runner: Any) -> None:
-        fake_search, result = self._run(
-            runner,
-            ["id=2"],
-            [_search_order(1), _search_order(2), _search_order(3)],
-        )
-
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake_search.last_filters is not None
-        assert fake_search.last_filters.isin is None
-        assert "ORD0002" in result.output
-        assert "ORD0001" not in result.output
-        assert "ORD0003" not in result.output
-
-    def test_search_tokens_combine_with_and(self, runner: Any) -> None:
-        orders = [
-            _search_order(1, units=5.0, assetName="NVIDIA Corp"),
-            _search_order(2, units=20.0, assetName="NVIDIA Corp"),
-            _search_order(3, units=20.0, assetName="Apple Inc"),
-        ]
-        _, result = self._run(runner, ["units>=10", "asset_name~nvidia"], orders)
-
-        assert result.exit_code == 0, result.output + result.stderr
-        assert "ORD0002" in result.output
-        assert "ORD0001" not in result.output
-        assert "ORD0003" not in result.output
-
-    def test_search_unknown_key_is_a_usage_error(self, runner: Any) -> None:
-        _, result = self._run(runner, ["bogus=1"], [])
-
-        assert result.exit_code == 2
-
-    def test_search_disallowed_operator_is_a_usage_error(self, runner: Any) -> None:
-        _, result = self._run(runner, ["units~10"], [])
-
-        assert result.exit_code == 2
-
-    def test_search_repeated_key_is_a_usage_error(self, runner: Any) -> None:
-        _, result = self._run(runner, ["isin=A", "isin=B"], [])
-
-        assert result.exit_code == 2
-
-    def test_search_help_lists_the_command(self, runner: Any) -> None:
-        result = runner.invoke(app, ["orders", "--help"])
-
-        assert result.exit_code == 0
-        assert "search" in result.output
+        assert result.exit_code == 0, result.output
+        assert expected in result.stdout
+        assert "7881447" in result.stdout
 
 
 class TestExchangeEnvSupport:
-
-    def _calc_args(self, *, exchange: list[str]) -> list[str]:
+    def _calc_args(self, *exchange: str) -> list[str]:
         return [
             "orders",
             "calculate",
@@ -1437,100 +948,92 @@ class TestExchangeEnvSupport:
         ]
 
     def test_env_supplies_exchange_when_flag_absent(
-        self, runner: Any, monkeypatch: Any
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        monkeypatch.setenv("SMARTBROKER_EXCHANGE", "NAD")
-        fake_orders = _FakeOrdersCalculate(_make_calc_response(OrderDirection.BUY))
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+        route = serve.on("POST", _CALCULATE, json=_calc_response_json())
 
-        result = runner.invoke(app, self._calc_args(exchange=[]))
+        result = sbplus(*self._calc_args(), env={"SMARTBROKER_EXCHANGE": "NAD"})
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.exchange == "NAD"
+        assert result.exit_code == 0, result.output
+        assert json_of(route.requests[0])["exchange"] == "NAD"
 
-    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
-        monkeypatch.setenv("SMARTBROKER_EXCHANGE", "NAD")
-        fake_orders = _FakeOrdersCalculate(_make_calc_response(OrderDirection.BUY))
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
+    def test_explicit_flag_overrides_env(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = serve.on("POST", _CALCULATE, json=_calc_response_json())
 
-        result = runner.invoke(app, self._calc_args(exchange=["--exchange", "EDG"]))
+        result = sbplus(
+            *self._calc_args("--exchange", "EDG"),
+            env={"SMARTBROKER_EXCHANGE": "NAD"},
+        )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake_orders.last_request is not None
-        assert fake_orders.last_request.exchange == "EDG"
+        assert result.exit_code == 0, result.output
+        assert json_of(route.requests[0])["exchange"] == "EDG"
 
 
 class TestPageSizeEnvSupport:
-
-    def _run(self, runner: Any, args: list[str]) -> _FakeOrdersList:
-        fake_list = _FakeOrdersList([_make_page([_make_order(1)], total=1)])
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_list))
-        result = runner.invoke(app, ["orders", "list", "--portfolio", "P1"] + args)
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake_list.last_filters is not None
-        return fake_list
+    def _page_size(
+        self, sbplus: Sbplus, serve: FakeBroker, *args: str, env: dict[str, str]
+    ) -> str:
+        route = serve.on("GET", f"{_ORDERS}/open", json=_page(_order_json(1)))
+        result = sbplus("orders", "list", "--portfolio", "P1", *args, env=env)
+        assert result.exit_code == 0, result.output
+        page_size: str = _params(route)["pageSize"]
+        return page_size
 
     def test_env_supplies_page_size_when_flag_absent(
-        self, runner: Any, monkeypatch: Any
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        monkeypatch.setenv("SMARTBROKER_PAGE_SIZE", "7")
+        env = {"SMARTBROKER_PAGE_SIZE": "7"}
+        assert self._page_size(sbplus, serve, env=env) == "7"
 
-        fake_list = self._run(runner, [])
-
-        assert fake_list.last_filters is not None
-        assert fake_list.last_filters.paging.page_size == 7
-
-    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
-        monkeypatch.setenv("SMARTBROKER_PAGE_SIZE", "7")
-
-        fake_list = self._run(runner, ["--page-size", "13"])
-
-        assert fake_list.last_filters is not None
-        assert fake_list.last_filters.paging.page_size == 13
+    def test_explicit_flag_overrides_env(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        env = {"SMARTBROKER_PAGE_SIZE": "7"}
+        assert self._page_size(sbplus, serve, "--page-size", "13", env=env) == "13"
 
     def test_invalid_env_page_size_surfaces_bad_parameter_error(
-        self, runner: Any, monkeypatch: Any
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        monkeypatch.setenv("SMARTBROKER_PAGE_SIZE", "not-an-int")
-        when(orders_cmd_mod).make_client(...).thenReturn(
-            _FakeClient(_FakeOrdersList([_make_page([], total=0)]))
+        result = sbplus(
+            "orders",
+            "list",
+            "--portfolio",
+            "P1",
+            env={"SMARTBROKER_PAGE_SIZE": "not-an-int"},
         )
 
-        result = runner.invoke(app, ["orders", "list", "--portfolio", "P1"])
-
         assert result.exit_code == 2
-        assert "not-an-int" in (result.output + result.stderr)
+        assert "not-an-int" in result.output
+        assert serve.requests == []
 
 
 class TestRequiredOptionResolution:
-
     def test_missing_exchange_with_no_env_is_a_usage_error(
-        self, runner: Any, monkeypatch: Any
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        monkeypatch.delenv("SMARTBROKER_EXCHANGE", raising=False)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "calculate",
-                "--portfolio",
-                "P1",
-                "--isin",
-                "US67066G1040",
-                "--direction",
-                "buy",
-                "--units",
-                "1",
-            ],
+        result = sbplus(
+            "orders",
+            "calculate",
+            "--portfolio",
+            "P1",
+            "--isin",
+            "US67066G1040",
+            "--direction",
+            "buy",
+            "--units",
+            "1",
         )
 
         assert result.exit_code == 2
-        assert "--exchange" in (result.output + result.stderr)
+        assert "--exchange" in result.output
+        assert serve.requests == []
 
-    def test_help_advertises_env_vars_for_affected_options(self, runner: Any) -> None:
-        result = runner.invoke(app, ["orders", "list", "--help"])
+    def test_help_advertises_env_vars_for_affected_options(
+        self, sbplus: Sbplus
+    ) -> None:
+        result = sbplus("orders", "list", "--help")
 
         assert result.exit_code == 0
         assert "SMARTBROKER_EXCHANGE" in result.output
@@ -1539,33 +1042,40 @@ class TestRequiredOptionResolution:
 
 class TestPortfolioEnvSupport:
     def test_env_supplies_portfolio_when_flag_absent(
-        self, runner: Any, monkeypatch: Any
+        self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
-        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
-        target = _make_order(7)
-        fake_orders = _FakeOrdersGet(result=_make_page([target], total=1))
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
-
-        result = runner.invoke(app, ["orders", "get", "ORD0007"])
-
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake_orders.last_portfolio_id == "P-ENV"
-
-    def test_explicit_flag_overrides_env(self, runner: Any, monkeypatch: Any) -> None:
-        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
-        target = _make_order(7)
-        fake_orders = _FakeOrdersGet(result=_make_page([target], total=1))
-        when(orders_cmd_mod).make_client(...).thenReturn(_FakeClient(fake_orders))
-
-        result = runner.invoke(
-            app, ["orders", "get", "ORD0007", "--portfolio", "P-FLAG"]
+        route = serve.on(
+            "GET", f"{B2B}/portfolios/P-ENV/orders/ORD0007", json=_page(_order_json(7))
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
-        assert fake_orders.last_portfolio_id == "P-FLAG"
+        result = sbplus(
+            "orders", "get", "ORD0007", env={"SMARTBROKER_PORTFOLIO": "P-ENV"}
+        )
 
-    def test_help_advertises_portfolio_env_var(self, runner: Any) -> None:
-        result = runner.invoke(app, ["orders", "get", "--help"])
+        assert result.exit_code == 0, result.output
+        assert route.hits == 1
+
+    def test_explicit_flag_overrides_env(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        route = serve.on(
+            "GET", f"{B2B}/portfolios/P-FLAG/orders/ORD0007", json=_page(_order_json(7))
+        )
+
+        result = sbplus(
+            "orders",
+            "get",
+            "ORD0007",
+            "--portfolio",
+            "P-FLAG",
+            env={"SMARTBROKER_PORTFOLIO": "P-ENV"},
+        )
+
+        assert result.exit_code == 0, result.output
+        assert route.hits == 1
+
+    def test_help_advertises_portfolio_env_var(self, sbplus: Sbplus) -> None:
+        result = sbplus("orders", "get", "--help")
 
         assert result.exit_code == 0
         assert "SMARTBROKER_PORTFOLIO" in result.output
@@ -1575,77 +1085,74 @@ class TestPlaceConfirmPromptPortfolioRendering:
     """Prompt surfaces the resolved portfolio (and env source) before placement."""
 
     def test_env_sourced_portfolio_annotated_in_confirm_prompt(
-        self, runner: Any, tmp_path: Any, monkeypatch: Any
+        self, sbplus: Sbplus, serve: FakeBroker, calc_file: Path
     ) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
-        monkeypatch.setenv("SMARTBROKER_PORTFOLIO", "P-ENV")
+        route = serve.on("POST", f"{B2B}/portfolios/P-ENV/orders/create/basic")
 
-        fake_orders = _FakeOrdersPlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            ["orders", "place", "--order-data-file", str(calc_file)],
+        result = sbplus(
+            "orders",
+            "place",
+            "--order-data-file",
+            str(calc_file),
+            env={"SMARTBROKER_PORTFOLIO": "P-ENV"},
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
+        assert result.exit_code == 0, result.output
         assert "Portfolio: P-ENV  [env: SMARTBROKER_PORTFOLIO]" in result.output
         assert "aborted by user" in result.output
-        assert fake_orders.call_count == 0
+        assert route.hits == 0
 
     def test_flag_sourced_portfolio_renders_without_annotation(
-        self, runner: Any, tmp_path: Any
+        self, sbplus: Sbplus, serve: FakeBroker, calc_file: Path
     ) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
-
-        fake_orders = _FakeOrdersPlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "place",
-                "--portfolio",
-                "P-FLAG",
-                "--order-data-file",
-                str(calc_file),
-            ],
+        result = sbplus(
+            "orders",
+            "place",
+            "--portfolio",
+            "P-FLAG",
+            "--order-data-file",
+            str(calc_file),
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
+        assert result.exit_code == 0, result.output
         assert "Portfolio: P-FLAG" in result.output
         assert "[env: SMARTBROKER_PORTFOLIO]" not in result.output
         assert "aborted by user" in result.output
+        assert serve.api_requests() == []
 
     def test_account_renders_when_payload_carries_field(
-        self, runner: Any, tmp_path: Any
+        self, sbplus: Sbplus, serve: FakeBroker, calc_file: Path
     ) -> None:
-        calc_file = tmp_path / "calc.json"
-        calc_file.write_text(json.dumps(_make_raw_calc_response()), encoding="utf-8")
-
-        fake_orders = _FakeOrdersPlace(_make_order(42))
-        fake_client = _FakeClient(fake_orders)
-
-        when(orders_cmd_mod).make_client(...).thenReturn(fake_client)
-
-        result = runner.invoke(
-            app,
-            [
-                "orders",
-                "place",
-                "--portfolio",
-                "P-FLAG",
-                "--order-data-file",
-                str(calc_file),
-            ],
+        result = sbplus(
+            "orders",
+            "place",
+            "--portfolio",
+            "P-FLAG",
+            "--order-data-file",
+            str(calc_file),
         )
 
-        assert result.exit_code == 0, result.output + result.stderr
+        assert result.exit_code == 0, result.output
+        assert "Account: 67890" in result.output
+
+    def test_account_renders_from_snake_case_order_data(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        calculated = CalculatedOrder.model_validate(_calc_response_json()["orderData"])
+        path = tmp_path / "calc.json"
+        path.write_text(
+            json.dumps({"orderData": calculated.model_dump(mode="json")}),
+            encoding="utf-8",
+        )
+
+        result = sbplus(
+            "orders",
+            "place",
+            "--portfolio",
+            "P-FLAG",
+            "--order-data-file",
+            str(path),
+        )
+
+        assert result.exit_code == 0, result.output
         assert "Account: 67890" in result.output

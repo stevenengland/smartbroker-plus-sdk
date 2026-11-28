@@ -75,7 +75,9 @@ Keep searches tight. Saves tokens, avoids context poisoning.
 Full module map: @docs/architecture.md.
 
 - Public surface: `smartbroker_plus_sdk`, `.trading`, `.market`, `.account`, `.exceptions`.
-  Underscore modules internal — never import them from tests, examples, or docs.
+  Underscore modules internal — never import them from tests, examples, or docs;
+  `tests/architecture/` is the one structural exemption — enforced by
+  `tests/architecture/test_tests_use_the_public_surface.py`.
 - Sync/async parity: the async `_X_async.py` is the source of truth; the sync `_X.py` twin is generated
   by `python tools/unasync.py` and committed — never hand-edit a twin (it carries a `DO NOT EDIT` header).
   Edit the source, regenerate, commit both. `SmartbrokerClient` / `AsyncSmartbrokerClient` in `_client.py`
@@ -112,8 +114,8 @@ Architecture invariants live in `tests/architecture/` and walk the syntax
 tree rather than matching lines.
 
 Documented commands and snippets are a tested surface: git-tracked markdown
-is checked by `tests/cli/test_documentation_contract.py`. Never verify one by
-running it — see @docs/development.md.
+is checked by `tests/architecture/test_documentation_contract.py`. Never
+verify one by running it — see @docs/development.md.
 
 ## Conversation Style
 - be concise

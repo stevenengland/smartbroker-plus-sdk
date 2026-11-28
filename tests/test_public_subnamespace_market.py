@@ -17,6 +17,7 @@ EXPECTED_SYMBOLS = frozenset(
         "TURBOCERTIFICATE_NOT_ALLOWED",
         "AssetQuotation",
         "InstrumentType",
+        "ApiVersion",
     }
 )
 

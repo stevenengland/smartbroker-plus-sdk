@@ -10,12 +10,14 @@ Compact module map for orientation. Deep details live in code and docstrings.
 |---|---|---|
 | `smartbroker_plus_sdk` | Package root; re-exports public clients, errors, and auth helpers | `SmartbrokerClient`, `AsyncSmartbrokerClient`, `OAuthClient`, `AsyncOAuthClient`, `CachedToken`, `FileTokenCache`, `ActiveCredential`, `ActiveCredentialStore`, `resolve_cache_dir`, `Environment`, `AuthEndpoints`, `resolve_environment`, `resolve_custom_environment`, `build_authorize_url`, `generate_code_verifier`, `generate_code_challenge` |
 | `smartbroker_plus_sdk.trading` | Type-only slice: orders, modifications, positions | `Order`, `Orders`, `OrdersV2`, `OrderRequest`, `OrderListFilters`, `PositionListFilters`, models and enums |
-| `smartbroker_plus_sdk.market` | Type-only slice: market state and tradeability | `Marketstate`, `Tradeability`, models |
+| `smartbroker_plus_sdk.market` | Type-only slice: market state and tradeability | `Marketstate`, `Tradeability`, `ApiVersion`, models |
 | `smartbroker_plus_sdk.account` | Type-only slice: portfolios, cost reports, transactions, profile | `Portfolio`, `CostReport`, `AccountTransactions`, models |
 | `smartbroker_plus_sdk.exceptions` | Public error hierarchy | `SmartbrokerApiError` and subclasses, including `SessionInvalidError` (with `SessionInvalidCause`) |
 
 Everything else (leading underscore) is **internal** and may change without
-notice — do not import from tests outside their own module, examples, or docs.
+notice — never import it from tests, examples, or docs. `tests/architecture/`
+is the one structural exemption; see
+[Tests Reach the SDK Through Its Public Surface](decisions/tests-through-the-public-surface.md).
 
 ## Internal layout (`src/smartbroker_plus_sdk/`)
 
@@ -72,6 +74,15 @@ notice — do not import from tests outside their own module, examples, or docs.
 - E2E tests under `tests/e2e/`; require Docker and the `--e2e`/`--all` flag of
   `tools/tests.py`.
 - Shared fixtures in `tests/conftest.py` (`when`, `unstub`).
+- Tests reach the SDK through its public surface only, enforced by
+  `tests/architecture/test_tests_use_the_public_surface.py`. One fake network,
+  `tests/_fake_broker.py`, answers both tiers, with vendor bodies from
+  `tests/_wire_shapes.py`. SDK tests build clients over it with
+  `tests/_public_client.py` and `tests/transport/_wire.py` and assert on the
+  requests it recorded; CLI tests run `python -m smartbroker_plus_sdk`
+  in-process through the `sbplus`, `broker`, `serve`, `seed` and `browser`
+  fixtures of `tests/cli/conftest.py`. Stubs stop at stdlib and third-party
+  seams.
 
 ## Sandbox capture (`tests/sandbox/`, `docs/api_official/`)
 

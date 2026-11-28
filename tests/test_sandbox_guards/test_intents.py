@@ -7,7 +7,7 @@ from decimal import Decimal
 
 import pytest
 
-from tests.sandbox._guards import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._guards import (
     AboveSpot,
     BelowSpot,
     SpotOffset,

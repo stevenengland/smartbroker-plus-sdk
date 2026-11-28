@@ -14,7 +14,7 @@ the environment the container already is.
 import re
 from collections.abc import Iterable
 
-from tests.architecture._devcontainer_config import (  # private-import-allow: test-suite-internal helper
+from tests.architecture._devcontainer_config import (
     DEVCONTAINER_DIR,
     REPO_ROOT,
 )

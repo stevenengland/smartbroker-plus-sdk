@@ -15,7 +15,7 @@ from typing import Iterator, List
 import pytest
 
 from smartbroker_plus_sdk import OrderModel
-from tests.sandbox._order_model_sweep import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._order_model_sweep import (
     collect_model_witnesses,
 )
 

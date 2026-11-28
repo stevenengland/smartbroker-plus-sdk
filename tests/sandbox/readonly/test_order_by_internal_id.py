@@ -27,10 +27,10 @@ from smartbroker_plus_sdk import (
     Paging,
     SmartbrokerClient,
 )
-from tests.sandbox._order_model_sweep import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._order_model_sweep import (
     collect_model_witnesses,
 )
-from tests.sandbox._raw_probe import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._raw_probe import (
     RawGet,
     describe,
 )

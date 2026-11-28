@@ -10,7 +10,7 @@ resource slice follows this shape:
 - One ``build_<operation>_request(...) -> ResourceRequest`` per public
   method on ``<Resource>`` / ``Async<Resource>``.
 - ``ResourceRequest`` lives in ``_resources/_request.py``: frozen, with
-  ``method``, ``path``, ``json_body``, ``query_params``, ``headers``.
+  ``method``, ``path``, ``json_body``, ``query_params``.
   Response model (single vs list) stays with the dispatch line.
 - Tests: pure-helper tests live in
   ``tests/resources/test_<resource>_requests.py`` (no httpx, no mockito).

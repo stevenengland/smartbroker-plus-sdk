@@ -1,112 +1,78 @@
-"""Tests for ExchangeMappingResource and AsyncExchangeMappingResource.
-
-Exercises internal resource layer; retains internal imports per public-surface
-exception rule (see issue #45).
-"""
-
-import inspect
-from typing import cast
+"""Wire-level tests for ``client.exchange_mapping``, sync and async."""
 
 import httpx
 import pytest
-from mockito import mock, when
 
 from smartbroker_plus_sdk import ExchangeMapping, ExchangeMappingList
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
-from smartbroker_plus_sdk._resources._exchange_mapping import ExchangeMappingResource
-from smartbroker_plus_sdk._resources._exchange_mapping_async import (
-    AsyncExchangeMappingResource,
-)
-from smartbroker_plus_sdk._transport._auth_policy import (
-    AsyncBearerOnlyPolicy,
-    BearerOnlyPolicy,
-)
-from smartbroker_plus_sdk._transport._http_transport import (
-    AsyncHttpTransport,
-    HttpTransport,
-)
-from tests._exchange_mapping_fixtures import (  # private-import-allow: test-suite-internal helper
+from tests._exchange_mapping_fixtures import (
     list_json,
 )
+from tests._fake_broker import (
+    FakeBroker,
+)
+from tests._public_client import (
+    BASE_URL,
+    async_wire_client,
+    wire_client,
+)
+
+_LIST_PATH = "/trading/api/v1/exchangeMappingList"
+_LIST_URL = f"{BASE_URL}{_LIST_PATH}"
 
 
-def _make_response(json_body: object) -> httpx.Response:
-    return httpx.Response(
-        200, json=json_body, request=httpx.Request("GET", "http://test/")
-    )
+def _listing() -> FakeBroker:
+    broker = FakeBroker()
+    broker.on("GET", _LIST_PATH, json=list_json())
+    return broker
 
 
-def _make_error_response(status_code: int) -> httpx.Response:
-    return httpx.Response(
-        status_code,
+def _failing(status_code: int) -> FakeBroker:
+    broker = FakeBroker()
+    broker.on(
+        "GET",
+        _LIST_PATH,
+        status=status_code,
         json={"status": status_code, "title": "Error", "detail": "some error"},
-        request=httpx.Request("GET", "http://test/"),
     )
+    return broker
 
 
-class _SyncAdapter:
-    def __init__(self, response: httpx.Response | None = None) -> None:
-        self.raw = mock(httpx.Client)
-        when(self.raw).request(...).thenReturn(
-            _make_response(list_json()) if response is None else response
-        )
-        self.resource = ExchangeMappingResource(
-            http=HttpTransport(client=self.raw, auth=BearerOnlyPolicy("tok"))
-        )
-
-    async def list(self) -> ExchangeMappingList:
-        return self.resource.list()
-
-
-class _AsyncAdapter:
-    def __init__(self, response: httpx.Response | None = None) -> None:
-        self.raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(self.raw).request(...).thenReturn(
-            _make_response(list_json()) if response is None else response
-        )
-        self.resource = AsyncExchangeMappingResource(
-            http=AsyncHttpTransport(client=self.raw, auth=AsyncBearerOnlyPolicy("tok"))
-        )
-
-    async def list(self) -> ExchangeMappingList:
-        return await self.resource.list()
+async def _list(flavour: str, broker: FakeBroker) -> ExchangeMappingList:
+    if flavour == "sync":
+        return wire_client(broker).exchange_mapping.list()
+    return await async_wire_client(broker).exchange_mapping.list()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "make_adapter",
-    [_SyncAdapter, _AsyncAdapter],
-    ids=["sync", "async"],
-)
-class TestExchangeMappingResource:
-    async def test_list_returns_exchange_mapping_list(
-        self,
-        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
-    ) -> None:
-        adapter = make_adapter()
+@pytest.mark.parametrize("flavour", ["sync", "async"])
+class TestExchangeMappingList:
+    """``exchange_mapping.list`` fetches the vendor's exchange naming table."""
 
-        result = await adapter.list()
+    async def test_sends_bare_get_to_list_endpoint(self, flavour: str) -> None:
+        broker = _listing()
+
+        await _list(flavour, broker)
+
+        sent = broker.requests
+        assert [(request.method, str(request.url)) for request in sent] == [
+            ("GET", _LIST_URL),
+        ]
+        assert sent[0].content == b""
+
+    async def test_returns_exchange_mapping_list(self, flavour: str) -> None:
+        result = await _list(flavour, _listing())
 
         assert isinstance(result, ExchangeMappingList)
 
-    async def test_list_entries_are_exchange_mapping_instances(
-        self,
-        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
-    ) -> None:
-        adapter = make_adapter()
-
-        result = await adapter.list()
+    async def test_entries_are_exchange_mapping_instances(self, flavour: str) -> None:
+        result = await _list(flavour, _listing())
 
         assert len(result.entries) == 1
         assert isinstance(result.entries[0], ExchangeMapping)
 
-    async def test_list_entry_fields_parsed(
-        self,
-        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
-    ) -> None:
-        adapter = make_adapter()
-
-        result = await adapter.list()
+    async def test_entry_fields_parsed(self, flavour: str) -> None:
+        result = await _list(flavour, _listing())
 
         entry = result.entries[0]
         assert entry.coperitus_naming == "NAD"
@@ -114,28 +80,12 @@ class TestExchangeMappingResource:
         assert entry.name == "NASDAQ (US)"
 
     async def test_vendor_error_raises_smartbroker_api_error(
-        self,
-        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
+        self, flavour: str
     ) -> None:
-        adapter = make_adapter(response=_make_error_response(422))
-
         with pytest.raises(SmartbrokerApiError):
-            await adapter.list()
+            await _list(flavour, _failing(422))
 
-    async def test_vendor_error_does_not_leak_httpx(
-        self,
-        make_adapter: type[_SyncAdapter] | type[_AsyncAdapter],
-    ) -> None:
-        adapter = make_adapter(response=_make_error_response(422))
-
+    async def test_vendor_error_does_not_leak_httpx(self, flavour: str) -> None:
         with pytest.raises(SmartbrokerApiError) as exc_info:
-            await adapter.list()
+            await _list(flavour, _failing(422))
         assert not isinstance(exc_info.value, httpx.HTTPStatusError)
-
-
-def test_async_list_is_coroutine() -> None:
-    raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-    resource = AsyncExchangeMappingResource(
-        http=AsyncHttpTransport(client=raw, auth=AsyncBearerOnlyPolicy("tok"))
-    )
-    assert inspect.iscoroutinefunction(resource.list)

@@ -14,7 +14,7 @@ from typing import Callable
 
 import pytest
 
-from tests.architecture._ast_support import (  # private-import-allow: test-suite-internal helper
+from tests.architecture._ast_support import (
     parse_module,
 )
 

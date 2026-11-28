@@ -13,8 +13,6 @@ see #733.
 
 from __future__ import annotations
 
-from smartbroker_plus_sdk.trading import Order
-
 BOOKING_ID = 7588881
 BOOKING_NUMBER = "BOOK-001"
 BOOKING_ISIN = "US67066G1040"
@@ -57,8 +55,3 @@ def depot_booking_json(**overrides: object) -> dict[str, object]:
         raise TypeError(f"unknown depot-booking keys: {sorted(unknown)}")
     body.update(overrides)
     return body
-
-
-def make_depot_booking(**overrides: object) -> Order:
-    """Return a typed ``Order`` parsed from the depot-booking wire shape."""
-    return Order.model_validate(depot_booking_json(**overrides))

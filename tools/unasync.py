@@ -62,6 +62,7 @@ _PER_RESOURCE_TOKENS: dict[str, str] = {
     "AsyncOAuthClient": "OAuthClient",
     "AsyncRefreshLock": "RefreshLock",
     "AsyncBearerOnlyPolicy": "BearerOnlyPolicy",
+    "AsyncBearerTokenSource": "BearerTokenSource",
     "_AsyncClientResourcesMixin": "_SyncClientResourcesMixin",
     "_AsyncClientLifecycleMixin": "_SyncClientLifecycleMixin",
 }

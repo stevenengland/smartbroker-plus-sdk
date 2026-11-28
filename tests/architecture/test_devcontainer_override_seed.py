@@ -17,7 +17,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from tests.architecture._devcontainer_config import (  # private-import-allow: test-suite-internal helper
+from tests.architecture._devcontainer_config import (
     DEVCONTAINER_DIR,
     load_devcontainer_config,
 )

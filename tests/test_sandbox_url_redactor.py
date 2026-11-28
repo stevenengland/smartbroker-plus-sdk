@@ -11,10 +11,10 @@ from pathlib import Path
 
 import pytest
 
-from tests.sandbox._response_redactor import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._response_redactor import (
     JsonValue,
 )
-from tests.sandbox._url_redactor import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._url_redactor import (
     load_url_templates,
     redact_urls,
 )

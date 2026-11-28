@@ -1,552 +1,513 @@
-"""Tests for the OAuth browser callback server."""
+"""The loopback callback listener behind ``sbplus auth login``.
 
+Every test is a real login: the CLI binds its listener, hands the authorize
+URL to the fake browser, and the browser either calls back, pastes the
+callback URL into the manual-entry prompt, or misbehaves on purpose. What
+is asserted is what an operator sees — exit code and output — and what
+reached the fake authorization server.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import io
 import socket
 import threading
-import time
-import webbrowser
-from contextlib import suppress
-from http.client import HTTPConnection
-from typing import Optional
-from urllib.error import HTTPError
-from urllib.request import urlopen
+from typing import Optional, Union
+from urllib.parse import urlparse
 
 import pytest
-import typer
-from mockito import ANY, mock, verify, when
+from mockito import when
 
-import smartbroker_plus_sdk._cli._oauth_browser as browser_mod
-from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
-from smartbroker_plus_sdk import AuthenticationError
 from smartbroker_plus_sdk import Environment, resolve_environment
+from tests._fake_broker import (
+    FakeBroker,
+)
+from tests._fake_browser import (
+    FakeBrowser,
+    hold_port,
+    require_free_port,
+    reserve_port,
+)
+from tests._fake_clock import (
+    FakeClock,
+)
+from tests._seeding import (
+    CLIENT_ID,
+    CLIENT_SECRET,
+)
+from tests.cli._harness import (
+    CliResult,
+    Sbplus,
+)
 
-_SHORT_DELAY = 0.4
+_CONSENT_AND_DEFAULT_ALIAS = "y\n\n"
+_PASTE_PROMPT = "paste the full callback URL"
+_TIMED_OUT = "Authorization timed out"
+_STALL_SECONDS = 30.0
+_NOT_FOUND = 404
+_OFFER_DELAY = 10.0
+_DEFAULT_DEADLINE = 300.0
+_JUST_SHORT = 0.5
+
+
+def _login(
+    sbplus: Sbplus,
+    redirect_uri: Optional[str],
+    *login_args: str,
+    env: str = "sand",
+    input: Union[str, io.IOBase] = _CONSENT_AND_DEFAULT_ALIAS,
+    tty: bool = False,
+) -> CliResult:
+    """Run a first-time ``auth login --env <env>``, optionally on ``redirect_uri``."""
+    redirect = ["--redirect-uri", redirect_uri] if redirect_uri else []
+    return sbplus(
+        *redirect,
+        "--client-id",
+        CLIENT_ID,
+        "--client-secret",
+        CLIENT_SECRET,
+        "auth",
+        "login",
+        "--env",
+        env,
+        *login_args,
+        input=input,
+        tty=tty,
+    )
+
+
+def _exchanged_code(broker: FakeBroker) -> str:
+    forms = broker.oauth.forms()
+    assert len(forms) == 1, forms
+    form = forms[0]
+    assert form["grant_type"] == "authorization_code"
+    return form["code"]
+
+
+def _s256(verifier: str) -> str:
+    """The RFC 7636 ``S256`` challenge for ``verifier``, computed independently."""
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def _registered_port(environment: Environment) -> int:
+    port = urlparse(resolve_environment(environment).default_redirect_uri).port
+    assert port is not None
+    return port
 
 
 def _stall(*args: object) -> str:
-    time.sleep(30)
+    threading.Event().wait(_STALL_SECONDS)
     return "slow.example"
 
 
-def _stall_prompt(*args: object, **kwargs: object) -> str:
-    """Stand in for a user who never answers the manual-entry prompt."""
-    time.sleep(30)
-    return ""
-
-
-def _reserve_port() -> int:
-    with socket.socket() as probe_socket:
-        probe_socket.bind(("127.0.0.1", 0))
-        return int(probe_socket.getsockname()[1])
-
-
-def _get_with_host(port: int, path: str, host_header: str) -> None:
-    """GET *path* on the loopback callback port under a forged Host header."""
-    connection = HTTPConnection("127.0.0.1", port, timeout=5.0)
-    try:
-        connection.putrequest("GET", path, skip_host=True)
-        connection.putheader("Host", host_header)
-        connection.endheaders()
-        connection.getresponse().read()
-    finally:
-        connection.close()
-
-
-def _probe_until_listening(port: int, deadline: float = 5.0) -> None:
-    give_up_at = time.monotonic() + deadline
-    while time.monotonic() < give_up_at:
-        with socket.socket() as probe_socket:
-            if probe_socket.connect_ex(("127.0.0.1", port)) == 0:
-                return
-        time.sleep(0.01)
-    raise AssertionError(f"callback server never listened on {port}")
-
-
-class TestCallbackWait:
-    def test_the_default_wait_covers_the_login_approval_ticket(self) -> None:
-        # Given a login that types credentials and then approves in the app
-        when(webbrowser).open(...).thenReturn(True)
-        when(browser_mod).monotonic().thenReturn(1000.0)
-        when(browser_mod)._serve_until_resolved(...).thenReturn(None)
-        port = _reserve_port()
-
-        # When the browser flow starts without an explicit timeout
-        with pytest.raises(AuthenticationError):
-            wait_for_authorization_code(
-                redirect_uri=f"http://127.0.0.1:{port}/callback",
-                state="the-state",
-                auth_url="http://example.com/auth",
-            )
-
-        # Then the callback deadline lies 300 seconds out
-        verify(browser_mod)._serve_until_resolved(ANY, ANY, 1300.0)
-
-
 class TestLoopbackValidation:
-    def test_rejects_non_loopback_host(self) -> None:
-        with pytest.raises(AuthenticationError, match="loopback"):
-            wait_for_authorization_code(
-                redirect_uri="http://0.0.0.0:8765/callback",
-                state="some-state",
-                auth_url="http://example.com/auth",
-            )
+    @pytest.mark.parametrize(
+        "redirect_uri",
+        [
+            pytest.param("http://0.0.0.0:8765/callback", id="wildcard-address"),
+            pytest.param("http://evil.example.com:8765/callback", id="public-host"),
+        ],
+    )
+    def test_a_non_loopback_redirect_uri_is_refused_before_the_browser_opens(
+        self, sbplus: Sbplus, broker: FakeBroker, redirect_uri: str
+    ) -> None:
+        # Given a redirect URI the listener cannot serve on loopback
+        # When the login reaches the browser step
+        result = _login(sbplus, redirect_uri)
 
-    def test_rejects_public_hostname(self) -> None:
-        with pytest.raises(AuthenticationError, match="loopback"):
-            wait_for_authorization_code(
-                redirect_uri="http://evil.example.com:8765/callback",
-                state="some-state",
-                auth_url="http://example.com/auth",
-            )
+        # Then it refuses without opening a browser or exchanging anything
+        assert result.exit_code == 2
+        assert "loopback" in result.output
+        assert broker.oauth.token_requests == []
 
-    def test_accepts_127_0_0_1(self) -> None:
-        fake_server = mock()
-        when(webbrowser).open(...).thenReturn(True)
-        when(browser_mod).OAuthCallbackServer(..., ...).thenReturn(fake_server)
-        with pytest.raises(AuthenticationError, match="timed out"):
-            wait_for_authorization_code(
-                redirect_uri="http://127.0.0.1:8765/callback",
-                state="some-state",
-                auth_url="http://example.com/auth",
-                timeout=0.1,
-            )
+    def test_a_127_0_0_1_redirect_uri_is_served(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        result = _login(sbplus, browser.redirect_uri)
 
-    def test_accepts_localhost(self) -> None:
-        fake_server = mock()
-        when(webbrowser).open(...).thenReturn(True)
-        when(browser_mod).OAuthCallbackServer(..., ...).thenReturn(fake_server)
-        with pytest.raises(AuthenticationError, match="timed out"):
-            wait_for_authorization_code(
-                redirect_uri="http://localhost:8766/callback",
-                state="some-state",
-                auth_url="http://example.com/auth",
-                timeout=0.1,
-            )
+        assert result.exit_code == 0, result.output
+        assert _exchanged_code(broker) == browser.code
+
+
+class TestExchange:
+    """The code is redeemed at the environment's issuer, bound to its verifier."""
+
+    def test_the_code_is_exchanged_at_the_issuers_token_endpoint(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a sandbox login
+        endpoints = resolve_environment(Environment.SAND)
+
+        # When the browser delivers the callback
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then the authorize URL and the exchange both address the sandbox issuer
+        assert result.exit_code == 0, result.output
+        assert browser.opened[0].startswith(f"{endpoints.auth_url}/")
+        exchanges = broker.oauth.token_requests
+        assert len(exchanges) == 1, exchanges
+        exchange = exchanges[0]
+        assert str(exchange.url) == endpoints.token_url
+
+    def test_the_exchange_proves_the_verifier_behind_the_advertised_challenge(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # When a login completes
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then the verifier it redeems with hashes to the challenge it advertised
+        assert result.exit_code == 0, result.output
+        advertised = browser.authorize_params()
+        assert advertised["code_challenge_method"] == "S256"
+        forms = broker.oauth.forms()
+        assert len(forms) == 1, forms
+        form = forms[0]
+        assert _s256(form["code_verifier"]) == advertised["code_challenge"]
+
+    def test_a_localhost_redirect_uri_is_served(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        redirect_uri = f"http://localhost:{reserve_port()}/callback"
+
+        result = _login(sbplus, redirect_uri)
+
+        assert result.exit_code == 0, result.output
+        assert browser.authorize_params()["redirect_uri"] == redirect_uri
+        assert _exchanged_code(broker) == browser.code
 
 
 class TestStartup:
-    def test_the_callback_port_listens_without_waiting_on_reverse_dns(self) -> None:
-        # Given a host whose reverse DNS lookup stalls
-        when(webbrowser).open(...).thenReturn(True)
+    def test_the_callback_port_listens_without_waiting_on_reverse_dns(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a host whose reverse DNS lookup stalls for longer than a test may run
         when(socket).getfqdn(...).thenAnswer(_stall)
-        port = _reserve_port()
 
-        def _await_callback() -> None:
-            with suppress(AuthenticationError):
-                wait_for_authorization_code(
-                    redirect_uri=f"http://127.0.0.1:{port}/callback",
-                    state="the-state",
-                    auth_url="http://example.com/auth",
-                    timeout=1.0,
-                )
+        # When the login starts its listener
+        result = _login(sbplus, browser.redirect_uri)
 
-        # When the browser flow starts
-        threading.Thread(target=_await_callback, daemon=True).start()
-
-        # Then the callback port is accepting connections regardless
-        _probe_until_listening(port, deadline=2.0)
+        # Then the browser's callback is answered regardless
+        assert result.exit_code == 0, result.output
+        assert _exchanged_code(broker) == browser.code
 
 
 class TestManualCallbackEntry:
     """A browser that cannot reach the listener can still finish the login."""
 
-    def test_pasting_the_callback_url_completes_the_login(self) -> None:
+    def test_pasting_the_callback_url_completes_the_login(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
         # Given a listener the browser cannot reach
-        when(webbrowser).open(...).thenReturn(True)
-        port = _reserve_port()
-        when(typer).prompt(...).thenReturn(
-            "http://127.0.0.1:9999/callback?code=pasted-code&state=the-state"
+        pasted = browser.stdin(_CONSENT_AND_DEFAULT_ALIAS)
+
+        # When the user pastes the callback URL at the --manual prompt
+        result = _login(
+            sbplus, browser.redirect_uri, "--manual", input=pasted, tty=True
         )
 
-        # When the user pastes the callback URL
-        code = wait_for_authorization_code(
-            redirect_uri=f"http://127.0.0.1:{port}/callback",
-            state="the-state",
-            auth_url="http://example.com/auth",
-            timeout=5.0,
-            manual=True,
-            interactive=True,
-        )
+        # Then the login completes on the pasted code, exchanged under the
+        # redirect URI the flow advertised
+        assert result.exit_code == 0, result.output
+        assert _PASTE_PROMPT in result.output
+        assert browser.statuses == []
+        assert _exchanged_code(broker) == browser.code
+        assert broker.oauth.forms()[0]["redirect_uri"] == browser.redirect_uri
 
-        # Then the login completes on the pasted code
-        assert code == "pasted-code"
-
-    def test_a_pasted_url_bearing_a_foreign_state_is_rejected(self) -> None:
+    def test_a_pasted_url_bearing_a_foreign_state_is_rejected(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
         # Given a pasted URL from a different run
-        when(webbrowser).open(...).thenReturn(True)
-        port = _reserve_port()
-        when(typer).prompt(...).thenReturn(
-            "http://127.0.0.1:8765/callback?code=pasted-code&state=forged"
-        )
+        browser.wrong_state("forged")
+        pasted = browser.stdin(_CONSENT_AND_DEFAULT_ALIAS)
 
         # When it is pasted at the prompt
-        with pytest.raises(AuthenticationError, match="State mismatch"):
-            wait_for_authorization_code(
-                redirect_uri=f"http://127.0.0.1:{port}/callback",
-                state="the-state",
-                auth_url="http://example.com/auth",
-                timeout=5.0,
-                manual=True,
-                interactive=True,
-            )
-
-    def test_a_pasted_url_carrying_an_error_surfaces_that_error(self) -> None:
-        # Given the authorization server sent the browser an error
-        when(webbrowser).open(...).thenReturn(True)
-        port = _reserve_port()
-        when(typer).prompt(...).thenReturn(
-            "http://127.0.0.1:8765/callback?error=access_denied&state=the-state"
+        result = _login(
+            sbplus, browser.redirect_uri, "--manual", input=pasted, tty=True
         )
 
+        # Then the login is refused and no code is exchanged
+        assert result.exit_code == 2
+        assert "State mismatch" in result.output
+        assert broker.oauth.token_requests == []
+
+    def test_a_pasted_url_carrying_an_error_surfaces_that_error(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given the authorization server sent the browser an error
+        browser.error("access_denied")
+        pasted = browser.stdin(_CONSENT_AND_DEFAULT_ALIAS)
+
         # When the URL is pasted at the prompt
-        with pytest.raises(AuthenticationError, match="access_denied"):
-            wait_for_authorization_code(
-                redirect_uri=f"http://127.0.0.1:{port}/callback",
-                state="the-state",
-                auth_url="http://example.com/auth",
-                timeout=5.0,
-                manual=True,
-                interactive=True,
-            )
+        result = _login(
+            sbplus, browser.redirect_uri, "--manual", input=pasted, tty=True
+        )
 
-    def test_a_callback_arriving_during_the_prompt_still_wins(self) -> None:
+        # Then that error is what the login reports
+        assert result.exit_code == 2
+        assert "access_denied" in result.output
+        assert broker.oauth.token_requests == []
+
+    def test_a_callback_arriving_during_the_prompt_still_wins(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
         # Given a prompt that the user is still staring at
-        when(webbrowser).open(...).thenReturn(True)
-        port = _reserve_port()
-        when(typer).prompt(...).thenAnswer(_stall_prompt)
-        received: dict[str, Optional[str]] = {"code": None}
-
-        def _await_callback() -> None:
-            received["code"] = wait_for_authorization_code(
-                redirect_uri=f"http://127.0.0.1:{port}/callback",
-                state="the-state",
-                auth_url="http://example.com/auth",
-                timeout=5.0,
-                manual=True,
-                interactive=True,
-            )
-
-        worker = threading.Thread(target=_await_callback, daemon=True)
-        worker.start()
-        _probe_until_listening(port)
+        unanswered = browser.stdin(
+            _CONSENT_AND_DEFAULT_ALIAS, paste=False, prompt_first=True
+        )
 
         # When the real callback arrives after all
-        with urlopen(
-            f"http://127.0.0.1:{port}/callback?code=delivered-code&state=the-state",
-            timeout=5.0,
-        ) as response:
-            response.read()
+        result = _login(
+            sbplus, browser.redirect_uri, "--manual", input=unanswered, tty=True
+        )
 
         # Then the delivered code wins over the unanswered prompt
-        worker.join(timeout=5.0)
-        assert received["code"] == "delivered-code"
+        assert result.exit_code == 0, result.output
+        assert _PASTE_PROMPT in result.output
+        assert _exchanged_code(broker) == browser.code
 
-    def test_a_non_interactive_run_is_never_prompted(self) -> None:
-        # Given a run with no terminal to prompt at
-        when(webbrowser).open(...).thenReturn(True)
-        when(typer).prompt(...).thenReturn("")
-        port = _reserve_port()
-
-        # When the callback never arrives
-        with pytest.raises(AuthenticationError, match="timed out"):
-            wait_for_authorization_code(
-                redirect_uri=f"http://127.0.0.1:{port}/callback",
-                state="the-state",
-                auth_url="http://example.com/auth",
-                timeout=0.5,
-            )
-
-        # Then today's timeout behaviour stands, unprompted
-        verify(typer, times=0).prompt(...)
-
-    def test_manual_entry_is_withheld_from_a_non_interactive_run(self) -> None:
+    def test_manual_entry_is_withheld_from_a_run_without_a_terminal(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
         # Given a run that asked for manual entry but may not prompt at all
-        when(webbrowser).open(...).thenReturn(True)
-        when(typer).prompt(...).thenReturn("")
-        port = _reserve_port()
+        # When the callback arrives
+        result = _login(sbplus, browser.redirect_uri, "--manual")
 
-        # When the callback never arrives
-        with pytest.raises(AuthenticationError, match="timed out"):
-            wait_for_authorization_code(
-                redirect_uri=f"http://127.0.0.1:{port}/callback",
-                state="the-state",
-                auth_url="http://example.com/auth",
-                timeout=0.5,
-                manual=True,
-                interactive=False,
-            )
+        # Then the paste prompt never appears
+        assert result.exit_code == 0, result.output
+        assert _PASTE_PROMPT not in result.output
 
-        # Then today's timeout behaviour stands, unprompted
-        verify(typer, times=0).prompt(...)
+    def test_an_interactive_run_does_not_offer_before_the_delay(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        clock: FakeClock,
+    ) -> None:
+        # Given an interactive run whose clock gets no closer to the offer
+        # than just short of the delay
+        clock.stop_at(_OFFER_DELAY - _JUST_SHORT)
 
-    def test_the_offer_follows_the_browser_by_the_delay(self) -> None:
-        """The offer is scheduled, lands after the browser, and waits out the delay.
+        # When the callback arrives meanwhile
+        result = _login(sbplus, browser.redirect_uri, tty=True)
 
-        The shipped delay is longer than the suite's per-test timeout, so
-        the run is given a shorter one to observe the ordering; that the
-        default is long in the first place is held from below by
-        ``test_an_interactive_run_does_not_offer_before_the_delay``.
-        """
-        # Given an interactive run given a short offer delay
-        timeline: list[tuple[str, float]] = []
-        opened_at = time.monotonic()
+        # Then the login completed without the offer having appeared
+        assert result.exit_code == 0, result.output
+        assert _PASTE_PROMPT not in result.output
+        assert _exchanged_code(broker) == browser.code
 
-        def _record_open(_: str) -> bool:
-            timeline.append(("browser", time.monotonic() - opened_at))
-            return True
+    def test_an_interactive_run_offers_the_prompt_once_the_delay_has_passed(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        clock: FakeClock,
+    ) -> None:
+        # Given an interactive run whose browser cannot reach the listener,
+        # and a user ready to paste the callback URL
+        pasted = browser.stdin(_CONSENT_AND_DEFAULT_ALIAS)
 
-        def _record_prompt(*args: object, **kwargs: object) -> str:
-            timeline.append(("offer", time.monotonic() - opened_at))
-            time.sleep(30)
-            return ""
+        # When the login waits without --manual
+        result = _login(sbplus, browser.redirect_uri, input=pasted, tty=True)
 
-        when(webbrowser).open(...).thenAnswer(_record_open)
-        when(typer).prompt(...).thenAnswer(_record_prompt)
-        port = _reserve_port()
+        # Then the prompt is offered after the delay and the pasted code wins
+        assert result.exit_code == 0, result.output
+        assert _PASTE_PROMPT in result.output
+        assert clock.elapsed >= _OFFER_DELAY
+        assert browser.statuses == []
+        assert _exchanged_code(broker) == browser.code
 
-        # When the callback never arrives
-        with pytest.raises(AuthenticationError, match="timed out"):
-            wait_for_authorization_code(
-                redirect_uri=f"http://127.0.0.1:{port}/callback",
-                state="the-state",
-                auth_url="http://example.com/auth",
-                timeout=_SHORT_DELAY * 4,
-                interactive=True,
-                offer_delay=_SHORT_DELAY,
-            )
+    def test_a_run_without_a_terminal_is_never_offered_the_prompt(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        clock: FakeClock,
+    ) -> None:
+        # Given a run without a terminal whose callback never arrives
+        browser.never_arrive(lambda: clock.advance(_DEFAULT_DEADLINE))
 
-        # Then the browser opened first and the offer followed a delay later
-        assert [moment for moment, _ in timeline] == ["browser", "offer"]
-        assert timeline[1][1] - timeline[0][1] >= _SHORT_DELAY
+        # When the login waits until its deadline has passed
+        result = _login(sbplus, browser.redirect_uri)
 
-    def test_an_interactive_run_does_not_offer_before_the_delay(self) -> None:
-        # Given an interactive run whose deadline falls inside the offer delay
-        when(webbrowser).open(...).thenReturn(True)
-        when(typer).prompt(...).thenReturn("")
-        port = _reserve_port()
+        # Then it gave up without ever offering the paste prompt
+        assert result.exit_code == 2
+        assert _TIMED_OUT in result.output
+        assert _PASTE_PROMPT not in result.output
+        assert broker.oauth.token_requests == []
 
-        # When the callback never arrives
-        with pytest.raises(AuthenticationError, match="timed out"):
-            wait_for_authorization_code(
-                redirect_uri=f"http://127.0.0.1:{port}/callback",
-                state="the-state",
-                auth_url="http://example.com/auth",
-                timeout=0.5,
-                interactive=True,
-            )
 
-        # Then the offer has not appeared yet
-        verify(typer, times=0).prompt(...)
+class TestCallbackDeadline:
+    def test_the_login_times_out_at_the_default_deadline(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        clock: FakeClock,
+    ) -> None:
+        # Given a callback that never arrives
+        browser.never_arrive(
+            lambda: clock.advance(_DEFAULT_DEADLINE - _JUST_SHORT),
+            lambda: clock.advance(_JUST_SHORT),
+        )
+
+        # When the login waits just short of its deadline, then reaches it
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then it was still listening just short of the deadline, and gave up
+        # at it as an authentication failure
+        assert browser.statuses == [_NOT_FOUND, _NOT_FOUND, _NOT_FOUND, _NOT_FOUND]
+        assert result.exit_code == 2
+        assert _TIMED_OUT in result.flat
+        assert broker.oauth.token_requests == []
 
 
 class TestStrayRequests:
-    def test_a_port_probe_before_the_callback_still_yields_the_code(self) -> None:
-        # Given a callback server that a port forwarder has already probed
-        when(webbrowser).open(...).thenReturn(True)
-        port = _reserve_port()
-        received: dict[str, Optional[str]] = {"code": None}
-
-        def _await_callback() -> None:
-            received["code"] = wait_for_authorization_code(
-                redirect_uri=f"http://127.0.0.1:{port}/callback",
-                state="the-state",
-                auth_url="http://example.com/auth",
-                timeout=5.0,
-            )
-
-        worker = threading.Thread(target=_await_callback, daemon=True)
-        worker.start()
-        _probe_until_listening(port)
+    def test_a_port_probe_before_the_callback_still_yields_the_code(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a port forwarder that probes the listener first
+        browser.stray_first()
 
         # When the browser delivers the real callback afterwards
-        with urlopen(
-            f"http://127.0.0.1:{port}/callback?code=the-code&state=the-state",
-            timeout=5.0,
-        ) as response:
-            response.read()
+        result = _login(sbplus, browser.redirect_uri)
 
-        # Then the authorization code is returned
-        worker.join(timeout=5.0)
-        assert received["code"] == "the-code"
+        # Then the authorization code is exchanged
+        assert result.exit_code == 0, result.output
+        assert _exchanged_code(broker) == browser.code
 
-    def test_a_callback_carrying_a_foreign_state_aborts_the_wait(self) -> None:
-        # Given a callback server awaiting a specific state
-        when(webbrowser).open(...).thenReturn(True)
-        port = _reserve_port()
-        failure: dict[str, Optional[BaseException]] = {"error": None}
+    def test_an_unrelated_get_before_the_callback_still_yields_the_code(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a listener that is asked for something else first
+        browser.stray_first("/favicon.ico")
 
-        def _await_callback() -> None:
-            try:
-                wait_for_authorization_code(
-                    redirect_uri=f"http://127.0.0.1:{port}/callback",
-                    state="the-state",
-                    auth_url="http://example.com/auth",
-                    timeout=5.0,
-                )
-            except AuthenticationError as auth_error:
-                failure["error"] = auth_error
+        # When the browser delivers the real callback afterwards
+        result = _login(sbplus, browser.redirect_uri)
 
-        worker = threading.Thread(target=_await_callback, daemon=True)
-        worker.start()
-        _probe_until_listening(port)
+        # Then the stray GET is turned away and the code still exchanged
+        assert result.exit_code == 0, result.output
+        assert browser.statuses[0] == _NOT_FOUND
+        assert _exchanged_code(broker) == browser.code
 
-        # When a callback arrives bearing someone else's state
-        with urlopen(
-            f"http://127.0.0.1:{port}/callback?code=the-code&state=forged",
-            timeout=5.0,
-        ) as response:
-            response.read()
+    def test_a_callback_carrying_a_foreign_state_aborts_the_wait(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a callback bearing someone else's state
+        browser.wrong_state("forged")
 
-        # Then the flow is rejected rather than accepting the code
-        worker.join(timeout=5.0)
-        assert "State mismatch" in str(failure["error"])
+        # When it arrives
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then the login is rejected rather than exchanging the code
+        assert result.exit_code == 2
+        assert "State mismatch" in result.output
+        assert broker.oauth.token_requests == []
+
+    def test_a_callback_reporting_an_error_aborts_the_wait(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        browser.error("access_denied")
+
+        result = _login(sbplus, browser.redirect_uri)
+
+        assert result.exit_code == 2
+        assert "access_denied" in result.output
+        assert broker.oauth.token_requests == []
 
     def test_a_callback_from_a_foreign_authority_aborts_before_any_exchange(
-        self,
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
     ) -> None:
         # Given a flow that advertised one callback authority
-        when(webbrowser).open(...).thenReturn(True)
-        port = _reserve_port()
-        advertised = f"127.0.0.1:{port}"
-        failure: dict[str, Optional[BaseException]] = {"error": None}
-
-        def _await_callback() -> None:
-            try:
-                wait_for_authorization_code(
-                    redirect_uri=f"http://{advertised}/callback",
-                    state="the-state",
-                    auth_url="http://example.com/auth",
-                    timeout=5.0,
-                )
-            except AuthenticationError as auth_error:
-                failure["error"] = auth_error
-
-        worker = threading.Thread(target=_await_callback, daemon=True)
-        worker.start()
-        _probe_until_listening(port)
+        advertised = urlparse(browser.redirect_uri).netloc
 
         # When the browser is redirected through a different authority
-        _get_with_host(
-            port, "/callback?code=the-code&state=the-state", "127.0.0.1:8766"
-        )
+        browser.forge_host("127.0.0.1:8766")
+        result = _login(sbplus, browser.redirect_uri)
 
-        # Then both authorities are named and the code is never returned
-        worker.join(timeout=5.0)
-        message = str(failure["error"])
+        # Then both authorities are named and the code is never exchanged
+        assert result.exit_code == 2
+        message = result.flat
         assert advertised in message
         assert "127.0.0.1:8766" in message
         assert "--redirect-uri" in message
-
-    def test_an_unrelated_get_before_the_callback_still_yields_the_code(self) -> None:
-        # Given a callback server that has answered an unrelated GET
-        when(webbrowser).open(...).thenReturn(True)
-        port = _reserve_port()
-        received: dict[str, Optional[str]] = {"code": None}
-
-        def _await_callback() -> None:
-            received["code"] = wait_for_authorization_code(
-                redirect_uri=f"http://127.0.0.1:{port}/callback",
-                state="the-state",
-                auth_url="http://example.com/auth",
-                timeout=5.0,
-            )
-
-        worker = threading.Thread(target=_await_callback, daemon=True)
-        worker.start()
-        _probe_until_listening(port)
-        with suppress(HTTPError):
-            urlopen(f"http://127.0.0.1:{port}/favicon.ico", timeout=5.0).close()
-
-        # When the browser delivers the real callback afterwards
-        with urlopen(
-            f"http://127.0.0.1:{port}/callback?code=the-code&state=the-state",
-            timeout=5.0,
-        ) as response:
-            response.read()
-
-        # Then the authorization code is returned
-        worker.join(timeout=5.0)
-        assert received["code"] == "the-code"
+        assert broker.oauth.token_requests == []
 
 
 class TestListenerFollowsTheRedirectUri:
     """The listener's address comes from the redirect URI it will be sent."""
 
-    def _address_bound_for(self, redirect_uri: str) -> tuple[str, int]:
-        captured: list[tuple[str, int]] = []
+    @pytest.mark.parametrize(
+        "environment", [Environment.PROD, Environment.SAND], ids=["prod", "sand"]
+    )
+    def test_the_registered_redirect_uri_is_served_on_its_own_port(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        environment: Environment,
+    ) -> None:
+        # Given the redirect URI the environment has registered, on a free port
+        registered = resolve_environment(environment).default_redirect_uri
+        require_free_port(_registered_port(environment))
 
-        def capture(address: tuple[str, int], handler: object) -> object:
-            captured.append(address)
-            return mock()
+        # When a login states no redirect URI of its own
+        result = _login(sbplus, None, env=environment.value)
 
-        when(webbrowser).open(...).thenReturn(True)
-        when(browser_mod).OAuthCallbackServer(..., ...).thenAnswer(capture)
-        with pytest.raises(AuthenticationError, match="timed out"):
-            wait_for_authorization_code(
-                redirect_uri=redirect_uri,
-                state="some-state",
-                auth_url="http://example.com/auth",
-                timeout=0.1,
-            )
-        return captured[0]
+        # Then that URI is advertised, served, and sent with the exchange
+        assert result.exit_code == 0, result.output
+        assert browser.authorize_params()["redirect_uri"] == registered
+        forms = broker.oauth.forms()
+        assert len(forms) == 1, forms
+        form = forms[0]
+        assert form["redirect_uri"] == registered
 
-    def test_the_production_redirect_uri_is_served_on_its_own_port(self) -> None:
-        # Given the redirect URI production has registered
-        redirect_uri = resolve_environment(Environment.PROD).default_redirect_uri
+    @pytest.mark.parametrize(
+        "environment", [Environment.PROD, Environment.SAND], ids=["prod", "sand"]
+    )
+    def test_a_login_stating_no_redirect_uri_needs_the_registered_port(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        environment: Environment,
+    ) -> None:
+        """Holds on any machine: the port is taken on purpose, never needed free."""
+        # Given the environment's registered port is taken
+        with hold_port(_registered_port(environment)):
+            # When a login states no redirect URI of its own
+            result = _login(sbplus, None, env=environment.value)
 
-        # When the browser flow starts the listener
-        host, port = self._address_bound_for(redirect_uri)
+        # Then it fails to listen there, before any browser opens
+        assert result.exit_code == 1, result.output
+        assert browser.opened == []
+        assert broker.oauth.token_requests == []
 
-        # Then it binds the port that URI names
-        assert (host, port) == ("127.0.0.1", 9442)
-
-    def test_the_sandbox_redirect_uri_is_served_on_its_own_port(self) -> None:
-        # Given the redirect URI the sandbox has registered
-        redirect_uri = resolve_environment(Environment.SAND).default_redirect_uri
-
-        # When the browser flow starts the listener
-        host, port = self._address_bound_for(redirect_uri)
-
-        # Then it binds the port that URI names
-        assert (host, port) == ("127.0.0.1", 8765)
-
-    def test_a_redirect_uri_naming_no_port_is_refused(self) -> None:
+    def test_a_redirect_uri_naming_no_port_is_refused(
+        self, sbplus: Sbplus, broker: FakeBroker
+    ) -> None:
         # Given a loopback redirect URI that states no port
-        # When the browser flow tries to serve it
+        # When the login tries to serve it
+        result = _login(sbplus, "http://127.0.0.1/callback")
+
         # Then it refuses rather than substituting a port of its own
-        with pytest.raises(AuthenticationError, match="no port"):
-            wait_for_authorization_code(
-                redirect_uri="http://127.0.0.1/callback",
-                state="some-state",
-                auth_url="http://example.com/auth",
-            )
+        assert result.exit_code == 2
+        assert "no port" in result.output
+        assert broker.oauth.token_requests == []
 
 
 class TestProductionCallbackPath:
-    def test_a_callback_on_the_production_path_yields_the_code(self) -> None:
+    def test_a_callback_on_the_production_path_yields_the_code(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
         # Given a flow whose redirect URI names production's callback path
-        when(webbrowser).open(...).thenReturn(True)
-        port = _reserve_port()
-        received: dict[str, Optional[str]] = {"code": None}
-
-        def _await_callback() -> None:
-            received["code"] = wait_for_authorization_code(
-                redirect_uri=f"http://127.0.0.1:{port}/reachme",
-                state="the-state",
-                auth_url="http://example.com/auth",
-                timeout=5.0,
-            )
-
-        worker = threading.Thread(target=_await_callback, daemon=True)
-        worker.start()
-        _probe_until_listening(port)
+        redirect_uri = f"http://127.0.0.1:{reserve_port()}/reachme"
 
         # When the browser delivers the callback to that path
-        with urlopen(
-            f"http://127.0.0.1:{port}/reachme?code=the-code&state=the-state",
-            timeout=5.0,
-        ) as response:
-            response.read()
+        result = _login(sbplus, redirect_uri)
 
-        # Then the authorization code is returned
-        worker.join(timeout=5.0)
-        assert received["code"] == "the-code"
+        # Then the authorization code is exchanged
+        assert result.exit_code == 0, result.output
+        assert _exchanged_code(broker) == browser.code

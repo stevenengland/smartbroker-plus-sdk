@@ -1,57 +1,50 @@
 """Tests for the exchange-mapping CLI command."""
 
-from typing import Any
+import logging
 
-import smartbroker_plus_sdk._cli._exchange_mapping_cmd as em_cmd_mod
-from mockito import when
-from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk import ServerError
-from smartbroker_plus_sdk import ExchangeMappingList
-from tests._exchange_mapping_fixtures import (  # private-import-allow: test-suite-internal helper
-    make_entry,
-    make_list,
+import pytest
+
+from tests._exchange_mapping_fixtures import (
+    entry_json,
+    list_json,
+)
+from tests._fake_broker import (
+    FakeBroker,
+)
+from tests.cli._harness import (
+    Sbplus,
 )
 
-
-class _FakeExchangeMappingResource:
-    def __init__(self, result: ExchangeMappingList) -> None:
-        self._result = result
-
-    def list(self) -> ExchangeMappingList:
-        return self._result
+_EXCHANGE_MAPPING = "/trading/api/v1/exchangeMappingList"
+_RETRY_LOGGER = "smartbroker_plus_sdk._transport._http_transport"
+_RETRY_EXHAUSTED_EXIT = 7
 
 
-class _FakeClient:
-    def __init__(self, result: ExchangeMappingList) -> None:
-        self.exchange_mapping = _FakeExchangeMappingResource(result)
+def test_exchange_mapping_list_displays_entries(
+    sbplus: Sbplus, serve: FakeBroker
+) -> None:
+    route = serve.on(
+        "GET",
+        _EXCHANGE_MAPPING,
+        json=list_json(entry_json(coperitus="NAD", ariva="NAD_ARIVA", name="NASDAQ")),
+    )
+
+    result = sbplus("-o", "table", "exchange-mapping", "list")
+
+    assert result.exit_code == 0, result.output
+    assert route.hits == 1
+    assert "NAD" in result.stdout
+    assert "NAD_ARIVA" in result.stdout
+    assert "NASDAQ" in result.stdout
 
 
-class _ErrorExchangeMappingResource:
-    def list(self) -> ExchangeMappingList:
-        raise ServerError("vendor unavailable")
+def test_exchange_mapping_list_api_error_exits_nonzero(
+    sbplus: Sbplus, serve: FakeBroker, caplog: pytest.LogCaptureFixture
+) -> None:
+    serve.on("GET", _EXCHANGE_MAPPING, status=503, json={"title": "unavailable"})
 
+    with caplog.at_level(logging.WARNING, logger=_RETRY_LOGGER):
+        result = sbplus("exchange-mapping", "list")
 
-class _ErrorClient:
-    def __init__(self) -> None:
-        self.exchange_mapping = _ErrorExchangeMappingResource()
-
-
-def test_exchange_mapping_list_displays_entries(runner: Any) -> None:
-    entry = make_entry(coperitus="NAD", ariva="NAD_ARIVA", name="NASDAQ")
-    mapping_list = make_list(entry)
-    when(em_cmd_mod).make_client(...).thenReturn(_FakeClient(mapping_list))
-
-    result = runner.invoke(app, ["exchange-mapping", "list"])
-
-    assert result.exit_code == 0
-    assert "NAD" in result.output
-    assert "NAD_ARIVA" in result.output
-    assert "NASDAQ" in result.output
-
-
-def test_exchange_mapping_list_api_error_exits_nonzero(runner: Any) -> None:
-    when(em_cmd_mod).make_client(...).thenReturn(_ErrorClient())
-
-    result = runner.invoke(app, ["exchange-mapping", "list"])
-
-    assert result.exit_code != 0
+    assert result.exit_code == _RETRY_EXHAUSTED_EXIT
+    assert result.stdout == ""

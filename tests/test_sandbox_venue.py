@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 from mockito import ANY, mock, unstub, when
 
-from tests.sandbox._venue import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._venue import (
     venue_is_open,
 )
 

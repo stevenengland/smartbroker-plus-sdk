@@ -1,149 +1,91 @@
 """``sbplus auth use <alias>`` alias-based selector flow.
 
-Covers acceptance criteria AC1-AC5 of slice #401. Tests drive the Typer
-runner end-to-end and verify the format-check-before-lookup ordering,
-the reserved + custom happy paths, and the typed error messages.
+Covers acceptance criteria AC1-AC5 of slice #401: the format check before
+the lookup, the reserved and custom happy paths, and the typed error
+messages.
 """
 
-import time
-from pathlib import Path
-from typing import Any
+from __future__ import annotations
 
 from smartbroker_plus_sdk import ActiveCredential
-from smartbroker_plus_sdk import ActiveCredentialStore
-from smartbroker_plus_sdk._auth._credential_prefs import (
-    CredentialPreferences,
-    CredentialPreferencesStore,
+from tests._seeding import (
+    Seeder,
 )
-from smartbroker_plus_sdk import CachedToken
-from smartbroker_plus_sdk import FileTokenCache
-from smartbroker_plus_sdk._cli._app import app
+from tests.cli._harness import (
+    Sbplus,
+)
 
 _CLIENT_ID = "test-client"
 _SAND_URL = "https://api.sand.paas.winning.wocio.de"
 _PROD_URL = "https://api.smartbrokerplus.de"
 _CUSTOM_API = "https://api.example.com"
-_CUSTOM_AUTH = "https://auth.example.com"
-
-
-def _fresh_token() -> CachedToken:
-    return CachedToken(
-        access_token="access",
-        refresh_token="refresh",
-        expires_at=time.time() + 3600,
-    )
-
-
-def _cache_credential(
-    tmp_path: Path,
-    *,
-    base_url: str,
-    client_id: str = _CLIENT_ID,
-    alias: str | None = None,
-    environment: str | None = None,
-    auth_base_override: str | None = None,
-) -> str:
-    """Seed a token cache entry plus its prefs row; return the cache key."""
-    key = f"{base_url}|{client_id}"
-    FileTokenCache(tmp_path).save(key, _fresh_token())
-    CredentialPreferencesStore(tmp_path).save(
-        key,
-        CredentialPreferences(
-            schema_version=1,
-            environment=environment,
-            auth_base_override=auth_base_override,
-            alias=alias,
-        ),
-    )
-    return key
+_CUSTOM_AUTH = "https://auth.example.com/realms/x"
 
 
 class TestAuthUseReservedHappyPath:
-    """AC1 — ``sbplus auth use prod`` activates the prod row, prints display_long."""
+    """AC1 — ``sbplus auth use prod`` activates the prod row, prints the long label."""
 
     def test_activates_prod_and_prints_canonical_line(
-        self, runner: Any, tmp_path: Path
+        self, sbplus: Sbplus, seed: Seeder
     ) -> None:
-        _cache_credential(
-            tmp_path, base_url=_PROD_URL, alias="prod", environment="prod"
-        )
+        seed.credential("prod", active=False)
 
-        result = runner.invoke(
-            app, ["--cache-dir", str(tmp_path), "auth", "use", "prod"]
-        )
+        result = sbplus("auth", "use", "prod")
 
-        assert result.exit_code == 0
-        expected = f"Activated prod ({_CLIENT_ID} @ {_PROD_URL})"
-        assert expected in result.output
-        active = ActiveCredentialStore(tmp_path).load()
-        assert active == ActiveCredential(base_url=_PROD_URL, client_id=_CLIENT_ID)
+        assert result.exit_code == 0, result.output
+        assert f"Activated prod ({_CLIENT_ID} @ {_PROD_URL})" in result.stderr
+        assert seed.active() == ActiveCredential(
+            base_url=_PROD_URL, client_id=_CLIENT_ID
+        )
 
 
 class TestAuthUseCustomAliasHappyPath:
     """AC2 — ``sbplus auth use my-fork`` activates the matching custom row."""
 
     def test_activates_custom_and_prints_canonical_line(
-        self, runner: Any, tmp_path: Path
+        self, sbplus: Sbplus, seed: Seeder
     ) -> None:
-        _cache_credential(
-            tmp_path,
-            base_url=_CUSTOM_API,
-            alias="my-fork",
-            auth_base_override=_CUSTOM_AUTH,
+        seed.custom_server(
+            _CUSTOM_AUTH, base_url=_CUSTOM_API, alias="my-fork", active=False
         )
 
-        result = runner.invoke(
-            app, ["--cache-dir", str(tmp_path), "auth", "use", "my-fork"]
-        )
+        result = sbplus("auth", "use", "my-fork")
 
-        assert result.exit_code == 0
-        expected = f"Activated my-fork ({_CLIENT_ID} @ {_CUSTOM_API})"
-        assert expected in result.output
-        active = ActiveCredentialStore(tmp_path).load()
-        assert active == ActiveCredential(base_url=_CUSTOM_API, client_id=_CLIENT_ID)
+        assert result.exit_code == 0, result.output
+        assert f"Activated my-fork ({_CLIENT_ID} @ {_CUSTOM_API})" in result.stderr
+        assert seed.active() == ActiveCredential(
+            base_url=_CUSTOM_API, client_id=_CLIENT_ID
+        )
 
 
 class TestAuthUseRawKeyRejection:
     """AC3 — selector containing ``|`` is rejected before any store lookup."""
 
     def test_pipe_selector_exits_1_with_raw_key_message(
-        self, runner: Any, tmp_path: Path
+        self, sbplus: Sbplus, seed: Seeder
     ) -> None:
-        # Seed an unrelated credential so the gate passes; the format check
-        # must reject *before* any prefs/cache lookup runs.
-        _cache_credential(
-            tmp_path, base_url=_PROD_URL, alias="prod", environment="prod"
-        )
+        seed.credential("prod", active=False)
 
-        result = runner.invoke(
-            app,
-            ["--cache-dir", str(tmp_path), "auth", "use", "https://x|client"],
-        )
+        result = sbplus("auth", "use", "https://x|client")
 
         assert result.exit_code == 1
-        combined = " ".join((result.output + result.stderr).split())
         expected = (
             "'https://x|client' looks like a raw cache key; "
             "auth use accepts a credential alias — see 'sbplus auth list'"
         )
-        assert expected in combined
+        assert expected in result.flat_stderr
 
     def test_active_pointer_unchanged_on_raw_key(
-        self, runner: Any, tmp_path: Path
+        self, sbplus: Sbplus, seed: Seeder
     ) -> None:
-        _cache_credential(
-            tmp_path, base_url=_PROD_URL, alias="prod", environment="prod"
-        )
+        seed.credential("prod", active=False)
 
-        runner.invoke(
-            app,
-            ["--cache-dir", str(tmp_path), "auth", "use", "https://x|client"],
-        )
+        sbplus("auth", "use", "https://x|client")
 
-        assert ActiveCredentialStore(tmp_path).load() is None
+        assert seed.active() is None
 
     def test_format_check_runs_before_prefs_load(
-        self, runner: Any, tmp_path: Path
+        self, sbplus: Sbplus, seed: Seeder
     ) -> None:
         """Raw key rejection happens without touching the prefs store.
 
@@ -152,14 +94,9 @@ class TestAuthUseRawKeyRejection:
         "unknown alias" — the old error-order bug. The verbatim message
         carries the raw-key wording, never the unknown-alias wording.
         """
-        _cache_credential(
-            tmp_path, base_url=_PROD_URL, alias="prod", environment="prod"
-        )
+        seed.credential("prod", active=False)
 
-        result = runner.invoke(
-            app,
-            ["--cache-dir", str(tmp_path), "auth", "use", "foo|bar"],
-        )
+        result = sbplus("auth", "use", "foo|bar")
 
         assert result.exit_code == 1
         assert "looks like a raw cache key" in result.output
@@ -170,59 +107,47 @@ class TestAuthUseUnknownAlias:
     """AC4 — unknown alias prints the typed error and exits 1."""
 
     def test_unknown_alias_message_and_exit_1(
-        self, runner: Any, tmp_path: Path
+        self, sbplus: Sbplus, seed: Seeder
     ) -> None:
-        _cache_credential(
-            tmp_path, base_url=_PROD_URL, alias="prod", environment="prod"
-        )
+        seed.credential("prod", active=False)
 
-        result = runner.invoke(
-            app,
-            ["--cache-dir", str(tmp_path), "auth", "use", "no-such-alias"],
-        )
+        result = sbplus("auth", "use", "no-such-alias")
 
         assert result.exit_code == 1
-        combined = " ".join((result.output + result.stderr).split())
         expected = (
             "No credential aliased 'no-such-alias'. "
             "Run 'sbplus auth list' to see available aliases."
         )
-        assert expected in combined
-        # Active pointer not flipped by a failed lookup.
-        assert ActiveCredentialStore(tmp_path).load() is None
+        assert expected in result.flat_stderr
+        assert seed.active() is None
 
 
 class TestAuthUseReservedWithoutCache:
     """AC5 — reserved alias with no matching cached row reports canonical URL."""
 
     def test_sand_without_cache_message_and_exit_1(
-        self, runner: Any, tmp_path: Path
+        self, sbplus: Sbplus, seed: Seeder
     ) -> None:
-        # Seed prod so the gate passes; resolver must still reject sand.
-        _cache_credential(
-            tmp_path, base_url=_PROD_URL, alias="prod", environment="prod"
-        )
+        seed.credential("prod", active=False)
 
-        result = runner.invoke(
-            app, ["--cache-dir", str(tmp_path), "auth", "use", "sand"]
-        )
+        result = sbplus("auth", "use", "sand")
 
         assert result.exit_code == 1
-        combined = " ".join((result.output + result.stderr).split())
         expected = (
             f"Reserved alias 'sand' resolves to {_SAND_URL} "
             "but no matching credential is cached. "
             "Run 'sbplus auth login --env sand' first."
         )
-        assert expected in combined
-        assert ActiveCredentialStore(tmp_path).load() is None
+        assert expected in result.flat_stderr
+        assert seed.active() is None
 
 
 class TestAuthUseHelp:
     """AC7 (structural) — help text reads ``<alias>`` not ``account key``."""
 
-    def test_help_mentions_alias_not_account_key(self, runner: Any) -> None:
-        result = runner.invoke(app, ["auth", "use", "--help"])
+    def test_help_mentions_alias_not_account_key(self, sbplus: Sbplus) -> None:
+        result = sbplus("auth", "use", "--help")
+
         assert result.exit_code == 0
         assert "alias" in result.output.lower()
         assert "account key" not in result.output.lower()

@@ -1,207 +1,143 @@
-"""``sbplus auth logout`` ends the server session of every credential it removes."""
+"""``sbplus auth logout`` ends the server session of every credential it removes.
 
-import time
-from pathlib import Path
-from typing import Any, cast
+Only the network is fake: each revoke is observed as the logout request that
+reached the credential's own authorization server, carrying its own refresh
+token and cached secret.
+"""
+
+from __future__ import annotations
 
 import pytest
 
-import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
-from mockito import mock, verify, when
-from smartbroker_plus_sdk import (
-    ActiveCredential,
-    ActiveCredentialStore,
-    AuthenticationError,
-    CachedToken,
-    FileTokenCache,
-    SmartbrokerClient,
+from tests._fake_broker import (
+    FakeBroker,
 )
-from smartbroker_plus_sdk._auth._credential_prefs import (
-    CredentialPreferences,
-    CredentialPreferencesStore,
+from tests._recorded_requests import (
+    form_of,
 )
-from smartbroker_plus_sdk._cli._app import app
-from smartbroker_plus_sdk._cli._credential import Credential
-from smartbroker_plus_sdk._cli._environments import AuthEndpoints
+from tests._seeding import (
+    NamedEnv,
+    SeededCredential,
+    Seeder,
+)
+from tests._token_state import (
+    session_ending_in,
+)
+from tests.cli._harness import (
+    Sbplus,
+)
 
 _CLIENT_ID = "test-client"
-_SAND_URL = "https://api.sand.paas.winning.wocio.de"
-_PROD_URL = "https://api.smartbrokerplus.de"
-_THREE_DAYS = 3 * 24 * 60 * 60
+_SAND_LOGOUT = (
+    "https://auth.sand.paas.winning.wocio.de/realms/smartbroker"
+    "/protocol/openid-connect/logout"
+)
+_PROD_LOGOUT = (
+    "https://secure.smartbrokerplus.de/realms/smartbroker"
+    "/protocol/openid-connect/logout"
+)
+_REFUSED = 400
+_THREE_DAYS = 3
 
 
-class _RevokeRecorder:
-    """Stands in for ``make_client_no_auth`` and records what each revoke used."""
-
-    def __init__(self, refuse: bool = False) -> None:
-        self.refuse = refuse
-        self.secrets: dict[str, str] = {}
-        self.clients: dict[str, SmartbrokerClient] = {}
-
-    def __call__(
-        self,
-        credential: Credential,
-        endpoints: AuthEndpoints,
-        client_secret: str,
-        timeout: float,
-    ) -> SmartbrokerClient:
-        client = cast(SmartbrokerClient, mock(SmartbrokerClient))
-        when(client).set_credentials(...).thenReturn(None)
-        if self.refuse:
-            when(client).logout().thenRaise(AuthenticationError("invalid_grant"))
-        else:
-            when(client).logout().thenReturn(None)
-        self.secrets[credential.base_url] = client_secret
-        self.clients[credential.base_url] = client
-        return client
+def _credential(
+    seed: Seeder, env: NamedEnv, *, active: bool = False
+) -> SeededCredential:
+    return seed.credential(env, client_secret=f"secret-{env}", active=active)
 
 
-@pytest.fixture()
-def recorder() -> _RevokeRecorder:
-    revoke = _RevokeRecorder()
-    when(client_factory_mod).make_client_no_auth(...).thenAnswer(revoke)
-    return revoke
+def _revokes(broker: FakeBroker) -> dict[str, dict[str, str]]:
+    return {str(req.url): form_of(req) for req in broker.oauth.logout_requests}
 
 
-def _cache_credential(
-    tmp_path: Path,
-    base_url: str,
-    alias: str,
-    environment: str,
-    refresh_expires_at: float | None = None,
-) -> str:
-    key = f"{base_url}|{_CLIENT_ID}"
-    FileTokenCache(tmp_path).save(
-        key,
-        CachedToken(
-            access_token=f"access-{alias}",
-            refresh_token=f"refresh-{alias}",
-            expires_at=time.time() + 3600,
-            refresh_expires_at=refresh_expires_at,
-            client_secret=f"secret-{alias}",
-        ),
-    )
-    CredentialPreferencesStore(tmp_path).save(
-        key,
-        CredentialPreferences(
-            schema_version=1,
-            environment=environment,
-            auth_base_override=None,
-            alias=alias,
-        ),
-    )
-    return key
-
-
-def _set_active(tmp_path: Path, base_url: str) -> None:
-    ActiveCredentialStore(tmp_path).save(
-        ActiveCredential(base_url=base_url, client_id=_CLIENT_ID)
-    )
-
-
-def _logout(runner: Any, tmp_path: Path, *args: str) -> Any:
-    return runner.invoke(app, ["--cache-dir", str(tmp_path), "auth", "logout", *args])
-
-
-def _assert_revoked(recorder: _RevokeRecorder, base_url: str, alias: str) -> None:
-    client = recorder.clients[base_url]
-    verify(client).set_credentials(
-        access_token=f"access-{alias}",
-        refresh_token=f"refresh-{alias}",
-        expires_in=0,
-    )
-    verify(client).logout()
-    assert recorder.secrets[base_url] == f"secret-{alias}"
+def _assert_revoked_with_its_own_pair(form: dict[str, str], env: str) -> None:
+    assert form["client_id"] == _CLIENT_ID
+    assert form["client_secret"] == f"secret-{env}"
+    assert form["refresh_token"] == f"refresh-{env}"
 
 
 class TestRevokesEveryRemovedCredential:
     def test_the_active_credential_is_revoked_with_its_own_secret(
-        self, runner: Any, tmp_path: Path, recorder: _RevokeRecorder
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
-        key = _cache_credential(tmp_path, _PROD_URL, "prod", "prod")
-        _set_active(tmp_path, _PROD_URL)
+        prod = _credential(seed, "prod", active=True)
 
-        result = _logout(runner, tmp_path)
+        result = sbplus("auth", "logout")
 
         assert result.exit_code == 0, result.output
-        _assert_revoked(recorder, _PROD_URL, "prod")
-        assert FileTokenCache(tmp_path).load(key) is None
+        revokes = _revokes(broker)
+        assert list(revokes) == [_PROD_LOGOUT]
+        _assert_revoked_with_its_own_pair(revokes[_PROD_LOGOUT], "prod")
+        assert seed.token(prod) is None
 
     def test_a_named_alias_is_revoked(
-        self, runner: Any, tmp_path: Path, recorder: _RevokeRecorder
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
-        _cache_credential(tmp_path, _SAND_URL, "sand", "sand")
-        key = _cache_credential(tmp_path, _PROD_URL, "prod", "prod")
-        _set_active(tmp_path, _SAND_URL)
+        _credential(seed, "sand", active=True)
+        prod = _credential(seed, "prod")
 
-        result = _logout(runner, tmp_path, "prod")
+        result = sbplus("auth", "logout", "prod")
 
         assert result.exit_code == 0, result.output
-        _assert_revoked(recorder, _PROD_URL, "prod")
-        assert _SAND_URL not in recorder.clients
-        assert FileTokenCache(tmp_path).load(key) is None
+        revokes = _revokes(broker)
+        assert list(revokes) == [_PROD_LOGOUT]
+        _assert_revoked_with_its_own_pair(revokes[_PROD_LOGOUT], "prod")
+        assert seed.token(prod) is None
 
     def test_all_revokes_every_cached_credential(
-        self, runner: Any, tmp_path: Path, recorder: _RevokeRecorder
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
-        _cache_credential(tmp_path, _SAND_URL, "sand", "sand")
-        _cache_credential(tmp_path, _PROD_URL, "prod", "prod")
-        _set_active(tmp_path, _SAND_URL)
+        _credential(seed, "sand", active=True)
+        _credential(seed, "prod")
 
-        result = _logout(runner, tmp_path, "--all")
+        result = sbplus("auth", "logout", "--all")
 
         assert result.exit_code == 0, result.output
-        _assert_revoked(recorder, _SAND_URL, "sand")
-        _assert_revoked(recorder, _PROD_URL, "prod")
-        assert FileTokenCache(tmp_path).keys() == []
+        revokes = _revokes(broker)
+        assert sorted(revokes) == sorted([_SAND_LOGOUT, _PROD_LOGOUT])
+        _assert_revoked_with_its_own_pair(revokes[_SAND_LOGOUT], "sand")
+        _assert_revoked_with_its_own_pair(revokes[_PROD_LOGOUT], "prod")
+        assert seed.cached_keys() == []
 
 
 class TestRefusedRevoke:
     @pytest.mark.parametrize("args", [(), ("prod",), ("--all",)])
     def test_a_refusal_warns_on_stderr_and_still_removes_locally(
         self,
-        runner: Any,
-        tmp_path: Path,
-        recorder: _RevokeRecorder,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
         args: tuple[str, ...],
     ) -> None:
-        recorder.refuse = True
-        key = _cache_credential(tmp_path, _PROD_URL, "prod", "prod")
-        _set_active(tmp_path, _PROD_URL)
+        broker.oauth.logout_status = _REFUSED
+        prod = _credential(seed, "prod", active=True)
 
-        result = _logout(runner, tmp_path, *args)
+        result = sbplus("auth", "logout", *args)
 
         assert result.exit_code == 0, result.output
         assert "could not end the server session" in result.stderr
         assert "prod" in result.stderr
         assert "could not end" not in result.stdout
-        assert FileTokenCache(tmp_path).load(key) is None
+        assert seed.token(prod) is None
 
     def test_an_accepted_revoke_prints_no_warning(
-        self, runner: Any, tmp_path: Path, recorder: _RevokeRecorder
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
-        _cache_credential(tmp_path, _PROD_URL, "prod", "prod")
-        _set_active(tmp_path, _PROD_URL)
+        _credential(seed, "prod", active=True)
 
-        result = _logout(runner, tmp_path)
+        result = sbplus("auth", "logout")
 
+        assert broker.oauth.logout_requests
         assert "could not end the server session" not in result.output
 
 
 class TestNoNearEndNotice:
     def test_logging_out_near_the_session_end_prints_no_reminder_to_log_out(
-        self, runner: Any, tmp_path: Path, recorder: _RevokeRecorder
+        self, sbplus: Sbplus, seed: Seeder
     ) -> None:
-        _cache_credential(
-            tmp_path,
-            _PROD_URL,
-            "prod",
-            "prod",
-            refresh_expires_at=time.time() + _THREE_DAYS,
-        )
-        _set_active(tmp_path, _PROD_URL)
+        seed.credential("prod", token=session_ending_in(_THREE_DAYS))
 
-        result = _logout(runner, tmp_path)
+        result = sbplus("auth", "logout")
 
         assert result.exit_code == 0, result.output
         assert "Your session ends on" not in result.output

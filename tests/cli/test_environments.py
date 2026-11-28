@@ -7,11 +7,16 @@ import pytest
 from smartbroker_plus_sdk import (
     AuthEndpoints,
     Environment,
+    build_authorize_url,
     resolve_custom_environment,
     resolve_environment,
 )
-from smartbroker_plus_sdk import build_authorize_url
-from smartbroker_plus_sdk._cli._credential import ReservedCredential
+from tests._seeding import (
+    Seeder,
+)
+from tests.cli._harness import (
+    Sbplus,
+)
 
 _SAND_API = "https://api.sand.paas.winning.wocio.de"
 _SAND_AUTH = "https://auth.sand.paas.winning.wocio.de/realms/smartbroker"
@@ -163,16 +168,29 @@ class TestEveryEnvironmentIsDeclared:
     """The endpoint table is stated per environment, so nothing keeps it whole.
 
     A member added to ``Environment`` without its own row fails at the first
-    call that needs it, and a reserved alias that names no environment fails
-    while the credential module is still importing. Both are pinned here so
-    the omission is named where it is made.
+    call that needs it, and an environment the CLI does not reserve as an
+    alias would let ``auth use <env>`` fall through to an ordinary alias
+    lookup. Both are pinned here so the omission is named where it is made.
     """
 
     @pytest.mark.parametrize("env", list(Environment))
     def test_the_environment_resolves_to_endpoints(self, env: Environment) -> None:
         assert isinstance(resolve_environment(env), AuthEndpoints)
 
-    def test_every_reserved_alias_names_an_environment(self) -> None:
-        reserved = {alias.value for alias in ReservedCredential}
+    @pytest.mark.parametrize("env", list(Environment))
+    def test_every_environment_is_a_reserved_alias(
+        self, sbplus: Sbplus, seed: Seeder, env: Environment
+    ) -> None:
+        seed.custom_server(
+            "https://sso.example.test/realms/x", base_url="https://api.example.test"
+        )
 
-        assert reserved <= {env.value for env in Environment}
+        result = sbplus("auth", "use", env.value)
+
+        assert result.exit_code == 1
+        canonical = resolve_environment(env).api_base_url
+        assert (
+            f"Reserved alias {env.value!r} resolves to {canonical} "
+            "but no matching credential is cached. "
+            f"Run 'sbplus auth login --env {env.value}' first."
+        ) in result.flat_stderr

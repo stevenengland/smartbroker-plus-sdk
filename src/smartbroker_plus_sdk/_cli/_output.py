@@ -13,6 +13,7 @@ from typing import (
     TypeVar,
 )
 
+from pydantic import BaseModel
 from rich.console import Console
 from rich.table import Table
 
@@ -64,14 +65,7 @@ def render_json(source: Any) -> None:
     if hasattr(source, "model_dump"):
         dumped = source.model_dump(mode="json", by_alias=True)
     elif isinstance(source, list):
-        dumped = [
-            (
-                entry.model_dump(mode="json", by_alias=True)
-                if hasattr(entry, "model_dump")
-                else entry
-            )
-            for entry in source
-        ]
+        dumped = [entry.model_dump(mode="json", by_alias=True) for entry in source]
     else:
         dumped = source
     _console.print_json(json.dumps(dumped, default=str))
@@ -83,12 +77,7 @@ def _render_item_detail(
     if renderer is not None:
         renderer(source)
         return
-    if hasattr(source, "model_dump"):
-        fields = source.model_dump(mode="json", by_alias=True)
-    elif isinstance(source, dict):
-        fields = source
-    else:
-        fields = {"value": str(source)}
+    fields = source.model_dump(mode="json", by_alias=True)
     for field_key, field_val in fields.items():
         _console.print(f"[bold]{field_key}:[/bold] {field_val}")
 
@@ -119,7 +108,7 @@ def render(
 
 def render_list(
     cli_ctx: "CliContext",
-    rows: Sequence[Any],
+    rows: Sequence[BaseModel],
     total: Optional[int],
     view: "ListView[Any]",
 ) -> None:
@@ -160,8 +149,3 @@ def print_success(message: str) -> None:
 def print_error(message: str) -> None:
     """Print an error message to stderr."""
     _err_console.print(f"[bold red]✗[/bold red] {message}")
-
-
-def print_info(message: str) -> None:
-    """Print an informational message to stderr."""
-    _err_console.print(f"[dim]{message}[/dim]")

@@ -8,7 +8,7 @@ import pytest
 
 from smartbroker_plus_sdk.trading import OrderDirection
 
-from tests.sandbox._guards import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._guards import (
     AboveSpot,
     BelowSpot,
     SpotOffset,

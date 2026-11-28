@@ -1,109 +1,291 @@
 """Tests for SmartbrokerClient and AsyncSmartbrokerClient entry points."""
 
+import inspect
+from collections.abc import Callable
 from typing import Any, cast
 
 import httpx
 import pytest
-from mockito import mock, verify, when
+from mockito import when
 
-from smartbroker_plus_sdk import AsyncSmartbrokerClient, SmartbrokerClient
-from smartbroker_plus_sdk import DEFAULT_TIMEOUT_SECONDS
-from smartbroker_plus_sdk import Portfolio
-from smartbroker_plus_sdk._resources._portfolios import Portfolios
-from smartbroker_plus_sdk._resources._portfolios_async import AsyncPortfolios
-from smartbroker_plus_sdk._resources._order_modifications import OrderModifications
-from smartbroker_plus_sdk._resources._order_modifications_async import (
-    AsyncOrderModifications,
+from smartbroker_plus_sdk import (
+    DEFAULT_TIMEOUT_SECONDS,
+    AsyncSmartbrokerClient,
+    Portfolio,
+    SmartbrokerClient,
 )
-from smartbroker_plus_sdk._resources._orders import Orders
-from smartbroker_plus_sdk._resources._orders_async import AsyncOrders
-from smartbroker_plus_sdk._resources._positions import Positions
-from smartbroker_plus_sdk._resources._positions_async import AsyncPositions
-from smartbroker_plus_sdk._resources._account_transactions import AccountTransactions
-from smartbroker_plus_sdk._resources._account_transactions_async import (
-    AsyncAccountTransactions,
+from tests._fake_broker import (
+    FakeBroker,
 )
-from smartbroker_plus_sdk._resources._cost_report import CostReports
-from smartbroker_plus_sdk._resources._cost_report_async import AsyncCostReports
-from smartbroker_plus_sdk._resources._tradeability import Tradeability
-from smartbroker_plus_sdk._resources._tradeability_async import AsyncTradeability
-from smartbroker_plus_sdk._resources._health import Health
-from smartbroker_plus_sdk._resources._health_async import AsyncHealth
-from smartbroker_plus_sdk._resources._marketstate import Marketstate
-from smartbroker_plus_sdk._resources._marketstate_async import AsyncMarketstate
-from smartbroker_plus_sdk._resources._profile import Profile
-from smartbroker_plus_sdk._resources._profile_async import AsyncProfile
+from tests._public_client import (
+    async_wire_client,
+    wire_client,
+)
+from tests._wire_shapes import (
+    account_numbers_json,
+    order_json,
+    portfolio_json,
+)
 
 BASE_URL = "https://api.example.com"
 TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
 CLIENT_ID = "test-client-id"
 CLIENT_SECRET = "test-secret"
 
-
-def _token_json() -> dict[str, object]:
-    return {
-        "access_token": "access_abc",
-        "refresh_token": "refresh_xyz",
-        "expires_in": 300,
-        "token_type": "Bearer",
-    }
+_PORTFOLIO = "P-1"
+_ACCOUNT = "ACC-1"
+_ORDER = "ORD-1"
+_ISIN = "US67066G1040"
+_EXANTE = "exante-1"
+_B2B = "/b2b/api/v1"
+_HEALTH_PATH = f"{_B2B}/health"
+_PORTFOLIOS_PATH = f"{_B2B}/portfolios"
+_BEARER_ONLY_HEADERS = {"authorization": "Bearer access_abc"}
 
 
 def _portfolio_json() -> dict[str, object]:
-    return {
-        "id": "P-100",
-        "firstName": "Max",
-        "lastName": "Mustermann",
-        "portfolioName": "Hauptdepot",
-        "currency": "EUR",
-        "value": 50000.0,
-        "portfolioType": "TRADING",
-        "tradingAllowed": True,
-        "accounts": [],
-        "cryptoAccounts": [],
-        "securityAccounts": [],
-    }
+    return portfolio_json(id="P-100")
 
 
-_SYNC_RESOURCES: list[tuple[str, type]] = [
-    ("portfolios", Portfolios),
-    ("tradeability", Tradeability),
-    ("orders", Orders),
-    ("positions", Positions),
-    ("order_modifications", OrderModifications),
-    ("cost_report", CostReports),
-    ("account_transactions", AccountTransactions),
-    ("marketstate", Marketstate),
-    ("profile", Profile),
-    ("health", Health),
+_Call = Callable[[Any], object]
+_EMPTY_PAGE = {"items": [], "size": 0, "total": 0}
+
+# One representative call per client property: the property is wired when
+# that call reaches its endpoint and its answer parses.
+_RESOURCE_CALLS: list[tuple[str, _Call, str, object]] = [
+    (
+        "portfolios",
+        lambda c: c.portfolios.get_portfolios(),
+        _PORTFOLIOS_PATH,
+        [_portfolio_json()],
+    ),
+    (
+        "tradeability",
+        lambda c: c.tradeability.check_tradeability(_PORTFOLIO, _ISIN),
+        f"/b2b/api/v2/portfolios/{_PORTFOLIO}/tradeability/{_ISIN}",
+        {},
+    ),
+    (
+        "orders",
+        lambda c: c.orders.get(_PORTFOLIO, _ORDER),
+        f"{_B2B}/portfolios/{_PORTFOLIO}/orders/{_ORDER}",
+        _EMPTY_PAGE,
+    ),
+    (
+        "positions",
+        lambda c: c.positions.get_positions(_PORTFOLIO),
+        f"{_B2B}/portfolios/{_PORTFOLIO}/positions",
+        _EMPTY_PAGE,
+    ),
+    (
+        "order_modifications",
+        lambda c: c.order_modifications.get_modification_properties(
+            _PORTFOLIO,
+            _ORDER,
+        ),
+        f"{_B2B}/portfolios/{_PORTFOLIO}/orders/{_ORDER}/modification-properties",
+        {
+            "orderData": order_json(number=_ORDER),
+            "currentValues": {},
+            "capabilities": {},
+        },
+    ),
+    (
+        "cost_report",
+        lambda c: c.cost_report.get_cost_estimation(_PORTFOLIO, _EXANTE),
+        f"{_B2B}/portfolios/{_PORTFOLIO}/orders/costreport/{_EXANTE}",
+        {},
+    ),
+    (
+        "account_transactions",
+        lambda c: c.account_transactions.get_account_transactions_v2(
+            _PORTFOLIO,
+            _ACCOUNT,
+        ),
+        f"/b2b/api/v2/portfolios/{_PORTFOLIO}/account/{_ACCOUNT}/transactions",
+        {"accountTransactionList": []},
+    ),
+    (
+        "marketstate",
+        lambda c: c.marketstate.get_crypto_prices(_ISIN),
+        f"{_B2B}/marketstate",
+        {},
+    ),
+    (
+        "profile",
+        lambda c: c.profile.get_account_numbers(),
+        f"{_B2B}/profiles/me/account-numbers",
+        account_numbers_json(),
+    ),
+    ("health", lambda c: c.health.check(), f"{_B2B}/health", {}),
+    (
+        "exchange_mapping",
+        lambda c: c.exchange_mapping.list(),
+        "/trading/api/v1/exchangeMappingList",
+        {"exchangeMappingEntries": []},
+    ),
 ]
-_ASYNC_RESOURCES: list[tuple[str, type]] = [
-    ("portfolios", AsyncPortfolios),
-    ("tradeability", AsyncTradeability),
-    ("orders", AsyncOrders),
-    ("positions", AsyncPositions),
-    ("order_modifications", AsyncOrderModifications),
-    ("cost_report", AsyncCostReports),
-    ("account_transactions", AsyncAccountTransactions),
-    ("marketstate", AsyncMarketstate),
-    ("profile", AsyncProfile),
-    ("health", AsyncHealth),
+_RESOURCE_PARAMS = [
+    pytest.param(call, path, body, id=prop)
+    for prop, call, path, body in _RESOURCE_CALLS
 ]
 
 
-@pytest.mark.parametrize(
-    ("client_cls", "prop", "expected_type"),
-    [pytest.param(SmartbrokerClient, p, t, id=f"sync-{p}") for p, t in _SYNC_RESOURCES]
-    + [
-        pytest.param(AsyncSmartbrokerClient, p, t, id=f"async-{p}")
-        for p, t in _ASYNC_RESOURCES
-    ],
-)
-def test_client_exposes_resource(
-    client_cls: type[Any], prop: str, expected_type: type
+@pytest.mark.parametrize(("call", "path", "body"), _RESOURCE_PARAMS)
+def test_sync_client_property_reaches_its_endpoint(
+    call: _Call, path: str, body: object
 ) -> None:
-    client = client_cls(base_url=BASE_URL, token_url=TOKEN_URL, client_id=CLIENT_ID)
-    assert isinstance(getattr(client, prop), expected_type)
+    broker = FakeBroker()
+    broker.on("GET", path, json=body)
+
+    call(wire_client(broker))
+
+    assert [request.url.path for request in broker.requests] == [path]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("call", "path", "body"), _RESOURCE_PARAMS)
+async def test_async_client_property_reaches_its_endpoint(
+    call: _Call, path: str, body: object
+) -> None:
+    broker = FakeBroker()
+    broker.on("GET", path, json=body)
+
+    await cast(Any, call(async_wire_client(broker)))
+
+    assert [request.url.path for request in broker.requests] == [path]
+
+
+@pytest.mark.parametrize("prop", [resource[0] for resource in _RESOURCE_CALLS])
+def test_async_client_methods_never_block(prop: str) -> None:
+    """Each public method is awaited, or iterated with ``async for``."""
+    client = AsyncSmartbrokerClient(BASE_URL, TOKEN_URL, client_id=CLIENT_ID)
+    methods = [
+        member
+        for name, member in inspect.getmembers(getattr(client, prop), inspect.ismethod)
+        if not name.startswith("_")
+    ]
+
+    assert methods
+    assert all(
+        inspect.iscoroutinefunction(method) or inspect.isasyncgenfunction(method)
+        for method in methods
+    )
+
+
+def _sync_timeout_seen(client: SmartbrokerClient) -> dict[str, Any]:
+    """Send one call through the internally created transport; return its timeout."""
+    seen: list[httpx.Request] = []
+
+    def _answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={}, request=request)
+
+    when(httpx.HTTPTransport).handle_request(...).thenAnswer(_answer)
+    client.set_credentials("tok", "refresh", 300)
+    client.health.check()
+    return cast(dict[str, Any], seen[0].extensions["timeout"])
+
+
+async def _async_timeout_seen(client: AsyncSmartbrokerClient) -> dict[str, Any]:
+    """Send one call through the internally created transport; return its timeout."""
+    seen: list[httpx.Request] = []
+
+    async def _answer(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={}, request=request)
+
+    when(httpx.AsyncHTTPTransport).handle_async_request(...).thenAnswer(_answer)
+    client.set_credentials("tok", "refresh", 300)
+    await client.health.check()
+    return cast(dict[str, Any], seen[0].extensions["timeout"])
+
+
+class TestRequestTimeout:
+    """The timeout a request travels with, as the transport receives it.
+
+    The internally created client must not inherit httpx's 5 s default:
+    several Smartbroker+ endpoints answer well past five seconds, so an
+    unconfigured client would surface vendor latency as a ``ReadTimeout``
+    after exhausting every retry.
+    """
+
+    def test_internally_created_client_sends_the_sdk_default(self) -> None:
+        client = SmartbrokerClient(BASE_URL, TOKEN_URL, client_id=CLIENT_ID)
+
+        timeout = _sync_timeout_seen(client)
+
+        assert timeout == httpx.Timeout(DEFAULT_TIMEOUT_SECONDS).as_dict()
+
+    @pytest.mark.asyncio
+    async def test_async_internally_created_client_sends_the_sdk_default(
+        self,
+    ) -> None:
+        client = AsyncSmartbrokerClient(BASE_URL, TOKEN_URL, client_id=CLIENT_ID)
+
+        timeout = await _async_timeout_seen(client)
+
+        assert timeout == httpx.Timeout(DEFAULT_TIMEOUT_SECONDS).as_dict()
+
+    def test_timeout_argument_overrides_the_default(self) -> None:
+        client = SmartbrokerClient(
+            BASE_URL, TOKEN_URL, client_id=CLIENT_ID, timeout=90.0
+        )
+
+        timeout = _sync_timeout_seen(client)
+
+        assert timeout == httpx.Timeout(90.0).as_dict()
+
+    @pytest.mark.asyncio
+    async def test_async_timeout_argument_overrides_the_default(self) -> None:
+        client = AsyncSmartbrokerClient(
+            BASE_URL, TOKEN_URL, client_id=CLIENT_ID, timeout=90.0
+        )
+
+        timeout = await _async_timeout_seen(client)
+
+        assert timeout == httpx.Timeout(90.0).as_dict()
+
+    def test_supplied_httpx_client_keeps_its_own_timeout(self) -> None:
+        """A caller-owned client is used verbatim; its timeout is untouched."""
+        broker = FakeBroker()
+        broker.on("GET", _HEALTH_PATH, json={})
+        supplied = httpx.Client(
+            base_url=BASE_URL,
+            timeout=httpx.Timeout(1.5),
+            transport=httpx.MockTransport(broker),
+        )
+        client = SmartbrokerClient(
+            BASE_URL, TOKEN_URL, client_id=CLIENT_ID, httpx_client=supplied
+        )
+        client.set_credentials("tok", "refresh", 300)
+
+        client.health.check()
+
+        assert broker.requests[0].extensions["timeout"] == (
+            httpx.Timeout(1.5).as_dict()
+        )
+
+    @pytest.mark.asyncio
+    async def test_async_supplied_httpx_client_keeps_its_own_timeout(self) -> None:
+        """A caller-owned client is used verbatim; its timeout is untouched."""
+        broker = FakeBroker()
+        broker.on("GET", _HEALTH_PATH, json={})
+        supplied = httpx.AsyncClient(
+            base_url=BASE_URL,
+            timeout=httpx.Timeout(1.5),
+            transport=httpx.MockTransport(broker),
+        )
+        client = AsyncSmartbrokerClient(
+            BASE_URL, TOKEN_URL, client_id=CLIENT_ID, httpx_client=supplied
+        )
+        client.set_credentials("tok", "refresh", 300)
+
+        await client.health.check()
+
+        assert broker.requests[0].extensions["timeout"] == (
+            httpx.Timeout(1.5).as_dict()
+        )
 
 
 @pytest.mark.parametrize(
@@ -141,75 +323,41 @@ class TestClientConstruction:
         )
         assert client is not None
 
-    def test_internally_created_client_gets_the_sdk_default_timeout(
-        self, client_cls: type[Any]
-    ) -> None:
-        """The internal httpx client must not inherit httpx's 5 s default.
 
-        Several Smartbroker+ endpoints answer well past five seconds, so
-        an unconfigured client would surface vendor latency as a
-        ``ReadTimeout`` after exhausting every retry.
-        """
-        client = client_cls(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-        )
-        assert client._httpx.timeout == httpx.Timeout(DEFAULT_TIMEOUT_SECONDS)
+def _signed_out(broker: FakeBroker) -> SmartbrokerClient:
+    """A client holding no tokens yet, over ``broker``."""
+    return SmartbrokerClient(
+        base_url=BASE_URL,
+        token_url=TOKEN_URL,
+        client_id=CLIENT_ID,
+        client_secret=CLIENT_SECRET,
+        httpx_client=httpx.Client(
+            base_url=BASE_URL, transport=httpx.MockTransport(broker)
+        ),
+    )
 
-    def test_timeout_argument_overrides_the_default(
-        self, client_cls: type[Any]
-    ) -> None:
-        client = client_cls(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            timeout=90.0,
-        )
-        assert client._httpx.timeout == httpx.Timeout(90.0)
 
-    def test_supplied_httpx_client_keeps_its_own_timeout(
-        self, client_cls: type[Any]
-    ) -> None:
-        """A caller-owned client is used verbatim; its timeout is untouched."""
-        supplied_cls = (
-            httpx.Client if client_cls is SmartbrokerClient else httpx.AsyncClient
-        )
-        supplied = supplied_cls(base_url=BASE_URL, timeout=httpx.Timeout(1.5))
-
-        client = client_cls(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            httpx_client=supplied,
-        )
-
-        assert client._httpx.timeout == httpx.Timeout(1.5)
+def _async_signed_out(broker: FakeBroker) -> AsyncSmartbrokerClient:
+    """An async client holding no tokens yet, over ``broker``."""
+    return AsyncSmartbrokerClient(
+        base_url=BASE_URL,
+        token_url=TOKEN_URL,
+        client_id=CLIENT_ID,
+        client_secret=CLIENT_SECRET,
+        httpx_client=httpx.AsyncClient(
+            base_url=BASE_URL, transport=httpx.MockTransport(broker)
+        ),
+    )
 
 
 class TestSmartbrokerClientAuth:
     """SmartbrokerClient delegates OAuth operations correctly."""
 
     def test_exchange_authorization_code_enables_api_calls(self) -> None:
-        raw_httpx = cast(httpx.Client, mock(httpx.Client))
-        when(raw_httpx).post(...).thenReturn(
-            httpx.Response(200, json=_token_json()),
-        )
-        when(raw_httpx).request(...).thenReturn(
-            httpx.Response(
-                200,
-                json=[_portfolio_json()],
-                request=httpx.Request("GET", f"{BASE_URL}/v1/portfolios"),
-            ),
-        )
+        broker = FakeBroker()
+        portfolios = broker.on("GET", _PORTFOLIOS_PATH, json=[_portfolio_json()])
+        client = _signed_out(broker)
 
-        client = SmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            client_secret=CLIENT_SECRET,
-            httpx_client=raw_httpx,
-        )
         client.exchange_authorization_code(
             code="auth_code",
             redirect_uri="https://redirect.example.com",
@@ -220,86 +368,55 @@ class TestSmartbrokerClientAuth:
         assert len(result) == 1
         assert isinstance(result[0], Portfolio)
         assert result[0].id == "P-100"
+        assert portfolios.requests[0].headers["Authorization"] == (
+            f"Bearer {broker.oauth.latest.access_token}"
+        )
 
     def test_refresh_access_token(self) -> None:
-        raw_httpx = cast(httpx.Client, mock(httpx.Client))
-        when(raw_httpx).post(...).thenReturn(
-            httpx.Response(200, json=_token_json()),
-        )
+        broker = FakeBroker()
+        client = _signed_out(broker)
 
-        client = SmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            client_secret=CLIENT_SECRET,
-            httpx_client=raw_httpx,
-        )
         client.exchange_authorization_code("code", "https://r.co", "v")
         token_response = client.refresh_access_token()
 
-        assert token_response.access_token == "access_abc"
+        assert token_response.access_token == broker.oauth.latest.access_token
+        assert [tokens.grant_type for tokens in broker.oauth.issued] == [
+            "authorization_code",
+            "refresh_token",
+        ]
 
     def test_get_valid_access_token_returns_token(self) -> None:
-        raw_httpx = cast(httpx.Client, mock(httpx.Client))
-        when(raw_httpx).post(...).thenReturn(
-            httpx.Response(200, json=_token_json()),
-        )
+        broker = FakeBroker()
+        client = _signed_out(broker)
 
-        client = SmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            client_secret=CLIENT_SECRET,
-            httpx_client=raw_httpx,
-        )
         client.exchange_authorization_code("code", "https://r.co", "v")
         token = client.get_valid_access_token()
 
-        assert token == "access_abc"
+        assert token == broker.oauth.latest.access_token
 
     def test_logout_clears_tokens(self) -> None:
-        raw_httpx = cast(httpx.Client, mock(httpx.Client))
-        when(raw_httpx).post(...).thenReturn(
-            httpx.Response(200, json=_token_json()),
-        )
-        when(raw_httpx).post(
-            f"{TOKEN_URL.rsplit('/', 1)[0]}/logout",
-            headers=...,
-            data=...,
-        ).thenReturn(httpx.Response(204))
+        broker = FakeBroker()
+        client = _signed_out(broker)
 
-        client = SmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            client_secret=CLIENT_SECRET,
-            httpx_client=raw_httpx,
-        )
         client.exchange_authorization_code("code", "https://r.co", "v")
         client.logout()
 
-    def test_register_credentials_hook_receives_new_credentials(self) -> None:
-        raw_httpx = cast(httpx.Client, mock(httpx.Client))
-        when(raw_httpx).post(...).thenReturn(
-            httpx.Response(200, json=_token_json()),
-        )
-        received: list[tuple[str, str, float]] = []
+        assert len(broker.oauth.logout_requests) == 1
 
-        client = SmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            client_secret=CLIENT_SECRET,
-            httpx_client=raw_httpx,
-        )
+    def test_register_credentials_hook_receives_new_credentials(self) -> None:
+        broker = FakeBroker()
+        received: list[tuple[str, str, float]] = []
+        client = _signed_out(broker)
         client.register_credentials_hook(
             lambda access, refresh, expires: received.append(
                 (access, refresh, expires)
             ),
         )
+
         client.exchange_authorization_code("code", "https://r.co", "v")
 
-        assert received == [("access_abc", "refresh_xyz", 300)]
+        issued = broker.oauth.latest
+        assert received == [(issued.access_token, issued.refresh_token, 300)]
 
 
 @pytest.mark.asyncio
@@ -307,25 +424,10 @@ class TestAsyncSmartbrokerClientAuth:
     """AsyncSmartbrokerClient delegates OAuth operations correctly."""
 
     async def test_exchange_authorization_code_enables_api_calls(self) -> None:
-        raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw_httpx).post(...).thenReturn(
-            httpx.Response(200, json=_token_json()),
-        )
-        when(raw_httpx).request(...).thenReturn(
-            httpx.Response(
-                200,
-                json=[_portfolio_json()],
-                request=httpx.Request("GET", f"{BASE_URL}/v1/portfolios"),
-            ),
-        )
+        broker = FakeBroker()
+        portfolios = broker.on("GET", _PORTFOLIOS_PATH, json=[_portfolio_json()])
+        client = _async_signed_out(broker)
 
-        client = AsyncSmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            client_secret=CLIENT_SECRET,
-            httpx_client=raw_httpx,
-        )
         await client.exchange_authorization_code(
             code="auth_code",
             redirect_uri="https://redirect.example.com",
@@ -335,125 +437,90 @@ class TestAsyncSmartbrokerClientAuth:
 
         assert len(result) == 1
         assert result[0].id == "P-100"
+        assert portfolios.requests[0].headers["Authorization"] == (
+            f"Bearer {broker.oauth.latest.access_token}"
+        )
 
     async def test_refresh_access_token(self) -> None:
-        raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw_httpx).post(...).thenReturn(
-            httpx.Response(200, json=_token_json()),
-        )
+        broker = FakeBroker()
+        client = _async_signed_out(broker)
 
-        client = AsyncSmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            client_secret=CLIENT_SECRET,
-            httpx_client=raw_httpx,
-        )
         await client.exchange_authorization_code("code", "https://r.co", "v")
         token_response = await client.refresh_access_token()
 
-        assert token_response.access_token == "access_abc"
+        assert token_response.access_token == broker.oauth.latest.access_token
+        assert [tokens.grant_type for tokens in broker.oauth.issued] == [
+            "authorization_code",
+            "refresh_token",
+        ]
 
     async def test_get_valid_access_token_returns_token(self) -> None:
-        raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw_httpx).post(...).thenReturn(
-            httpx.Response(200, json=_token_json()),
-        )
+        broker = FakeBroker()
+        client = _async_signed_out(broker)
 
-        client = AsyncSmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            client_secret=CLIENT_SECRET,
-            httpx_client=raw_httpx,
-        )
         await client.exchange_authorization_code("code", "https://r.co", "v")
         token = await client.get_valid_access_token()
 
-        assert token == "access_abc"
+        assert token == broker.oauth.latest.access_token
 
     async def test_logout_clears_tokens(self) -> None:
-        raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw_httpx).post(...).thenReturn(
-            httpx.Response(200, json=_token_json()),
-        )
-        when(raw_httpx).post(
-            f"{TOKEN_URL.rsplit('/', 1)[0]}/logout",
-            headers=...,
-            data=...,
-        ).thenReturn(httpx.Response(204))
+        broker = FakeBroker()
+        client = _async_signed_out(broker)
 
-        client = AsyncSmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            client_secret=CLIENT_SECRET,
-            httpx_client=raw_httpx,
-        )
         await client.exchange_authorization_code("code", "https://r.co", "v")
         await client.logout()
 
-    async def test_register_credentials_hook_receives_new_credentials(self) -> None:
-        raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw_httpx).post(...).thenReturn(
-            httpx.Response(200, json=_token_json()),
-        )
-        received: list[tuple[str, str, float]] = []
+        assert len(broker.oauth.logout_requests) == 1
 
-        client = AsyncSmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            client_secret=CLIENT_SECRET,
-            httpx_client=raw_httpx,
-        )
+    async def test_register_credentials_hook_receives_new_credentials(self) -> None:
+        broker = FakeBroker()
+        received: list[tuple[str, str, float]] = []
+        client = _async_signed_out(broker)
         client.register_credentials_hook(
             lambda access, refresh, expires: received.append(
                 (access, refresh, expires)
             ),
         )
+
         await client.exchange_authorization_code("code", "https://r.co", "v")
 
-        assert received == [("access_abc", "refresh_xyz", 300)]
+        issued = broker.oauth.latest
+        assert received == [(issued.access_token, issued.refresh_token, 300)]
 
 
-_PORTFOLIOS_PATH = "/b2b/api/v1/portfolios"
-_BEARER_ONLY_HEADERS = {"Authorization": "Bearer access_abc"}
+def _sdk_headers(request: httpx.Request) -> dict[str, str]:
+    """The request's headers, less every one a bare ``httpx`` client sends."""
+    with httpx.Client() as bare:
+        httpx_own = {*bare.headers.keys(), "host"}
+    return {
+        name: value for name, value in request.headers.items() if name not in httpx_own
+    }
 
 
 class TestBearerOnlyHeadersSync:
     """SmartbrokerClient authenticates every call with the bearer alone."""
 
     def test_sends_only_the_authorization_header(self) -> None:
-        raw_httpx = cast(httpx.Client, mock(httpx.Client))
-        when(raw_httpx).request(...).thenReturn(
-            httpx.Response(
-                200,
-                json=[_portfolio_json()],
-                request=httpx.Request("GET", f"{BASE_URL}{_PORTFOLIOS_PATH}"),
-            ),
-        )
-
-        client = SmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            httpx_client=raw_httpx,
-        )
+        broker = FakeBroker()
+        broker.on("GET", _PORTFOLIOS_PATH, json=[_portfolio_json()])
+        client = _signed_out(broker)
         client.set_credentials(
             access_token="access_abc",
             refresh_token="refresh_xyz",
             expires_in=300,
         )
+
         client.portfolios.get_portfolios()
 
-        verify(raw_httpx).request(
+        assert len(broker.requests) == 1
+        request = broker.requests[0]
+        assert (request.method, request.url.path, request.url.query) == (
             "GET",
             _PORTFOLIOS_PATH,
-            headers=_BEARER_ONLY_HEADERS,
-            json=None,
-            params=None,
+            b"",
         )
+        assert request.content == b""
+        assert _sdk_headers(request) == _BEARER_ONLY_HEADERS
 
 
 @pytest.mark.asyncio
@@ -461,35 +528,26 @@ class TestBearerOnlyHeadersAsync:
     """AsyncSmartbrokerClient authenticates every call with the bearer alone."""
 
     async def test_sends_only_the_authorization_header(self) -> None:
-        raw_httpx = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
-        when(raw_httpx).request(...).thenReturn(
-            httpx.Response(
-                200,
-                json=[_portfolio_json()],
-                request=httpx.Request("GET", f"{BASE_URL}{_PORTFOLIOS_PATH}"),
-            ),
-        )
-
-        client = AsyncSmartbrokerClient(
-            base_url=BASE_URL,
-            token_url=TOKEN_URL,
-            client_id=CLIENT_ID,
-            httpx_client=raw_httpx,
-        )
+        broker = FakeBroker()
+        broker.on("GET", _PORTFOLIOS_PATH, json=[_portfolio_json()])
+        client = _async_signed_out(broker)
         client.set_credentials(
             access_token="access_abc",
             refresh_token="refresh_xyz",
             expires_in=300,
         )
+
         await client.portfolios.get_portfolios()
 
-        verify(raw_httpx).request(
+        assert len(broker.requests) == 1
+        request = broker.requests[0]
+        assert (request.method, request.url.path, request.url.query) == (
             "GET",
             _PORTFOLIOS_PATH,
-            headers=_BEARER_ONLY_HEADERS,
-            json=None,
-            params=None,
+            b"",
         )
+        assert request.content == b""
+        assert _sdk_headers(request) == _BEARER_ONLY_HEADERS
 
 
 @pytest.mark.parametrize("client_cls", [SmartbrokerClient, AsyncSmartbrokerClient])

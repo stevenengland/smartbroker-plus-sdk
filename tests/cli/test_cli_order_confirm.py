@@ -1,531 +1,514 @@
-"""Tests for the order confirm helper."""
+"""The confirmation step of ``orders place``, ``orders realtime place`` and
+``orders modification modify``, driven through ``sbplus``.
 
-import sys
+Each test observes what an operator sees — the summary or diff line, the
+portfolio and account lines, the ``Proceed? [y/N]`` prompt — and whether the
+order reached the broker afterwards.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
 
 import pytest
-import typer
-from mockito import when
 
-import smartbroker_plus_sdk._cli._order_confirm as confirm_mod
-from smartbroker_plus_sdk._cli._order_confirm import (
-    ConfirmResult,
-    confirm_modification,
-    confirm_place,
+from tests._captured_responses import (
+    captured_response,
+)
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
+    Route,
+)
+from tests.cli._harness import (
+    CliResult,
+    Sbplus,
 )
 
+_PORTFOLIO = "8904485001"
+_ACCOUNT = "67890"
+_PROMPT = "Proceed? [y/N]"
+_ENV_ANNOTATION = "[env: SMARTBROKER_PORTFOLIO]"
+_PLACE_BASIC = f"{B2B}/portfolios/{{portfolio}}/orders/create/basic"
+_PLACE_REALTIME = f"{B2B}/portfolios/{{portfolio}}/orders/create/realtime"
+_MODIFY = f"{B2B}/portfolios/{{portfolio}}/orders/{{order}}/modify"
+_ORDER_ID = 7915715
 
-def _stub_tty(is_tty: bool) -> None:
-    when(sys.stdin).isatty().thenReturn(is_tty)
+
+def _write(tmp_path: Path, payload: dict[str, Any]) -> str:
+    path = tmp_path / "payload.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    return str(path)
 
 
-def _basic_order_data() -> dict[str, object]:
+def _basic_calc(**order_data: Any) -> dict[str, Any]:
+    body: dict[str, Any] = captured_response("market/buy/POST_calculate.json")
+    body["orderData"].update(order_data)
+    return body
+
+
+def _realtime_calc(**order_data: Any) -> dict[str, Any]:
+    body: dict[str, Any] = captured_response("quote/sell/POST_calculate.json")
+    body["orderData"].update(order_data)
+    return body
+
+
+def _place(
+    sbplus: Sbplus, tmp_path: Path, calc: dict[str, Any], *argv: str, **kwargs: Any
+) -> CliResult:
+    return sbplus(
+        "orders",
+        "place",
+        "--order-data-file",
+        _write(tmp_path, calc),
+        *argv,
+        **kwargs,
+    )
+
+
+def _place_realtime(
+    sbplus: Sbplus, tmp_path: Path, calc: dict[str, Any], *argv: str, **kwargs: Any
+) -> CliResult:
+    return sbplus(
+        "orders",
+        "realtime",
+        "place",
+        "--order-data-file",
+        _write(tmp_path, calc),
+        *argv,
+        **kwargs,
+    )
+
+
+def _serve_place(broker: FakeBroker) -> Route:
+    return broker.on(
+        "POST", _PLACE_BASIC, json=captured_response("market/buy/POST_place.json")
+    )
+
+
+def _serve_place_realtime(broker: FakeBroker) -> Route:
+    return broker.on(
+        "POST", _PLACE_REALTIME, json=captured_response("quote/sell/POST_place.json")
+    )
+
+
+def _serve_modify(broker: FakeBroker) -> Route:
+    return broker.on(
+        "POST", _MODIFY, json=captured_response("limit/sell/POST_modify.json")
+    )
+
+
+def _modify_request(
+    modification_values: dict[str, Any], **order_data: Any
+) -> dict[str, Any]:
+    properties = captured_response("limit/sell/GET_modification-properties.json")
+    calculated = captured_response("limit/sell/POST_calculate_modification.json")
+    order = properties["orderData"]
+    order.update(order_data)
     return {
-        "transactionDirection": "BUY",
-        "numbers": 1.0,
-        "isin": "US0378331005",
-        "exchange": "EDG",
-        "orderType": "MARKET",
+        "order_data": order,
+        "calculated": calculated["modificationValues"],
+        "modification_values": modification_values,
     }
 
 
-def _basic_order_data_with_totals() -> dict[str, object]:
-    return {
-        "transactionDirection": "BUY",
-        "numbers": 1.0,
-        "isin": "US0378331005",
-        "exchange": "EDG",
-        "orderType": "MARKET",
-        "totalFee": "0.99",
-        "totalTax": "0.00",
-        "settleAmount": "52.32",
-    }
+def _modify(
+    sbplus: Sbplus, tmp_path: Path, request: dict[str, Any], *argv: str, **kwargs: Any
+) -> CliResult:
+    return sbplus(
+        "orders",
+        "modification",
+        "modify",
+        str(_ORDER_ID),
+        "--order-data-file",
+        _write(tmp_path, request),
+        *argv,
+        **kwargs,
+    )
 
 
-def _realtime_order_data() -> dict[str, object]:
-    return {
-        "transactionDirection": "SELL",
-        "numbers": 2.5,
-        "isin": "DE0001234567",
-        "exchange": "XETRA",
-    }
+def _flag(*argv: str) -> tuple[str, ...]:
+    return ("--portfolio", _PORTFOLIO, *argv)
 
 
-class TestAutoYes:
-    def test_auto_yes_returns_true_without_prompting(self) -> None:
-        when(typer).prompt(...).thenRaise(AssertionError("prompt must not be called"))
-        result = confirm_place(_basic_order_data(), auto_yes=True)
-        assert result is True
-
-
-class TestPromptYes:
-    def test_y_answer_returns_true(self) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("y")
-
-        result = confirm_place(_basic_order_data(), auto_yes=False)
-
-        assert result is True
-
-    def test_uppercase_y_returns_true(self) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("Y")
-
-        result = confirm_place(_basic_order_data(), auto_yes=False)
-
-        assert result is True
-
-    def test_n_returns_false(self) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
-
-        result = confirm_place(_basic_order_data(), auto_yes=False)
-
-        assert result is False
-
-    def test_empty_input_returns_false(self) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("")
-
-        result = confirm_place(_basic_order_data(), auto_yes=False)
-
-        assert result is False
-
-
-class TestSummaryContent:
-    def test_basic_keys_appear_in_output(
-        self, capsys: pytest.CaptureFixture[str]
+class TestPlaceAutoYes:
+    def test_yes_places_without_summary_or_prompt(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
+        route = _serve_place(serve)
 
-        confirm_place(_basic_order_data(), auto_yes=False)
+        result = _place(sbplus, tmp_path, _basic_calc(), *_flag("--yes"), tty=True)
 
-        captured = capsys.readouterr()
-        assert "BUY" in captured.out
-        assert "1.0" in captured.out
-        assert "US0378331005" in captured.out
-        assert "EDG" in captured.out
-        assert "MARKET" in captured.out
+        assert result.exit_code == 0, result.output
+        assert "About to place" not in result.stdout
+        assert _PROMPT not in result.stdout
+        assert route.hits == 1
 
-    def test_realtime_keys_appear_in_output(
-        self, capsys: pytest.CaptureFixture[str]
+
+class TestPlaceAnswer:
+    @pytest.mark.parametrize("answer", ["y", "Y"])
+    def test_yes_answer_places_the_order(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path, answer: str
     ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
+        route = _serve_place(serve)
 
-        confirm_place(_realtime_order_data(), auto_yes=False)
+        result = _place(
+            sbplus, tmp_path, _basic_calc(), *_flag(), tty=True, input=f"{answer}\n"
+        )
 
-        captured = capsys.readouterr()
-        assert "SELL" in captured.out
-        assert "2.5" in captured.out
-        assert "DE0001234567" in captured.out
-        assert "XETRA" in captured.out
+        assert result.exit_code == 0, result.output
+        assert _PROMPT in result.stdout
+        assert route.hits == 1
 
-    def test_optional_totals_appear_when_present(
-        self, capsys: pytest.CaptureFixture[str]
+    @pytest.mark.parametrize("answer", ["n", ""], ids=["n", "empty"])
+    def test_other_answer_aborts_without_placing(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path, answer: str
     ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
+        route = _serve_place(serve)
 
-        confirm_place(_basic_order_data_with_totals(), auto_yes=False)
+        result = _place(
+            sbplus, tmp_path, _basic_calc(), *_flag(), tty=True, input=f"{answer}\n"
+        )
 
-        captured = capsys.readouterr()
-        assert "totalFee" in captured.out
-        assert "0.99" in captured.out
-        assert "settleAmount" in captured.out
-        assert "52.32" in captured.out
+        assert result.exit_code == 0, result.output
+        assert "aborted by user" in result.stdout
+        assert route.hits == 0
 
-    def test_missing_optional_fields_omitted_gracefully(
-        self, capsys: pytest.CaptureFixture[str]
+
+class TestPlaceSummary:
+    def test_exact_summary_shape_with_totals(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        minimal: dict[str, object] = {"isin": "US0378331005", "exchange": "EDG"}
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
+        _serve_place(serve)
+        calc = _basic_calc(totalFee="0.99", totalTax="0.00", settleAmount="52.32")
 
-        confirm_place(minimal, auto_yes=False)
+        result = _place(sbplus, tmp_path, calc, *_flag(), tty=True, input="n\n")
 
-        captured = capsys.readouterr()
-        assert "About to place:" in captured.out
-        assert "US0378331005" in captured.out
+        assert (
+            "About to place: BUY 1.0 ISIN DE0007100000 @ exchange GETTEX model MARKET"
+            " totalFee 0.99, totalTax 0.00, settleAmount 52.32\n"
+        ) in result.stdout
 
-    def test_exact_output_shape_with_totals(
-        self, capsys: pytest.CaptureFixture[str]
+    def test_realtime_summary_names_the_realtime_keys(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
+        _serve_place_realtime(serve)
+        calc = _realtime_calc(transactionDirection="SELL", numbers=2.5)
 
-        confirm_place(_basic_order_data_with_totals(), auto_yes=False)
-
-        captured = capsys.readouterr()
-        assert captured.out.startswith(
-            "About to place: BUY 1.0 ISIN US0378331005 @ exchange EDG model MARKET"
+        result = _place_realtime(
+            sbplus, tmp_path, calc, *_flag(), tty=True, input="n\n"
         )
-        assert "totalFee 0.99" in captured.out
-        assert "totalTax 0.00" in captured.out
-        assert "settleAmount 52.32" in captured.out
 
-
-def _order_with_limit(
-    order_id: int = 1234567, limit: float = 100.0
-) -> dict[str, object]:
-    return {
-        "id": order_id,
-        "limit": limit,
-        "validity_type": "GOOD_FOR_THE_DAY",
-    }
-
-
-class TestConfirmModificationAutoYes:
-    def test_auto_yes_returns_confirmed_without_prompting(self) -> None:
-        when(typer).prompt(...).thenRaise(AssertionError("prompt must not be called"))
-        result = confirm_modification(
-            _order_with_limit(),
-            {"limit": 105.0},
-            auto_yes=True,
+        assert "About to place: SELL 2.5 ISIN DE0007100000 @ exchange GETTEX" in (
+            result.stdout
         )
-        assert result == ConfirmResult.CONFIRMED
+        assert "model" not in result.stdout
 
-
-class TestConfirmModificationEmptyDiff:
-    def test_empty_diff_returns_no_changes(
-        self, capsys: pytest.CaptureFixture[str]
+    def test_summary_without_totals_or_order_type_omits_them(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        when(typer).prompt(...).thenRaise(AssertionError("prompt must not be called"))
-        result = confirm_modification(
-            _order_with_limit(),
-            {"limit": 100.0, "validity_type": "GOOD_FOR_THE_DAY"},
-            auto_yes=False,
-        )
-        assert result == ConfirmResult.NO_CHANGES
-        captured = capsys.readouterr()
-        assert "no changes requested" in captured.out
+        route = _serve_place_realtime(serve)
+        minimal = {"orderData": {"isin": "US0378331005", "exchange": "EDG"}}
 
-    def test_empty_modification_values_returns_no_changes(
-        self, capsys: pytest.CaptureFixture[str]
+        result = _place_realtime(
+            sbplus, tmp_path, minimal, *_flag(), tty=True, input="n\n"
+        )
+
+        assert result.exit_code == 0, result.output
+        assert "About to place: ISIN US0378331005 @ exchange EDG\n" in result.stdout
+        assert "Account:" not in result.stdout
+        assert route.hits == 0
+
+    def test_non_tty_shows_summary_then_aborts_without_prompting(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        when(typer).prompt(...).thenRaise(AssertionError("prompt must not be called"))
-        result = confirm_modification(_order_with_limit(), {}, auto_yes=False)
-        assert result == ConfirmResult.NO_CHANGES
-        captured = capsys.readouterr()
-        assert "no changes requested" in captured.out
+        route = _serve_place(serve)
 
-
-class TestConfirmModificationDiff:
-    def test_single_field_diff_exact_prompt_format(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
-
-        confirm_modification(
-            _order_with_limit(order_id=1234567, limit=100),
-            {"limit": 105},
-            auto_yes=False,
+        result = _place(
+            sbplus,
+            tmp_path,
+            _basic_calc(),
+            env={"SMARTBROKER_PORTFOLIO": _PORTFOLIO},
         )
 
-        captured = capsys.readouterr()
-        assert "About to modify order 1234567: limit 100→105" in captured.out
-
-    def test_multi_field_diff_comma_separated(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
-
-        confirm_modification(
-            {"id": 42, "limit": 100, "stop_limit": 90},
-            {"limit": 105, "stop_limit": 95},
-            auto_yes=False,
-        )
-
-        captured = capsys.readouterr()
-        assert "limit 100→105" in captured.out
-        assert "stop_limit 90→95" in captured.out
-        assert ", " in captured.out
-
-    def test_unchanged_fields_omitted(self, capsys: pytest.CaptureFixture[str]) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
-
-        confirm_modification(
-            {"id": 1, "limit": 100, "validity_type": "GOOD_FOR_THE_DAY"},
-            {"limit": 105, "validity_type": "GOOD_FOR_THE_DAY"},
-            auto_yes=False,
-        )
-
-        captured = capsys.readouterr()
-        assert "limit 100→105" in captured.out
-        assert "validity_type" not in captured.out
-
-    def test_y_answer_returns_confirmed(self) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("y")
-
-        result = confirm_modification(
-            _order_with_limit(),
-            {"limit": 105},
-            auto_yes=False,
-        )
-        assert result == ConfirmResult.CONFIRMED
-
-    def test_n_answer_returns_declined(self) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
-
-        result = confirm_modification(
-            _order_with_limit(),
-            {"limit": 105},
-            auto_yes=False,
-        )
-        assert result == ConfirmResult.DECLINED
-
-    def test_empty_answer_returns_declined(self) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("")
-
-        result = confirm_modification(
-            _order_with_limit(),
-            {"limit": 105},
-            auto_yes=False,
-        )
-        assert result == ConfirmResult.DECLINED
-
-    def test_non_tty_returns_non_tty(self) -> None:
-        _stub_tty(False)
-        when(typer).prompt(...).thenRaise(AssertionError("prompt must not be called"))
-
-        result = confirm_modification(
-            _order_with_limit(),
-            {"limit": 105},
-            auto_yes=False,
-        )
-        assert result == ConfirmResult.NON_TTY
+        assert result.exit_code == 0, result.output
+        assert f"Portfolio: {_PORTFOLIO}  {_ENV_ANNOTATION}" in result.stdout
+        assert "About to place: BUY" in result.stdout
+        assert _PROMPT not in result.stdout
+        assert "aborted by user" in result.stdout
+        assert route.hits == 0
 
 
-class TestConfirmModificationEnumFields:
-    def test_enum_order_model_renders_bare_value(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        from smartbroker_plus_sdk import OrderModel
-
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
-
-        confirm_modification(
-            {"id": 1, "model": OrderModel.LIMIT},
-            {"model": OrderModel.MARKET},
-            auto_yes=False,
-        )
-
-        captured = capsys.readouterr()
-        assert "model LIMIT→MARKET" in captured.out
-        assert "OrderModel" not in captured.out
-
-    def test_enum_validity_type_renders_bare_value(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        from smartbroker_plus_sdk import ValidityType
-
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
-
-        confirm_modification(
-            {"id": 1, "validity_type": ValidityType.GOOD_FOR_THE_DAY},
-            {"validity_type": ValidityType.GOOD_TILL_CANCELLED},
-            auto_yes=False,
-        )
-
-        captured = capsys.readouterr()
-        assert "validity_type GOOD_FOR_THE_DAY→GOOD_TILL_CANCELLED" in captured.out
-        assert "ValidityType" not in captured.out
-
-    def test_enum_trailing_stop_type_renders_bare_value(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        from smartbroker_plus_sdk import TrailingStopType
-
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
-
-        confirm_modification(
-            {"id": 1, "trailing_stop_type": TrailingStopType.PERCENTAGE},
-            {"trailing_stop_type": TrailingStopType.ABSOLUTE},
-            auto_yes=False,
-        )
-
-        captured = capsys.readouterr()
-        assert "trailing_stop_type PERCENTAGE→ABSOLUTE" in captured.out
-        assert "TrailingStopType" not in captured.out
-
-
-class TestConfirmPlacePortfolioAndAccount:
+class TestPlacePortfolioAndAccount:
     def test_env_sourced_portfolio_renders_env_annotation(
-        self, capsys: pytest.CaptureFixture[str]
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
+        _serve_place(serve)
 
-        confirm_place(
-            _basic_order_data(),
-            auto_yes=False,
-            portfolio="8904485001",
-            portfolio_from_env=True,
+        result = _place(
+            sbplus,
+            tmp_path,
+            _basic_calc(),
+            tty=True,
+            input="n\n",
+            env={"SMARTBROKER_PORTFOLIO": _PORTFOLIO},
         )
 
-        captured = capsys.readouterr()
-        assert "Portfolio: 8904485001  [env: SMARTBROKER_PORTFOLIO]" in captured.out
+        assert f"Portfolio: {_PORTFOLIO}  {_ENV_ANNOTATION}" in result.stdout
 
     def test_flag_sourced_portfolio_renders_without_annotation(
-        self, capsys: pytest.CaptureFixture[str]
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
+        _serve_place(serve)
 
-        confirm_place(
-            _basic_order_data(),
-            auto_yes=False,
-            portfolio="8904485001",
-            portfolio_from_env=False,
+        result = _place(
+            sbplus, tmp_path, _basic_calc(), *_flag(), tty=True, input="n\n"
         )
 
-        captured = capsys.readouterr()
-        assert "Portfolio: 8904485001" in captured.out
-        assert "[env:" not in captured.out
+        assert f"Portfolio: {_PORTFOLIO}\n" in result.stdout
+        assert "[env:" not in result.stdout
 
-    def test_account_renders_when_present_without_env_annotation(
-        self, capsys: pytest.CaptureFixture[str]
+    def test_account_renders_without_env_annotation(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
+        _serve_place(serve)
+        calc = _basic_calc(accountNumberForPayment=_ACCOUNT)
 
-        data = _basic_order_data()
-        data["accountNumberForPayment"] = "67890"
-        confirm_place(
-            data,
-            auto_yes=False,
-            portfolio="8904485001",
-            portfolio_from_env=False,
+        result = _place(sbplus, tmp_path, calc, *_flag(), tty=True, input="n\n")
+
+        assert f"Account: {_ACCOUNT}\n" in result.stdout
+        assert "[env:" not in result.stdout
+
+    def test_portfolio_and_account_precede_the_summary(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        _serve_place(serve)
+        calc = _basic_calc(accountNumberForPayment=_ACCOUNT)
+
+        result = _place(sbplus, tmp_path, calc, *_flag(), tty=True, input="n\n")
+
+        lines = result.stdout.splitlines()
+        assert lines[:2] == [f"Portfolio: {_PORTFOLIO}", f"Account: {_ACCOUNT}"]
+        assert lines[2].startswith("About to place:")
+
+
+class TestModifyAutoYes:
+    def test_yes_modifies_without_diff_or_prompt(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        route = _serve_modify(serve)
+
+        result = _modify(
+            sbplus,
+            tmp_path,
+            _modify_request({"limit": 62.46}),
+            *_flag("--yes"),
+            tty=True,
         )
 
-        captured = capsys.readouterr()
-        assert "Account: 67890" in captured.out
-        assert "[env:" not in captured.out
+        assert result.exit_code == 0, result.output
+        assert "About to modify" not in result.stdout
+        assert _PROMPT not in result.stdout
+        assert route.hits == 1
 
-    def test_account_omitted_when_payload_lacks_field(
-        self, capsys: pytest.CaptureFixture[str]
+
+class TestModifyEmptyDiff:
+    @pytest.mark.parametrize(
+        "modification_values",
+        [{"limit": 62.45, "validityType": "GOOD_FOR_THE_DAY"}, {}],
+        ids=["unchanged", "empty"],
+    )
+    def test_no_diff_aborts_without_prompting(
+        self,
+        sbplus: Sbplus,
+        serve: FakeBroker,
+        tmp_path: Path,
+        modification_values: dict[str, Any],
     ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
+        route = _serve_modify(serve)
 
-        confirm_place(
-            _basic_order_data(),
-            auto_yes=False,
-            portfolio="8904485001",
-            portfolio_from_env=False,
+        result = _modify(
+            sbplus,
+            tmp_path,
+            _modify_request(modification_values),
+            *_flag(),
+            tty=True,
         )
 
-        captured = capsys.readouterr()
-        assert "Account:" not in captured.out
+        assert result.exit_code == 0, result.output
+        assert result.stdout == "no changes requested\n"
+        assert route.hits == 0
 
-    def test_portfolio_omitted_when_not_supplied(
-        self, capsys: pytest.CaptureFixture[str]
+
+class TestModifyDiff:
+    def test_single_field_diff_exact_line(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
+        _serve_modify(serve)
 
-        confirm_place(_basic_order_data(), auto_yes=False)
-
-        captured = capsys.readouterr()
-        assert "Portfolio:" not in captured.out
-
-    def test_summary_renders_before_tty_short_circuit(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        _stub_tty(False)
-        when(typer).prompt(...).thenRaise(AssertionError("prompt must not be called"))
-
-        result = confirm_place(
-            _basic_order_data(),
-            auto_yes=False,
-            portfolio="8904485001",
-            portfolio_from_env=True,
+        result = _modify(
+            sbplus,
+            tmp_path,
+            _modify_request({"limit": 62.46}),
+            *_flag(),
+            tty=True,
+            input="n\n",
         )
 
-        assert result is False
-        captured = capsys.readouterr()
-        assert "Portfolio: 8904485001  [env: SMARTBROKER_PORTFOLIO]" in captured.out
+        assert f"About to modify order {_ORDER_ID}: limit 62.45→62.46\n" in (
+            result.stdout
+        )
+
+    def test_multi_field_diff_is_comma_separated(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        _serve_modify(serve)
+        request = _modify_request({"limit": 62.46, "stopLimit": 95.0}, stopLimit=90.0)
+
+        result = _modify(sbplus, tmp_path, request, *_flag(), tty=True, input="n\n")
+
+        assert "limit 62.45→62.46, stop_limit 90.0→95.0" in result.stdout
+
+    def test_unchanged_fields_are_omitted(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        _serve_modify(serve)
+        request = _modify_request({"limit": 62.46, "validityType": "GOOD_FOR_THE_DAY"})
+
+        result = _modify(sbplus, tmp_path, request, *_flag(), tty=True, input="n\n")
+
+        assert "limit 62.45→62.46" in result.stdout
+        assert "validity_type" not in result.stdout
+
+    def test_yes_answer_modifies_the_order(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        route = _serve_modify(serve)
+
+        result = _modify(
+            sbplus,
+            tmp_path,
+            _modify_request({"limit": 62.46}),
+            *_flag(),
+            tty=True,
+            input="y\n",
+        )
+
+        assert result.exit_code == 0, result.output
+        assert _PROMPT in result.stdout
+        assert route.hits == 1
+
+    @pytest.mark.parametrize("answer", ["n", ""], ids=["n", "empty"])
+    def test_other_answer_declines(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path, answer: str
+    ) -> None:
+        route = _serve_modify(serve)
+
+        result = _modify(
+            sbplus,
+            tmp_path,
+            _modify_request({"limit": 62.46}),
+            *_flag(),
+            tty=True,
+            input=f"{answer}\n",
+        )
+
+        assert result.exit_code == 0, result.output
+        assert "aborted by user" in result.stdout
+        assert route.hits == 0
+
+    def test_non_tty_shows_diff_then_points_at_yes(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+    ) -> None:
+        route = _serve_modify(serve)
+
+        result = _modify(
+            sbplus,
+            tmp_path,
+            _modify_request({"limit": 62.46}),
+            env={"SMARTBROKER_PORTFOLIO": _PORTFOLIO},
+        )
+
+        assert result.exit_code == 0, result.output
+        assert f"Portfolio: {_PORTFOLIO}  {_ENV_ANNOTATION}" in result.stdout
+        assert "About to modify order" in result.stdout
+        assert _PROMPT not in result.stdout
+        assert "pass --yes to modify in a non-interactive context" in result.stdout
+        assert route.hits == 0
 
 
-class TestConfirmModificationPortfolioAndAccount:
+class TestModifyDiffEnumFields:
+    @pytest.mark.parametrize(
+        ("current", "requested", "shown"),
+        [
+            ({}, {"model": "MARKET"}, "model LIMIT→MARKET"),
+            (
+                {},
+                {"validityType": "GOOD_TILL_CANCELLED"},
+                "validity_type GOOD_FOR_THE_DAY→GOOD_TILL_CANCELLED",
+            ),
+            (
+                {"trailingStopType": "PERCENTAGE"},
+                {"trailingStopType": "ABSOLUTE"},
+                "trailing_stop_type PERCENTAGE→ABSOLUTE",
+            ),
+        ],
+        ids=["model", "validity_type", "trailing_stop_type"],
+    )
+    def test_enum_renders_its_bare_value(
+        self,
+        sbplus: Sbplus,
+        serve: FakeBroker,
+        tmp_path: Path,
+        current: dict[str, Any],
+        requested: dict[str, Any],
+        shown: str,
+    ) -> None:
+        _serve_modify(serve)
+        request = _modify_request(requested, **current)
+
+        result = _modify(sbplus, tmp_path, request, *_flag(), tty=True, input="n\n")
+
+        assert shown in result.stdout
+        for enum_class in ("OrderModel", "ValidityType", "TrailingStopType"):
+            assert enum_class not in result.stdout
+
+
+class TestModifyPortfolio:
     def test_env_sourced_portfolio_renders_env_annotation(
-        self, capsys: pytest.CaptureFixture[str]
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
+        _serve_modify(serve)
 
-        confirm_modification(
-            _order_with_limit(),
-            {"limit": 105},
-            auto_yes=False,
-            portfolio="8904485001",
-            portfolio_from_env=True,
+        result = _modify(
+            sbplus,
+            tmp_path,
+            _modify_request({"limit": 62.46}),
+            tty=True,
+            input="n\n",
+            env={"SMARTBROKER_PORTFOLIO": _PORTFOLIO},
         )
 
-        captured = capsys.readouterr()
-        assert "Portfolio: 8904485001  [env: SMARTBROKER_PORTFOLIO]" in captured.out
+        assert f"Portfolio: {_PORTFOLIO}  {_ENV_ANNOTATION}" in result.stdout
 
-    def test_flag_sourced_portfolio_renders_without_annotation(
-        self, capsys: pytest.CaptureFixture[str]
+    def test_flag_sourced_portfolio_renders_without_annotation_or_account(
+        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
     ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
+        _serve_modify(serve)
 
-        confirm_modification(
-            _order_with_limit(),
-            {"limit": 105},
-            auto_yes=False,
-            portfolio="8904485001",
-            portfolio_from_env=False,
+        result = _modify(
+            sbplus,
+            tmp_path,
+            _modify_request({"limit": 62.46}),
+            *_flag(),
+            tty=True,
+            input="n\n",
         )
 
-        captured = capsys.readouterr()
-        assert "Portfolio: 8904485001" in captured.out
-        assert "[env:" not in captured.out
-
-    def test_account_renders_when_present_without_env_annotation(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        _stub_tty(True)
-        when(confirm_mod).typer_prompt(...).thenReturn("n")
-
-        order_data = _order_with_limit()
-        order_data["account_number_for_payment"] = "67890"
-        confirm_modification(
-            order_data,
-            {"limit": 105},
-            auto_yes=False,
-            portfolio="8904485001",
-            portfolio_from_env=False,
-        )
-
-        captured = capsys.readouterr()
-        assert "Account: 67890" in captured.out
-        assert "[env:" not in captured.out
-
-    def test_summary_renders_before_non_tty_short_circuit(
-        self, capsys: pytest.CaptureFixture[str]
-    ) -> None:
-        _stub_tty(False)
-        when(typer).prompt(...).thenRaise(AssertionError("prompt must not be called"))
-
-        result = confirm_modification(
-            _order_with_limit(),
-            {"limit": 105},
-            auto_yes=False,
-            portfolio="8904485001",
-            portfolio_from_env=True,
-        )
-
-        assert result == ConfirmResult.NON_TTY
-        captured = capsys.readouterr()
-        assert "Portfolio: 8904485001  [env: SMARTBROKER_PORTFOLIO]" in captured.out
+        lines = result.stdout.splitlines()
+        assert lines[0] == f"Portfolio: {_PORTFOLIO}"
+        assert lines[1].startswith("About to modify order")
+        assert "[env:" not in result.stdout
+        assert "Account:" not in result.stdout

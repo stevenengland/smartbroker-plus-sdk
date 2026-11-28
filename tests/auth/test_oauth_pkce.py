@@ -1,7 +1,5 @@
 """Tests for the PKCE code verifier and challenge helpers."""
 
-# Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
-
 import re
 
 from smartbroker_plus_sdk import generate_code_challenge, generate_code_verifier

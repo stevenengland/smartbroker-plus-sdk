@@ -1,7 +1,5 @@
 """An unusable body from an auth endpoint stays inside the hierarchy."""
 
-# Exercises internal OAuth layer; retains internal imports per public-surface exception rule (see issue #45).
-
 from typing import cast
 
 import httpx

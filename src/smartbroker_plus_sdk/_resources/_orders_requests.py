@@ -98,7 +98,7 @@ def list_orders_path(
     *,
     scope: OrderStateScope,
     account_number: Optional[str] = None,
-    include_partial_executions: bool = False,
+    include_partial_executions: bool,
 ) -> str:
     """Build the list-orders endpoint path, routing v1/v2 based on parameters."""
     validate_path_segment(portfolio_id, _PORTFOLIO_ID_LABEL)
@@ -197,7 +197,7 @@ def build_list_orders_request(
     scope: OrderStateScope,
     filters: OrderListFilters,
     account_number: Optional[str] = None,
-    include_partial_executions: bool = False,
+    include_partial_executions: bool,
 ) -> ResourceRequest:
     """Describe GET /b2b/api/v1(v2)/portfolios/{id}/(account/{aid}/)?orders/{scope}."""
     return ResourceRequest(
@@ -302,7 +302,7 @@ def prepare_list(
     scope: OrderStateScope,
     filters: OrderListFilters,
     account_number: Optional[str] = None,
-    include_partial_executions: bool = False,
+    include_partial_executions: bool,
 ) -> tuple[ResourceRequest, type[OrdersModel] | type[OrdersV2Model]]:
     """Build the list request and select the v1/v2 response model.
 

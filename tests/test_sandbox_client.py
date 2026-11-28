@@ -14,7 +14,7 @@ from smartbroker_plus_sdk import (
     TokenResponse,
 )
 from tests.sandbox import _sandbox_client
-from tests.sandbox._token_source import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._token_source import (
     SandboxTokenSource,
 )
 

@@ -1,1122 +1,804 @@
-"""Unit tests for the _error_handler helper module."""
+"""How a failing command reports itself: exit code, error block, re-login.
 
-import dataclasses
-import time
-from contextlib import contextmanager
+Every failure here is provoked on the wire — an HTTP status, a problem
+document, a broken body, a refused token grant — and read back the way an
+operator sees it: the exit code and what ``sbplus`` printed to stderr. The
+exit codes are the table documented in ``skills/sbplus/reference.md``.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import logging
+import threading
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Generator, cast
+from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 import pytest
-import typer
-from mockito import mock
-from mockito import verify as mv
-from mockito import when as mwhen
-from rich.console import Console
 
-import smartbroker_plus_sdk._cli._client_factory as client_factory_mod
-import smartbroker_plus_sdk._cli._error_handler as error_handler_mod
-import smartbroker_plus_sdk._cli._prompts as prompts_mod
-from smartbroker_plus_sdk import SmartbrokerClient
-from smartbroker_plus_sdk import ActiveCredential
-from smartbroker_plus_sdk import ActiveCredentialStore
-from smartbroker_plus_sdk import build_authorize_url
-from smartbroker_plus_sdk import CachedToken
-from smartbroker_plus_sdk import FileTokenCache
-from smartbroker_plus_sdk._cli._credential import Credential
-from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
-from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
-from smartbroker_plus_sdk import (
-    AuthEndpoints,
-    Environment,
-    resolve_custom_environment,
-    resolve_environment,
+from tests._fake_broker import (
+    B2B,
+    FakeBroker,
 )
-from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
-from smartbroker_plus_sdk._cli._output_format import OutputFormat
-from smartbroker_plus_sdk import TokenResponse
-from smartbroker_plus_sdk import exceptions as sdk_exc
-from smartbroker_plus_sdk import SessionInvalidCause, SessionInvalidError
-from smartbroker_plus_sdk import ValidationError
-from smartbroker_plus_sdk import ProblemDetail
+from tests._fake_browser import (
+    FakeBrowser,
+    require_free_port,
+)
+from tests._seeding import (
+    SeededCredential,
+    Seeder,
+)
+from tests._token_state import (
+    EXPIRED,
+)
+from tests.cli._harness import (
+    CliResult,
+    Sbplus,
+)
 
-_EXIT_CODE_CASES = [
-    (sdk_exc.AuthenticationError("bad creds"), 2),
-    (sdk_exc.AuthorizationError("forbidden"), 2),
-    (sdk_exc.NotFoundError("not found"), 3),
-    (ValidationError("invalid"), 4),
-    (sdk_exc.ServerError("server error"), 5),
-    (
-        sdk_exc.RetryExhaustedError(
-            "retries", last_error=sdk_exc.ServerError("server error")
+_TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._http_transport"
+_CANCEL_PATH = f"{B2B}/portfolios/P1/orders/ord-1"
+_PORTFOLIOS_PATH = f"{B2B}/portfolios"
+_CANCEL = ("orders", "cancel", "ord-1", "--portfolio", "P1")
+_LIST = ("portfolios", "list")
+_RETIRED_EXIT_CODE = 6
+_SUCCESS_EXIT_CODE = 0
+_REFERENCE = Path(__file__).parents[2] / "skills" / "sbplus" / "reference.md"
+_EXIT_CODES_HEADING = "## Exit codes"
+_EXHAUSTED_HEADLINE = "Retry Exhausted: All 3 retries exhausted"
+_SAND_AUTH_HOST = "auth.sand.paas.winning.wocio.de"
+_CUSTOM_AUTH_BASE = "https://sso.example.test/realms/custom"
+_PROD_LOOPBACK = "http://127.0.0.1:9442/reachme"
+_CUSTOM_LOOPBACK = "http://127.0.0.1:8765/callback"
+_CACHED_SECRET = "cached-secret"  # pragma: allowlist secret
+_ROTATED_SECRET = "rotated-secret"  # pragma: allowlist secret
+_THREAD_GRACE = 2.0
+_SESSION_ENDED = (
+    "Your session has ended. Run 'sbplus auth logout', then 'sbplus auth login'"
+    " to start a new one."
+)
+
+
+def _lines(text: str) -> list[str]:
+    return [line.rstrip() for line in text.splitlines()]
+
+
+def _problem(status: int, **properties: object) -> dict[str, object]:
+    body: dict[str, object] = {"status": status, "title": "Request rejected"}
+    if properties:
+        body["properties"] = properties
+    return body
+
+
+def _interrupt(request: httpx.Request) -> httpx.Response:
+    raise KeyboardInterrupt
+
+
+def _documented_exit_codes() -> dict[int, str]:
+    """The ``Code`` -> ``Meaning`` columns of the reference's exit-code table."""
+    text = _REFERENCE.read_text(encoding="utf-8")
+    section = text.split(_EXIT_CODES_HEADING, 1)[1].split("\n## ", 1)[0]
+    documented: dict[int, str] = {}
+    for line in section.splitlines():
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if cells and cells[0].isdigit():
+            documented[int(cells[0])] = cells[1]
+    return documented
+
+
+def _require_registered_loopback(redirect_uri: str) -> None:
+    """Fail under CI, skip elsewhere, unless the registered port can be bound."""
+    port = urlparse(redirect_uri).port
+    assert port is not None
+    require_free_port(port)
+
+
+def _headline(stderr: str) -> str:
+    """The first line the error block printed."""
+    return next(line for line in _lines(stderr) if line)
+
+
+def _s256(verifier: str) -> str:
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+@dataclass(frozen=True)
+class _Failure:
+    """One way a command can fail on the wire, and how the CLI reports it.
+
+    Attributes:
+        argv: The command that meets the failure.
+        status: The status the API answers with.
+        json: A JSON body, or ``None``.
+        content: A raw body, used when ``json`` is ``None``.
+        raises: An exception the network raises instead of answering.
+        interrupt: The operator presses Ctrl-C while the request is in flight.
+        session_ended: The bearer is expired and the refresh is refused.
+        unconfigured: No credential is cached at all; nothing is routed.
+        exit_code: The documented exit code.
+        meaning: The code's ``Meaning`` in the reference's exit-code table.
+        headline: What the first line of stderr starts with.
+    """
+
+    argv: tuple[str, ...]
+    exit_code: int
+    meaning: str
+    headline: str
+    status: int = 200
+    json: object = None
+    content: bytes = b""
+    raises: BaseException | None = None
+    interrupt: bool = False
+    session_ended: bool = False
+    unconfigured: bool = False
+
+    def arrange(self, seed: Seeder, broker: FakeBroker) -> None:
+        """Seed the credential and route the failure."""
+        if self.unconfigured:
+            return
+        if self.session_ended:
+            seed.credential(token=EXPIRED)
+            broker.oauth.reject_refresh()
+            return
+        seed.credential()
+        method, path = (
+            ("DELETE", _CANCEL_PATH)
+            if self.argv == _CANCEL
+            else ("GET", _PORTFOLIOS_PATH)
+        )
+        if self.interrupt:
+            broker.on(method, path, answer=_interrupt)
+        elif self.raises:
+            broker.on(method, path, raises=self.raises)
+        elif self.json is None:
+            broker.on(method, path, status=self.status, content=self.content)
+        else:
+            broker.on(method, path, status=self.status, json=self.json)
+
+
+_AUTH_MEANING = "Configuration, authentication or authorization"
+_EXIT_CODE_TABLE = [
+    pytest.param(
+        _Failure(
+            _CANCEL,
+            4,
+            "Validation",
+            "Validation Error:",
+            status=400,
+            json=_problem(400),
         ),
-        7,
+        id="400-validation",
     ),
-    (sdk_exc.NetworkError("connect failed"), 8),
-    (sdk_exc.ResponseParseError("unusable body", status_code=200), 9),
-    (sdk_exc.PriceQueryFailedError("no live price"), 10),
-    (SessionInvalidError("ended", cause=SessionInvalidCause.UNKNOWN), 11),
-    (sdk_exc.SmartbrokerApiError("generic"), 1),
-    (KeyboardInterrupt(), 130),
+    pytest.param(
+        _Failure(
+            _CANCEL,
+            4,
+            "Validation",
+            "Validation Error:",
+            status=412,
+            json=_problem(412),
+        ),
+        id="412-validation",
+    ),
+    pytest.param(
+        _Failure(_CANCEL, 2, _AUTH_MEANING, "Authentication Error:", status=401),
+        id="401-auth",
+    ),
+    pytest.param(
+        _Failure(_CANCEL, 2, _AUTH_MEANING, "Authorization Error:", status=403),
+        id="403-forbidden",
+    ),
+    pytest.param(
+        _Failure(
+            _LIST,
+            2,
+            _AUTH_MEANING,
+            "No credential configured. Run 'sbplus auth login'",
+            unconfigured=True,
+        ),
+        id="not-configured",
+    ),
+    pytest.param(
+        _Failure(_CANCEL, 3, "Not found", "Not Found:", status=404),
+        id="404-not-found",
+    ),
+    pytest.param(
+        _Failure(_CANCEL, 5, "Server error", "Server Error:", status=503),
+        id="5xx-not-retried",
+    ),
+    pytest.param(
+        _Failure(_LIST, 7, "Retries exhausted", "Retry Exhausted:", status=503),
+        id="5xx-on-get",
+    ),
+    pytest.param(
+        _Failure(
+            _CANCEL,
+            8,
+            "Network",
+            "Network Error:",
+            raises=httpx.ConnectError("down"),
+        ),
+        id="network",
+    ),
+    pytest.param(
+        _Failure(
+            _LIST,
+            9,
+            "Response parse",
+            "Response Parse Error:",
+            content=b"not json",
+        ),
+        id="unparseable-body",
+    ),
+    pytest.param(
+        _Failure(
+            _CANCEL,
+            10,
+            "Price query failed",
+            "Price Query Failed:",
+            status=400,
+            json=_problem(400, messageKey="REQUEST_ERROR"),
+        ),
+        id="price-query-failed",
+    ),
+    pytest.param(
+        _Failure(_LIST, 11, "Session expired", "Session Expired:", session_ended=True),
+        id="session-ended",
+    ),
+    pytest.param(
+        _Failure(_CANCEL, 1, "Unclassified failure", "Error: HTTP 418", status=418),
+        id="unmapped-status",
+    ),
+    pytest.param(
+        _Failure(_CANCEL, 130, "Interrupted", "Interrupted", interrupt=True),
+        id="interrupted",
+    ),
+]
+_FAILURES = [
+    failure
+    for param in _EXIT_CODE_TABLE
+    for failure in param.values
+    if isinstance(failure, _Failure)
 ]
 
-_LABEL_CASES = [
-    (sdk_exc.NetworkError("connect failed"), "Network Error"),
-    (sdk_exc.PriceQueryFailedError("no live price"), "Price Query Failed"),
-    (
-        sdk_exc.ResponseParseError("unusable body", status_code=200),
-        "Response Parse Error",
-    ),
-]
+
+class TestExitCodeTable:
+    """Each documented exit code, reached through a real command."""
+
+    @pytest.mark.parametrize("failure", _EXIT_CODE_TABLE)
+    def test_the_failure_exits_with_its_documented_code(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        caplog: pytest.LogCaptureFixture,
+        failure: _Failure,
+    ) -> None:
+        failure.arrange(seed, broker)
+
+        with caplog.at_level(logging.WARNING, logger=_TRANSPORT_LOGGER):
+            result = sbplus(*failure.argv)
+
+        assert result.exit_code == failure.exit_code, result.output
+        assert _headline(result.stderr).startswith(failure.headline), result.stderr
+
+    @pytest.mark.parametrize("failure", _EXIT_CODE_TABLE)
+    def test_the_code_means_what_the_reference_says(self, failure: _Failure) -> None:
+        documented = _documented_exit_codes()
+
+        assert documented.get(failure.exit_code) == failure.meaning
+
+    def test_every_documented_failure_code_is_reached_here(self) -> None:
+        documented = set(_documented_exit_codes())
+
+        reached = {failure.exit_code for failure in _FAILURES}
+
+        assert documented - reached == {_SUCCESS_EXIT_CODE, _RETIRED_EXIT_CODE}
+
+    def test_the_retired_code_stays_retired(self) -> None:
+        documented = _documented_exit_codes()
+
+        assert documented[_RETIRED_EXIT_CODE].startswith("Retired")
+        assert _RETIRED_EXIT_CODE not in {failure.exit_code for failure in _FAILURES}
 
 
-def _make_app_raising(exc: BaseException) -> typer.Typer:
-    app = typer.Typer()
-
-    def exc_cmd(_: typer.Context) -> None:  # noqa: WPS441
-        raise exc
-
-    app.command()(cli_error_handler(exc_cmd))
-    return app
+def _refuse_cancel(seed: Seeder, broker: FakeBroker, status: int, body: object) -> None:
+    seed.credential()
+    broker.on("DELETE", _CANCEL_PATH, status=status, json=body)
 
 
-@pytest.mark.parametrize("exc,expected_code", _EXIT_CODE_CASES)
-def test_exit_code_for_exception(
-    runner: Any, exc: BaseException, expected_code: int
-) -> None:
-    result = runner.invoke(_make_app_raising(exc), [])
-    assert result.exit_code == expected_code
+def _relogin(sbplus: Sbplus, *argv: str) -> CliResult:
+    """Run a command on an interactive terminal, where re-login may open a browser.
+
+    The login's manual-entry helper runs on a thread of its own; it is let
+    finish before the test ends, so it never wakes after ``sleep`` is unstubbed.
+    """
+    before = set(threading.enumerate())
+    try:
+        return sbplus(*argv, tty=True)
+    finally:
+        for thread in set(threading.enumerate()) - before:
+            thread.join(_THREAD_GRACE)
 
 
-@pytest.mark.parametrize("exc,expected_label", _LABEL_CASES)
-def test_transport_failure_renders_its_own_label(
-    runner: Any, exc: BaseException, expected_label: str
-) -> None:
-    result = runner.invoke(_make_app_raising(exc), [])
-    assert expected_label in result.output
+def _end_session(
+    seed: Seeder, broker: FakeBroker, description: str = "Token is not active"
+) -> SeededCredential:
+    credential = seed.credential(token=EXPIRED)
+    broker.oauth.reject_refresh(description)
+    return credential
 
 
 class TestViolationsRendering:
-    def _make_violation_error(self) -> sdk_exc.SmartbrokerApiError:
-        problem = ProblemDetail(
-            status=400,
-            title="Request validation failed",
-            properties={
-                "violations": [
-                    {"attribute": "isin", "message": "must not be blank"},
-                    {"attribute": "units", "message": "must be positive"},
-                ]
-            },
-        )
-        return ValidationError(problem_detail=problem)
-
-    def test_violations_rendered_by_default_without_verbose_flag(
-        self, runner: Any
+    def test_violations_are_listed_without_verbose(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
-        exc = self._make_violation_error()
-        result = runner.invoke(_make_app_raising(exc), [])
+        violations = [
+            {"attribute": "isin", "message": "must not be blank"},
+            {"attribute": "units", "message": "must be positive"},
+        ]
+        _refuse_cancel(seed, broker, 400, _problem(400, violations=violations))
 
-        assert "violations:" in result.output
-        assert "isin: must not be blank" in result.output
-        assert "units: must be positive" in result.output
+        result = sbplus(*_CANCEL)
 
-    def test_no_violations_block_when_absent(self, runner: Any) -> None:
-        exc = ValidationError(problem_detail=ProblemDetail(status=400, title="Bad"))
-        result = runner.invoke(_make_app_raising(exc), [])
+        assert "violations:" in result.stderr
+        assert "isin: must not be blank" in result.stderr
+        assert "units: must be positive" in result.stderr
 
-        assert "violations:" not in result.output
+    def test_no_violations_block_when_the_document_has_none(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        _refuse_cancel(seed, broker, 400, _problem(400))
+
+        result = sbplus(*_CANCEL)
+
+        assert "violations:" not in result.stderr
 
 
 class TestMessageKeyRendering:
-    def _keyed_rejection(self) -> sdk_exc.SmartbrokerApiError:
-        problem = ProblemDetail(
-            status=400,
-            title="Request rejected",
-            properties={"messageKey": "ORDER_LIMIT_EXCEEDED"},
-        )
-        return ValidationError(problem_detail=problem)
-
-    def test_message_key_rendered_by_default_without_verbose_flag(
-        self, runner: Any
+    def test_the_key_is_shown_without_verbose(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
-        result = runner.invoke(_make_app_raising(self._keyed_rejection()), [])
+        _refuse_cancel(seed, broker, 400, _problem(400, messageKey="ORDER_LIMIT_X"))
 
-        assert "message key: ORDER_LIMIT_EXCEEDED" in result.output
+        result = sbplus(*_CANCEL)
 
-    def test_no_key_line_when_problem_detail_carries_no_key(self, runner: Any) -> None:
-        exc = ValidationError(
-            problem_detail=ProblemDetail(status=400, title="Request rejected")
-        )
-        result = runner.invoke(_make_app_raising(exc), [])
+        assert "message key: ORDER_LIMIT_X" in result.stderr
 
-        assert "message key" not in result.output
-
-    def test_keyed_and_keyless_rejections_render_differently(self, runner: Any) -> None:
-        keyless = ValidationError(
-            problem_detail=ProblemDetail(status=400, title="Request rejected")
-        )
-        keyed_output = runner.invoke(
-            _make_app_raising(self._keyed_rejection()), []
-        ).output
-        keyless_output = runner.invoke(_make_app_raising(keyless), []).output
-
-        assert keyed_output != keyless_output
-
-    def test_message_key_rendered_for_a_keyed_not_found_error(
-        self, runner: Any
+    def test_no_key_line_without_a_key(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
-        problem = ProblemDetail(
-            status=404,
-            title="Order not found",
-            properties={"messageKey": "ORDER_UNKNOWN"},
-        )
-        exc = sdk_exc.NotFoundError(problem_detail=problem)
-        result = runner.invoke(_make_app_raising(exc), [])
+        _refuse_cancel(seed, broker, 400, _problem(400))
 
-        assert "message key: ORDER_UNKNOWN" in result.output
+        result = sbplus(*_CANCEL)
 
-    def test_message_key_markup_is_rendered_literally(self, runner: Any) -> None:
-        problem = ProblemDetail(
-            status=400,
-            title="Request rejected",
-            properties={"messageKey": "ORDER_[bold]REJECTED[/bold]"},
-        )
-        result = runner.invoke(
-            _make_app_raising(ValidationError(problem_detail=problem)), []
-        )
+        assert "message key" not in result.stderr
 
-        assert "message key: ORDER_[bold]REJECTED[/bold]" in result.output
-
-
-# --- Token persistence ---
-
-_BASE_URL = "http://api.example.com"
-_CLIENT_ID = "persist-test-client"
-_ACCOUNT_KEY = f"{_BASE_URL}|{_CLIENT_ID}"
-
-
-def _fresh_token() -> CachedToken:
-    return CachedToken(
-        access_token="old_access",
-        refresh_token="old_refresh",
-        expires_at=time.time() + 3600,
-    )
-
-
-def _setup_persist_cache(cache_dir: Path) -> None:
-    cache = FileTokenCache(cache_dir)
-    cache.save(_ACCOUNT_KEY, _fresh_token())
-    store = ActiveCredentialStore(cache_dir)
-    store.save(ActiveCredential(base_url=_BASE_URL, client_id=_CLIENT_ID))
-
-
-class _PersistState:
-    cache_dir: str = ""
-
-
-_persist_state = _PersistState()
-_persist_app = typer.Typer()
-
-
-@_persist_app.callback()
-def setup_persist_app(ctx: typer.Context) -> None:
-    ctx.obj = CliContext(
-        base_url=_BASE_URL,
-        environment="sand",
-        client_id=_CLIENT_ID,
-        cache_dir=_persist_state.cache_dir,
-        output_format=OutputFormat.TABLE,
-    )
-
-
-@_persist_app.command(name="cmd-that-fails")
-@cli_error_handler
-def cmd_fail_after_client(ctx: typer.Context) -> None:
-    cli_ctx: CliContext = ctx.obj
-    client_factory_mod.make_client(cli_ctx)
-    raise sdk_exc.NotFoundError("not found")
-
-
-@_persist_app.command(name="cmd-that-succeeds")
-@cli_error_handler
-def cmd_succeed_after_client(ctx: typer.Context) -> None:
-    cli_ctx: CliContext = ctx.obj
-    client_factory_mod.make_client(cli_ctx)
-
-
-@contextmanager
-def _fake_tty(is_tty: bool) -> Generator[None, None, None]:
-    """Stub the shared tty probe to return *is_tty*."""
-    mwhen(prompts_mod).stdin_is_tty().thenReturn(is_tty)
-    yield
-
-
-class TestAutoReloginRetry:
-    """Tests for the single-retry auto-relogin paths in cli_error_handler."""
-
-    def _make_retry_app(
-        self,
-        first_exc: Exception,
-        second_exc: Exception | None = None,
-    ) -> typer.Typer:
-        """Build a Typer app whose command raises *first_exc* on the first call.
-
-        If *second_exc* is provided, raises it on the second call; otherwise
-        returns normally on the second call.
-        """
-        call_count = {"n": 0}
-        app = typer.Typer()
-
-        def cmd(_: typer.Context) -> None:  # noqa: WPS441
-            call_count["n"] += 1
-            if call_count["n"] == 1:
-                raise first_exc
-            if second_exc is not None:
-                raise second_exc
-
-        app.command()(cli_error_handler(cmd))
-        return app
-
-    def test_refresh_expiry_retries_and_succeeds(self, runner: Any) -> None:
-        client, cli_ctx, credential = _make_reauth_session()
-        mwhen(client_factory_mod).get_active_session().thenReturn(
-            (client, cli_ctx, credential),
-        )
-        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
-        _patch_pkce()
-        mwhen(error_handler_mod).wait_for_authorization_code(
-            redirect_uri=_reauth_redirect,
-            state=_reauth_state,
-            auth_url=...,
-            interactive=...,
-        ).thenReturn(_reauth_code)
-        mwhen(client).exchange_authorization_code(
-            code=_reauth_code,
-            redirect_uri=_reauth_redirect,
-            code_verifier=_reauth_verifier,
-        ).thenReturn(_make_token_response())
-        mwhen(client).set_credentials(...).thenReturn(None)
-
-        app = self._make_retry_app(
-            SessionInvalidError("expired", cause=SessionInvalidCause.UNKNOWN),
-        )
-        with _fake_tty(True):
-            result = runner.invoke(app, [])
-
-        assert result.exit_code == 0
-        mv(error_handler_mod, times=1).wait_for_authorization_code(
-            redirect_uri=_reauth_redirect,
-            state=_reauth_state,
-            auth_url=...,
-            interactive=...,
-        )
-
-    def test_relogin_without_an_explicit_redirect_uri_uses_the_environment_default(
-        self,
-        runner: Any,
+    def test_a_keyed_not_found_shows_its_key(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
-        # Given an expired session whose context states no redirect URI
-        client, cli_ctx, credential = _make_reauth_session()
-        cli_ctx = dataclasses.replace(cli_ctx, environment="prod", redirect_uri="")
-        expected = resolve_environment(Environment.PROD).default_redirect_uri
-        mwhen(client_factory_mod).get_active_session().thenReturn(
-            (client, cli_ctx, credential),
-        )
-        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
-        _patch_pkce()
-        mwhen(error_handler_mod).wait_for_authorization_code(
-            redirect_uri=expected,
-            state=_reauth_state,
-            auth_url=...,
-            interactive=...,
-        ).thenReturn(_reauth_code)
-        mwhen(client).exchange_authorization_code(
-            code=_reauth_code,
-            redirect_uri=expected,
-            code_verifier=_reauth_verifier,
-        ).thenReturn(_make_token_response())
-        mwhen(client).set_credentials(...).thenReturn(None)
+        _refuse_cancel(seed, broker, 404, _problem(404, messageKey="ORDER_UNKNOWN"))
 
-        # When the auto-relogin runs
-        app = self._make_retry_app(
-            SessionInvalidError("expired", cause=SessionInvalidCause.UNKNOWN),
-        )
-        with _fake_tty(True):
-            result = runner.invoke(app, [])
+        result = sbplus(*_CANCEL)
 
-        # Then production's own loopback is what the browser flow is given
-        assert result.exit_code == 0
-        mv(error_handler_mod, times=1).wait_for_authorization_code(
-            redirect_uri=expected,
-            state=_reauth_state,
-            auth_url=...,
-            interactive=...,
-        )
+        assert result.exit_code == 3
+        assert "message key: ORDER_UNKNOWN" in result.stderr
 
-    def test_relogin_against_an_overridden_authority_keeps_the_login_loopback(
-        self,
-        runner: Any,
+    def test_key_markup_is_shown_as_written(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
-        # Given a session pointed at a custom authority alongside an environment
-        client, cli_ctx, credential = _make_reauth_session()
-        cli_ctx = dataclasses.replace(
-            cli_ctx,
-            environment="prod",
-            auth_base_override=_OVERRIDE_AUTH_BASE,
-            redirect_uri="",
-        )
-        expected = resolve_custom_environment(_OVERRIDE_AUTH_BASE).default_redirect_uri
-        mwhen(client_factory_mod).get_active_session().thenReturn(
-            (client, cli_ctx, credential),
-        )
-        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
-        _patch_pkce()
-        mwhen(error_handler_mod).wait_for_authorization_code(
-            redirect_uri=expected,
-            state=_reauth_state,
-            auth_url=...,
-            interactive=...,
-        ).thenReturn(_reauth_code)
-        mwhen(client).exchange_authorization_code(
-            code=_reauth_code,
-            redirect_uri=expected,
-            code_verifier=_reauth_verifier,
-        ).thenReturn(_make_token_response())
-        mwhen(client).set_credentials(...).thenReturn(None)
+        key = "ORDER_[bold]REJECTED[/bold]"
+        _refuse_cancel(seed, broker, 400, _problem(400, messageKey=key))
 
-        # When the auto-relogin runs
-        app = self._make_retry_app(
-            SessionInvalidError("expired", cause=SessionInvalidCause.UNKNOWN),
-        )
-        with _fake_tty(True):
-            result = runner.invoke(app, [])
+        result = sbplus(*_CANCEL)
 
-        # Then it advertises the loopback the original login registered
-        assert result.exit_code == 0
-        mv(error_handler_mod, times=1).wait_for_authorization_code(
-            redirect_uri=expected,
-            state=_reauth_state,
-            auth_url=...,
-            interactive=...,
-        )
-
-    def test_refresh_expiry_non_tty_exits(self, runner: Any) -> None:
-        mwhen(client_factory_mod).get_active_session().thenReturn(None)
-        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
-
-        app = self._make_retry_app(
-            SessionInvalidError("expired", cause=SessionInvalidCause.UNKNOWN),
-        )
-        with _fake_tty(False):
-            result = runner.invoke(app, [])
-
-        assert result.exit_code == 11
-
-    def test_refresh_expiry_non_tty_renders_actionable_message(
-        self, runner: Any
-    ) -> None:
-        mwhen(client_factory_mod).get_active_session().thenReturn(None)
-        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
-
-        app = self._make_retry_app(
-            SessionInvalidError(
-                "invalid_grant: Session not active",
-                cause=SessionInvalidCause.SERVER_SESSION_REVOKED,
-            ),
-        )
-        with _fake_tty(False):
-            result = runner.invoke(app, [])
-
-        assert "Session Expired" in result.output
-        assert "sbplus auth login" in " ".join(result.output.split())
-
-    def test_server_revoked_session_renders_session_expired_no_usage_block(
-        self,
-        runner: Any,
-        tmp_path: Path,
-    ) -> None:
-        """Regression for #435.
-
-        Server-revoked SSO surface: when the command body raises
-        ``SessionInvalidError`` and the retry path runs in a TTY, the
-        rendered error MUST be the ``Session Expired`` panel with no
-        preceding ``Usage: sbplus … [OPTIONS]`` block (the symptom of the
-        resolver falling through to ``BadParameter`` because
-        ``_reauth_oauth`` failed to thread the credential).
-
-        The body of ``_reauth_oauth`` runs for real — only the external
-        ``wait_for_authorization_code`` boundary is stubbed.
-        """
-        from smartbroker_plus_sdk._auth._credential_prefs import (
-            CredentialPreferences,
-            CredentialPreferencesStore,
-        )
-
-        prefs_store = CredentialPreferencesStore(tmp_path)
-        prefs_store.save(
-            f"{_reauth_auth_base}|{_reauth_client_id}",
-            CredentialPreferences(
-                schema_version=1, environment="sand", auth_base_override=None
-            ),
-        )
-        client = mock(SmartbrokerClient)
-        cli_ctx = CliContext(
-            base_url=_reauth_auth_base,
-            client_id=_reauth_client_id,
-            redirect_uri=_reauth_redirect,
-            cache_dir=str(tmp_path),
-            output_format=OutputFormat.TABLE,
-        )
-        credential = Credential(
-            base_url=_reauth_auth_base,
-            client_id=_reauth_client_id,
-        )
-        mwhen(client_factory_mod).get_active_session().thenReturn(
-            (client, cli_ctx, credential),
-        )
-        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
-        _patch_pkce()
-        mwhen(error_handler_mod).wait_for_authorization_code(
-            redirect_uri=_reauth_redirect,
-            state=_reauth_state,
-            auth_url=...,
-            interactive=...,
-        ).thenReturn(_reauth_code)
-        mwhen(client).exchange_authorization_code(
-            code=_reauth_code,
-            redirect_uri=_reauth_redirect,
-            code_verifier=_reauth_verifier,
-        ).thenReturn(_make_token_response())
-        mwhen(client).set_credentials(...).thenReturn(None)
-
-        app = self._make_retry_app(
-            SessionInvalidError(
-                "invalid_grant: Session not active",
-                cause=SessionInvalidCause.SERVER_SESSION_REVOKED,
-            ),
-            SessionInvalidError(
-                "invalid_grant: Session not active",
-                cause=SessionInvalidCause.SERVER_SESSION_REVOKED,
-            ),
-        )
-        with _fake_tty(True):
-            result = runner.invoke(app, [])
-
-        assert "Usage:" not in result.output
-        assert "No environment configured" not in result.output
-        assert "Session Expired" in result.output
-        assert result.exit_code == 11
-
-
-@contextmanager
-def _captured_err_console() -> Generator[Console, None, None]:
-    """Swap ``error_handler_mod._err`` for a recording console and restore."""
-    console = Console(stderr=True, record=True, force_terminal=False)
-    real_err = error_handler_mod._err
-    error_handler_mod._err = console
-    try:
-        yield console
-    finally:
-        error_handler_mod._err = real_err
-
-
-def _fake_ctx_with(cli_ctx: CliContext) -> typer.Context:
-    fake = mock(typer.Context)
-    setattr(fake, "obj", cli_ctx)
-    return cast(typer.Context, fake)
-
-
-def _invoke_wrapped(wrapped: Callable[..., Any], ctx: typer.Context) -> int:
-    """Call a cli_error_handler-decorated function, returning typer.Exit code."""
-    try:
-        wrapped(ctx=ctx)
-    except typer.Exit as exit_exc:
-        return exit_exc.exit_code
-    return 0
-
-
-def _run_handler_with_verbose(exc: BaseException, verbose: int) -> tuple[int, str]:
-    """Invoke cli_error_handler against a body that raises *exc*.
-
-    Returns the resulting exit code and the recorded stderr text.
-    """
-
-    @cli_error_handler
-    def cmd(ctx: typer.Context) -> None:  # noqa: WPS441
-        raise exc
-
-    ctx = _fake_ctx_with(CliContext(verbose=verbose))
-    with _captured_err_console() as console, _fake_tty(False):
-        code = _invoke_wrapped(cmd, ctx)
-    return code, console.export_text()
-
-
-class TestOAuthServerReasonRendering:
-    """The authorization server's own words reach the user, verbatim."""
-
-    def test_a_refused_code_reports_the_refusal_not_an_expired_session(self) -> None:
-        # Given the authorization server refused the code
-        exc = sdk_exc.AuthorizationCodeRejectedError(
-            "invalid_grant: Incorrect redirect_uri"
-        )
-
-        # When the CLI renders it
-        code, output = _run_handler_with_verbose(exc, verbose=0)
-
-        # Then the refusal is named with the server's pair, and the
-        # session-expiry line is nowhere in sight
-        unwrapped = " ".join(output.split())
-        assert "(invalid_grant: Incorrect redirect_uri)" in unwrapped
-        assert "refused the authorization code" in unwrapped
-        assert "session has expired" not in unwrapped
-        assert code == 2
-
-    def test_an_expired_session_keeps_its_guidance_and_gains_the_servers_pair(
-        self,
-    ) -> None:
-        # Given a refresh token the server refused
-        exc = SessionInvalidError(
-            "invalid_grant: Token is not active",
-            cause=SessionInvalidCause.REFRESH_JWT_EXPIRED,
-        )
-
-        # When the CLI renders it
-        _, output = _run_handler_with_verbose(exc, verbose=0)
-
-        # Then the log-in-again guidance stands, with the server's reason
-        assert "sbplus auth login" in " ".join(output.split())
-        assert "(invalid_grant: Token is not active)" in output
-
-    def test_bracketed_server_words_reach_the_user_as_written(self) -> None:
-        # Given a description the server wrote square brackets into
-        exc = sdk_exc.AuthorizationCodeRejectedError(
-            "invalid_grant: Incorrect redirect_uri [expected /callback]"
-        )
-
-        # When the CLI renders it
-        _, output = _run_handler_with_verbose(exc, verbose=0)
-
-        # Then the bracketed text is shown, not swallowed as styling
-        assert "[expected /callback]" in " ".join(output.split())
-
-    def test_unbalanced_server_words_still_render(self) -> None:
-        # Given a description whose brackets do not close
-        exc = sdk_exc.AuthorizationCodeRejectedError(
-            "invalid_grant: redirect_uri [/callback"
-        )
-
-        # When the CLI renders it
-        _, output = _run_handler_with_verbose(exc, verbose=0)
-
-        # Then the error block still arrives instead of failing to print
-        assert "refused the authorization code" in " ".join(output.split())
-
-    def test_a_reasonless_rejection_renders_the_guidance_alone(self) -> None:
-        # Given a rejection the server gave no words for
-        exc = SessionInvalidError("", cause=SessionInvalidCause.UNKNOWN)
-
-        # When the CLI renders it
-        _, output = _run_handler_with_verbose(exc, verbose=0)
-
-        # Then no empty parentheses trail the guidance
-        assert "()" not in output
-        assert "sbplus auth login" in " ".join(output.split())
-
-
-class TestSessionInvalidCauseRendering:
-    """AC3/AC4 — panel label is invariant; verbose mode appends cause hint."""
-
-    def test_panel_label_invariant_under_unknown_cause(self) -> None:
-        exc = SessionInvalidError("expired", cause=SessionInvalidCause.UNKNOWN)
-        code, output = _run_handler_with_verbose(exc, verbose=0)
-
-        assert "Session Expired" in output
-        assert "cause:" not in output
-        assert code == 11
-
-    def test_panel_label_invariant_under_server_revoked_cause(self) -> None:
-        exc = SessionInvalidError(
-            "Session not active", cause=SessionInvalidCause.SERVER_SESSION_REVOKED
-        )
-        _, output = _run_handler_with_verbose(exc, verbose=0)
-
-        assert "Session Expired" in output
-        assert "cause:" not in output
-
-    def test_verbose_appends_cause_hint_server_session_revoked(self) -> None:
-        exc = SessionInvalidError(
-            "Session not active", cause=SessionInvalidCause.SERVER_SESSION_REVOKED
-        )
-        code, output = _run_handler_with_verbose(exc, verbose=1)
-
-        assert "Session Expired" in output
-        assert "cause: server_session_revoked" in output
-        assert code == 11
-
-    def test_verbose_appends_cause_hint_unknown(self) -> None:
-        exc = SessionInvalidError("nope", cause=SessionInvalidCause.UNKNOWN)
-        _, output = _run_handler_with_verbose(exc, verbose=1)
-
-        assert "cause: unknown" in output
-
-    def test_verbose_appends_cause_hint_refresh_jwt_expired(self) -> None:
-        # Given a session rejected because the refresh JWT aged out
-        exc = SessionInvalidError(
-            "invalid_grant: Token is not active",
-            cause=SessionInvalidCause.REFRESH_JWT_EXPIRED,
-        )
-
-        # When the error is rendered verbosely
-        _, output = _run_handler_with_verbose(exc, verbose=1)
-
-        # Then the classified cause is shown
-        assert "cause: refresh_jwt_expired" in output
-
-    def test_end_to_end_session_not_active_exits_11_with_cause(self) -> None:
-        """Drive the real OAuth raise-site path for the refresh grant.
-
-        ``_raise_for_oauth_error`` runs for real against a fake
-        ``{"error":"invalid_grant","error_description":"Session not active"}``
-        body. Verifies that
-        ``SessionInvalidError(cause=SERVER_SESSION_REVOKED)`` propagates
-        through ``cli_error_handler``, the panel says ``Session Expired``,
-        and the resulting exit code is ``11``.
-        """
-        from smartbroker_plus_sdk._auth import _oauth as oauth_mod
-
-        captured: dict[str, BaseException] = {}
-
-        def _record(raised: BaseException) -> None:
-            captured["exc"] = raised
-
-        @cli_error_handler
-        def cmd(ctx: typer.Context) -> None:  # noqa: WPS441
-            response = httpx.Response(
-                400,
-                json={
-                    "error": "invalid_grant",
-                    "error_description": "Session not active",
-                },
-            )
-            try:
-                oauth_mod._raise_for_oauth_error(response, "refresh_token")
-            except BaseException as raised:
-                _record(raised)
-                raise
-
-        ctx = _fake_ctx_with(CliContext(verbose=0))
-        with _captured_err_console() as console, _fake_tty(False):
-            code = _invoke_wrapped(cmd, ctx)
-
-        propagated = captured["exc"]
-        assert isinstance(propagated, SessionInvalidError)
-        assert propagated.cause == SessionInvalidCause.SERVER_SESSION_REVOKED
-        assert "Session Expired" in console.export_text()
-        assert code == 11
-
-
-_EXHAUSTED_HEADLINE = "Retry Exhausted: All 3 retries exhausted"
-
-
-def _exhausted(final: sdk_exc.SmartbrokerApiError) -> sdk_exc.RetryExhaustedError:
-    return sdk_exc.RetryExhaustedError("All 3 retries exhausted", last_error=final)
-
-
-def _lines(output: str) -> list[str]:
-    return [line.rstrip() for line in output.splitlines()]
+        assert f"message key: {key}" in result.stderr
 
 
 class TestRetryExhaustedNamesItsFinalError:
     """An exhausted retry says how the last attempt ended."""
 
     @pytest.mark.parametrize(
-        ("final", "expected_line"),
+        ("failure", "expected_line"),
         [
             pytest.param(
-                sdk_exc.ServerError("HTTP 503", status_code=503),
+                {"status": 503},
                 "  last error: Server Error: HTTP 503",
                 id="server-fault",
             ),
             pytest.param(
-                sdk_exc.NetworkError("GET /quotes failed: timed out"),
-                "  last error: Network Error: GET /quotes failed: timed out",
+                {"raises": httpx.ConnectError("timed out")},
+                f"  last error: Network Error: GET {_PORTFOLIOS_PATH} failed: timed out",
                 id="transport-failure",
+            ),
+            pytest.param(
+                {
+                    "status": 503,
+                    "json": _problem(503) | {"title": "said [bold]x[/bold]"},
+                },
+                "  last error: Server Error: said [bold]x[/bold]",
+                id="final-message-as-written",
             ),
         ],
     )
-    def test_final_error_line_sits_directly_beneath_the_headline(
-        self, final: sdk_exc.SmartbrokerApiError, expected_line: str
+    def test_the_final_error_sits_directly_beneath_the_headline(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        caplog: pytest.LogCaptureFixture,
+        failure: dict[str, Any],
+        expected_line: str,
     ) -> None:
-        code, output = _run_handler_with_verbose(_exhausted(final), verbose=0)
+        seed.credential()
+        broker.on("GET", _PORTFOLIOS_PATH, **failure)
 
-        lines = _lines(output)
+        with caplog.at_level(logging.WARNING, logger=_TRANSPORT_LOGGER):
+            result = sbplus(*_LIST)
+
+        lines = _lines(result.stderr)
+        assert result.exit_code == 7
         assert lines[lines.index(_EXHAUSTED_HEADLINE) + 1] == expected_line
-        assert code == 7
 
-    def test_final_error_message_is_shown_as_written(self) -> None:
-        final = sdk_exc.ServerError("upstream said [bold]down[/bold]")
+    def test_other_errors_gain_no_final_error_line(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        seed.credential()
+        broker.on("DELETE", _CANCEL_PATH, status=503)
 
-        _, output = _run_handler_with_verbose(_exhausted(final), verbose=0)
+        result = sbplus(*_CANCEL)
 
-        assert "  last error: Server Error: upstream said [bold]down[/bold]" in _lines(
-            output
-        )
-
-    def test_other_errors_gain_no_final_error_line(self) -> None:
-        exc = sdk_exc.ServerError("HTTP 503", status_code=503)
-
-        code, output = _run_handler_with_verbose(exc, verbose=0)
-
-        assert "last error:" not in output
-        assert code == 5
-
-
-_STATUS_LINE_CASES = [
-    pytest.param(
-        sdk_exc.ServerError("HTTP 503", status_code=503),
-        "  status: 503",
-        id="no-problem-body",
-    ),
-    pytest.param(
-        sdk_exc.ServerError(
-            problem_detail=ProblemDetail(status=500, title="Internal Server Error"),
-            status_code=502,
-        ),
-        "  status: 502",
-        id="wire-status-over-the-documents",
-    ),
-    pytest.param(
-        ValidationError(problem_detail=ProblemDetail(status=400, title="Bad Request")),
-        "  status: 400",
-        id="document-status-as-fallback",
-    ),
-    pytest.param(
-        _exhausted(sdk_exc.ServerError("HTTP 503", status_code=503)),
-        "  status: 503",
-        id="exhausted-retry-shows-the-final-errors",
-    ),
-]
+        assert result.exit_code == 5
+        assert "last error:" not in result.stderr
 
 
 class TestVerboseStatusLine:
-    """``-v`` shows the status for every error that has one."""
+    """``-v`` shows the wire status of every error that has one."""
 
-    @pytest.mark.parametrize(("exc", "expected_line"), _STATUS_LINE_CASES)
-    def test_status_line_shows_the_wire_status(
-        self, exc: sdk_exc.SmartbrokerApiError, expected_line: str
+    def _status_lines(self, result: CliResult) -> list[str]:
+        return [line for line in _lines(result.stderr) if line.startswith("  status:")]
+
+    def test_a_server_fault_without_a_problem_body(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
-        _, output = _run_handler_with_verbose(exc, verbose=1)
+        seed.credential()
+        broker.on("DELETE", _CANCEL_PATH, status=503)
 
-        assert expected_line in _lines(output)
+        result = sbplus("-v", *_CANCEL)
 
-    def test_documents_status_is_not_shown_beside_the_wire_status(self) -> None:
-        exc = sdk_exc.ServerError(
-            problem_detail=ProblemDetail(status=500, title="Internal Server Error"),
-            status_code=502,
-        )
+        assert self._status_lines(result) == ["  status: 503"]
 
-        _, output = _run_handler_with_verbose(exc, verbose=1)
+    def test_the_wire_status_wins_over_the_documents(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        _refuse_cancel(seed, broker, 502, _problem(500))
 
-        status_lines = [line for line in _lines(output) if line.startswith("  status:")]
-        assert status_lines == ["  status: 502"]
+        result = sbplus("-v", *_CANCEL)
 
-    def test_status_line_needs_verbose(self) -> None:
-        exc = sdk_exc.ServerError("HTTP 503", status_code=503)
+        assert self._status_lines(result) == ["  status: 502"]
 
-        _, output = _run_handler_with_verbose(exc, verbose=0)
+    def test_an_exhausted_retry_shows_its_final_attempts_status(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        seed.credential()
+        broker.on("GET", _PORTFOLIOS_PATH, status=503)
 
-        assert "status:" not in output
+        with caplog.at_level(logging.WARNING, logger=_TRANSPORT_LOGGER):
+            result = sbplus("-v", *_LIST)
+
+        assert self._status_lines(result) == ["  status: 503"]
+
+    def test_verbose_adds_the_documents_detail(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        body = _problem(400) | {"detail": "units must be a whole number"}
+        _refuse_cancel(seed, broker, 400, body)
+
+        quiet = sbplus(*_CANCEL)
+        verbose = sbplus("-v", *_CANCEL)
+
+        assert "detail:" not in quiet.stderr
+        assert "  detail: units must be a whole number" in _lines(verbose.stderr)
+
+    def test_the_status_line_needs_verbose(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        seed.credential()
+        broker.on("DELETE", _CANCEL_PATH, status=503)
+
+        result = sbplus(*_CANCEL)
+
+        assert "status:" not in result.stderr
 
     @pytest.mark.parametrize(
-        "exc",
+        "argv", [_CANCEL, _LIST], ids=["transport-failure", "exhausted-on-one"]
+    )
+    def test_no_status_line_when_no_response_arrived(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        caplog: pytest.LogCaptureFixture,
+        argv: tuple[str, ...],
+    ) -> None:
+        seed.credential()
+        down = httpx.ConnectError("timed out")
+        broker.on("DELETE", _CANCEL_PATH, raises=down)
+        broker.on("GET", _PORTFOLIOS_PATH, raises=down)
+
+        with caplog.at_level(logging.WARNING, logger=_TRANSPORT_LOGGER):
+            result = sbplus("-v", *argv)
+
+        assert result.exit_code in {7, 8}
+        assert "status:" not in result.stderr
+
+
+class TestSessionEndedRendering:
+    """An ended session: one label, our guidance, the server's own words."""
+
+    @pytest.mark.parametrize(
+        "description",
+        ["Token is not active", "Session not active", "nope"],
+    )
+    def test_the_label_is_the_same_whatever_the_cause(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, description: str
+    ) -> None:
+        _end_session(seed, broker, description)
+
+        result = sbplus(*_LIST)
+
+        assert result.exit_code == 11
+        assert "Session Expired:" in result.stderr
+        assert "cause:" not in result.stderr
+
+    @pytest.mark.parametrize(
+        ("description", "cause"),
         [
-            sdk_exc.NetworkError("GET /quotes failed: timed out"),
-            _exhausted(sdk_exc.NetworkError("GET /quotes failed: timed out")),
+            ("Session not active", "server_session_revoked"),
+            ("Token is not active", "refresh_jwt_expired"),
+            ("nope", "unknown"),
         ],
-        ids=["transport-failure", "exhausted-on-a-transport-failure"],
     )
-    def test_no_status_line_when_no_status_exists(
-        self, exc: sdk_exc.SmartbrokerApiError
-    ) -> None:
-        _, output = _run_handler_with_verbose(exc, verbose=1)
-
-        assert "status:" not in output
-
-
-# --- _reauth_oauth contract ---
-
-_reauth_auth_base = "http://api.example.com"
-_reauth_redirect = "http://127.0.0.1:8765/cb"
-_reauth_client_id = "reauth-client"
-_reauth_verifier = "verifier_fixed_value"
-_reauth_state = "state_fixed_value"
-_reauth_challenge = "challenge_fixed_value"
-_reauth_code = "auth_code_returned"
-_OVERRIDE_AUTH_BASE = "https://sso.example.test/realms/custom"
-_sentinel_endpoints = AuthEndpoints(
-    token_url="https://sentinel.example/token",
-    auth_url="https://sentinel.example/auth",
-    logout_url="https://sentinel.example/logout",
-    api_base_url="https://sentinel.example",
-    default_redirect_uri="http://127.0.0.1:8765/callback",
-)
-
-
-def _make_reauth_session() -> tuple[Any, CliContext, Credential]:
-    client = mock(SmartbrokerClient)
-    cli_ctx = CliContext(
-        base_url=_reauth_auth_base,
-        environment="sand",
-        client_id=_reauth_client_id,
-        redirect_uri=_reauth_redirect,
-        cache_dir="",
-        output_format=OutputFormat.TABLE,
-    )
-    account = Credential(
-        base_url=_reauth_auth_base,
-        client_id=_reauth_client_id,
-    )
-    return client, cli_ctx, account
-
-
-def _patch_pkce() -> None:
-    mwhen(error_handler_mod).generate_code_verifier().thenReturn(
-        _reauth_verifier,
-    ).thenReturn(_reauth_state)
-    mwhen(error_handler_mod).generate_code_challenge(_reauth_verifier).thenReturn(
-        _reauth_challenge,
-    )
-
-
-def _make_token_response() -> TokenResponse:
-    return TokenResponse(
-        access_token="ACC",
-        refresh_token="REF",
-        expires_in=900,
-        token_type="Bearer",
-    )
-
-
-class TestReauthOauth:
-    """Direct unit coverage for ``_reauth_oauth`` (the load-bearing slice-c path)."""
-
-    def test_returns_silently_when_no_active_session(self) -> None:
-        mwhen(client_factory_mod).get_active_session().thenReturn(None)
-        error_handler_mod._reauth_oauth()  # must not raise
-
-    def test_drives_browser_exchange_and_persist_without_a_reseed(self) -> None:
-        client, cli_ctx, account = _make_reauth_session()
-        mwhen(client_factory_mod).get_active_session().thenReturn(
-            (client, cli_ctx, account),
-        )
-        _patch_pkce()
-        expected_url = build_authorize_url(
-            resolve_environment(Environment.SAND),
-            client_id=_reauth_client_id,
-            redirect_uri=_reauth_redirect,
-            code_challenge=_reauth_challenge,
-            state=_reauth_state,
-        )
-        mwhen(error_handler_mod).wait_for_authorization_code(
-            redirect_uri=_reauth_redirect,
-            state=_reauth_state,
-            auth_url=expected_url,
-            interactive=...,
-        ).thenReturn(_reauth_code)
-        mwhen(client).exchange_authorization_code(
-            code=_reauth_code,
-            redirect_uri=_reauth_redirect,
-            code_verifier=_reauth_verifier,
-        ).thenReturn(_make_token_response())
-        mwhen(client_factory_mod).persist_tokens(client, cli_ctx, account).thenReturn(
-            None
-        )
-
-        error_handler_mod._reauth_oauth()
-
-        mv(client, times=1).exchange_authorization_code(
-            code=_reauth_code,
-            redirect_uri=_reauth_redirect,
-            code_verifier=_reauth_verifier,
-        )
-        mv(client, times=0).set_credentials(...)
-        mv(client_factory_mod, times=1).persist_tokens(client, cli_ctx, account)
-
-    def test_auth_url_derived_from_resolve_sentinel(self) -> None:
-        client, cli_ctx, account = _make_reauth_session()
-        mwhen(client_factory_mod).get_active_session().thenReturn(
-            (client, cli_ctx, account),
-        )
-        mwhen(client_factory_mod)._resolve_endpoints_or_raise(...).thenReturn(
-            _sentinel_endpoints,
-        )
-        _patch_pkce()
-        sentinel_expected_url = build_authorize_url(
-            _sentinel_endpoints,
-            client_id=_reauth_client_id,
-            redirect_uri=_reauth_redirect,
-            code_challenge=_reauth_challenge,
-            state=_reauth_state,
-        )
-        mwhen(error_handler_mod).wait_for_authorization_code(
-            redirect_uri=_reauth_redirect,
-            state=_reauth_state,
-            auth_url=sentinel_expected_url,
-            interactive=...,
-        ).thenReturn(_reauth_code)
-        mwhen(client).exchange_authorization_code(
-            code=_reauth_code,
-            redirect_uri=_reauth_redirect,
-            code_verifier=_reauth_verifier,
-        ).thenReturn(_make_token_response())
-        mwhen(client).set_credentials(...).thenReturn(None)
-        mwhen(client_factory_mod).persist_tokens(client, cli_ctx, account).thenReturn(
-            None,
-        )
-
-        error_handler_mod._reauth_oauth()
-
-        mv(error_handler_mod, times=1).wait_for_authorization_code(
-            redirect_uri=_reauth_redirect,
-            state=_reauth_state,
-            auth_url=sentinel_expected_url,
-            interactive=...,
-        )
-
-    def test_a_non_interactive_session_is_never_offered_manual_entry(self) -> None:
-        client, cli_ctx, account = _make_reauth_session()
-        cli_ctx = dataclasses.replace(cli_ctx, non_interactive=True)
-        mwhen(client_factory_mod).get_active_session().thenReturn(
-            (client, cli_ctx, account),
-        )
-        _patch_pkce()
-        mwhen(error_handler_mod).wait_for_authorization_code(
-            redirect_uri=_reauth_redirect,
-            state=_reauth_state,
-            auth_url=...,
-            interactive=False,
-        ).thenReturn(_reauth_code)
-        mwhen(client).exchange_authorization_code(...).thenReturn(
-            _make_token_response(),
-        )
-        mwhen(client).set_credentials(...).thenReturn(None)
-        mwhen(client_factory_mod).persist_tokens(client, cli_ctx, account).thenReturn(
-            None,
-        )
-
-        with _fake_tty(True):
-            error_handler_mod._reauth_oauth()
-
-        mv(error_handler_mod, times=1).wait_for_authorization_code(
-            redirect_uri=_reauth_redirect,
-            state=_reauth_state,
-            auth_url=...,
-            interactive=False,
-        )
-
-
-class TestTokenPersistAfterCommand:
-    def test_tokens_persisted_after_successful_command(
+    def test_verbose_names_the_classified_cause(
         self,
-        runner: Any,
-        tmp_path: Path,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        description: str,
+        cause: str,
     ) -> None:
-        _persist_state.cache_dir = str(tmp_path)
-        _setup_persist_cache(tmp_path)
-        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+        _end_session(seed, broker, description)
 
-        runner.invoke(_persist_app, ["cmd-that-succeeds"])
+        result = sbplus("-v", *_LIST)
 
-        mv(client_factory_mod, times=1).persist_tokens(...)
+        assert result.exit_code == 11
+        assert "Session Expired:" in result.stderr
+        assert f"  cause: {cause}" in _lines(result.stderr)
 
-    def test_tokens_persisted_after_failed_command(
-        self,
-        runner: Any,
-        tmp_path: Path,
+    def test_the_guidance_is_trailed_by_the_servers_pair(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
-        _persist_state.cache_dir = str(tmp_path)
-        _setup_persist_cache(tmp_path)
-        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
+        _end_session(seed, broker)
 
-        runner.invoke(_persist_app, ["cmd-that-fails"])
+        result = sbplus(*_LIST)
 
-        mv(client_factory_mod, times=1).persist_tokens(...)
-
-
-class TestCliConfigurationErrorRendering:
-    """``CliConfigurationError`` renders via the labelled Rich panel."""
-
-    def test_exit_code_is_two(self, runner: Any) -> None:
-        result = runner.invoke(
-            _make_app_raising(
-                CliConfigurationError(
-                    "No environment configured. Run 'sbplus auth login' first.",
-                )
-            ),
-            [],
+        assert (
+            f"Session Expired: {_SESSION_ENDED} (invalid_grant: Token is not active)"
+            in result.flat_stderr
         )
-        assert result.exit_code == 2
 
-    def test_rendered_with_configuration_error_label(self, runner: Any) -> None:
-        result = runner.invoke(
-            _make_app_raising(
-                CliConfigurationError(
-                    "No environment configured. Run 'sbplus auth login' first.",
-                )
-            ),
-            [],
-        )
-        assert "Configuration Error" in result.output
-        assert "No environment configured" in result.output
+    def test_a_reasonless_refusal_leaves_no_empty_parentheses(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        _end_session(seed, broker, description="")
 
-    def test_no_usage_block(self, runner: Any) -> None:
-        result = runner.invoke(
-            _make_app_raising(
-                CliConfigurationError(
-                    "No environment configured. Run 'sbplus auth login' first.",
-                )
-            ),
-            [],
+        result = sbplus(*_LIST)
+
+        assert "()" not in result.stderr
+        assert f"{_SESSION_ENDED} (invalid_grant)" in result.flat_stderr
+
+    @pytest.mark.parametrize(
+        "options",
+        [(), ("--non-interactive",)],
+        ids=["no-terminal", "non-interactive"],
+    )
+    def test_without_an_interactive_terminal_no_browser_opens(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, options: tuple[str, ...]
+    ) -> None:
+        _end_session(seed, broker)
+
+        result = sbplus(*options, *_LIST, tty=bool(options))
+
+        assert result.exit_code == 11
+        assert "re-authenticating" not in result.stderr
+
+
+class TestAutomaticRelogin:
+    """An ended session on an interactive terminal logs in again, then retries."""
+
+    def test_the_browser_login_completes_and_the_command_is_retried(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        credential = _end_session(seed, broker)
+        listed = broker.on("GET", _PORTFOLIOS_PATH, json=[])
+
+        result = _relogin(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
+
+        assert result.exit_code == 0, result.output
+        assert "Session expired — re-authenticating..." in result.stderr
+        assert listed.hits == 1
+        assert listed.requests[0].headers["Authorization"] == (
+            f"Bearer {broker.oauth.latest.access_token}"
         )
+        stored = seed.token(credential)
+        assert stored is not None
+        assert stored.access_token == broker.oauth.latest.access_token
+
+    def test_the_browser_is_sent_to_the_credentials_authorization_server(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        _end_session(seed, broker)
+        broker.on("GET", _PORTFOLIOS_PATH, json=[])
+
+        _relogin(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
+
+        opened = urlparse(browser.opened[0])
+        params = browser.authorize_params()
+        assert opened.hostname == _SAND_AUTH_HOST
+        assert params["client_id"] == "test-client"
+        assert params["redirect_uri"] == browser.redirect_uri
+        assert params["code_challenge_method"] == "S256"
+
+    def test_the_code_is_exchanged_with_the_advertised_verifier(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        _end_session(seed, broker)
+        broker.on("GET", _PORTFOLIOS_PATH, json=[])
+
+        _relogin(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
+
+        exchange = broker.oauth.forms()[-1]
+        assert exchange["grant_type"] == "authorization_code"
+        assert exchange["code"] == browser.code
+        assert exchange["redirect_uri"] == browser.redirect_uri
+        assert _s256(exchange["code_verifier"]) == (
+            browser.authorize_params()["code_challenge"]
+        )
+
+    def test_without_an_explicit_redirect_uri_the_environments_own_is_used(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        _require_registered_loopback(_PROD_LOOPBACK)
+        seed.credential("prod", token=EXPIRED)
+        broker.oauth.reject_refresh()
+        broker.on("GET", _PORTFOLIOS_PATH, json=[])
+
+        result = _relogin(sbplus, *_LIST)
+
+        assert result.exit_code == 0, result.output
+        assert browser.authorize_params()["redirect_uri"] == _PROD_LOOPBACK
+
+    def test_an_overridden_authority_keeps_the_login_loopback(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        _require_registered_loopback(_CUSTOM_LOOPBACK)
+        _end_session(seed, broker)
+        broker.on("GET", _PORTFOLIOS_PATH, json=[])
+
+        result = _relogin(
+            sbplus, "--env", "prod", "--auth-base-url", _CUSTOM_AUTH_BASE, *_LIST
+        )
+
+        assert result.exit_code == 0, result.output
+        assert browser.opened[0].startswith(_CUSTOM_AUTH_BASE)
+        assert browser.authorize_params()["redirect_uri"] == _CUSTOM_LOOPBACK
+
+    def test_a_session_still_ended_after_relogin_exits_eleven_without_usage(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Regression for #435: the retry must resolve the credential's own
+        # environment instead of falling through to a usage error.
+        _end_session(seed, broker, "Session not active")
+        broker.oauth.expires_in = 0
+        broker.on("GET", _PORTFOLIOS_PATH, json=[])
+
+        result = _relogin(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
+
+        assert result.exit_code == 11
+        assert "Session Expired:" in result.stderr
         assert "Usage:" not in result.output
+        assert "No environment configured" not in result.output
 
-    def test_bare_not_configured_error_unchanged(self, runner: Any) -> None:
-        """Plain ``NotConfiguredError`` still renders the bare message."""
-        result = runner.invoke(
-            _make_app_raising(NotConfiguredError("some bare message")),
-            [],
+    def test_a_command_without_a_session_of_its_own_exits_eleven(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        # 'auth refresh' builds no command session, so there is nothing to
+        # log in again for: no browser opens (the fixture would refuse it).
+        _end_session(seed, broker)
+
+        result = _relogin(sbplus, "auth", "refresh")
+
+        assert result.exit_code == 11
+        assert "re-authenticating" not in result.stderr
+
+
+class TestRefusedCodeRendering:
+    """A code refused during re-login is reported as such, in the server's words."""
+
+    @pytest.mark.parametrize(
+        "description",
+        [
+            "Incorrect redirect_uri",
+            "Incorrect redirect_uri [expected /callback]",
+            "redirect_uri [/callback",
+        ],
+        ids=["plain", "bracketed", "unbalanced"],
+    )
+    def test_the_refusal_is_named_with_the_servers_pair(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        description: str,
+    ) -> None:
+        _end_session(seed, broker)
+        broker.oauth.reject_code(description)
+
+        result = _relogin(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
+
+        stderr = result.flat_stderr
+        assert result.exit_code == 2
+        assert (
+            "Authorization Code Rejected: The authorization server refused the"
+            " authorization code, so the login did not complete."
+            f" (invalid_grant: {description})"
+        ) in stderr
+        assert "session has ended" not in stderr
+
+
+class TestTokensPersistedAfterTheCommand:
+    """The session a command opened is written back when the command ends."""
+
+    @pytest.mark.parametrize(
+        ("status", "exit_code"), [(200, 0), (404, 3)], ids=["success", "failure"]
+    )
+    def test_a_supplied_secret_is_persisted_whatever_the_outcome(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        status: int,
+        exit_code: int,
+    ) -> None:
+        credential = seed.credential(client_secret=_CACHED_SECRET)
+        broker.on("GET", _PORTFOLIOS_PATH, status=status, json=[])
+
+        result = sbplus("--client-secret", _ROTATED_SECRET, *_LIST)
+
+        assert result.exit_code == exit_code
+        stored = seed.token(credential)
+        assert stored is not None
+        assert stored.client_secret == _ROTATED_SECRET
+        assert stored.access_token == credential.access_token
+
+
+class TestNotConfiguredRendering:
+    def test_a_missing_credential_is_reported_bare(self, sbplus: Sbplus) -> None:
+        # The labelled panel for a configuration error lives in
+        # test_cli_configuration_error_panel.py.
+        result = sbplus(*_LIST)
+
+        assert result.exit_code == 2
+        assert result.stderr.strip() == (
+            "No credential configured. Run 'sbplus auth login' to get started."
         )
-        assert "Configuration Error" not in result.output
-        assert "some bare message" in result.output
-
-
-class TestSessionScope:
-    """Each decorated command persists only the session it opened itself."""
-
-    def test_a_session_left_by_an_earlier_command_is_not_persisted(self) -> None:
-        earlier = client_factory_mod._active_session.set(_make_reauth_session())
-        mwhen(client_factory_mod).persist_tokens(...).thenReturn(None)
-        try:
-            cli_error_handler(lambda: None)()
-        finally:
-            client_factory_mod._active_session.reset(earlier)
-
-        mv(client_factory_mod, times=0).persist_tokens(...)
-
-    def test_the_session_a_command_opens_is_persisted(self) -> None:
-        session = _make_reauth_session()
-        mwhen(client_factory_mod).persist_tokens(*session).thenReturn(None)
-
-        cli_error_handler(lambda: client_factory_mod._active_session.set(session))()
-
-        mv(client_factory_mod, times=1).persist_tokens(*session)
-
-    def test_the_session_a_command_opens_ends_with_the_command(self) -> None:
-        session = _make_reauth_session()
-        enclosing = client_factory_mod.get_active_session()
-        mwhen(client_factory_mod).persist_tokens(*session).thenReturn(None)
-
-        cli_error_handler(lambda: client_factory_mod._active_session.set(session))()
-
-        assert client_factory_mod.get_active_session() is enclosing

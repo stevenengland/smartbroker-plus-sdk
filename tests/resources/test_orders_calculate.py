@@ -1,14 +1,8 @@
-"""Tests for Orders.calculate and Orders.calculate_realtime facades.
+"""Tests for ``client.orders.calculate`` and ``client.orders.calculate_realtime``."""
 
-Exercises internal resource layer; retains internal imports per public-surface
-exception rule (see issue #45).
-"""
+from typing import Optional
 
-from typing import Optional, cast
-
-import httpx
 import pytest
-from mockito import mock, verify, when
 from pydantic import ValidationError as PydanticValidationError
 
 from smartbroker_plus_sdk import (
@@ -26,12 +20,20 @@ from smartbroker_plus_sdk.exceptions import (
     PennyStockLimitRequiredError,
     StopLimitTooLowError,
 )
-from tests.resources._order_builders import (  # private-import-allow: test-suite-internal helper
-    async_orders,
-    sync_orders,
+from tests._fake_broker import (
+    FakeBroker,
 )
-from tests.resources._stub_credentials import (  # private-import-allow: test-suite-internal helper
-    default_headers,
+from tests._public_client import (
+    async_wire_client,
+    wire_client,
+)
+from tests._wire_shapes import (
+    calculation_json,
+    problem_body,
+    realtime_calculation_json,
+)
+from tests.resources._sent import (
+    assert_sent_once,
 )
 
 _PORTFOLIO = "P-1"
@@ -58,62 +60,10 @@ _DIRECTION_CASES = (
 )
 
 
-def _make_response(json_body: object) -> httpx.Response:
-    return httpx.Response(
-        200, json=json_body, request=httpx.Request("POST", "http://test/")
-    )
-
-
-def _make_error_response(status_code: int, message_key: str) -> httpx.Response:
-    return httpx.Response(
-        status_code,
-        json={"status": status_code, "properties": {"messageKey": message_key}},
-        request=httpx.Request("POST", "http://test/"),
-    )
-
-
-def _calc_response_json() -> dict[str, object]:
-    return {
-        "orderData": {
-            "orderType": "MARKET",
-            "buyingPower": "10000.00",
-            "isin": _ISIN,
-            "securityIdentifier": "SEC-1",
-            "depotNumber": "D-1",
-            "accountNumberForPayment": "ACC-1",
-            "exchange": _EXCHANGE,
-            "transactionDirection": "BUY",
-            "exanteRequestid": "req-abc",
-            "validity": "GOOD_FOR_THE_DAY",
-            "quotation": "UNIT",
-            "custodyCountry": "DE",
-            "tradeCurrency": "EUR",
-            "numbers": _UNITS,
-        },
-        "fees": [],
-    }
-
-
-def _realtime_calc_response_json() -> dict[str, object]:
-    return {
-        "orderData": {
-            "depotNumber": "D-1",
-            "accountNumberForPayment": "ACC-1",
-            "transactionDirection": "SELL",
-            "isin": _ISIN,
-            "securityIdentifier": "SEC-1",
-            "custodyCountry": "DE",
-            "exchange": _EXCHANGE,
-            "tradeCurrency": "EUR",
-            "exanteRequestid": "req-rt",
-            "buyingPower": "10000.00",
-            "transactionNumber": "TXN-1",
-            "numbers": 5.0,
-            "realtimePrice": 135.5,
-            "quotation": "UNIT",
-        },
-        "fees": [],
-    }
+def _serving(path: str, body: object, status: int = 200) -> FakeBroker:
+    broker = FakeBroker()
+    broker.on("POST", path, status=status, json=body)
+    return broker
 
 
 # ---------------------------------------------------------------------------
@@ -133,7 +83,6 @@ class TestCalculateBasicSync:
         custody_country: Optional[str],
         custody_payload: dict[str, object],
     ) -> None:
-        raw = mock(httpx.Client)
         payload: dict[str, object] = {
             "direction": direction.value,
             "isin": _ISIN,
@@ -142,11 +91,9 @@ class TestCalculateBasicSync:
             "units": _UNITS,
             **custody_payload,
         }
-        when(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        ).thenReturn(_make_response(_calc_response_json()))
+        broker = _serving(_BASIC_PATH, calculation_json())
 
-        result = sync_orders(raw).calculate(
+        result = wire_client(broker).orders.calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
@@ -159,9 +106,7 @@ class TestCalculateBasicSync:
         )
 
         assert isinstance(result, CalculationResponse)
-        verify(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        )
+        assert_sent_once(broker, "POST", _BASIC_PATH, json=payload)
 
     @pytest.mark.parametrize(
         ("direction", "custody_country", "custody_payload"), _DIRECTION_CASES
@@ -172,7 +117,6 @@ class TestCalculateBasicSync:
         custody_country: Optional[str],
         custody_payload: dict[str, object],
     ) -> None:
-        raw = mock(httpx.Client)
         payload: dict[str, object] = {
             "direction": direction.value,
             "isin": _ISIN,
@@ -182,11 +126,9 @@ class TestCalculateBasicSync:
             "limit": 135.0,
             **custody_payload,
         }
-        when(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        ).thenReturn(_make_response(_calc_response_json()))
+        broker = _serving(_BASIC_PATH, calculation_json())
 
-        result = sync_orders(raw).calculate(
+        result = wire_client(broker).orders.calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
@@ -200,9 +142,7 @@ class TestCalculateBasicSync:
         )
 
         assert isinstance(result, CalculationResponse)
-        verify(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        )
+        assert_sent_once(broker, "POST", _BASIC_PATH, json=payload)
 
     @pytest.mark.parametrize(
         ("direction", "custody_country", "custody_payload"), _DIRECTION_CASES
@@ -213,7 +153,6 @@ class TestCalculateBasicSync:
         custody_country: Optional[str],
         custody_payload: dict[str, object],
     ) -> None:
-        raw = mock(httpx.Client)
         payload: dict[str, object] = {
             "direction": direction.value,
             "isin": _ISIN,
@@ -223,11 +162,9 @@ class TestCalculateBasicSync:
             "stopLimit": 120.0,
             **custody_payload,
         }
-        when(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        ).thenReturn(_make_response(_calc_response_json()))
+        broker = _serving(_BASIC_PATH, calculation_json())
 
-        result = sync_orders(raw).calculate(
+        result = wire_client(broker).orders.calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
@@ -241,12 +178,9 @@ class TestCalculateBasicSync:
         )
 
         assert isinstance(result, CalculationResponse)
-        verify(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        )
+        assert_sent_once(broker, "POST", _BASIC_PATH, json=payload)
 
     def test_trailing_stop_loss_sell_dispatches_with_canonical_values(self) -> None:
-        raw = mock(httpx.Client)
         payload: dict[str, object] = {
             "direction": "SELL",
             "isin": _ISIN,
@@ -258,11 +192,9 @@ class TestCalculateBasicSync:
             "stopLimit": 15.0,
             "custodyCountry": _CUSTODY_COUNTRY,
         }
-        when(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        ).thenReturn(_make_response(_calc_response_json()))
+        broker = _serving(_BASIC_PATH, calculation_json())
 
-        result = sync_orders(raw).calculate(
+        result = wire_client(broker).orders.calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=OrderDirection.SELL,
@@ -278,12 +210,9 @@ class TestCalculateBasicSync:
         )
 
         assert isinstance(result, CalculationResponse)
-        verify(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        )
+        assert_sent_once(broker, "POST", _BASIC_PATH, json=payload)
 
     def test_oco_dispatches_with_limit_and_stop_limit(self) -> None:
-        raw = mock(httpx.Client)
         payload: dict[str, object] = {
             "direction": "BUY",
             "isin": _ISIN,
@@ -293,11 +222,9 @@ class TestCalculateBasicSync:
             "limit": 135.0,
             "stopLimit": 160.0,
         }
-        when(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        ).thenReturn(_make_response(_calc_response_json()))
+        broker = _serving(_BASIC_PATH, calculation_json())
 
-        result = sync_orders(raw).calculate(
+        result = wire_client(broker).orders.calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=OrderDirection.BUY,
@@ -311,12 +238,9 @@ class TestCalculateBasicSync:
         )
 
         assert isinstance(result, CalculationResponse)
-        verify(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        )
+        assert_sent_once(broker, "POST", _BASIC_PATH, json=payload)
 
     def test_quote_dispatches(self) -> None:
-        raw = mock(httpx.Client)
         payload: dict[str, object] = {
             "direction": "BUY",
             "isin": _ISIN,
@@ -324,11 +248,9 @@ class TestCalculateBasicSync:
             "model": "QUOTE",
             "units": _UNITS,
         }
-        when(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        ).thenReturn(_make_response(_calc_response_json()))
+        broker = _serving(_BASIC_PATH, calculation_json())
 
-        result = sync_orders(raw).calculate(
+        result = wire_client(broker).orders.calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=OrderDirection.BUY,
@@ -340,9 +262,7 @@ class TestCalculateBasicSync:
         )
 
         assert isinstance(result, CalculationResponse)
-        verify(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        )
+        assert_sent_once(broker, "POST", _BASIC_PATH, json=payload)
 
 
 # ---------------------------------------------------------------------------
@@ -363,7 +283,6 @@ class TestCalculateBasicAsync:
         custody_country: Optional[str],
         custody_payload: dict[str, object],
     ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         payload: dict[str, object] = {
             "direction": direction.value,
             "isin": _ISIN,
@@ -372,11 +291,9 @@ class TestCalculateBasicAsync:
             "units": _UNITS,
             **custody_payload,
         }
-        when(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        ).thenReturn(_make_response(_calc_response_json()))
+        broker = _serving(_BASIC_PATH, calculation_json())
 
-        result = await async_orders(raw).calculate(
+        result = await async_wire_client(broker).orders.calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
@@ -389,9 +306,7 @@ class TestCalculateBasicAsync:
         )
 
         assert isinstance(result, CalculationResponse)
-        verify(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        )
+        assert_sent_once(broker, "POST", _BASIC_PATH, json=payload)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -403,7 +318,6 @@ class TestCalculateBasicAsync:
         custody_country: Optional[str],
         custody_payload: dict[str, object],
     ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         payload: dict[str, object] = {
             "direction": direction.value,
             "isin": _ISIN,
@@ -413,11 +327,9 @@ class TestCalculateBasicAsync:
             "limit": 135.0,
             **custody_payload,
         }
-        when(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        ).thenReturn(_make_response(_calc_response_json()))
+        broker = _serving(_BASIC_PATH, calculation_json())
 
-        result = await async_orders(raw).calculate(
+        result = await async_wire_client(broker).orders.calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
@@ -431,9 +343,7 @@ class TestCalculateBasicAsync:
         )
 
         assert isinstance(result, CalculationResponse)
-        verify(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        )
+        assert_sent_once(broker, "POST", _BASIC_PATH, json=payload)
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize(
@@ -445,7 +355,6 @@ class TestCalculateBasicAsync:
         custody_country: Optional[str],
         custody_payload: dict[str, object],
     ) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         payload: dict[str, object] = {
             "direction": direction.value,
             "isin": _ISIN,
@@ -455,11 +364,9 @@ class TestCalculateBasicAsync:
             "stopLimit": 120.0,
             **custody_payload,
         }
-        when(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        ).thenReturn(_make_response(_calc_response_json()))
+        broker = _serving(_BASIC_PATH, calculation_json())
 
-        result = await async_orders(raw).calculate(
+        result = await async_wire_client(broker).orders.calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=direction,
@@ -473,13 +380,10 @@ class TestCalculateBasicAsync:
         )
 
         assert isinstance(result, CalculationResponse)
-        verify(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        )
+        assert_sent_once(broker, "POST", _BASIC_PATH, json=payload)
 
     @pytest.mark.asyncio
     async def test_trailing_stop_loss_sell_dispatches_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         payload: dict[str, object] = {
             "direction": "SELL",
             "isin": _ISIN,
@@ -491,11 +395,9 @@ class TestCalculateBasicAsync:
             "stopLimit": 15.0,
             "custodyCountry": _CUSTODY_COUNTRY,
         }
-        when(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        ).thenReturn(_make_response(_calc_response_json()))
+        broker = _serving(_BASIC_PATH, calculation_json())
 
-        result = await async_orders(raw).calculate(
+        result = await async_wire_client(broker).orders.calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=OrderDirection.SELL,
@@ -511,13 +413,10 @@ class TestCalculateBasicAsync:
         )
 
         assert isinstance(result, CalculationResponse)
-        verify(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        )
+        assert_sent_once(broker, "POST", _BASIC_PATH, json=payload)
 
     @pytest.mark.asyncio
     async def test_oco_dispatches_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         payload: dict[str, object] = {
             "direction": "BUY",
             "isin": _ISIN,
@@ -527,11 +426,9 @@ class TestCalculateBasicAsync:
             "limit": 135.0,
             "stopLimit": 160.0,
         }
-        when(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        ).thenReturn(_make_response(_calc_response_json()))
+        broker = _serving(_BASIC_PATH, calculation_json())
 
-        result = await async_orders(raw).calculate(
+        result = await async_wire_client(broker).orders.calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=OrderDirection.BUY,
@@ -545,13 +442,10 @@ class TestCalculateBasicAsync:
         )
 
         assert isinstance(result, CalculationResponse)
-        verify(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        )
+        assert_sent_once(broker, "POST", _BASIC_PATH, json=payload)
 
     @pytest.mark.asyncio
     async def test_quote_dispatches_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         payload: dict[str, object] = {
             "direction": "BUY",
             "isin": _ISIN,
@@ -559,11 +453,9 @@ class TestCalculateBasicAsync:
             "model": "QUOTE",
             "units": _UNITS,
         }
-        when(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        ).thenReturn(_make_response(_calc_response_json()))
+        broker = _serving(_BASIC_PATH, calculation_json())
 
-        result = await async_orders(raw).calculate(
+        result = await async_wire_client(broker).orders.calculate(
             _PORTFOLIO,
             OrderRequest(
                 direction=OrderDirection.BUY,
@@ -575,9 +467,7 @@ class TestCalculateBasicAsync:
         )
 
         assert isinstance(result, CalculationResponse)
-        verify(raw).request(
-            "POST", _BASIC_PATH, headers=default_headers(), json=payload, params=None
-        )
+        assert_sent_once(broker, "POST", _BASIC_PATH, json=payload)
 
 
 # ---------------------------------------------------------------------------
@@ -589,22 +479,15 @@ class TestCalculateRealtimeSync:
     """Realtime-calculate facade, sync path."""
 
     def test_buy_dispatches(self) -> None:
-        raw = mock(httpx.Client)
         payload: dict[str, object] = {
             "direction": "BUY",
             "isin": _ISIN,
             "exchange": _REALTIME_EXCHANGE,
             "units": 5.0,
         }
-        when(raw).request(
-            "POST",
-            _REALTIME_PATH,
-            headers=default_headers(),
-            json=payload,
-            params=None,
-        ).thenReturn(_make_response(_realtime_calc_response_json()))
+        broker = _serving(_REALTIME_PATH, realtime_calculation_json())
 
-        result = sync_orders(raw).calculate_realtime(
+        result = wire_client(broker).orders.calculate_realtime(
             _PORTFOLIO,
             RealtimeOrderRequest(
                 direction=OrderDirection.BUY,
@@ -615,16 +498,9 @@ class TestCalculateRealtimeSync:
         )
 
         assert isinstance(result, CalculationRealtimeResponse)
-        verify(raw).request(
-            "POST",
-            _REALTIME_PATH,
-            headers=default_headers(),
-            json=payload,
-            params=None,
-        )
+        assert_sent_once(broker, "POST", _REALTIME_PATH, json=payload)
 
     def test_sell_with_custody_country_dispatches(self) -> None:
-        raw = mock(httpx.Client)
         payload: dict[str, object] = {
             "direction": "SELL",
             "isin": _REALTIME_SELL_ISIN,
@@ -632,15 +508,9 @@ class TestCalculateRealtimeSync:
             "units": 5.0,
             "custodyCountry": "DE",
         }
-        when(raw).request(
-            "POST",
-            _REALTIME_PATH,
-            headers=default_headers(),
-            json=payload,
-            params=None,
-        ).thenReturn(_make_response(_realtime_calc_response_json()))
+        broker = _serving(_REALTIME_PATH, realtime_calculation_json())
 
-        result = sync_orders(raw).calculate_realtime(
+        result = wire_client(broker).orders.calculate_realtime(
             _PORTFOLIO,
             RealtimeOrderRequest(
                 direction=OrderDirection.SELL,
@@ -652,13 +522,7 @@ class TestCalculateRealtimeSync:
         )
 
         assert isinstance(result, CalculationRealtimeResponse)
-        verify(raw).request(
-            "POST",
-            _REALTIME_PATH,
-            headers=default_headers(),
-            json=payload,
-            params=None,
-        )
+        assert_sent_once(broker, "POST", _REALTIME_PATH, json=payload)
 
 
 class TestCalculateRealtimeAsync:
@@ -666,22 +530,15 @@ class TestCalculateRealtimeAsync:
 
     @pytest.mark.asyncio
     async def test_buy_dispatches_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         payload: dict[str, object] = {
             "direction": "BUY",
             "isin": _ISIN,
             "exchange": _REALTIME_EXCHANGE,
             "units": 5.0,
         }
-        when(raw).request(
-            "POST",
-            _REALTIME_PATH,
-            headers=default_headers(),
-            json=payload,
-            params=None,
-        ).thenReturn(_make_response(_realtime_calc_response_json()))
+        broker = _serving(_REALTIME_PATH, realtime_calculation_json())
 
-        result = await async_orders(raw).calculate_realtime(
+        result = await async_wire_client(broker).orders.calculate_realtime(
             _PORTFOLIO,
             RealtimeOrderRequest(
                 direction=OrderDirection.BUY,
@@ -692,17 +549,10 @@ class TestCalculateRealtimeAsync:
         )
 
         assert isinstance(result, CalculationRealtimeResponse)
-        verify(raw).request(
-            "POST",
-            _REALTIME_PATH,
-            headers=default_headers(),
-            json=payload,
-            params=None,
-        )
+        assert_sent_once(broker, "POST", _REALTIME_PATH, json=payload)
 
     @pytest.mark.asyncio
     async def test_sell_with_custody_country_dispatches_async(self) -> None:
-        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         payload: dict[str, object] = {
             "direction": "SELL",
             "isin": _REALTIME_SELL_ISIN,
@@ -710,15 +560,9 @@ class TestCalculateRealtimeAsync:
             "units": 5.0,
             "custodyCountry": "DE",
         }
-        when(raw).request(
-            "POST",
-            _REALTIME_PATH,
-            headers=default_headers(),
-            json=payload,
-            params=None,
-        ).thenReturn(_make_response(_realtime_calc_response_json()))
+        broker = _serving(_REALTIME_PATH, realtime_calculation_json())
 
-        result = await async_orders(raw).calculate_realtime(
+        result = await async_wire_client(broker).orders.calculate_realtime(
             _PORTFOLIO,
             RealtimeOrderRequest(
                 direction=OrderDirection.SELL,
@@ -730,13 +574,7 @@ class TestCalculateRealtimeAsync:
         )
 
         assert isinstance(result, CalculationRealtimeResponse)
-        verify(raw).request(
-            "POST",
-            _REALTIME_PATH,
-            headers=default_headers(),
-            json=payload,
-            params=None,
-        )
+        assert_sent_once(broker, "POST", _REALTIME_PATH, json=payload)
 
 
 class TestCalculateRequestValidation:
@@ -818,11 +656,10 @@ class TestCalculateErrorMapping:
     """4xx messageKey codes mapped to the correct SDK exception."""
 
     def test_falselimitstep_raises_invalid_limit_step_error(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(...).thenReturn(_make_error_response(422, "FALSELIMITSTEP"))
+        broker = _serving(_BASIC_PATH, problem_body("FALSELIMITSTEP", 422), status=422)
 
         with pytest.raises(InvalidLimitStepError):
-            sync_orders(raw).calculate(
+            wire_client(broker).orders.calculate(
                 _PORTFOLIO,
                 OrderRequest(
                     direction=OrderDirection.BUY,
@@ -834,11 +671,10 @@ class TestCalculateErrorMapping:
             )
 
     def test_stoplimit_low_raises_stop_limit_too_low_error(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(...).thenReturn(_make_error_response(422, "STOPLIMIT_LOW"))
+        broker = _serving(_BASIC_PATH, problem_body("STOPLIMIT_LOW", 422), status=422)
 
         with pytest.raises(StopLimitTooLowError):
-            sync_orders(raw).calculate(
+            wire_client(broker).orders.calculate(
                 _PORTFOLIO,
                 OrderRequest(
                     direction=OrderDirection.SELL,
@@ -854,13 +690,12 @@ class TestCalculateErrorMapping:
     def test_pennystocks_mandatorylimit_raises_penny_stock_limit_required_error(
         self,
     ) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(...).thenReturn(
-            _make_error_response(400, "PENNYSTOCKS_MANDATORYLIMIT")
+        broker = _serving(
+            _BASIC_PATH, problem_body("PENNYSTOCKS_MANDATORYLIMIT", 400), status=400
         )
 
         with pytest.raises(PennyStockLimitRequiredError):
-            sync_orders(raw).calculate(
+            wire_client(broker).orders.calculate(
                 _PORTFOLIO,
                 OrderRequest(
                     direction=OrderDirection.BUY,
@@ -872,11 +707,10 @@ class TestCalculateErrorMapping:
             )
 
     def test_asset_not_found_raises_not_found_error(self) -> None:
-        raw = mock(httpx.Client)
-        when(raw).request(...).thenReturn(_make_error_response(404, "ASSET_NOT_FOUND"))
+        broker = _serving(_BASIC_PATH, problem_body("ASSET_NOT_FOUND", 404), status=404)
 
         with pytest.raises(NotFoundError):
-            sync_orders(raw).calculate(
+            wire_client(broker).orders.calculate(
                 _PORTFOLIO,
                 OrderRequest(
                     direction=OrderDirection.BUY,

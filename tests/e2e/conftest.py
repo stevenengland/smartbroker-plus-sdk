@@ -36,14 +36,13 @@ import pytest
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.waiting_utils import wait_for_logs
 
-from tests.e2e._stubs import (  # private-import-allow: test-suite-internal helper
+from tests.e2e._stubs import (
     stub_calculate_basic_order,
     stub_portfolios,
 )
-from tests.e2e._support import (  # private-import-allow: test-suite-internal helper
-    FAKE_CLIENT_ID,
-    seed_active_credential,
-    seed_token_cache,
+from tests._seeding import (
+    CLIENT_ID,
+    Seeder,
 )
 
 WIREMOCK_IMAGE = "wiremock/wiremock:3.13.0"
@@ -144,8 +143,12 @@ def cli_runner(
     tmp_path: Path,
 ) -> Callable[..., subprocess.CompletedProcess[str]]:
     """Return a callable that runs the installed ``sbplus`` entry point."""
-    seed_token_cache(tmp_path, seeded_wiremock, TEST_TOKEN)
-    seed_active_credential(tmp_path, seeded_wiremock)
+    Seeder(tmp_path).without_prefs(
+        seeded_wiremock,
+        client_secret=None,
+        access_token=TEST_TOKEN,
+        refresh_token=TEST_TOKEN,
+    )
 
     def _run(
         *args: str, extra_env: dict[str, str] | None = None
@@ -177,7 +180,7 @@ def cli_runner(
         )
         if not non_login_auth:
             env["SMARTBROKER_BASE_URL"] = seeded_wiremock
-            env["SMARTBROKER_CLIENT_ID"] = FAKE_CLIENT_ID
+            env["SMARTBROKER_CLIENT_ID"] = CLIENT_ID
         if extra_env:
             env.update(extra_env)
         return subprocess.run(

@@ -10,19 +10,16 @@ from __future__ import annotations
 
 import json
 import os
-import pkgutil
 import re
 import subprocess
 import sys
 from importlib import import_module
 from importlib.util import module_from_spec, spec_from_file_location
-from inspect import getmembers, isclass
 from pathlib import Path
+from types import ModuleType
 from typing import Any, Iterator, Mapping, get_args, get_origin
 
 from pydantic import BaseModel
-
-from smartbroker_plus_sdk import _models  # private-import-allow: alias audit
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
 _SCRIPT = _REPO_ROOT / "skills" / "sbplus" / "redact.py"
@@ -52,13 +49,53 @@ def _load_filter() -> Any:
 _filter = _load_filter()
 
 
+_PUBLIC_NAMESPACES = (
+    "smartbroker_plus_sdk",
+    "smartbroker_plus_sdk.trading",
+    "smartbroker_plus_sdk.market",
+    "smartbroker_plus_sdk.account",
+)
+
+
+def _is_model(candidate: object) -> bool:
+    return isinstance(candidate, type) and issubclass(candidate, BaseModel)
+
+
+def _models_in(annotation: Any) -> Iterator[type[BaseModel]]:
+    """Yield every model an annotation names, however deeply nested."""
+    if _is_model(annotation):
+        yield annotation
+    for argument in get_args(annotation):
+        yield from _models_in(argument)
+
+
+def _exports(namespace: ModuleType) -> list[Any]:
+    return [getattr(namespace, name) for name in namespace.__all__]
+
+
 def _models_declared() -> Iterator[type[BaseModel]]:
-    """Yield every Pydantic model the SDK declares."""
-    for found in pkgutil.iter_modules(_models.__path__):
-        module = import_module(f"{_models.__name__}.{found.name}")
-        for _, member in getmembers(module, isclass):
-            if issubclass(member, BaseModel) and member is not BaseModel:
-                yield member
+    """Yield every Pydantic model a caller can be handed or can hand in.
+
+    The walk starts at what the public namespaces export and follows field
+    annotations, so a model reachable only as a nested field is audited too.
+    Inherited fields are part of a subclass's own ``model_fields``, so a
+    private base class contributes its aliases through its exported children.
+    """
+    pending = [
+        exported
+        for namespace in map(import_module, _PUBLIC_NAMESPACES)
+        for exported in _exports(namespace)
+        if _is_model(exported)
+    ]
+    seen: set[type[BaseModel]] = set()
+    while pending:
+        model = pending.pop()
+        if model in seen:
+            continue
+        seen.add(model)
+        yield model
+        for field in model.model_fields.values():
+            pending.extend(_models_in(field.annotation))
 
 
 def _wire_names() -> set[str]:
@@ -127,7 +164,7 @@ class TestEveryWireNameIsClassified:
 
     ``-o json`` renders through ``model_dump(by_alias=True)``, and no
     model sets ``extra``, so the set of wire names the CLI can emit is
-    exactly the set of aliases declared in ``_models/``. That makes the
+    exactly the set of aliases its models declare. That makes the
     audit finite: every one of those names must appear either in the
     filter's mask map or in its public allowlist. A vendor field added to
     a model without a decision fails here rather than surfacing in

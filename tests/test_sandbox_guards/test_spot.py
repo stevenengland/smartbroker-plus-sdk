@@ -16,7 +16,7 @@ from mockito import mock, verify, when
 
 from smartbroker_plus_sdk.exceptions import SmartbrokerApiError
 
-from tests.sandbox._guards import (  # private-import-allow: test-suite-internal helper
+from tests.sandbox._guards import (
     SpotResolutionError,
     resolve_spot,
     resolve_spot_async,

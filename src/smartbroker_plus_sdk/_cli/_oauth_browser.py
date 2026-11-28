@@ -1,9 +1,9 @@
 """OAuth browser flow — spins a local HTTP server to receive the callback."""
 
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler
-from time import monotonic, sleep
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
@@ -148,9 +148,10 @@ def _build_callback_handler(
 
 def _wait_out_offer_delay(outcome: _CallbackOutcome, delay: float) -> None:
     """Sleep in slices until *delay* elapses or the flow resolves."""
-    wake_at = monotonic() + delay
-    while monotonic() < wake_at and not outcome.resolved:
-        sleep(max(0, min(_SERVE_SLICE, wake_at - monotonic())))
+    wake_at = time.monotonic() + delay
+    while time.monotonic() < wake_at and not outcome.resolved:
+        remaining = wake_at - time.monotonic()
+        time.sleep(max(0, min(_SERVE_SLICE, remaining)))
 
 
 def _offer_manual_entry(
@@ -186,7 +187,7 @@ def _serve_until_resolved(
 ) -> None:
     """Answer callback requests in slices until resolved or out of time."""
     while not outcome.resolved:
-        remaining = deadline - monotonic()
+        remaining = deadline - time.monotonic()
         if remaining <= 0:
             return
         server.timeout = min(remaining, _SERVE_SLICE)
@@ -267,7 +268,7 @@ def wait_for_authorization_code(
             args=(outcome, state, manual, offer_delay),
             daemon=True,
         ).start()
-    _serve_until_resolved(server, outcome, monotonic() + timeout)
+    _serve_until_resolved(server, outcome, time.monotonic() + timeout)
     server.server_close()
 
     if outcome.error:
