@@ -15,15 +15,15 @@ whole suite for a tool the rest of it never uses.
 import shlex
 import shutil
 import subprocess
-from collections.abc import Iterator
 from pathlib import Path
-from typing import Optional
-
-import pytest
 
 from tests.architecture._devcontainer_config import (  # private-import-allow: test-suite-internal helper
     DEVCONTAINER_DIR,
     load_devcontainer_config,
+)
+from tests.architecture._shell import (  # private-import-allow: test-suite-internal helper
+    BASH,
+    needs_bash,
 )
 
 _SEED = DEVCONTAINER_DIR / "init-override.sh"
@@ -31,51 +31,10 @@ _EXAMPLE = DEVCONTAINER_DIR / "docker-compose.override.yml.example"
 _OVERRIDE_NAME = "docker-compose.override.yml"
 
 
-def _bash_candidates() -> Iterator[str]:
-    """Yield the bash executables worth trying, best guess first."""
-    on_path = shutil.which("bash")
-    if on_path:
-        yield on_path
-    git = shutil.which("git")
-    if git:
-        shipped_with_git = Path(git).resolve().parents[1] / "bin" / "bash.exe"
-        if shipped_with_git.is_file():
-            yield str(shipped_with_git)
-
-
-def _usable_bash() -> Optional[str]:
-    """Return a bash that can actually run something, or ``None``.
-
-    Existing is not the same as working. On a Windows runner the ``bash`` on
-    the PATH is the one in System32: the launcher for the Windows Subsystem
-    for Linux, which exits 1 with "has no installed distributions" because
-    none is installed. The bash a Windows contributor really uses ships with
-    Git, next to ``git`` itself -- so ask each candidate to run a command and
-    believe the first one that can.
-    """
-    for candidate in _bash_candidates():
-        probe = subprocess.run(
-            [candidate, "-c", "exit 0"],
-            capture_output=True,
-            check=False,
-        )
-        if probe.returncode == 0:
-            return candidate
-    return None
-
-
-_BASH = _usable_bash()
-
-needs_bash = pytest.mark.skipif(
-    _BASH is None,
-    reason="the seed is a POSIX shell script and no working bash was found",
-)
-
-
 def _run_seed_in(directory: Path) -> None:
     shutil.copy(_SEED, directory / _SEED.name)
     shutil.copy(_EXAMPLE, directory / _EXAMPLE.name)
-    _run([str(_BASH), str(directory / _SEED.name)], directory)
+    _run([str(BASH), str(directory / _SEED.name)], directory)
 
 
 def _run(argv: list[str], cwd: Path) -> None:
@@ -144,7 +103,7 @@ def test_the_devcontainer_runs_the_seed_before_compose_resolves(tmp_path: Path) 
     shutil.copy(_SEED, staged / _SEED.name)
     shutil.copy(_EXAMPLE, staged / _EXAMPLE.name)
 
-    _run([str(_BASH), *argv[1:]] if argv[0] == "bash" else argv, tmp_path)
+    _run([str(BASH), *argv[1:]] if argv[0] == "bash" else argv, tmp_path)
 
     assert (staged / _OVERRIDE_NAME).is_file(), (
         f"running the configured initializeCommand {argv} from the workspace "

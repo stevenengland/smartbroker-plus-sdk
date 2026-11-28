@@ -18,3 +18,5 @@ python -m pip install -r requirements/dev.txt -c requirements/constraints.txt
 python -m pip install -e . --no-deps
 python -m pre_commit install
 
+echo "Setup complete. To require a password for sudo, run:" .devcontainer/harden-sudo.sh
+echo "Docker then needs a manual step after every container restart; see" .devcontainer/README.md
