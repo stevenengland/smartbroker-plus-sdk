@@ -182,6 +182,7 @@ def test_tiers_below_trace_leave_httpx_and_httpcore_alone(
         pytest.param(("-vvvv",), None, id="vvvv-clamps"),
         pytest.param((f"-{'v' * 100}",), None, id="hundred-v-clamps"),
         pytest.param(_NO_FLAG, "TRACE", id="sbp-log-trace-any-case"),
+        pytest.param(_TIER_THREE, "foo", id="vvv-beside-an-unknown-sbp-log"),
     ],
 )
 def test_trace_lifts_httpx_and_httpcore_and_dumps_whole_bodies(
@@ -238,16 +239,25 @@ class TestSbpLog:
         )
         assert broker.requests == []
 
-    def test_an_unknown_value_is_refused_even_beside_a_flag(
-        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    @pytest.mark.parametrize(
+        ("flags", "parent_level"),
+        [
+            pytest.param(_TIER_ONE, logging.INFO, id="v"),
+            pytest.param(_TIER_TWO, logging.DEBUG, id="vv"),
+        ],
+    )
+    def test_an_unknown_value_is_not_read_beside_a_flag(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        flags: tuple[str, ...],
+        parent_level: int,
     ) -> None:
-        seed.credential()
+        result, probe = _list_portfolios(sbplus, seed, broker, flags, sbp_log="foo")
 
-        result = sbplus("-vv", "portfolios", "list", env={"SBP_LOG": "foo"})
-
-        assert result.exit_code == 1
-        assert "SBP_LOG: unknown value 'foo'" in result.stderr
-        assert broker.requests == []
+        assert probe.level[_PARENT] == parent_level
+        assert "SBP_LOG" not in result.stderr
 
 
 class TestFlagBeatsSbpLog:

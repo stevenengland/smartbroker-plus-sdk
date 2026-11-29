@@ -3,15 +3,22 @@
 import json
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 import typer
 
-from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._cli._output import print_error
 
 _MALFORMED_PAYLOAD_MSG = (
     "Payload missing 'orderData' key; pass the full calculate response."
 )
+_BAD_PAYLOAD_EXIT_CODE = 2
+
+
+def _reject(message: str) -> NoReturn:
+    """Report a bad payload and exit with the usage-error code."""
+    print_error(message)
+    raise typer.Exit(_BAD_PAYLOAD_EXIT_CODE)
 
 
 def _read_raw(path: str) -> str:
@@ -23,7 +30,7 @@ def _read_raw(path: str) -> str:
     return file_path.read_text(encoding="utf-8")
 
 
-def load_payload(  # noqa: WPS238  -- payload validation legitimately raises for each distinct input-shape error
+def load_payload(
     path: str,
 ) -> dict[str, object]:
     """Load a JSON object from a file path or stdin.
@@ -35,24 +42,20 @@ def load_payload(  # noqa: WPS238  -- payload validation legitimately raises for
         The parsed JSON object.
 
     Raises:
-        typer.Exit: On missing file, bad JSON, or non-object JSON.
+        typer.Exit: On a missing or unreadable file, bad JSON, or non-object JSON.
     """
     try:
         raw = _read_raw(path)
     except FileNotFoundError:
-        print_error(f"File not found: {path}")
-        raise typer.Exit(1)
-    except OSError as exc:
-        print_error(f"Cannot read: {exc}")
-        raise typer.Exit(1)
+        _reject(f"File not found: {path}")
+    except (OSError, UnicodeDecodeError) as exc:
+        _reject(f"Cannot read: {exc}")
     try:
         parsed = json.loads(raw)
     except json.JSONDecodeError as exc:
-        print_error(f"Invalid JSON: {exc}")
-        raise typer.Exit(1)
+        _reject(f"Invalid JSON: {exc}")
     if not isinstance(parsed, dict):
-        print_error("JSON payload must be an object, not an array or scalar")
-        raise typer.Exit(1)
+        _reject("JSON payload must be an object, not an array or scalar")
     return parsed
 
 
@@ -66,9 +69,9 @@ def extract_order_data(payload: dict[str, object]) -> dict[str, object]:
         The nested ``orderData`` dict.
 
     Raises:
-        NotConfiguredError: When ``orderData`` is absent or not a dict.
+        typer.Exit: When ``orderData`` is absent or not a dict.
     """
     order_data = payload.get("orderData")
     if not isinstance(order_data, dict):
-        raise NotConfiguredError(_MALFORMED_PAYLOAD_MSG)
+        _reject(_MALFORMED_PAYLOAD_MSG)
     return order_data

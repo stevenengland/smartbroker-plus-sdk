@@ -16,6 +16,7 @@ from typing import (
 from pydantic import BaseModel
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 
@@ -147,5 +148,9 @@ def print_success(message: str) -> None:
 
 
 def print_error(message: str) -> None:
-    """Print an error message to stderr."""
-    _err_console.print(f"[bold red]✗[/bold red] {message}")
+    """Print an error message to stderr.
+
+    The message is printed literally: brackets in a file name, an alias or an
+    OS error are never read as Rich markup.
+    """
+    _err_console.print(Text.assemble(("✗", "bold red"), " ", message))

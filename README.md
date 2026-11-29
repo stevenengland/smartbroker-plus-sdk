@@ -416,7 +416,7 @@ in the place/modify flow.
 |------|---------|
 | `0` | Success |
 | `1` | General error / unexpected exception |
-| `2` | Authentication or authorization failure |
+| `2` | Usage, configuration, authentication or authorization error — including a bad `--order-data-file` payload |
 | `3` | Resource not found |
 | `4` | Validation error |
 | `5` | Server error |

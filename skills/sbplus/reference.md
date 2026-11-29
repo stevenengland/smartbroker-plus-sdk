@@ -86,7 +86,7 @@ variants, and `--trailing-stop` with `--trailing-stop-type`
 |---|---|---|
 | 0 | Success | — |
 | 1 | Unclassified failure | Read the redacted stderr file. |
-| 2 | Configuration, authentication or authorization | `sbplus auth login`, or ask for the missing configuration. |
+| 2 | Usage, configuration, authentication or authorization | `sbplus auth login`, or ask for the missing configuration. A bad `--order-data-file` (missing, unreadable, invalid JSON, not a JSON object, or no `orderData`) also exits 2: fix the file so it holds the JSON object the command expects — for `orders place`, the full calculate response. |
 | 3 | Not found | The identifier does not exist in this environment. |
 | 4 | Validation | The request was malformed; check required options for the order model. |
 | 5 | Server error | Vendor-side. Retry once, then report. |

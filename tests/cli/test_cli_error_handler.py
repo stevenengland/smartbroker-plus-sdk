@@ -161,7 +161,7 @@ class _Failure:
             broker.on(method, path, status=self.status, json=self.json)
 
 
-_AUTH_MEANING = "Configuration, authentication or authorization"
+_AUTH_MEANING = "Usage, configuration, authentication or authorization"
 _EXIT_CODE_TABLE = [
     pytest.param(
         _Failure(
@@ -332,6 +332,41 @@ def _end_session(
     credential = seed.credential(token=EXPIRED)
     broker.oauth.reject_refresh(description)
     return credential
+
+
+class TestServerTextIsShownAsWritten:
+    """Text the server supplies reaches the user literally, never as markup."""
+
+    def test_the_headline_keeps_the_titles_markup(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        title = "Upstream said [bold]down[/bold]"
+        _refuse_cancel(seed, broker, 503, _problem(503) | {"title": title})
+
+        result = sbplus(*_CANCEL)
+
+        assert result.exit_code == 5
+        assert _headline(result.stderr) == f"Server Error: {title}"
+
+    def test_violations_keep_their_markup(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        violations = [{"attribute": "[red]isin[/red]", "message": "[i]blank[/i]"}]
+        _refuse_cancel(seed, broker, 400, _problem(400, violations=violations))
+
+        result = sbplus(*_CANCEL)
+
+        assert "    [red]isin[/red]: [i]blank[/i]" in _lines(result.stderr)
+
+    def test_the_verbose_detail_keeps_its_markup(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        body = _problem(400) | {"detail": "units [bold]must[/bold] be whole"}
+        _refuse_cancel(seed, broker, 400, body)
+
+        result = sbplus("-v", *_CANCEL)
+
+        assert "  detail: units [bold]must[/bold] be whole" in _lines(result.stderr)
 
 
 class TestViolationsRendering:

@@ -34,11 +34,15 @@ invoking the CLI:
 
 Values are case-insensitive (`INFO`, `Info`, and `info` are all accepted);
 an empty value counts as unset. An unknown value writes a message to stderr
-and exits non-zero — in the CLI even when `-v` flags would otherwise win:
+and exits non-zero:
 
 ```
 SBP_LOG: unknown value 'foo' (expected info|debug|trace)
 ```
+
+In the CLI this abort happens only when no verbosity flag is given. An
+explicit `-v`, `-vv` or `-vvv` means `SBP_LOG` is not read at all, so an
+unknown value is ignored and the flag's tier applies.
 
 ## CLI-vs-library tier mapping
 
@@ -49,7 +53,8 @@ SBP_LOG: unknown value 'foo' (expected info|debug|trace)
 | 3 | `-vvv` | `trace` | DEBUG | DEBUG (inherited) | unlimited |
 
 **Precedence:** when the CLI is invoked with one or more `-v` flags *and*
-`SBP_LOG` is set, the CLI flag count takes precedence. `-vvvv` and higher
+`SBP_LOG` is set, the CLI flag count takes precedence and `SBP_LOG` is not
+read. `-vvvv` and higher
 clamp silently to tier 3.
 
 ## Library-mode usage

@@ -184,7 +184,7 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
         return
     label = _label_for(exc)
     oauth_message = _oauth_message_for(exc)
-    message = oauth_message or str(exc) or repr(exc)
+    message = oauth_message or escape(str(exc) or repr(exc))
     _err.print(f"\n[bold red]{label}:[/bold red] {message}")
     if isinstance(exc, RetryExhaustedError):
         _render_last_error(exc.last_error)
@@ -200,14 +200,14 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
         if violations:
             _err.print("  violations:")
             for attr, msg in violations:
-                _err.print(f"    {attr}: {msg}")
+                _err.print(f"    {escape(attr)}: {escape(msg)}")
     if verbose < 1:
         return
     status = _status_for(exc)
     if status is not None:
         _err.print(f"  [dim]status:[/dim] {status}")
     if pd and pd.detail:
-        _err.print(f"  [dim]detail:[/dim] {pd.detail}")
+        _err.print(f"  [dim]detail:[/dim] {escape(pd.detail)}")
 
 
 def _persist_session_if_active() -> None:

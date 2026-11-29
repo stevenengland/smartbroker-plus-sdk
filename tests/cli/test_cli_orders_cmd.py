@@ -5,6 +5,7 @@ broker, and asserts what an operator observes: the output, the exit code and
 the requests that reached the vendor.
 """
 
+import io
 import json
 from pathlib import Path
 from typing import Any
@@ -836,52 +837,155 @@ class TestPlaceOrder:
         assert "Validation Error" in result.output
 
 
-class TestPlacePayloadFile:
-    """What ``--order-data-file`` refuses before anything reaches the broker."""
+_PAYLOAD_COMMANDS = [
+    pytest.param(("orders", "place", "--yes"), id="place"),
+    pytest.param(("orders", "realtime", "place", "--yes"), id="realtime-place"),
+    pytest.param(
+        ("orders", "modification", "calculate", "ORD1"), id="modification-calculate"
+    ),
+    pytest.param(
+        ("orders", "modification", "modify", "ORD1", "--yes"), id="modification-modify"
+    ),
+]
 
-    def _place(self, sbplus: Sbplus, path: Path) -> CliResult:
-        return sbplus(
-            "orders",
-            "place",
-            "--portfolio",
-            "P1",
-            "--order-data-file",
-            str(path),
-            "--yes",
-        )
+
+@pytest.mark.parametrize("command", _PAYLOAD_COMMANDS)
+class TestOrderPayloadFile:
+    """What ``--order-data-file`` refuses before anything reaches the broker.
+
+    A bad payload is a usage error, so every refusal exits 2.
+    """
+
+    def _load(self, sbplus: Sbplus, command: tuple[str, ...], path: Path) -> CliResult:
+        return sbplus(*command, "--portfolio", "P1", "--order-data-file", str(path))
 
     def test_missing_file_is_reported(
-        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+        self,
+        sbplus: Sbplus,
+        serve: FakeBroker,
+        tmp_path: Path,
+        command: tuple[str, ...],
     ) -> None:
         missing = tmp_path / "missing.json"
 
-        result = self._place(sbplus, missing)
+        result = self._load(sbplus, command, missing)
 
-        assert result.exit_code == 1
+        assert result.exit_code == 2
         assert f"File not found: {missing}" in result.output
         assert serve.api_requests() == []
 
+    @pytest.mark.parametrize(
+        "name", ["missing[bold]order[/bold].json", "missing[/bold].json"]
+    )
+    def test_missing_path_is_reported_literally(
+        self,
+        sbplus: Sbplus,
+        serve: FakeBroker,
+        tmp_path: Path,
+        command: tuple[str, ...],
+        name: str,
+    ) -> None:
+        missing = tmp_path / name
+
+        result = self._load(sbplus, command, missing)
+
+        assert result.exit_code == 2
+        assert f"File not found: {missing}" in result.output
+        assert serve.api_requests() == []
+
+    def test_unreadable_path_is_reported_literally(
+        self,
+        sbplus: Sbplus,
+        serve: FakeBroker,
+        tmp_path: Path,
+        command: tuple[str, ...],
+    ) -> None:
+        directory = tmp_path / "orders[/bold]"
+        directory.mkdir(parents=True)
+
+        result = self._load(sbplus, command, directory)
+
+        assert result.exit_code == 2
+        assert str(directory) in result.output
+        assert serve.api_requests() == []
+
+    def test_unreadable_file_is_reported(
+        self,
+        sbplus: Sbplus,
+        serve: FakeBroker,
+        tmp_path: Path,
+        command: tuple[str, ...],
+    ) -> None:
+        result = self._load(sbplus, command, tmp_path)
+
+        assert result.exit_code == 2
+        assert "Cannot read:" in result.output
+        assert serve.api_requests() == []
+
+    def test_undecodable_file_is_reported(
+        self,
+        sbplus: Sbplus,
+        serve: FakeBroker,
+        tmp_path: Path,
+        command: tuple[str, ...],
+    ) -> None:
+        undecodable = tmp_path / "latin.json"
+        undecodable.write_bytes(b"\xff")
+
+        result = self._load(sbplus, command, undecodable)
+
+        assert result.exit_code == 2
+        assert "Cannot read:" in result.output
+        assert serve.api_requests() == []
+
+    def test_undecodable_stdin_is_reported(
+        self,
+        sbplus: Sbplus,
+        serve: FakeBroker,
+        command: tuple[str, ...],
+    ) -> None:
+        result = sbplus(
+            *command,
+            "--portfolio",
+            "P1",
+            "--order-data-file",
+            "-",
+            input=io.BytesIO(b"\xff"),
+        )
+
+        assert result.exit_code == 2
+        assert "Cannot read:" in result.output
+        assert serve.api_requests() == []
+
     def test_invalid_json_is_reported(
-        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+        self,
+        sbplus: Sbplus,
+        serve: FakeBroker,
+        tmp_path: Path,
+        command: tuple[str, ...],
     ) -> None:
         bad = tmp_path / "bad.json"
         bad.write_text("not json!", encoding="utf-8")
 
-        result = self._place(sbplus, bad)
+        result = self._load(sbplus, command, bad)
 
-        assert result.exit_code == 1
+        assert result.exit_code == 2
         assert "Invalid JSON" in result.output
         assert serve.api_requests() == []
 
     def test_an_array_is_not_an_object(
-        self, sbplus: Sbplus, serve: FakeBroker, tmp_path: Path
+        self,
+        sbplus: Sbplus,
+        serve: FakeBroker,
+        tmp_path: Path,
+        command: tuple[str, ...],
     ) -> None:
         array = tmp_path / "array.json"
         array.write_text(json.dumps([1, 2, 3]), encoding="utf-8")
 
-        result = self._place(sbplus, array)
+        result = self._load(sbplus, command, array)
 
-        assert result.exit_code == 1
+        assert result.exit_code == 2
         assert "JSON payload must be an object" in result.output
         assert serve.api_requests() == []
 
@@ -929,6 +1033,18 @@ class TestCancelOrder:
         assert result.exit_code == 0, result.output
         assert expected in result.stdout
         assert "7881447" in result.stdout
+
+    def test_cancel_json_is_an_object_keyed_by_number(
+        self, sbplus: Sbplus, serve: FakeBroker
+    ) -> None:
+        serve.on("DELETE", f"{_ORDERS}/7881447", status=204)
+
+        result = sbplus(
+            "-o", "json", "orders", "cancel", "7881447", "--portfolio", "P1"
+        )
+
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout) == {"number": "7881447"}
 
 
 class TestExchangeEnvSupport:

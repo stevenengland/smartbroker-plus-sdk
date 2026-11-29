@@ -53,7 +53,7 @@ def _echo_portfolio_and_account(
 
 def typer_prompt(text: str, default: str = "") -> str:
     """Thin wrapper around typer.prompt, injectable for testing."""
-    return str(typer.prompt(text, default=default))
+    return str(typer.prompt(text, default=default, show_default=False))
 
 
 def confirm_place(

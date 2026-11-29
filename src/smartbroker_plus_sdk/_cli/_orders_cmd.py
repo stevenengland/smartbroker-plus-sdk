@@ -1,11 +1,11 @@
 """Orders CLI subcommands — list, get, calculate, and place."""
 
 import logging
-from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Optional
 
 import typer
+from pydantic import BaseModel, ConfigDict
 from rich.console import Console
 
 _logger = logging.getLogger(__name__)
@@ -123,19 +123,20 @@ orders_app.add_typer(orders_modification_app, name="modification")
 orders_app.add_typer(realtime_app, name="realtime")
 
 
-@dataclass
-class _CancelledOrder:
-    order_number: str
+class _CancelledOrder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    number: str
 
 
 def _render_cancelled_order_detail(record: _CancelledOrder) -> None:
     console = Console()
-    console.print(f"[bold]Cancelled order:[/bold] {record.order_number}")
+    console.print(f"[bold]Cancelled order:[/bold] {record.number}")
 
 
 _CANCEL_VIEW: ListView[_CancelledOrder] = ListView(
     title="Cancelled Order",
-    standard=(ColumnDef("Order number", lambda row: row.order_number),),
+    standard=(ColumnDef("Order number", lambda row: row.number),),
     wide=(),
     detail=_render_cancelled_order_detail,
 )
@@ -437,6 +438,4 @@ def cancel_order(
     cli_ctx: CliContext = ctx.obj
     client = make_client(cli_ctx)
     client.orders.cancel(portfolio, order_number)
-    render_detail(
-        cli_ctx, _CancelledOrder(order_number=order_number), view=_CANCEL_VIEW
-    )
+    render_detail(cli_ctx, _CancelledOrder(number=order_number), view=_CANCEL_VIEW)

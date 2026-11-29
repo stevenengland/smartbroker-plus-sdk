@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import pytest
 
@@ -131,6 +131,30 @@ def _modify(
 
 def _flag(*argv: str) -> tuple[str, ...]:
     return ("--portfolio", _PORTFOLIO, *argv)
+
+
+class TestPromptRendering:
+    @pytest.mark.parametrize(
+        ("run", "calc"),
+        [
+            pytest.param(_place, _basic_calc, id="place"),
+            pytest.param(_place_realtime, _realtime_calc, id="realtime-place"),
+            pytest.param(
+                _modify, lambda: _modify_request({"limit": 62.46}), id="modify"
+            ),
+        ],
+    )
+    def test_the_prompt_shows_no_empty_default(
+        self,
+        sbplus: Sbplus,
+        tmp_path: Path,
+        run: Callable[..., CliResult],
+        calc: Callable[[], dict[str, Any]],
+    ) -> None:
+        result = run(sbplus, tmp_path, calc(), *_flag(), tty=True, input="n\n")
+
+        assert f"{_PROMPT}: " in result.stdout
+        assert "[]" not in result.stdout
 
 
 class TestPlaceAutoYes:
