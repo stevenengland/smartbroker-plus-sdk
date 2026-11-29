@@ -1,6 +1,7 @@
 """HTTP server for the OAuth loopback callback."""
 
 import socketserver
+import sys
 from http.server import HTTPServer
 
 
@@ -13,7 +14,13 @@ class OAuthCallbackServer(HTTPServer):
     connections — so a browser redirected there while the lookup is still
     running finds nothing listening. The resolved name only ever populates
     CGI variables, which this server does not emit.
+
+    ``SO_REUSEADDR`` is left off on Windows, where it lets a socket bind a
+    port another listener already holds unless that listener demanded
+    exclusive use. Callbacks could then reach either one.
     """
+
+    allow_reuse_address = sys.platform != "win32"
 
     def server_bind(self) -> None:
         """Bind the socket, taking the server name from the address itself."""

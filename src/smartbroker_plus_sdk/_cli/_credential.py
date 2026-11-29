@@ -8,6 +8,7 @@ downstream slice depends on; the five helpers (``key_for``,
 """
 
 import re
+import sys
 from dataclasses import dataclass
 from enum import Enum
 from types import MappingProxyType
@@ -67,7 +68,8 @@ RESERVED_BASE_URLS: Mapping[ReservedCredential, str] = MappingProxyType(
     }
 )
 
-_ALIAS_PATTERN = re.compile(r"^[a-z0-9._\-]{1,32}$")
+ALIAS_MAX_LENGTH = 32
+_ALIAS_PATTERN = re.compile(rf"^[a-z0-9._\-]{{1,{ALIAS_MAX_LENGTH}}}$")
 
 
 def key_for(credential: Credential) -> str:
@@ -139,7 +141,12 @@ def derive_alias_from_base_url(base_url: str) -> str:
     return urlparse(base_url).hostname or base_url
 
 
-def next_free_alias(base: str, taken: Iterable[Optional[str]]) -> str:
+def next_free_alias(
+    base: str,
+    taken: Iterable[Optional[str]],
+    *,
+    max_length: int = sys.maxsize,
+) -> str:
     """Return ``base``, or the first free ``base-2``, ``base-3``, … variant.
 
     The single collision-suffix policy: the first credential to claim a
@@ -147,14 +154,25 @@ def next_free_alias(base: str, taken: Iterable[Optional[str]]) -> str:
     lazy migration that backfills legacy rows and by the login prompt
     that suggests a default, so a suggestion can never land on a name
     the migration has already handed out.
+
+    With ``max_length``, ``base`` is cut so that it, and any suffixed
+    variant, fits. The login prompt passes ``ALIAS_MAX_LENGTH`` so its
+    suggestion passes ``validate_alias``; the migration passes nothing,
+    leaving the names it derives as they have always been.
     """
     claimed = {name for name in taken if name is not None}
-    if base not in claimed:
-        return base
+    bare = base[:max_length]
+    if bare not in claimed:
+        return bare
     suffix = 2
-    while f"{base}-{suffix}" in claimed:
+    while _suffixed(base, suffix, max_length) in claimed:
         suffix += 1
-    return f"{base}-{suffix}"
+    return _suffixed(base, suffix, max_length)
+
+
+def _suffixed(base: str, suffix: int, max_length: int) -> str:
+    tail = f"-{suffix}"
+    return f"{base[:max(max_length - len(tail), 0)]}{tail}"
 
 
 def is_alias_used(alias: str, existing: Iterable[Optional[str]]) -> bool:

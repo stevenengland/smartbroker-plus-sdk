@@ -100,13 +100,17 @@ def require_free_port(port: int) -> None:
 
 
 @contextmanager
-def hold_port(port: int) -> Iterator[None]:
+def hold_port(port: int, *, exclusive: bool = True) -> Iterator[None]:
     """Keep loopback ``port`` listening, so the CLI's listener cannot bind it.
 
     A port another process already holds is left to that process: either
     way the port is unavailable for the duration of the block.
+
+    ``exclusive=False`` holds it the way an ordinary ``HTTPServer`` does,
+    with ``SO_REUSEADDR`` and nothing more. On Windows that is the holder
+    which does not stop a second ``SO_REUSEADDR`` socket from binding.
     """
-    with _exclusive_socket() as holder:
+    with _exclusive_socket() if exclusive else _shared_socket() as holder:
         try:
             holder.bind((_LOOPBACK, port))
         except OSError:
@@ -123,6 +127,13 @@ def _exclusive_socket() -> socket.socket:
         new_socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
     else:
         new_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    return new_socket
+
+
+def _shared_socket() -> socket.socket:
+    """A TCP socket set up as ``HTTPServer`` sets up its own."""
+    new_socket = socket.socket()
+    new_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     return new_socket
 
 
@@ -206,6 +217,7 @@ class FakeBrowser:
         self._error: Optional[str] = None
         self._deliver = True
         self._while_waiting: tuple[Callable[[], None], ...] = ()
+        self._before_callback: tuple[Callable[[], None], ...] = ()
         self._host_header: Optional[str] = None
         self._strays: list[Optional[str]] = []
         self._paste_into: Optional[ScriptedStdin] = None
@@ -237,6 +249,15 @@ class FakeBrowser:
         """
         self._deliver = False
         self._while_waiting = while_waiting
+
+    def before_callback(self, *steps: Callable[[], None]) -> None:
+        """Run ``steps`` on the browser's thread just before it calls back.
+
+        The CLI is already waiting on its listener, so a step lands between
+        everything the login did before opening the browser and everything
+        it does with the code, as another process acting meanwhile would.
+        """
+        self._before_callback = steps
 
     def forge_host(self, authority: str) -> None:
         """Send the callback under ``Host: <authority>``, as a forwarder would.
@@ -342,6 +363,8 @@ class FakeBrowser:
 
     def _call_back(self, callback_url: str) -> None:
         """Send any stray requests, then GET the callback, never via a proxy."""
+        for step in self._before_callback:
+            step()
         target = urlparse(callback_url)
         host = _dialled_host(target.hostname)
         for stray in self._strays:

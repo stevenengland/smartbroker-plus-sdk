@@ -22,6 +22,9 @@ from tests._fake_broker import (
 from tests._fake_browser import (
     FakeBrowser,
 )
+from tests._fake_clock import (
+    FakeClock,
+)
 from tests._seeding import (
     Seeder,
 )
@@ -42,6 +45,7 @@ _SAND_KEY = f"{resolve_environment(Environment.SAND).api_base_url}|{_SAND_CLIENT
 _SECRET_PROMPT = "Client secret:"  # pragma: allowlist secret
 _SECRET_REQUIRED = "Client secret is required"  # pragma: allowlist secret
 _PASTE_PROMPT = "paste the full callback URL"
+_OFFER_DELAY = 10.0
 
 
 def _login(
@@ -249,6 +253,66 @@ class TestPkceFallbackClientSecret:
         # Then only a run that may prompt offered the paste prompt
         assert result.exit_code == 0, result.output
         assert (_PASTE_PROMPT in result.output) is prompted
+
+    def test_manual_offers_the_paste_prompt_at_once_on_the_environment_fallback(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        clock: FakeClock,
+    ) -> None:
+        # Given a sand credential whose token is expired and cannot be refreshed
+        self._expired(seed)
+        broker.oauth.reject_refresh()
+
+        # When it is re-logged in by environment with --manual, and the
+        # callback URL is pasted
+        result = sbplus(
+            "--redirect-uri",
+            browser.redirect_uri,
+            "auth",
+            "login",
+            "--env",
+            "sand",
+            "--manual",
+            input=browser.stdin(),
+            tty=True,
+        )
+
+        # Then the browser flow offered the paste prompt without the delay
+        assert result.exit_code == 0, result.output
+        assert _PASTE_PROMPT in result.output
+        assert clock.elapsed < _OFFER_DELAY
+
+    def test_manual_offers_the_paste_prompt_at_once_on_the_picker_fallback(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        clock: FakeClock,
+    ) -> None:
+        # Given a sand credential whose token is expired and cannot be refreshed
+        self._expired(seed)
+        broker.oauth.reject_refresh()
+
+        # When it is chosen in the picker with --manual, and the callback
+        # URL is pasted
+        result = sbplus(
+            "--redirect-uri",
+            browser.redirect_uri,
+            "auth",
+            "login",
+            "--manual",
+            input=browser.stdin("1\n"),
+            tty=True,
+        )
+
+        # Then the browser flow offered the paste prompt without the delay
+        assert result.exit_code == 0, result.output
+        assert _PASTE_PROMPT in result.output
+        assert clock.elapsed < _OFFER_DELAY
 
     def test_fallback_login_caches_the_secret_it_used(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser

@@ -13,6 +13,7 @@ import base64
 import hashlib
 import io
 import socket
+import sys
 import threading
 from typing import Optional, Union
 from urllib.parse import urlparse
@@ -484,6 +485,91 @@ class TestListenerFollowsTheRedirectUri:
         assert result.exit_code == 1, result.output
         assert browser.opened == []
         assert broker.oauth.token_requests == []
+
+    def test_a_held_callback_port_is_named_with_the_override_that_frees_it(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given the redirect URI's port is held by another listener
+        port = urlparse(browser.redirect_uri).port
+        assert port is not None
+        with hold_port(port):
+            # When a login tries to listen there
+            result = _login(sbplus, browser.redirect_uri)
+
+        # Then it fails before the browser opens, saying which port, which
+        # redirect URI, and how to point the login elsewhere
+        assert result.exit_code == 1, result.output
+        assert browser.opened == []
+        assert broker.oauth.token_requests == []
+        message = result.flat_stderr
+        assert f"port {port}" in message
+        assert browser.redirect_uri in message
+        assert "--redirect-uri" in message
+        assert "SMARTBROKER_REDIRECT_URI" in message
+        assert "Errno" not in message
+
+    def test_a_port_held_without_exclusive_use_is_still_refused(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        """An ordinary listener holds the port, not one that demands exclusivity.
+
+        On Windows a listener that set ``SO_REUSEADDR`` would let a second
+        such socket bind the same port, so callbacks could land on either.
+        """
+        # Given the redirect URI's port is held the way an HTTPServer holds it
+        port = urlparse(browser.redirect_uri).port
+        assert port is not None
+        with hold_port(port, exclusive=False):
+            # When a login tries to listen there
+            result = _login(sbplus, browser.redirect_uri)
+
+        # Then it fails before the browser opens, naming the port
+        assert result.exit_code == 1, result.output
+        assert browser.opened == []
+        assert broker.oauth.token_requests == []
+        assert f"port {port}" in result.flat_stderr
+
+    @pytest.mark.skipif(
+        sys.platform == "win32",
+        reason="Windows may refuse a port held exclusively as access denied",
+    )
+    def test_a_held_callback_port_is_advised_to_be_freed(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given the redirect URI's port is held by another listener
+        port = urlparse(browser.redirect_uri).port
+        assert port is not None
+        with hold_port(port):
+            # When a login tries to listen there
+            result = _login(sbplus, browser.redirect_uri)
+
+        # Then the message advises freeing the port
+        assert result.exit_code == 1, result.output
+        assert "free it" in result.flat_stderr
+
+    def test_a_port_that_cannot_be_listened_on_is_not_called_held(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        """The callback listener is IPv4-only, so an IPv6 loopback never binds."""
+        # Given a loopback redirect URI the listener cannot bind, though no
+        # one holds its port
+        port = urlparse(browser.redirect_uri).port
+        redirect_uri = f"http://[::1]:{port}/callback"
+
+        # When a login tries to listen there
+        result = _login(sbplus, redirect_uri)
+
+        # Then it fails before the browser opens, naming the port, the
+        # redirect URI and the override, without advising to free the port
+        assert result.exit_code == 1, result.output
+        assert browser.opened == []
+        assert broker.oauth.token_requests == []
+        message = result.flat_stderr
+        assert f"port {port}" in message
+        assert redirect_uri in message
+        assert "--redirect-uri" in message
+        assert "SMARTBROKER_REDIRECT_URI" in message
+        assert "free it" not in message
 
     def test_a_redirect_uri_naming_no_port_is_refused(
         self, sbplus: Sbplus, broker: FakeBroker

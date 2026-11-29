@@ -111,6 +111,28 @@ def _announce_migrations(
         print(f"migrated: {key} → alias '{alias}'", file=sys.stderr)
 
 
+def _assert_singleton(
+    key: str,
+    prefs: CredentialPreferences,
+    store: dict[str, object],
+) -> None:
+    """Refuse a new named-environment row while another row claims that environment.
+
+    Reads the raw rows, so a malformed row the parsed view drops still counts.
+    """
+    if prefs.environment is None or key in store:
+        return
+    for existing_key, existing_raw in store.items():
+        if not isinstance(existing_raw, dict):
+            continue
+        if existing_raw.get("environment") == prefs.environment:
+            raise ValueError(
+                f"A {prefs.environment!r} credential already exists "
+                f"(key {existing_key!r}). Only one credential per "
+                "environment is allowed."
+            )
+
+
 class CredentialPreferencesStore:
     """Persists per-credential environment preferences as JSON on disk.
 
@@ -214,9 +236,26 @@ class CredentialPreferencesStore:
                 while a different key for the same environment already exists.
         """
         store = self._read_store()
-        self._assert_singleton(key, prefs, store)
+        _assert_singleton(key, prefs, store)
         store[key] = prefs.to_dict()
         self._write_store(store)
+
+    def check_admission(self, key: str, prefs: CredentialPreferences) -> None:
+        """Refuse exactly what ``save`` would refuse, writing nothing.
+
+        Lets a caller turn a login away before it spends the user's browser
+        round trip on a row the store will not take. The check reads the
+        file once and reserves nothing: a row another process writes before
+        ``save`` can still make ``save`` refuse, after the token is cached.
+
+        Args:
+            key: Cache key (``base_url|client_id``).
+            prefs: Preferences the caller means to save.
+
+        Raises:
+            ValueError: When ``save(key, prefs)`` would raise it.
+        """
+        _assert_singleton(key, prefs, self._read_store())
 
     def delete(self, key: str) -> None:
         """Remove preferences for the given credential key, if present.
@@ -244,24 +283,6 @@ class CredentialPreferencesStore:
         for key, row in rows.items():
             raw_store[key] = row.to_dict()
         self._write_store(raw_store)
-
-    def _assert_singleton(
-        self,
-        key: str,
-        prefs: CredentialPreferences,
-        store: dict[str, object],
-    ) -> None:
-        if prefs.environment is None or key in store:
-            return
-        for existing_key, existing_raw in store.items():
-            if not isinstance(existing_raw, dict):
-                continue
-            if existing_raw.get("environment") == prefs.environment:
-                raise ValueError(
-                    f"A {prefs.environment!r} credential already exists "
-                    f"(key {existing_key!r}). Only one credential per "
-                    "environment is allowed."
-                )
 
     # ------------------------------------------------------------------
     # Internal helpers

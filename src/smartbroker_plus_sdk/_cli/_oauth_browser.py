@@ -1,5 +1,6 @@
 """OAuth browser flow — spins a local HTTP server to receive the callback."""
 
+import errno
 import threading
 import time
 import webbrowser
@@ -220,6 +221,35 @@ def _resolve_loopback_target(redirect_uri: str) -> tuple[str, int, str]:
     return host, parsed.port, parsed.netloc
 
 
+def _bind_failure_message(port: int, redirect_uri: str, reason: OSError) -> str:
+    remedy = "free it, or pass" if reason.errno == errno.EADDRINUSE else "pass"
+    return (
+        f"Cannot listen for the login callback on port {port}"
+        f" ({reason.strerror or reason}). The redirect URI {redirect_uri}"
+        f" needs that port; {remedy} --redirect-uri (or set"
+        " SMARTBROKER_REDIRECT_URI) to a loopback URI on a free port that"
+        " your authorization server accepts."
+    )
+
+
+def _bind_callback_server(
+    redirect_uri: str,
+    callback_handler: type[BaseHTTPRequestHandler],
+    host: str,
+    port: int,
+) -> OAuthCallbackServer:
+    """Bind the callback listener, naming the port and its override on failure.
+
+    Raises:
+        OSError: If the port cannot be bound; the message names the port,
+            the redirect URI and how to choose another.
+    """
+    try:
+        return OAuthCallbackServer((host, port), callback_handler)
+    except OSError as exc:
+        raise OSError(_bind_failure_message(port, redirect_uri, exc)) from exc
+
+
 def wait_for_authorization_code(
     redirect_uri: str,
     state: str,
@@ -255,11 +285,12 @@ def wait_for_authorization_code(
     Raises:
         AuthenticationError: On state mismatch, timeout, authority
             mismatch, or an error response.
+        OSError: If the redirect URI's port cannot be bound.
     """
     host, port, advertised_authority = _resolve_loopback_target(redirect_uri)
     outcome = _CallbackOutcome()
     callback_handler = _build_callback_handler(outcome, state, advertised_authority)
-    server = OAuthCallbackServer((host, port), callback_handler)
+    server = _bind_callback_server(redirect_uri, callback_handler, host, port)
 
     webbrowser.open(auth_url)
     if interactive:

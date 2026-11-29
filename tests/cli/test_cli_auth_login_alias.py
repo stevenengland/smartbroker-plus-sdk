@@ -67,20 +67,24 @@ def _sand_login(
 
 
 def _custom_login(
-    sbplus: Sbplus, answers: str, browser: Optional[FakeBrowser] = None
+    sbplus: Sbplus,
+    answers: str,
+    browser: Optional[FakeBrowser] = None,
+    base_url: str = _CUSTOM_API_BASE,
+    auth_base_url: str = _CUSTOM_AUTH_BASE,
 ) -> CliResult:
     """A custom-server ``auth login``; pass ``browser`` when it reaches PKCE."""
     redirect = ["--redirect-uri", browser.redirect_uri] if browser else []
     return sbplus(
         *redirect,
         "--base-url",
-        _CUSTOM_API_BASE,
+        base_url,
         "--client-id",
         CLIENT_ID,
         "--client-secret",
         CLIENT_SECRET,
         "--auth-base-url",
-        _CUSTOM_AUTH_BASE,
+        auth_base_url,
         "auth",
         "login",
         input=answers,
@@ -388,3 +392,210 @@ class TestReplaceCredentialsPromptRendersCanonicalLabel:
         assert "client_id:" not in result.output
         assert result.exit_code == 1
         assert broker.requests == []
+
+
+_OWN_ALIAS = "my-broker"
+
+
+class TestReloginKeepsItsAlias:
+    """A re-login to the same custom server is not measured against itself.
+
+    The row being logged in again is the one the login upserts, so its
+    alias is not "another credential's": it is offered as the default and
+    accepted when typed.
+    """
+
+    def _seed_own(self, seed: Seeder) -> None:
+        seed.custom_server(
+            _CUSTOM_AUTH_BASE, base_url=_CUSTOM_API_BASE, alias=_OWN_ALIAS
+        )
+
+    def test_the_current_alias_is_offered_and_taken_as_the_default(
+        self, sbplus: Sbplus, seed: Seeder, browser: FakeBrowser
+    ) -> None:
+        # Given a custom-server credential already aliased
+        self._seed_own(seed)
+
+        # When it logs in again and takes the suggested alias
+        result = _custom_login(sbplus, "\n", browser)
+
+        # Then the suggestion was its current alias, and it is kept
+        assert result.exit_code == 0, result.output
+        assert f"Alias [{_OWN_ALIAS}]" in result.output
+        assert _alias_of(seed, _CUSTOM_KEY) == _OWN_ALIAS
+
+    def test_typing_the_current_alias_is_accepted(
+        self, sbplus: Sbplus, seed: Seeder, browser: FakeBrowser
+    ) -> None:
+        # Given a custom-server credential already aliased
+        self._seed_own(seed)
+
+        # When it logs in again and types that alias
+        result = _custom_login(sbplus, f"{_OWN_ALIAS}\n", browser)
+
+        # Then the login succeeds and keeps it
+        assert result.exit_code == 0, result.output
+        assert "already used by another credential" not in result.output
+        assert _alias_of(seed, _CUSTOM_KEY) == _OWN_ALIAS
+
+    def test_another_credentials_alias_is_still_rejected(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        # Given a custom-server credential already aliased, and another
+        # credential holding a different alias
+        self._seed_own(seed)
+        seed.custom_server(
+            _CUSTOM_AUTH_BASE,
+            base_url=_CUSTOM_API_BASE,
+            client_id="other-client",
+            alias="taken",
+            active=False,
+        )
+
+        # When the first logs in again and types the other one's alias
+        result = _custom_login(sbplus, "taken\n")
+
+        # Then the login aborts before the browser opens, keeping its alias
+        assert result.exit_code == 1
+        assert "alias 'taken' is already used by another credential" in result.flat
+        assert broker.requests == []
+        assert _alias_of(seed, _CUSTOM_KEY) == _OWN_ALIAS
+
+
+_LONG_API_HOST = "a-very-long-api-gateway-hostname.example.com"
+_LONG_API_BASE = f"https://{_LONG_API_HOST}"
+_MALFORMED_ALIAS = "Not A Valid Alias"
+
+
+class TestReloginWithAStoredAliasThatNoLongerValidates:
+    """A re-login offers its current alias only when that alias would pass.
+
+    Stored aliases are not guaranteed valid: the lazy migration derives
+    them from the API hostname without the format's length limit, and the
+    prefs file takes any string. Offering such a name as the default made
+    pressing Enter fail validation on every attempt, so the login exited 1
+    where it used to accept a derived default.
+    """
+
+    def test_an_over_long_migrated_alias_gives_way_to_the_derived_default(
+        self, sbplus: Sbplus, seed: Seeder, browser: FakeBrowser
+    ) -> None:
+        # Given a legacy custom-server row the migration names after its
+        # over-long API hostname
+        legacy = seed.without_prefs(_LONG_API_BASE, active=False)
+        seed.prefs_row(legacy.key, None, _CUSTOM_AUTH_BASE, None)
+
+        # When it logs in again and takes the suggested alias
+        result = _custom_login(sbplus, "\n", browser, base_url=_LONG_API_BASE)
+
+        # Then the suggestion was a valid name, and the login succeeds with it
+        assert result.exit_code == 0, result.output
+        assert f"Alias [{_LONG_API_HOST}]" not in result.output
+        assert _alias_of(seed, legacy.key) == _DERIVED_DEFAULT_ALIAS
+
+    def test_a_malformed_stored_alias_gives_way_to_the_derived_default(
+        self, sbplus: Sbplus, seed: Seeder, browser: FakeBrowser
+    ) -> None:
+        seed.custom_server(
+            _CUSTOM_AUTH_BASE, base_url=_CUSTOM_API_BASE, alias=_MALFORMED_ALIAS
+        )
+
+        result = _custom_login(sbplus, "\n", browser)
+
+        assert result.exit_code == 0, result.output
+        assert _alias_of(seed, _CUSTOM_KEY) == _DERIVED_DEFAULT_ALIAS
+
+    def test_a_stored_alias_another_row_also_claims_is_not_offered(
+        self, sbplus: Sbplus, seed: Seeder, browser: FakeBrowser
+    ) -> None:
+        # Given two rows that ended up sharing one alias
+        seed.custom_server(_CUSTOM_AUTH_BASE, base_url=_CUSTOM_API_BASE, alias="dup")
+        seed.custom_server(
+            _CUSTOM_AUTH_BASE,
+            base_url=_CUSTOM_API_BASE,
+            client_id="other-client",
+            alias="dup",
+            active=False,
+        )
+
+        # When one logs in again and takes the suggested alias
+        result = _custom_login(sbplus, "\n", browser)
+
+        # Then it is offered a free name rather than the shared one
+        assert result.exit_code == 0, result.output
+        assert _alias_of(seed, _CUSTOM_KEY) == _DERIVED_DEFAULT_ALIAS
+
+    def test_a_named_env_relogin_does_not_keep_a_malformed_alias(
+        self, sbplus: Sbplus, seed: Seeder, browser: FakeBrowser
+    ) -> None:
+        # Given a row for the sand pair that no environment claims, holding
+        # a malformed alias
+        seed.custom_server(
+            _CUSTOM_AUTH_BASE, base_url=_SAND_BASE, alias=_MALFORMED_ALIAS
+        )
+
+        # When the pair logs in as sand and takes the suggested alias
+        result = _sand_login(sbplus, "\n", browser)
+
+        # Then the malformed name was neither offered nor saved
+        assert result.exit_code == 0, result.output
+        assert f"Alias [{_MALFORMED_ALIAS}]" not in result.output
+        assert _alias_of(seed, _SAND_KEY) == "sand"
+
+
+_LONG_AUTH_BASE = "https://a-very-long-authorization-server.example.com/realms/x"
+_LONG_AUTH_ALIAS = "a-very-long-authorization-server"
+
+
+class TestDerivedDefaultFitsTheAliasFormat:
+    """A hostname-derived default is cut to the alias length limit."""
+
+    def test_an_over_long_auth_hostname_is_cut_to_the_limit(
+        self, sbplus: Sbplus, seed: Seeder, browser: FakeBrowser
+    ) -> None:
+        result = _custom_login(sbplus, "y\n\n", browser, auth_base_url=_LONG_AUTH_BASE)
+
+        assert result.exit_code == 0, result.output
+        assert _alias_of(seed, _CUSTOM_KEY) == _LONG_AUTH_ALIAS
+
+    def test_the_collision_suffix_stays_within_the_limit(
+        self, sbplus: Sbplus, seed: Seeder, browser: FakeBrowser
+    ) -> None:
+        seed.custom_server(
+            _LONG_AUTH_BASE,
+            base_url=_CUSTOM_API_BASE,
+            client_id="other-client",
+            alias=_LONG_AUTH_ALIAS,
+            active=False,
+        )
+
+        result = _custom_login(sbplus, "y\n\n", browser, auth_base_url=_LONG_AUTH_BASE)
+
+        assert result.exit_code == 0, result.output
+        assert _alias_of(seed, _CUSTOM_KEY) == "a-very-long-authorization-serv-2"
+
+
+_IPV6_AUTH_BASE = "https://[::1]/realms/x"
+
+
+class TestADerivedDefaultThatWouldBeRefusedIsNotOffered:
+    """The derived default passes the same acceptance rule as a typed name.
+
+    A hostname is not always a valid alias: an IPv6 literal carries colons
+    the alias format refuses. Offering it made pressing Enter fail.
+    """
+
+    def test_an_ipv6_auth_host_is_not_offered_as_the_default(
+        self, sbplus: Sbplus, seed: Seeder, browser: FakeBrowser
+    ) -> None:
+        # Given a custom login whose authorization server is an IPv6 literal
+        # When it reaches the alias prompt and the user types a name
+        result = _custom_login(
+            sbplus, "y\nlab\n", browser, auth_base_url=_IPV6_AUTH_BASE
+        )
+
+        # Then the refused hostname was never proposed, and the typed name
+        # is saved
+        assert result.exit_code == 0, result.output
+        assert "Alias [::1]" not in result.output
+        assert _alias_of(seed, _CUSTOM_KEY) == "lab"

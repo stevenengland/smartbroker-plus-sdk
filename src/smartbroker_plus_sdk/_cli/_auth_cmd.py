@@ -3,7 +3,8 @@
 import dataclasses
 import logging
 import time
-from typing import NoReturn
+from functools import partial
+from typing import Callable, NoReturn
 
 import typer
 from rich.console import Console
@@ -64,10 +65,6 @@ from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._cli._output import print_error, print_success
 from smartbroker_plus_sdk._cli._session_end import describe_session_end
-from smartbroker_plus_sdk._cli._prompts import (
-    prompt_if_missing,
-    select_credential,
-)
 
 auth_app = make_group(help="Authentication commands.")
 
@@ -132,7 +129,9 @@ def _entry_for_key(
     return entry_for(key, pref, active_key)
 
 
-def _pick_existing_or_new(cli_ctx: CliContext, stores: _AuthStores) -> bool:
+def _pick_existing_or_new(
+    cli_ctx: CliContext, stores: _AuthStores, *, manual: bool
+) -> bool:
     """Show the picker if any cached credentials exist.
 
     Returns True if an existing credential was activated (caller should return),
@@ -148,10 +147,10 @@ def _pick_existing_or_new(cli_ctx: CliContext, stores: _AuthStores) -> bool:
         entry = _entry_for_key(key, prefs_by_key, active_key)
         if entry is not None:
             entries.append(entry)
-    choice = select_credential(entries)
+    choice = prompts_mod.select_credential(entries)
     if choice == "new":
         return False
-    _activate_or_pkce(cli_ctx, choice, stores, targeted=False)
+    _activate_or_pkce(cli_ctx, choice, stores, targeted=False, manual=manual)
     return True
 
 
@@ -162,7 +161,7 @@ def _exit_with_error(message: str) -> NoReturn:
 
 
 def _maybe_replace_env_credential(
-    cli_ctx: CliContext, stores: _AuthStores, environment: str
+    cli_ctx: CliContext, stores: _AuthStores, environment: str, *, manual: bool
 ) -> bool:
     """Handle the sand/prod singleton guard.
 
@@ -174,7 +173,7 @@ def _maybe_replace_env_credential(
     requested_id = cli_ctx.client_id or existing_entry.client_id
     if requested_id == existing_entry.client_id:
         print_success(f"{environment} already configured — activating instead.")
-        _activate_or_pkce(cli_ctx, existing_entry, stores, targeted=True)
+        _activate_or_pkce(cli_ctx, existing_entry, stores, targeted=True, manual=manual)
         return True
     confirmed = typer.confirm(
         f"{environment.capitalize()} credential already exists"
@@ -201,29 +200,21 @@ def _confirm_credentials_persistence(cli_ctx: CliContext) -> None:
         raise typer.Exit(1)
 
 
-def _save_prefs(
-    stores: _AuthStores,
-    cli_ctx: CliContext,
-    credential: Credential,
-    is_custom: bool,
-    alias: str,
-) -> None:
-    if is_custom:
-        prefs = CredentialPreferences(
-            schema_version=1,
-            environment=None,
-            auth_base_override=cli_ctx.auth_base_override,
-            alias=alias,
-        )
-    else:
-        prefs = CredentialPreferences(
-            schema_version=1,
-            environment=cli_ctx.environment,
-            auth_base_override=None,
-            alias=alias,
-        )
+def _prefs_for(
+    cli_ctx: CliContext, is_custom: bool, alias: str
+) -> CredentialPreferences:
+    return CredentialPreferences(
+        schema_version=1,
+        environment=None if is_custom else cli_ctx.environment,
+        auth_base_override=cli_ctx.auth_base_override if is_custom else None,
+        alias=alias,
+    )
+
+
+def _or_exit(store_call: Callable[[], None]) -> None:
+    """Run a prefs-store call; exit 1 with the store's message if it refuses."""
     try:
-        stores.prefs.save(key_for(credential), prefs)
+        store_call()
     except ValueError as exc:
         print_error(str(exc))
         raise typer.Exit(1) from exc
@@ -243,78 +234,114 @@ def _default_alias(cli_ctx: CliContext, is_custom: bool) -> str:
     return credential_mod.derive_alias_from_base_url(cli_ctx.auth_base_override)
 
 
-def _existing_aliases(stores: _AuthStores) -> list[str | None]:
-    """Return the aliases on every cached prefs row.
-
-    Calls ``load_all`` so the lazy migration of legacy ``alias=None`` rows
-    runs before uniqueness checks read the alias set.
-    """
-    return [pref.alias for pref in stores.prefs.load_all().values()]
+_RESERVED_ALIASES = frozenset(
+    member.value for member in credential_mod.ReservedCredential
+)
 
 
-def _accept_or_validate(
-    typed: str,
-    default: str,
+def _alias_refusal(
+    alias: str,
+    cli_ctx: CliContext,
     is_custom: bool,
-) -> str | None:
-    """Return ``typed`` if it should be accepted, else ``None`` to re-prompt.
+    aliases_taken: list[str | None],
+) -> tuple[str, bool] | None:
+    """Why this login refuses ``alias``, and whether a retyped name may follow.
 
-    On a named-env login, the canonical default name passes through
-    unchecked — ``sand``/``prod`` are accepted there even though
-    ``validate_alias`` treats them as reserved. Everything else is
-    validated; format failures cause re-prompt (caller logs the error).
+    The one acceptance rule for every candidate — stored, derived or
+    typed — checked in order: a reserved name on a custom login, then the
+    alias format, which a named-env login's canonical sand/prod name is
+    exempt from, then uniqueness against ``aliases_taken``. Only a format
+    error invites a retry.
+
+    Returns:
+        ``None`` when the alias is accepted, else the message and whether
+        the prompt may ask again.
     """
-    if typed == default and not is_custom:
-        return typed
-    try:
-        credential_mod.validate_alias(typed)
-    except ValueError as exc:
-        print_error(str(exc))
-        return None
-    return typed
+    if is_custom and alias in _RESERVED_ALIASES:
+        return (
+            f"'{alias}' is a reserved alias for the canonical {alias} environment",
+            False,
+        )
+    if is_custom or alias != cli_ctx.environment:
+        try:
+            credential_mod.validate_alias(alias)
+        except ValueError as exc:
+            return str(exc), True
+    if credential_mod.is_alias_used(alias, aliases_taken):
+        return (
+            f"alias '{alias}' is already used by another credential"
+            " — see 'sbplus auth list'",
+            False,
+        )
+    return None
+
+
+def _suggested_alias(
+    cli_ctx: CliContext,
+    current: str | None,
+    is_custom: bool,
+    aliases_taken: list[str | None],
+) -> str | None:
+    """The credential's ``current`` alias on a re-login, else a free derived one.
+
+    Neither is guaranteed to pass: the legacy migration derives names
+    without the length limit, the prefs file takes any string, and a
+    hostname such as an IPv6 literal is no valid alias at all. Each
+    candidate is offered only when ``_alias_refusal`` accepts it, and
+    ``None`` — no default, so the user must type one — when neither is.
+    The prompt thus never proposes a default it then refuses.
+    """
+    derived = credential_mod.next_free_alias(
+        _default_alias(cli_ctx, is_custom),
+        aliases_taken,
+        max_length=credential_mod.ALIAS_MAX_LENGTH,
+    )
+    for candidate in (current, derived):
+        if candidate and not _alias_refusal(
+            candidate, cli_ctx, is_custom, aliases_taken
+        ):
+            return candidate
+    return None
 
 
 def _prompt_alias(
     cli_ctx: CliContext,
     stores: _AuthStores,
+    own_key: str,
     is_custom: bool,
 ) -> str:
     """Prompt for the credential alias with an environment-aware default.
 
     Validates against ``validate_alias``; up to ``_ALIAS_RETRY_LIMIT``
     attempts. Reserved aliases typed on a custom-URL login abort early
-    with a reserved-name error. Uniqueness is enforced against all
-    cached prefs rows. The default suggestion is accepted as-is —
-    canonical sand/prod aliases pass through unchecked because the
-    reserved-name check is intentionally scoped to user-typed overrides
-    on custom-URL logins.
+    with a reserved-name error. Uniqueness is enforced against every
+    cached prefs row but ``own_key``'s, the row this login upserts. A
+    named-env login accepts its canonical sand/prod name, which
+    ``validate_alias`` alone would refuse as reserved.
 
-    The suggestion steps aside to the next free name when the derived
-    one is already taken, so the flow never proposes a default it would
-    then reject. A name the user types is still checked for uniqueness.
+    A re-login is offered its current alias when that alias passes and
+    is free. Otherwise the suggestion is the derived name, cut to the
+    length limit and stepped aside to the next free variant when taken,
+    and no default at all when that too would be refused, so the flow
+    never proposes a default it would then reject. Every candidate,
+    typed ones included, goes through ``_alias_refusal``.
     """
-    reserved_values = {member.value for member in credential_mod.ReservedCredential}
-    aliases_taken = _existing_aliases(stores)
-    default = credential_mod.next_free_alias(
-        _default_alias(cli_ctx, is_custom), aliases_taken
-    )
+    # load_all runs the lazy migration of legacy alias=None rows first.
+    rows = stores.prefs.load_all()
+    own = rows.pop(own_key, None)
+    aliases_taken = [pref.alias for pref in rows.values()]
+    current = own.alias if own else None
+    default = _suggested_alias(cli_ctx, current, is_custom, aliases_taken)
 
     for _ in range(_ALIAS_RETRY_LIMIT):
         typed = typer.prompt("Alias", default=default).strip()
-        if is_custom and typed in reserved_values:
-            _exit_with_error(
-                f"'{typed}' is a reserved alias"
-                f" for the canonical {typed} environment"
-            )
-        chosen = _accept_or_validate(typed, default, is_custom)
-        if chosen is None:
-            continue
-        if credential_mod.is_alias_used(chosen, aliases_taken):
-            _exit_with_error(
-                f"alias '{chosen}' is already used by another credential"
-                " — see 'sbplus auth list'"
-            )
-        return chosen
+        refusal = _alias_refusal(typed, cli_ctx, is_custom, aliases_taken)
+        if refusal is None:
+            return typed
+        message, may_retry = refusal
+        if not may_retry:
+            _exit_with_error(message)
+        print_error(message)
 
     _exit_with_error("Too many invalid alias attempts; aborting.")
 
@@ -349,7 +376,7 @@ def login(  # noqa: WPS231
 
     # ── no-flags path: picker or onboarding ──────────────────────────────
     if not env_flag_given and not id_flag_given and not is_custom:
-        if _pick_existing_or_new(cli_ctx, stores):
+        if _pick_existing_or_new(cli_ctx, stores, manual=manual):
             return
 
     # ── flagged path: env or id given ────────────────────────────────────
@@ -363,34 +390,39 @@ def login(  # noqa: WPS231
 
     if is_custom:
         endpoints = resolve_custom_environment(cli_ctx.auth_base_override)
-        base_url = prompt_if_missing(cli_ctx.base_url or None, "Base URL")
+        base_url = prompts_mod.prompt_if_missing(cli_ctx.base_url or None, "Base URL")
     else:
         endpoints = resolve_environment(Environment(cli_ctx.environment))
         base_url = cli_ctx.base_url or endpoints.api_base_url
 
     # ── sand/prod auto-redirect or replace-prompt ─────────────────────────
     if not is_custom and cli_ctx.environment:
-        if _maybe_replace_env_credential(cli_ctx, stores, cli_ctx.environment):
+        if _maybe_replace_env_credential(
+            cli_ctx, stores, cli_ctx.environment, manual=manual
+        ):
             return
 
-    client_id = prompt_if_missing(cli_ctx.client_id or None, "Client ID")
-    client_secret = prompt_if_missing(
+    client_id = prompts_mod.prompt_if_missing(cli_ctx.client_id or None, "Client ID")
+    client_secret = prompts_mod.prompt_if_missing(
         cli_ctx.client_secret or None, "Client secret", secret=True
     )
     credential = Credential(base_url=base_url, client_id=client_id)
+    key = key_for(credential)
 
-    if stores.cache.load(key_for(credential)) is None:
+    if stores.cache.load(key) is None:
         _confirm_credentials_persistence(cli_ctx)
 
-    alias = _prompt_alias(cli_ctx, stores, is_custom)
+    alias = _prompt_alias(cli_ctx, stores, key, is_custom)
+    prefs = _prefs_for(cli_ctx, is_custom, alias)
+    _or_exit(partial(stores.prefs.check_admission, key, prefs))
 
     resolved_ctx = dataclasses.replace(cli_ctx, client_secret=client_secret)
     _run_pkce(resolved_ctx, credential, endpoints, stores.cache, manual=manual)
 
-    _save_prefs(stores, cli_ctx, credential, is_custom, alias)
+    _or_exit(partial(stores.prefs.save, key, prefs))
     stores.active.save(ActiveCredential(base_url=base_url, client_id=client_id))
     entry = CredentialEntry(
-        cache_key=key_for(credential),
+        cache_key=key,
         base_url=base_url,
         client_id=client_id,
         alias=alias,
@@ -416,7 +448,7 @@ def _run_pkce(
     endpoints: AuthEndpoints,
     cache: FileTokenCache,
     *,
-    manual: bool = False,
+    manual: bool,
 ) -> None:
     """Execute the PKCE authorization code flow and persist the resulting token."""
     client = make_client_no_auth(
@@ -532,6 +564,7 @@ def _activate_or_pkce(
     stores: _AuthStores,
     *,
     targeted: bool,
+    manual: bool,
 ) -> None:
     """Activate entry: use cached tokens if valid, refresh if stale, PKCE on failure.
 
@@ -542,6 +575,7 @@ def _activate_or_pkce(
         targeted: Whether the caller named this credential (``--env``) rather
             than picking it from the list. Only a targeted fallback considers
             the supplied secret; a picked one uses its cached secret or prompts.
+        manual: Whether ``login --manual`` asked for the paste prompt at once.
     """
     cache = stores.cache
     token = cache.load(entry.cache_key)
@@ -564,7 +598,7 @@ def _activate_or_pkce(
     else:
         # A picker choice is unscoped: the supplied secret may belong to another client.
         known_secret = cached_secret
-    secret = prompt_if_missing(
+    secret = prompts_mod.prompt_if_missing(
         known_secret,
         "Client secret",
         secret=True,
@@ -572,7 +606,7 @@ def _activate_or_pkce(
     )
     pkce_ctx = dataclasses.replace(cli_ctx, client_secret=secret)
     credential = Credential(base_url=entry.base_url, client_id=entry.client_id)
-    _run_pkce(pkce_ctx, credential, endpoints, cache)
+    _run_pkce(pkce_ctx, credential, endpoints, cache, manual=manual)
     _set_active(stores, entry)
     _announce_login(entry)
 

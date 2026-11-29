@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 
+from smartbroker_plus_sdk import ActiveCredential
 from tests._fake_browser import (
     FakeBrowser,
 )
@@ -289,6 +290,74 @@ class TestOneCredentialPerEnvironment:
         ) in result.flat_stderr
         assert seed.active() is None
         assert list(seed.stored_prefs()) == [hidden_key]
+        assert browser.opened == []
+        assert seed.cached_keys() == []
+
+    def test_a_refused_login_leaves_the_token_cache_and_active_pointer_alone(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        browser: FakeBrowser,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        # Given an active custom credential and a malformed sand row
+        current = seed.custom_server(_CUSTOM_AUTH, base_url=_CUSTOM_API, alias="mine")
+        hidden_key = "https://api.elsewhere.test|other-client"
+        rows = seed.stored_prefs()
+        rows[hidden_key] = {"schema_version": 2, "environment": "sand"}
+        _write_prefs(seed, rows)
+        prefs_before = seed.stored_prefs()
+
+        # When a new sand client logs in
+        with caplog.at_level(logging.WARNING, logger=_SDK_LOGGER):
+            result = _login(
+                sbplus, browser, "auth", "login", "--env", "sand", answers="y\n\n"
+            )
+
+        # Then it is refused before the browser opens, and nothing changed
+        assert result.exit_code == 1
+        assert "Only one credential per environment is allowed." in (result.flat_stderr)
+        assert browser.opened == []
+        assert seed.cached_keys() == [current.key]
+        assert seed.active() == ActiveCredential(
+            base_url=_CUSTOM_API, client_id=CLIENT_ID
+        )
+        assert seed.stored_prefs() == prefs_before
+
+    def test_a_row_written_during_the_browser_round_trip_is_refused_by_save(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        browser: FakeBrowser,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        # Given a sand login that the store admits when the browser opens,
+        # and another process that writes a malformed sand row before the
+        # callback arrives
+        hidden_key = "https://api.elsewhere.test|other-client"
+
+        def other_process_writes_a_sand_row() -> None:
+            _write_prefs(
+                seed, {hidden_key: {"schema_version": 2, "environment": "sand"}}
+            )
+
+        browser.before_callback(other_process_writes_a_sand_row)
+
+        # When the login goes on to save its row
+        with caplog.at_level(logging.WARNING, logger=_SDK_LOGGER):
+            result = _login(
+                sbplus, browser, "auth", "login", "--env", "sand", answers="y\n\n"
+            )
+
+        # Then save refuses it, and no row or active pointer is written for
+        # it; the token the exchange cached stays, as #857 accepts by
+        # refusing before the browser flow rather than deleting on refusal
+        assert result.exit_code == 1
+        assert "Only one credential per environment is allowed." in result.flat_stderr
+        assert len(browser.opened) == 1
+        assert list(seed.stored_prefs()) == [hidden_key]
+        assert seed.active() is None
+        assert seed.cached_keys() == [f"{_SAND_URL}|{CLIENT_ID}"]
 
     def test_a_hidden_row_at_the_same_key_is_repaired_by_the_login(
         self,
