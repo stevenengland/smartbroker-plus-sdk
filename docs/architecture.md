@@ -83,6 +83,8 @@ is the one structural exemption; see
   in-process through the `sbplus`, `broker`, `serve`, `seed` and `browser`
   fixtures of `tests/cli/conftest.py`. Stubs stop at stdlib and third-party
   seams.
+- `tests/examples/` runs every runnable example in `examples/` offline over
+  the same fake network.
 
 ## Sandbox capture (`tests/sandbox/`, `docs/api_official/`)
 

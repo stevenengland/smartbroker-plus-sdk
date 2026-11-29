@@ -39,122 +39,29 @@ The `sbplus` console script is registered either way, but it needs the `cli`
 extra to do anything: after an SDK-only installation it starts, finds Typer and
 Rich missing, and tells you to run `pip install 'smartbroker-plus-sdk[cli]'`.
 
-## Quick Start (sync)
+## Quick Start
 
 Your application owns the browser half of the OAuth flow: it registers the
-redirect URI with the authorization server and serves it, it compares the
-`state` it receives on the callback against the one it sent, and it decides
-where the returned tokens are persisted. The SDK owns the half that follows —
-exchanging the authorization code, refreshing the access token, and signing
-every request.
+redirect URI with the authorization server and serves it, it checks that the
+callback answers the request it sent, and it decides where the issued session
+is kept. The SDK owns the half that follows — exchanging the authorization
+code, refreshing the access token, and signing every request.
 
-```python
-import secrets
+Three runnable examples walk through it, and the test suite runs each one
+offline against a fake server:
 
-from smartbroker_plus_sdk import (
-    Environment,
-    SmartbrokerClient,
-    build_authorize_url,
-    generate_code_challenge,
-    generate_code_verifier,
-    resolve_environment,
-)
+- [`examples/application_owned_pkce.py`](https://github.com/stevenengland/smartbroker-plus-sdk/blob/main/examples/application_owned_pkce.py)
+  logs in: it builds the authorize URL, refuses a callback that does not
+  answer it, exchanges the code, stores the session and makes a first request.
+- [`examples/sync_quickstart.py`](https://github.com/stevenengland/smartbroker-plus-sdk/blob/main/examples/sync_quickstart.py)
+  restores that session in a later process, writes back the pair a refresh
+  rotates, and reads with it.
+- [`examples/async_quickstart.py`](https://github.com/stevenengland/smartbroker-plus-sdk/blob/main/examples/async_quickstart.py)
+  does the same with `AsyncSmartbrokerClient`.
 
-endpoints = resolve_environment(Environment.PROD)
-
-# 1. Generate the PKCE pair and a state value before the authorization flow
-verifier = generate_code_verifier()
-challenge = generate_code_challenge(verifier)
-state = secrets.token_urlsafe()
-
-# 2. Build the authorization URL — send the user's browser there
-authorize_url = build_authorize_url(
-    endpoints,
-    client_id="your_client_id",
-    redirect_uri="https://your-app.com/callback",
-    code_challenge=challenge,
-    state=state,
-)
-
-# 3. Your redirect handler receives `code` and `state` on the callback and
-#    rejects it unless the state is the one it sent
-returned_state = "state_from_callback"
-if not secrets.compare_digest(returned_state, state):
-    raise ValueError("state mismatch — reject the callback")
-
-# 4. Exchange the code and use resources; leaving the block closes the HTTP
-#    client the SDK created
-with SmartbrokerClient(
-    base_url=endpoints.api_base_url,
-    token_url=endpoints.token_url,
-    client_id="your_client_id",
-    client_secret="your_client_secret",
-) as client:
-    tokens = client.exchange_authorization_code(
-        code="authorization_code_from_callback",
-        redirect_uri="https://your-app.com/callback",
-        code_verifier=verifier,
-    )
-    # → Persist the issued tokens wherever your application decides
-    portfolios = client.portfolios.get_portfolios()
-    print(f"{len(portfolios)} portfolio(s) reachable")
-```
-
-## Quick Start (async)
-
-The async client mirrors the sync one, and the same division of duties applies:
-your application serves the redirect URI, validates `state`, and persists tokens.
-Code that cannot use a `with` block calls `close()` or `aclose()` instead; a
+Leaving a `with` or `async with` block closes the HTTP client the SDK
+created. Code that cannot use one calls `close()` or `aclose()` instead; a
 client you inject with `httpx_client=` stays yours to close.
-
-```python
-import asyncio
-import secrets
-
-from smartbroker_plus_sdk import (
-    AsyncSmartbrokerClient,
-    Environment,
-    build_authorize_url,
-    generate_code_challenge,
-    generate_code_verifier,
-    resolve_environment,
-)
-
-
-async def main() -> None:
-    endpoints = resolve_environment(Environment.PROD)
-    verifier = generate_code_verifier()
-    state = secrets.token_urlsafe()
-    authorize_url = build_authorize_url(
-        endpoints,
-        client_id="your_client_id",
-        redirect_uri="https://your-app.com/callback",
-        code_challenge=generate_code_challenge(verifier),
-        state=state,
-    )
-    # → Send the user's browser to `authorize_url`; your redirect handler
-    #   checks the returned state before going on
-    returned_state = "state_from_callback"
-    if not secrets.compare_digest(returned_state, state):
-        raise ValueError("state mismatch — reject the callback")
-
-    async with AsyncSmartbrokerClient(
-        base_url=endpoints.api_base_url,
-        token_url=endpoints.token_url,
-        client_id="your_client_id",
-        client_secret="your_client_secret",
-    ) as client:
-        await client.exchange_authorization_code(
-            code="authorization_code_from_callback",
-            redirect_uri="https://your-app.com/callback",
-            code_verifier=verifier,
-        )
-        portfolios = await client.portfolios.get_portfolios()
-        print(f"{len(portfolios)} portfolio(s) reachable")
-
-
-asyncio.run(main())
-```
 
 ## Error Handling
 

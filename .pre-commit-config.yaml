@@ -57,6 +57,7 @@ repos:
       - id: check-mockito
       - id: check-no-basic-config
       - id: check-no-private-import
+        files: ^(src|tests|examples)/
         args:
           - "--allow=smartbroker_plus_sdk"
           # Tests reach the SDK through its public surface only (#702; see

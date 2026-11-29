@@ -57,6 +57,9 @@ through the CLI's preferences store. The allowance lists the exact modules,
 so any other internal reference in that file fails like one anywhere else,
 and it fails as soon as the allowed reference is gone. Issue #702 migrated
 the rest of the suite; there is no backlog and no other tier.
+
+It covers ``examples/`` as well, with no allowance: a reader copies an
+example, so an internal reference there would be taught.
 """
 
 import ast
@@ -463,13 +466,13 @@ def architecture_imports(tree: ast.Module, package: str) -> list[Reference]:
 
 
 def _swept_modules() -> list[str]:
-    """Every tracked Python source under ``tests/`` and ``tools/``, repo-relative.
+    """Every tracked Python source under ``tests/``, ``tools/`` and ``examples/``, repo-relative.
 
     Asking git rather than walking the directory drops pytest's scratch tree
     and every cache by construction, as the locale guard does.
     """
     listed = subprocess.run(
-        ["git", "ls-files", "--", "tests", "tools"],
+        ["git", "ls-files", "--", "tests", "tools", "examples"],
         cwd=_ROOT,
         capture_output=True,
         text=True,
@@ -576,7 +579,8 @@ def test_the_sweep_reaches_the_modules_it_claims_to_cover() -> None:
 
     assert "tests/sandbox/conftest.py" in swept
     assert "tools/sandbox_credential.py" in swept
-    assert all(path.startswith(("tests/", "tools/")) for path in swept)
+    assert "examples/sync_quickstart.py" in swept
+    assert all(path.startswith(("tests/", "tools/", "examples/")) for path in swept)
 
 
 def test_the_public_modules_are_the_package_s_public_submodules() -> None:

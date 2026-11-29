@@ -60,6 +60,24 @@ class TestLinkContract:
         # then
         assert broken == [], f"these documentation links point at nothing: {broken}"
 
+    def test_a_link_to_this_repository_on_github_is_checked_as_local(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        # given — an absolute link, as the README uses because PyPI renders it
+        page = tmp_path / "page.md"
+        page.write_text(
+            f"[example]({_doc_sources.OWN_BLOB}examples/sync_quickstart.py)\n",
+            encoding=_ENCODING,
+        )
+
+        # when
+        links = list(_doc_sources.links_in(page))
+
+        # then — it resolves the way a relative link from the repository root would
+        assert [(page.parent / link.target).resolve() for link in links] == [
+            pathlib.Path("examples/sync_quickstart.py").resolve()
+        ]
+
     def test_the_vendor_mirror_is_not_governed(self) -> None:
         # given / when
         mirrored = [

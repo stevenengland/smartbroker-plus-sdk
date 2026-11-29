@@ -49,6 +49,7 @@ def _portfolio_json() -> dict[str, object]:
 
 _Call = Callable[[Any], object]
 _EMPTY_PAGE = {"items": [], "size": 0, "total": 0}
+_SESSION_LIFETIME_SECONDS = 30 * 24 * 60 * 60
 
 # One representative call per client property: the property is wired when
 # that call reaches its endpoint and its answer parses.
@@ -418,6 +419,20 @@ class TestSmartbrokerClientAuth:
         issued = broker.oauth.latest
         assert received == [(issued.access_token, issued.refresh_token, 300)]
 
+    def test_the_hook_sees_the_session_end_of_the_pair_it_receives(self) -> None:
+        broker = FakeBroker()
+        broker.oauth.refresh_expires_in = _SESSION_LIFETIME_SECONDS
+        seen: list[float | None] = []
+        client = _signed_out(broker)
+        client.register_credentials_hook(
+            lambda *_: seen.append(client.refresh_expires_at),
+        )
+
+        client.exchange_authorization_code("code", "https://r.co", "v")
+
+        assert seen == [client.refresh_expires_at]
+        assert seen[0] is not None
+
 
 @pytest.mark.asyncio
 class TestAsyncSmartbrokerClientAuth:
@@ -486,6 +501,22 @@ class TestAsyncSmartbrokerClientAuth:
 
         issued = broker.oauth.latest
         assert received == [(issued.access_token, issued.refresh_token, 300)]
+
+    async def test_the_hook_sees_the_session_end_of_the_pair_it_receives(
+        self,
+    ) -> None:
+        broker = FakeBroker()
+        broker.oauth.refresh_expires_in = _SESSION_LIFETIME_SECONDS
+        seen: list[float | None] = []
+        client = _async_signed_out(broker)
+        client.register_credentials_hook(
+            lambda *_: seen.append(client.refresh_expires_at),
+        )
+
+        await client.exchange_authorization_code("code", "https://r.co", "v")
+
+        assert seen == [client.refresh_expires_at]
+        assert seen[0] is not None
 
 
 def _sdk_headers(request: httpx.Request) -> dict[str, str]:

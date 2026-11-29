@@ -24,6 +24,9 @@ python ./tools/tests.py --short --e2e    # E2E only (requires Docker)
 python ./tools/tests.py --short --all    # Unit + E2E
 ```
 
+The unit tier also runs every file in `examples/` offline
+(`tests/examples/test_examples.py`).
+
 ### Pre-commit hooks
 
 Hooks run automatically on `git commit`: `detect-secrets`, `black`,

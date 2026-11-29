@@ -26,7 +26,7 @@ from tests.architecture._ast_support import (
 )
 
 _ROOT = pathlib.Path(__file__).parents[2]
-_SWEPT_ROOTS = ("tests", "tools", "skills")
+_SWEPT_ROOTS = ("tests", "tools", "skills", "examples")
 _TEXT_METHODS = frozenset({"read_text", "write_text"})
 _SUBPROCESS_RUNNERS = frozenset({"run", "Popen", "check_output", "check_call", "call"})
 _TEXT_MODE_FLAGS = ("text", "universal_newlines")

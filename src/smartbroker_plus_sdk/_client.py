@@ -238,6 +238,9 @@ class SmartbrokerClient(_SyncClientLifecycleMixin, _SyncClientResourcesMixin):
         the client performs implicitly on an expired access token — makes a
         new pair current. It is not called by :meth:`set_credentials`, which
         reads credentials in from a store rather than receiving new ones.
+        By the time it runs, :attr:`refresh_expires_at` already reflects the
+        response that issued the pair, so the hook can store the session's
+        end alongside it.
 
         Whoever owns the store the credentials came from should subscribe:
         a refresh rotates the refresh token, and a store that keeps serving
@@ -418,7 +421,8 @@ class AsyncSmartbrokerClient(_AsyncClientLifecycleMixin, _AsyncClientResourcesMi
         :meth:`SmartbrokerClient.register_credentials_hook`. The hook itself
         is an ordinary callable in both flavors — persisting credentials is
         the subscriber's business, and an awaitable hook would have no sync
-        twin.
+        twin. By the time it runs, :attr:`refresh_expires_at` already
+        reflects the response that issued the pair.
 
         Args:
             hook: Callable invoked with the credentials that just became

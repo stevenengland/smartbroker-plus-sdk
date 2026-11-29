@@ -141,6 +141,20 @@ python ./tools/tests.py --short --e2e # E2E tests (requires Docker)
 python ./tools/tests.py               # Full pytest output
 ```
 
+### Examples
+
+`examples/` holds runnable SDK examples: an application-owned PKCE login, and
+sync and async quickstarts that restore the session it stores.
+`tests/examples/test_examples.py` runs each one offline against the fake
+network in `tests/_fake_broker.py`, checks that none reads the CLI's
+`SMARTBROKER_*` configuration, and starts a fresh interpreter to prove none
+loads the CLI; the last two checks cover every file in `examples/` without
+being told. `--doctest-modules` imports every example, so all work sits
+behind `if __name__ == "__main__":`. Each example
+is a standalone file a reader can copy: the few lines that store a session
+repeat rather than live in a shared helper, and the tests feed the login's
+stored session to both quickstarts so the copies cannot drift apart.
+
 ### Artifact tier
 
 `tests/artifacts/` checks the package as a consumer receives it. It installs
@@ -452,15 +466,15 @@ commands: the `sbplus` skill instructs operators to export
 
 ## Text Encoding Outside `src/`
 
-Every text read or write under `tests/`, `tools/` and `skills/` names its
-encoding. Without one Python decodes with whatever codec the locale supplies,
+Every text read or write under `tests/`, `tools/`, `skills/` and `examples/`
+names its encoding. Without one Python decodes with whatever codec the locale supplies,
 which is cp1252 on a Windows runner and ASCII under a bare `C` locale — and
 this repository's markdown and sources are UTF-8, so neither can read them. An
 ordinary prose edit that adds one non-ASCII character then breaks the platform
 matrix, which is how this rule was found.
 
 `tests/architecture/test_no_locale_bound_text_calls.py` enforces it. The guard
-walks the abstract syntax tree of every module under those three trees rather
+walks the abstract syntax tree of every module under those four trees rather
 than matching lines, so it sees a call and its keyword arguments instead of the
 same text quoted in a docstring, and it reports every offending call in one run
 as `path:line`:
@@ -514,8 +528,8 @@ Pre-commit hooks run automatically on `git commit`. They execute:
   reach the SDK through its public surface. Only `tests/architecture/` imports
   internals (two `--allow-in-tests` entries, otherwise a
   `# private-import-allow:` pragma). The architecture sweep covers `tools/`
-  as well, where `tools/sandbox_credential.py` holds the one operator-tool
-  allowance
+  and `examples/` as well; `tools/sandbox_credential.py` holds the one
+  operator-tool allowance
 
 The last three come from the shared
 [sten-precommit-hooks](https://github.com/stevenengland/sten-precommit-hooks)

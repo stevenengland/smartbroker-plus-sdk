@@ -61,7 +61,7 @@ version = {file = "version.txt"}
 # - like with pyproject.toml -> setuptools
 # -> Otherwise the imports are not resolved at least from the tests dir
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "examples"]
 # Pytest redirects tmp scratch into tests/test_temp (--basetemp); its generated
 # twin fixtures are not real source. Specifying exclude overrides pyright's
 # built-in defaults, so the common ones are restated alongside it.

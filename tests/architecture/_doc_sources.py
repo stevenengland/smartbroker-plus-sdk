@@ -4,6 +4,7 @@ The documentation contract treats prose as an executable specification. This
 module finds the constructs; the test module decides whether they are true.
 """
 
+import os
 import pathlib
 import re
 import shlex
@@ -24,6 +25,8 @@ from smartbroker_plus_sdk._cli._app import (  # private-import-allow: parses doc
 
 _LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 _EXTERNAL = ("http://", "https://", "mailto:", "#")
+_ROOT = pathlib.Path(__file__).resolve().parents[2]
+OWN_BLOB = "https://github.com/stevenengland/smartbroker-plus-sdk/blob/main/"
 
 _ENCODING = "utf-8"
 _EXECUTABLE = "sbplus"
@@ -138,16 +141,34 @@ def read_lines(path: pathlib.Path) -> list[str]:
 def local_links() -> Iterator[Link]:
     """Yield every link to a path inside the repository."""
     for path in governed_files():
-        yield from _links_in(path)
+        yield from links_in(path)
 
 
-def _links_in(path: pathlib.Path) -> Iterator[Link]:
-    """Yield the local links written in one markdown file."""
+def links_in(path: pathlib.Path) -> Iterator[Link]:
+    """Yield the local links written in one markdown file.
+
+    A link to this repository's own files on GitHub counts as local, rewritten
+    relative to ``path``: the README spells its links that way because PyPI
+    renders it outside the repository, and they must not rot unchecked.
+
+    Args:
+        path: The markdown file to read.
+
+    Yields:
+        Each link to a path inside the repository.
+    """
     for number, line in enumerate(read_lines(path), 1):
         for match in _LINK.finditer(line):
-            target = match.group(1)
+            target = _from_own_blob(match.group(1), path)
             if _is_local(target):
                 yield Link(path, number, target)
+
+
+def _from_own_blob(target: str, path: pathlib.Path) -> str:
+    if not target.startswith(OWN_BLOB):
+        return target
+    in_repository = _ROOT / target.removeprefix(OWN_BLOB)
+    return os.path.relpath(in_repository, path.resolve().parent)
 
 
 def _is_local(target: str) -> bool:
