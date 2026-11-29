@@ -24,10 +24,13 @@ DELETE          ``orders.cancel``
 from __future__ import annotations
 
 import inspect
+import logging
+import re
 from collections.abc import Callable
 from typing import Any
 
 import httpx
+import pytest
 from mockito import when
 
 from smartbroker_plus_sdk import AsyncSmartbrokerClient, SmartbrokerClient
@@ -69,12 +72,36 @@ DUMP_LOGGERS = {
 }
 
 PORTFOLIO_ID = "8904485001"
+ACCOUNT_NUMBER = "DE0001234567"  # pragma: allowlist secret
 ORDER_NUMBER = "ORD-1"
 PROFILE_PATH = f"{B2B}/profiles/me/account-numbers"
 PORTFOLIOS_PATH = f"{B2B}/portfolios"
 HEALTH_PATH = f"{B2B}/health"
 CALCULATE_PATH = f"{B2B}/portfolios/{PORTFOLIO_ID}/orders/calculate/basic"
 CANCEL_PATH = f"{B2B}/portfolios/{PORTFOLIO_ID}/orders/{ORDER_NUMBER}"
+
+# The transport's log-line formats.
+EXHAUSTED_LINE = re.compile(r"^retry exhausted for (\w+) (\S+) after (\d+) attempts$")
+HEARTBEAT = re.compile(r"^HTTP (\w+) (\S+) -> (\d+) \((\d+) ms\)$")
+
+
+def transport_lines(caplog: pytest.LogCaptureFixture, level: int) -> list[str]:
+    """Messages the transport logged at exactly ``level``."""
+    return [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == TRANSPORT_LOGGER and record.levelno == level
+    ]
+
+
+def exhausted_lines(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """The retry-exhausted WARNINGs the transport logged."""
+    return [
+        line
+        for line in transport_lines(caplog, logging.WARNING)
+        if EXHAUSTED_LINE.match(line)
+    ]
+
 
 # A resource call on either flavour of client: the sync client returns the
 # result, the async one an awaitable that ``settle`` resolves.

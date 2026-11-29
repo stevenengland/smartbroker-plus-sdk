@@ -1,15 +1,22 @@
-"""Redaction of request paths for user-facing exception messages.
+"""Redaction of request paths for user-facing output.
 
 A resource path interpolates the identifiers the project rules forbid
-exposing — portfolio ids, account numbers, ISINs, order numbers. An
-exception message is user-facing output on the default path, unlike a
-log record, so the path has to be reduced to its endpoint shape before
-it reaches one.
+exposing — portfolio ids, account numbers, ISINs, order numbers. Exception
+messages and the HTTP transport's own log lines — the retry-exhausted
+WARNING on the default path, the request line and response heartbeat at
+tier 1 — are user-facing output, so the path has to be reduced to its
+endpoint shape before it reaches one. Tier-2+ output (the wire dump, the
+resource-layer DEBUG lines) carries identifiers by documented design and
+is not covered.
 
 The rule is fail-closed: a segment survives only by being a literal the
 SDK's own path builders emit. Anything else is replaced, so a new
 identifier is redacted by default and a new endpoint reads with
 ``{id}`` in place of a word until it is added here.
+
+Segments are matched by value, not by position: the redactor does not
+know which slots of an endpoint hold identifiers, so an identifier whose
+value equals one of the literals (a portfolio id ``open``, say) is kept.
 """
 
 import httpx
@@ -30,7 +37,6 @@ _LITERAL_SEGMENTS = frozenset(
         "accounttransactions",
         "all",
         "api",
-        "auth",
         "b2b",
         "basic",
         "byid",

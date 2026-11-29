@@ -95,6 +95,33 @@ terminal only under `-v`. See [`session_lifetime.md`](session_lifetime.md).
 
 ## Redaction guarantees
 
+The concise lines on `smartbroker_plus_sdk._transport._http_transport` name
+a request by its endpoint shape, the same redacted path the SDK's exception
+messages use. Redaction matches each path segment by value against the fixed
+set of words the SDK's own path builders emit (`portfolios`, `account`,
+`orders`, `open`, `me`, …): a segment equal to one of those words is kept,
+and every other segment reads `{id}`. A portfolio id, account number, ISIN
+or order number is therefore redacted unless its value is exactly one of
+those words; the redactor does not know which positions hold identifiers,
+so such a value is kept even there. This covers the retry-exhausted `WARNING`
+(emitted at `WARNING`, so any handler the application configures receives it
+without `-v` or `SBP_LOG`) and the request line and response heartbeat at
+tier 1:
+
+```
+HTTP GET /b2b/api/v1/portfolios/{id}/account/{id}/positions
+HTTP GET /b2b/api/v1/portfolios/{id}/account/{id}/positions -> 503 (41 ms)
+retry exhausted for GET /b2b/api/v1/portfolios/{id}/account/{id}/positions after 4 attempts
+```
+
+The request itself is still sent to the real path. The per-retry `WARNING`
+(`retry 1/3 after 1000 ms (ServerError)`) names no path at all.
+
+Tier-2+ output still carries identifiers: the wire dump logs the full URL
+and the bodies described below, and the resource-layer DEBUG lines (for
+example the one announcing which portfolio's positions are being listed)
+name them directly. Treat tier 2 and above as identifier-bearing.
+
 The wire dump is written only for a client that builds its own `httpx`
 client: one constructed with a caller-supplied `httpx_client` emits no
 wire-dump records. It redacts sensitive data in request and response alike

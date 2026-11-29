@@ -109,23 +109,14 @@ _NON_HTTPERROR_FAILURES = [
 ]
 
 _RETRY_LINE = re.compile(r"^retry (\d+)/(\d+) after (\d+) ms \((\w+)\)$")
-_EXHAUSTED_LINE = re.compile(r"^retry exhausted for (\w+) (\S+) after (\d+) attempts$")
-
-
-def _transport_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [
-        record.getMessage()
-        for record in caplog.records
-        if record.levelno == logging.WARNING and record.name == wire.TRANSPORT_LOGGER
-    ]
 
 
 def _retry_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [line for line in _transport_warnings(caplog) if _RETRY_LINE.match(line)]
-
-
-def _exhausted_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
-    return [line for line in _transport_warnings(caplog) if _EXHAUSTED_LINE.match(line)]
+    return [
+        line
+        for line in wire.transport_lines(caplog, logging.WARNING)
+        if _RETRY_LINE.match(line)
+    ]
 
 
 _TOKEN_PATH = httpx.URL(TOKEN_URL).path
@@ -351,7 +342,7 @@ class TestTransportFailureTranslation:
         assert isinstance(exc_info.value.__cause__, NetworkError)
         assert len(broker.requests) == _DEFAULT_ATTEMPTS
         assert len(_retry_warnings(caplog)) == _DEFAULT_RETRIES
-        assert len(_exhausted_warnings(caplog)) == 1
+        assert len(wire.exhausted_lines(caplog)) == 1
 
 
 # ── Client errors that carry a response ────────────────────────────────
@@ -656,7 +647,7 @@ class TestRetry:
         assert exc_info.value.retryable is False
         assert exc_info.value.__cause__ is unsupported
         assert len(broker.requests) == _DEFAULT_ATTEMPTS
-        assert _exhausted_warnings(caplog) == []
+        assert wire.exhausted_lines(caplog) == []
 
 
 def _fail_with(*statuses_or_failures: int | Exception) -> FakeBroker:
@@ -756,7 +747,7 @@ class TestRetryWarningLogging:
                     flavour, _broker(wire.get_one, **_problem(500)), wire.get_one
                 )
 
-        assert _transport_warnings(caplog) == [
+        assert wire.transport_lines(caplog, logging.WARNING) == [
             "retry 1/3 after 1000 ms (ServerError)",
             "retry 2/3 after 2000 ms (ServerError)",
             "retry 3/3 after 4000 ms (ServerError)",
@@ -776,7 +767,7 @@ class TestRetryWarningLogging:
                 )
 
         assert len(_retry_warnings(caplog)) == _DEFAULT_RETRIES
-        assert len(_exhausted_warnings(caplog)) == 1
+        assert len(wire.exhausted_lines(caplog)) == 1
 
 
 # ── The auth step is not replayed ──────────────────────────────────────
@@ -882,6 +873,6 @@ class TestAuthStepIsNotReplayed:
 
         assert exc_info.value.status_code == 503
         assert len(_retry_warnings(caplog)) == sends_before_failure
-        assert _exhausted_warnings(caplog) == []
+        assert wire.exhausted_lines(caplog) == []
         assert len(broker.api_requests()) == sends_before_failure
         assert len(_token_requests(broker)) == sends_before_failure + 1

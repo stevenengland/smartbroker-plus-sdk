@@ -25,7 +25,7 @@ def test_render_sync_reaches_third_party_unasync_under_script_path() -> None:
         "import runpy, sys, pathlib; tools = sys.argv[1]; "
         "sys.path.insert(0, tools); "
         "ns = runpy.run_path(str(pathlib.Path(tools, 'unasync.py')), run_name='probe'); "
-        "out = ns['render_sync']('async def f():\\n    await g()\\n', 's_async.py'); "
+        r"out = ns['render_sync']('async def f():\n    await g()\n', 's_async.py'); "
         "print('OK' if 'def f():' in out and 'await' not in out else 'BAD')"
     )
     # when

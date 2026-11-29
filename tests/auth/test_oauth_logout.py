@@ -9,7 +9,7 @@ import pytest
 from mockito import mock, verify, when
 
 from smartbroker_plus_sdk import AsyncOAuthClient, OAuthClient
-from smartbroker_plus_sdk.exceptions import AuthenticationError
+from smartbroker_plus_sdk.exceptions import AuthenticationError, NetworkError
 from .conftest import (
     authenticated_async_client,
     authenticated_sync_client,
@@ -22,6 +22,9 @@ TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
 CLIENT_ID = "test_client"
 CLIENT_SECRET = "test_secret"
 LOGOUT_URL = "https://auth.example.com/realms/test/protocol/openid-connect/logout"
+_UNREACHABLE_LOGOUT = (
+    "POST /realms/{id}/protocol/openid-connect/logout failed: connect failed"
+)
 
 
 class TestOAuthLogout:
@@ -119,6 +122,16 @@ class TestOAuthLogout:
 
         with pytest.raises(AuthenticationError, match="invalid_token"):
             oauth.logout()
+
+    def test_an_unreachable_logout_endpoint_names_its_redacted_shape(self) -> None:
+        raw_client = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw_client)
+        when(raw_client).post(...).thenRaise(httpx.ConnectError("connect failed"))
+
+        with pytest.raises(NetworkError) as exc_info:
+            oauth.logout()
+
+        assert str(exc_info.value) == _UNREACHABLE_LOGOUT
 
     def test_logout_uses_explicit_logout_url(self) -> None:
         raw_client = cast(httpx.Client, mock(httpx.Client))
@@ -255,6 +268,19 @@ class TestAsyncOAuthLogout:
 
         with pytest.raises(AuthenticationError, match="invalid_token"):
             await oauth.logout()
+
+    @pytest.mark.asyncio()
+    async def test_an_unreachable_logout_endpoint_names_its_redacted_shape(
+        self,
+    ) -> None:
+        raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw_client)
+        when(raw_client).post(...).thenRaise(httpx.ConnectError("connect failed"))
+
+        with pytest.raises(NetworkError) as exc_info:
+            await oauth.logout()
+
+        assert str(exc_info.value) == _UNREACHABLE_LOGOUT
 
     @pytest.mark.asyncio()
     async def test_logout_uses_explicit_logout_url(self) -> None:

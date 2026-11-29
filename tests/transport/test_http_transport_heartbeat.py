@@ -2,7 +2,8 @@
 
 ``HTTP {METHOD} {path} -> {status} ({elapsed_ms} ms)`` on the documented
 logger ``smartbroker_plus_sdk._transport._http_transport``. It carries the
-request path only — no scheme, host, query or fragment — and the latency of
+request path only — no scheme, host, query or fragment — reduced to its
+endpoint shape, so an identifier in the path reads ``{id}``, and the latency of
 the round trip in integer milliseconds, excluding the bearer resolution
 before it: a refresh would otherwise be reported as the request's latency.
 """
@@ -30,19 +31,13 @@ from tests._wire_shapes import (
     account_numbers_json,
 )
 
-_HEARTBEAT = re.compile(r"^HTTP (\w+) (\S+) -> (\d+) \((\d+) ms\)$")
-
 # Fake-clock costs, chosen far apart so a duration names its source.
 _REFRESH_COST_SECONDS = 5.0
 _ROUND_TRIP_SECONDS = 0.25
 
 
 def _heartbeats(caplog: pytest.LogCaptureFixture) -> list[re.Match[str]]:
-    lines = (
-        _HEARTBEAT.match(record.getMessage())
-        for record in caplog.records
-        if record.name == wire.TRANSPORT_LOGGER and record.levelno == logging.DEBUG
-    )
+    lines = map(wire.HEARTBEAT.match, wire.transport_lines(caplog, logging.DEBUG))
     return [line for line in lines if line is not None]
 
 
@@ -82,9 +77,10 @@ class TestHeartbeatLine:
         line = _only_heartbeat(caplog)
         assert line.groups()[:3] == (
             "GET",
-            f"/b2b/api/v1/portfolios/{wire.PORTFOLIO_ID}/positions",
+            "/b2b/api/v1/portfolios/{id}/positions",
             "200",
         )
+        assert wire.PORTFOLIO_ID not in line.string
         assert "?" not in line.string
         assert "pageOffset" not in line.string
         assert "example.com" not in line.string

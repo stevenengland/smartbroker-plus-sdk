@@ -16,6 +16,7 @@ from smartbroker_plus_sdk._exceptions import (
 )
 from smartbroker_plus_sdk._error_mapping import exception_for_response
 from smartbroker_plus_sdk._transport._auth_policy import AsyncAuthPolicy, AuthPolicy
+from smartbroker_plus_sdk._transport._path_redaction import redact_path
 from smartbroker_plus_sdk._transport._response import (
     ModelT,
     QueryParams,
@@ -66,6 +67,24 @@ def _log_retry(attempt: int, delay: float, exc: Exception) -> None:
     )
 
 
+def _log_request(method: str, path: str) -> None:
+    """Announce a request by its redacted endpoint shape."""
+    if logger.isEnabledFor(logging.DEBUG):
+        logger.debug(_LOG_REQUEST, method, redact_path(path))
+
+
+def _log_response(method: str, response: httpx.Response, elapsed_ms: int) -> None:
+    """Report a response's status and latency against its redacted path."""
+    if logger.isEnabledFor(logging.DEBUG):
+        logger.debug(
+            _LOG_RESPONSE,
+            method,
+            redact_path(response.request.url.path),
+            response.status_code,
+            elapsed_ms,
+        )
+
+
 def _exhausted(
     method: str, path: str, final: SmartbrokerApiError
 ) -> RetryExhaustedError:
@@ -79,7 +98,7 @@ def _exhausted(
     Returns:
         The exhaustion error carrying ``final`` as its ``last_error``.
     """
-    logger.warning(_LOG_RETRY_EXHAUSTED, method, path, _MAX_RETRIES + 1)
+    logger.warning(_LOG_RETRY_EXHAUSTED, method, redact_path(path), _MAX_RETRIES + 1)
     return RetryExhaustedError(
         f"All {_MAX_RETRIES} retries exhausted", last_error=final
     )
@@ -298,20 +317,14 @@ class HttpTransport:
         json_body: Optional[object] = None,
         query_params: QueryParams = None,
     ) -> httpx.Response:
-        logger.debug(_LOG_REQUEST, method, path)
+        _log_request(method, path)
         with translating(method, path):
             start = time.perf_counter()
             response = self._client.request(
                 method, path, headers=authorized, json=json_body, params=query_params
             )
         elapsed_ms = round((time.perf_counter() - start) * 1000)
-        logger.debug(
-            _LOG_RESPONSE,
-            method,
-            response.request.url.path,
-            response.status_code,
-            elapsed_ms,
-        )
+        _log_response(method, response, elapsed_ms)
         return response
 
     def _attempt(  # noqa: WPS211
@@ -487,20 +500,14 @@ class AsyncHttpTransport:
         json_body: Optional[object] = None,
         query_params: QueryParams = None,
     ) -> httpx.Response:
-        logger.debug(_LOG_REQUEST, method, path)
+        _log_request(method, path)
         with translating(method, path):
             start = time.perf_counter()
             response = await self._client.request(
                 method, path, headers=authorized, json=json_body, params=query_params
             )
         elapsed_ms = round((time.perf_counter() - start) * 1000)
-        logger.debug(
-            _LOG_RESPONSE,
-            method,
-            response.request.url.path,
-            response.status_code,
-            elapsed_ms,
-        )
+        _log_response(method, response, elapsed_ms)
         return response
 
     async def _attempt(  # noqa: WPS211

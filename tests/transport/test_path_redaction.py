@@ -14,6 +14,7 @@ message is built by the same translation either way.
 import httpx
 import pytest
 
+import tests.transport._wire as wire
 from smartbroker_plus_sdk import (
     ModificationValues,
     NetworkError,
@@ -44,23 +45,12 @@ from tests._wire_shapes import (
     calculated_order_json,
     order_json,
 )
-from tests.transport._wire import (
-    FLAVOURS,
-    HEALTH_PATH,
-    PORTFOLIO_ID,
-    Call,
-    client_for,
-    expire_bearer,
-    order_request,
-    settle,
-)
 
-_ACCOUNT_NUMBER = "DE0001234567"  # pragma: allowlist secret
 _ISIN = "US67066G1040"
 _ORDER_NUMBER = "ORD-4711"
 _UNSUPPORTED = httpx.UnsupportedProtocol("unsupported")
 _CONNECT_FAILED = httpx.ConnectError("connect failed")
-_IDENTIFIERS = (PORTFOLIO_ID, _ACCOUNT_NUMBER, _ISIN, _ORDER_NUMBER, "4711")
+_IDENTIFIERS = (wire.PORTFOLIO_ID, wire.ACCOUNT_NUMBER, _ISIN, _ORDER_NUMBER, "4711")
 
 
 def _calculated_order() -> CalculatedOrder:
@@ -96,17 +86,17 @@ def _modification_request() -> ModificationRequest:
     )
 
 
-def _list_orders(scope: OrderStateScope, **scoping: object) -> Call:
+def _list_orders(scope: OrderStateScope, **scoping: object) -> wire.Call:
     filters = OrderListFilters(order_direction=OrderDirectionFilter.ALL)
     return lambda client: client.orders.list(
-        PORTFOLIO_ID, scope=scope, filters=filters, **scoping
+        wire.PORTFOLIO_ID, scope=scope, filters=filters, **scoping
     )
 
 
 _SHAPES = [
     pytest.param(
         lambda client: client.positions.get_positions_for_account(
-            PORTFOLIO_ID, _ACCOUNT_NUMBER
+            wire.PORTFOLIO_ID, wire.ACCOUNT_NUMBER
         ),
         "GET /b2b/api/v1/portfolios/{id}/account/{id}/positions",
         id="positions",
@@ -119,46 +109,48 @@ _SHAPES = [
         id="word-shaped-identifiers",
     ),
     pytest.param(
-        lambda client: client.orders.get_by_internal_id(PORTFOLIO_ID, 4711),
+        lambda client: client.orders.get_by_internal_id(wire.PORTFOLIO_ID, 4711),
         "GET /b2b/api/v1/portfolios/{id}/orders/byid/{id}",
         id="order-by-internal-id",
     ),
     pytest.param(
         lambda client: client.orders.get(
-            PORTFOLIO_ID, _ORDER_NUMBER, account_number=_ACCOUNT_NUMBER
+            wire.PORTFOLIO_ID, _ORDER_NUMBER, account_number=wire.ACCOUNT_NUMBER
         ),
         "GET /b2b/api/v1/portfolios/{id}/account/{id}/orders/{id}",
         id="order-by-number-for-account",
     ),
     pytest.param(
         lambda client: client.order_modifications.get_modification_properties(
-            PORTFOLIO_ID, _ORDER_NUMBER
+            wire.PORTFOLIO_ID, _ORDER_NUMBER
         ),
         "GET /b2b/api/v1/portfolios/{id}/orders/{id}/modification-properties",
         id="modification-properties",
     ),
     pytest.param(
         lambda client: client.order_modifications.get_modification_history(
-            PORTFOLIO_ID, _ORDER_NUMBER
+            wire.PORTFOLIO_ID, _ORDER_NUMBER
         ),
         "GET /b2b/api/v1/portfolios/{id}/orders/{id}/modification-history",
         id="modification-history",
     ),
     pytest.param(
-        lambda client: client.cost_report.get_cost_estimation(PORTFOLIO_ID, "exante-1"),
+        lambda client: client.cost_report.get_cost_estimation(
+            wire.PORTFOLIO_ID, "exante-1"
+        ),
         "GET /b2b/api/v1/portfolios/{id}/orders/costreport/{id}",
         id="cost-report",
     ),
     pytest.param(
         lambda client: client.tradeability.check_tradeability(
-            PORTFOLIO_ID, _ISIN, account_id=_ACCOUNT_NUMBER
+            wire.PORTFOLIO_ID, _ISIN, account_id=wire.ACCOUNT_NUMBER
         ),
         "GET /b2b/api/v2/portfolios/{id}/account/{id}/tradeability/{id}",
         id="tradeability",
     ),
     pytest.param(
         lambda client: client.account_transactions.get_account_transactions(
-            PORTFOLIO_ID, _ACCOUNT_NUMBER
+            wire.PORTFOLIO_ID, wire.ACCOUNT_NUMBER
         ),
         "GET /b2b/api/v1/portfolios/{id}/accounttransactions/{id}",
         id="account-transactions-v1",
@@ -166,7 +158,7 @@ _SHAPES = [
     ),
     pytest.param(
         lambda client: client.account_transactions.get_account_transactions_v2(
-            PORTFOLIO_ID, _ACCOUNT_NUMBER
+            wire.PORTFOLIO_ID, wire.ACCOUNT_NUMBER
         ),
         "GET /b2b/api/v2/portfolios/{id}/account/{id}/transactions",
         id="account-transactions-v2",
@@ -195,25 +187,25 @@ _SHAPES = [
 
 _UNREPLAYED_SHAPES = [
     pytest.param(
-        lambda client: client.orders.calculate(PORTFOLIO_ID, order_request()),
+        lambda client: client.orders.calculate(wire.PORTFOLIO_ID, wire.order_request()),
         "POST /b2b/api/v1/portfolios/{id}/orders/calculate/basic",
         id="order-calculate",
     ),
     pytest.param(
         lambda client: client.orders.calculate_realtime(
-            PORTFOLIO_ID, _realtime_order_request()
+            wire.PORTFOLIO_ID, _realtime_order_request()
         ),
         "POST /b2b/api/v1/portfolios/{id}/orders/calculate/realtime",
         id="order-calculate-realtime",
     ),
     pytest.param(
-        lambda client: client.orders.place(PORTFOLIO_ID, _calculated_order()),
+        lambda client: client.orders.place(wire.PORTFOLIO_ID, _calculated_order()),
         "POST /b2b/api/v1/portfolios/{id}/orders/create/basic",
         id="order-place",
     ),
     pytest.param(
         lambda client: client.order_modifications.calculate_modification(
-            PORTFOLIO_ID,
+            wire.PORTFOLIO_ID,
             _ORDER_NUMBER,
             ModificationCalculationRequest(order_data=_open_order(), limit=45.0),
         ),
@@ -222,13 +214,13 @@ _UNREPLAYED_SHAPES = [
     ),
     pytest.param(
         lambda client: client.order_modifications.modify_order(
-            PORTFOLIO_ID, _ORDER_NUMBER, _modification_request()
+            wire.PORTFOLIO_ID, _ORDER_NUMBER, _modification_request()
         ),
         "POST /b2b/api/v1/portfolios/{id}/orders/{id}/modify",
         id="modify-order",
     ),
     pytest.param(
-        lambda client: client.orders.cancel(PORTFOLIO_ID, _ORDER_NUMBER),
+        lambda client: client.orders.cancel(wire.PORTFOLIO_ID, _ORDER_NUMBER),
         "DELETE /b2b/api/v1/portfolios/{id}/orders/{id}",
         id="order-cancel",
     ),
@@ -236,7 +228,7 @@ _UNREPLAYED_SHAPES = [
 
 
 async def _network_error(
-    flavour: str, call: Call, raised: Exception, shape: str
+    flavour: str, call: wire.Call, raised: Exception, shape: str
 ) -> str:
     """The message of the failure ``raised`` at the endpoint of ``shape``.
 
@@ -247,7 +239,7 @@ async def _network_error(
     broker = FakeBroker()
     broker.on(method, path, raises=raised)
     with pytest.raises(NetworkError) as exc_info:
-        await settle(call(client_for(flavour, broker)))
+        await wire.settle(call(wire.client_for(flavour, broker)))
     return str(exc_info.value)
 
 
@@ -258,13 +250,13 @@ def _assert_redacted(message: str, expected: str) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("flavour", FLAVOURS)
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
 class TestResourcePaths:
     """Every resource path shape keeps its literals and loses its identifiers."""
 
     @pytest.mark.parametrize(("call", "expected"), _SHAPES)
     async def test_a_get_names_its_endpoint_shape(
-        self, flavour: str, call: Call, expected: str
+        self, flavour: str, call: wire.Call, expected: str
     ) -> None:
         message = await _network_error(flavour, call, _UNSUPPORTED, expected)
 
@@ -272,7 +264,7 @@ class TestResourcePaths:
 
     @pytest.mark.parametrize(("call", "expected"), _UNREPLAYED_SHAPES)
     async def test_an_unreplayed_method_names_its_endpoint_shape(
-        self, flavour: str, call: Call, expected: str
+        self, flavour: str, call: wire.Call, expected: str
     ) -> None:
         message = await _network_error(flavour, call, _CONNECT_FAILED, expected)
 
@@ -286,7 +278,10 @@ class TestResourcePaths:
         [
             pytest.param({}, "/b2b/api/v1/portfolios/{id}", id="v1"),
             pytest.param(
-                {"account_number": _ACCOUNT_NUMBER, "include_partial_executions": True},
+                {
+                    "account_number": wire.ACCOUNT_NUMBER,
+                    "include_partial_executions": True,
+                },
                 "/b2b/api/v2/portfolios/{id}/account/{id}",
                 id="v2-for-account",
             ),
@@ -315,7 +310,7 @@ class TestResourcePaths:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("flavour", FLAVOURS)
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
 class TestTokenEndpointPath:
     """A refresh that cannot reach the token endpoint names its shape too.
 
@@ -328,13 +323,13 @@ class TestTokenEndpointPath:
         self, flavour: str
     ) -> None:
         broker = FakeBroker()
-        broker.on("GET", HEALTH_PATH, json={})
+        broker.on("GET", wire.HEALTH_PATH, json={})
         broker.on("POST", httpx.URL(TOKEN_URL).path, raises=_CONNECT_FAILED)
-        client = client_for(flavour, broker)
-        expire_bearer(client)
+        client = wire.client_for(flavour, broker)
+        wire.expire_bearer(client)
 
         with pytest.raises(NetworkError) as exc_info:
-            await settle(client.health.check())
+            await wire.settle(client.health.check())
 
         message = str(exc_info.value)
         assert message == (
@@ -347,7 +342,7 @@ class TestUnparseableUrl:
 
     def test_an_unparseable_token_url_does_not_replace_the_failure(self) -> None:
         broker = FakeBroker()
-        broker.on("GET", HEALTH_PATH, json={})
+        broker.on("GET", wire.HEALTH_PATH, json={})
         raw = httpx.Client(base_url=BASE_URL, transport=httpx.MockTransport(broker))
         client = SmartbrokerClient(BASE_URL, "http://[::1", httpx_client=raw)
         client.set_credentials("expired", REFRESH_TOKEN, 0)
@@ -357,3 +352,26 @@ class TestUnparseableUrl:
 
         assert str(exc_info.value).startswith("POST {id} failed: ")
         assert isinstance(exc_info.value.__cause__, httpx.InvalidURL)
+
+
+class TestSegmentNoPathBuilderEmits:
+    """A segment no SDK path builder emits is redacted, even a word."""
+
+    def test_an_auth_prefix_on_the_token_url_reads_as_an_identifier(self) -> None:
+        token_url = (
+            "https://idp.example.com/auth/realms/test/protocol/openid-connect/token"
+        )
+        broker = FakeBroker()
+        broker.on("GET", wire.HEALTH_PATH, json={})
+        broker.on("POST", httpx.URL(token_url).path, raises=_CONNECT_FAILED)
+        raw = httpx.Client(base_url=BASE_URL, transport=httpx.MockTransport(broker))
+        client = SmartbrokerClient(BASE_URL, token_url, httpx_client=raw)
+        client.set_credentials("expired", REFRESH_TOKEN, 0)
+
+        with pytest.raises(NetworkError) as exc_info:
+            client.health.check()
+
+        assert str(exc_info.value) == (
+            "POST /{id}/realms/{id}/protocol/openid-connect/token failed: "
+            "connect failed"
+        )
