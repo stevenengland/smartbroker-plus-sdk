@@ -85,6 +85,23 @@ class TestStatusRejectsLoginGlobals:
         _assert_rejected(result, broker)
 
 
+class TestLoginGlobalsAreRefusedBeforeTheSelector:
+    """With both a login global and a conflicting selector, the global is named."""
+
+    @pytest.mark.parametrize("command", ["refresh", "logout", "status"])
+    def test_the_usage_error_comes_first(
+        self,
+        sbplus: Sbplus,
+        prod: SeededCredential,
+        broker: FakeBroker,
+        command: str,
+    ) -> None:
+        result = sbplus("--base-url", "https://x", "--env", "sand", "auth", command)
+
+        _assert_rejected(result, broker)
+        assert "was issued by" not in result.flat
+
+
 class TestLoginStillAcceptsGlobals:
     """``auth login`` keeps the globals — the gate is not wired there."""
 

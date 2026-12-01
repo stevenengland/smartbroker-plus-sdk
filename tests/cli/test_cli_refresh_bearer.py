@@ -1,7 +1,7 @@
 """The bearer refresh behind ``sbplus auth refresh``: where it goes, what it keeps.
 
-The happy path, the stored-issuer rule against an exported environment and
-the supplied secret for the active credential are pinned in
+The happy path, the selector refusal against an exported environment and
+the rotation of a client secret are pinned in
 ``test_cli_refresh_bearer_integration.py``; this file covers the rest of
 the refresh contract.
 """
@@ -23,15 +23,30 @@ from tests._token_state import (
     EXPIRED,
 )
 from tests.cli._harness import (
+    CliResult,
     Sbplus,
+)
+from tests.cli._selector_conflict import (
+    cache_files,
 )
 
 _BASE_URL = "https://api.example.com"
 _CACHED_SECRET = "cli-secret"  # pragma: allowlist secret
 _SUPPLIED_SECRET = "ctx-secret"  # pragma: allowlist secret
-_SAND_TOKEN_HOST = "auth.sand.paas.winning.wocio.de"
 # The documented parent logger: module paths below it are internal.
 _SDK_LOGGER = "smartbroker_plus_sdk"
+
+
+def _assert_refused(
+    result: CliResult, broker: FakeBroker, credential: SeededCredential
+) -> None:
+    stderr = result.flat_stderr
+    assert result.exit_code == 2, result.output
+    assert broker.requests == []
+    assert f"{credential.alias} ({credential.client_id} @ {_BASE_URL})" in stderr
+    assert f"sbplus auth refresh {credential.alias} --rotate-client-secret" in stderr
+    assert _SUPPLIED_SECRET not in result.output
+    assert _CACHED_SECRET not in result.output
 
 
 def _seed(
@@ -97,17 +112,18 @@ class TestRefreshBearer:
         assert stored is not None
         assert stored.access_token == credential.access_token
 
-    def test_goes_to_the_stored_issuer_whatever_the_globals_select(
+    def test_a_global_env_naming_another_server_is_refused(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
         _seed(seed)
+        before = cache_files(seed)
 
         result = sbplus("--env", "prod", "auth", "refresh")
 
-        assert result.exit_code == 0, result.output
-        assert [req.url.host for req in broker.oauth.token_requests] == [
-            _SAND_TOKEN_HOST
-        ]
+        assert result.exit_code == 2, result.output
+        assert "was issued by" in result.flat_stderr
+        assert broker.requests == []
+        assert cache_files(seed) == before
 
     def test_logs_the_refresh_at_debug(
         self,
@@ -129,18 +145,62 @@ class TestRefreshBearer:
 
 
 class TestClientSecretPrecedence:
-    def test_a_supplied_secret_never_reaches_another_credential(
+    def test_a_supplied_secret_is_refused_for_another_credential(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
         _seed(seed, alias="active")
-        _seed(seed, alias="other", active=False)
+        other = _seed(seed, alias="other", active=False)
+        before = cache_files(seed)
 
         result = sbplus("--client-secret", _SUPPLIED_SECRET, "auth", "refresh", "other")
+
+        _assert_refused(result, broker, other)
+        assert cache_files(seed) == before
+
+    @pytest.mark.parametrize(
+        "cached", [_CACHED_SECRET, None], ids=["differing", "unbound"]
+    )
+    @pytest.mark.parametrize("argv", [(), ("active",)], ids=["active", "alias"])
+    @pytest.mark.parametrize(
+        ("options", "env"),
+        [
+            (("--client-secret", _SUPPLIED_SECRET), {}),
+            ((), {"SMARTBROKER_CLIENT_SECRET": _SUPPLIED_SECRET}),
+        ],
+        ids=["flag", "environment"],
+    )
+    def test_without_rotation_an_unbound_supplied_secret_is_refused(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        cached: str | None,
+        argv: tuple[str, ...],
+        options: tuple[str, ...],
+        env: dict[str, str],
+    ) -> None:
+        credential = _seed(seed, alias="active", client_secret=cached)
+        before = cache_files(seed)
+
+        result = sbplus(*options, "auth", "refresh", *argv, env=env)
+
+        _assert_refused(result, broker, credential)
+        assert cache_files(seed) == before
+
+    def test_a_supplied_secret_equal_to_the_cached_one_refreshes(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        credential = _seed(seed)
+
+        result = sbplus("--client-secret", _CACHED_SECRET, "auth", "refresh")
 
         assert result.exit_code == 0, result.output
         assert [form["client_secret"] for form in broker.oauth.forms()] == [
             _CACHED_SECRET
         ]
+        stored = seed.token(credential)
+        assert stored is not None
+        assert stored.client_secret == _CACHED_SECRET
 
     def test_refuses_when_no_secret_is_known(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker

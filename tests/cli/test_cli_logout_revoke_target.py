@@ -11,6 +11,7 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
+from smartbroker_plus_sdk import FileTokenCache
 from tests._fake_broker import (
     FakeBroker,
 )
@@ -22,6 +23,12 @@ from tests._seeding import (
 from tests.cli._harness import (
     CliResult,
     Sbplus,
+)
+from tests.cli._selector_conflict import (
+    PROD_AUTH_BASE,
+    SAND_AUTH_BASE,
+    cache_files,
+    selector_conflict,
 )
 
 _CLIENT_ID = "test-client"
@@ -37,7 +44,21 @@ _PROD_LOGOUT = (
 )
 _FOREIGN_AUTH_BASE = "https://idp.example.test/realms/other"
 _SUPPLIED_SECRET = "supplied-secret"  # pragma: allowlist secret
+_PROD_SECRET = "secret-prod"  # pragma: allowlist secret
+_FORK_SECRET = "secret-fork"  # pragma: allowlist secret
 _NOT_REVOKED = "could not end the server session"
+_UNSET_HINT = "Drop --client-secret or unset SMARTBROKER_CLIENT_SECRET"
+_URL_USER = "made-up-user"
+_URL_PASSWORD = "made-up-password"  # pragma: allowlist secret
+
+
+def _with_userinfo(url: str) -> str:
+    return url.replace("://", f"://{_URL_USER}:{_URL_PASSWORD}@", 1)
+
+
+_PROD_REFUSED = selector_conflict(
+    f"prod ({_CLIENT_ID} @ {_PROD_URL})", PROD_AUTH_BASE, SAND_AUTH_BASE
+)
 
 
 def _cache_credential(
@@ -88,50 +109,10 @@ def _assert_form(form: dict[str, list[str]], alias: str) -> None:
     assert form["refresh_token"] == [f"refresh-{alias}"]
 
 
-class TestOwnAuthorizationServer:
-    def test_a_named_alias_ignores_the_exported_environment(
-        self,
-        sbplus: Sbplus,
-        seed: Seeder,
-        broker: FakeBroker,
-    ) -> None:
-        sand = _cache_credential(seed, _SAND_URL, "sand", "sand", "secret-sand")
-        _cache_credential(seed, _PROD_URL, "prod", "prod", "secret-prod")
-        _set_active(seed, sand)
+class TestSelectorNamingAnotherServer:
+    """A selector naming another server refuses logout before anything changes."""
 
-        result = _logout(sbplus, "auth", "logout", "prod", SMARTBROKER_ENV="sand")
-
-        assert result.exit_code == 0, result.output
-        sent = _sent(broker.requests)
-        assert list(sent) == [_PROD_LOGOUT]
-        _assert_form(sent[_PROD_LOGOUT], "prod")
-
-    def test_all_ignores_a_global_auth_base_url(
-        self,
-        sbplus: Sbplus,
-        seed: Seeder,
-        broker: FakeBroker,
-    ) -> None:
-        sand = _cache_credential(seed, _SAND_URL, "sand", "sand", "secret-sand")
-        _cache_credential(seed, _PROD_URL, "prod", "prod", "secret-prod")
-        _set_active(seed, sand)
-
-        result = _logout(
-            sbplus,
-            "--auth-base-url",
-            _FOREIGN_AUTH_BASE,
-            "auth",
-            "logout",
-            "--all",
-        )
-
-        assert result.exit_code == 0, result.output
-        sent = _sent(broker.requests)
-        assert sorted(sent) == sorted([_SAND_LOGOUT, _PROD_LOGOUT])
-        _assert_form(sent[_SAND_LOGOUT], "sand")
-        _assert_form(sent[_PROD_LOGOUT], "prod")
-
-    def test_the_active_credential_ignores_a_global_env(
+    def test_the_active_credential_is_kept_under_another_env(
         self,
         sbplus: Sbplus,
         seed: Seeder,
@@ -139,13 +120,247 @@ class TestOwnAuthorizationServer:
     ) -> None:
         prod = _cache_credential(seed, _PROD_URL, "prod", "prod", "secret-prod")
         _set_active(seed, prod)
+        before = cache_files(seed)
 
         result = _logout(sbplus, "--env", "sand", "auth", "logout")
+
+        assert result.exit_code == 2, result.output
+        assert _PROD_REFUSED in result.flat_stderr
+        assert broker.requests == []
+        assert cache_files(seed) == before
+
+    @pytest.mark.parametrize(
+        "env",
+        [
+            {"SMARTBROKER_ENV": "sand"},
+            {"SMARTBROKER_AUTH_BASE_URL": SAND_AUTH_BASE},
+        ],
+        ids=["environment", "auth-base-url"],
+    )
+    def test_a_named_alias_is_kept_under_an_exported_selector(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        env: dict[str, str],
+    ) -> None:
+        sand = _cache_credential(seed, _SAND_URL, "sand", "sand", "secret-sand")
+        _cache_credential(seed, _PROD_URL, "prod", "prod", "secret-prod")
+        _set_active(seed, sand)
+        before = cache_files(seed)
+
+        result = _logout(sbplus, "auth", "logout", "prod", **env)
+
+        assert result.exit_code == 2, result.output
+        assert _PROD_REFUSED in result.flat_stderr
+        assert broker.requests == []
+        assert cache_files(seed) == before
+
+    @pytest.mark.parametrize(
+        "options",
+        [("--env", "sand"), ("--auth-base-url", _FOREIGN_AUTH_BASE)],
+        ids=["conflicting-with-one", "conflicting-with-every"],
+    )
+    def test_all_removes_nothing_when_one_credential_conflicts(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        options: tuple[str, ...],
+    ) -> None:
+        sand = _cache_credential(seed, _SAND_URL, "sand", "sand", "secret-sand")
+        _cache_credential(seed, _PROD_URL, "prod", "prod", "secret-prod")
+        _set_active(seed, sand)
+        before = cache_files(seed)
+
+        result = _logout(sbplus, *options, "auth", "logout", "--all")
+
+        assert result.exit_code == 2, result.output
+        assert "was issued by" in result.flat_stderr
+        assert broker.requests == []
+        assert cache_files(seed) == before
+
+    def test_all_removes_nothing_when_a_credential_without_a_token_conflicts(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+    ) -> None:
+        sand = _cache_credential(seed, _SAND_URL, "sand", "sand", "secret-sand")
+        prod = _cache_credential(seed, _PROD_URL, "prod", "prod", "secret-prod")
+        FileTokenCache(seed.cache_dir).delete(prod.key)
+        _set_active(seed, sand)
+        before = cache_files(seed)
+
+        result = _logout(sbplus, "--env", "sand", "auth", "logout", "--all")
+
+        assert result.exit_code == 2, result.output
+        assert _PROD_REFUSED in result.flat_stderr
+        assert broker.requests == []
+        assert cache_files(seed) == before
+
+
+class TestRefusalOrder:
+    """Which refusal logout gives when more than one applies."""
+
+    @pytest.mark.parametrize("argv", [(), ("--all",)], ids=["active", "all"])
+    def test_the_selector_is_refused_before_the_supplied_secret(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        argv: tuple[str, ...],
+    ) -> None:
+        prod = _cache_credential(seed, _PROD_URL, "prod", "prod", _PROD_SECRET)
+        _set_active(seed, prod)
+        before = cache_files(seed)
+
+        result = _logout(
+            sbplus,
+            "--env",
+            "sand",
+            "auth",
+            "logout",
+            *argv,
+            SMARTBROKER_CLIENT_SECRET=_SUPPLIED_SECRET,
+        )
+
+        assert result.exit_code == 2, result.output
+        assert _PROD_REFUSED in result.flat_stderr
+        assert "is not the one bound to" not in result.flat_stderr
+        assert broker.requests == []
+        assert cache_files(seed) == before
+
+
+class TestRefusalHidesUrlCredentials:
+    @pytest.mark.parametrize(
+        ("stored", "selected"),
+        [
+            (_FOREIGN_AUTH_BASE, _with_userinfo(SAND_AUTH_BASE)),
+            (_with_userinfo(_FOREIGN_AUTH_BASE), SAND_AUTH_BASE),
+        ],
+        ids=["selector", "stored"],
+    )
+    def test_a_refusal_never_shows_credentials_embedded_in_a_url(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        stored: str,
+        selected: str,
+    ) -> None:
+        seed.custom_server(stored, base_url=_with_userinfo(_PROD_URL), alias="fork")
+
+        result = _logout(sbplus, "--auth-base-url", selected, "auth", "logout")
+
+        assert result.exit_code == 2, result.output
+        assert "was issued by" in result.flat_stderr
+        assert _URL_USER not in result.output
+        assert _URL_PASSWORD not in result.output
+        assert broker.requests == []
+
+    def test_a_refusal_shows_only_scheme_host_and_path_of_a_url(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+    ) -> None:
+        seed.custom_server(_FOREIGN_AUTH_BASE, base_url=_PROD_URL, alias="fork")
+
+        result = _logout(
+            sbplus,
+            "--auth-base-url",
+            f"{SAND_AUTH_BASE}?code=made-up-code#state=made-up-state",
+            "auth",
+            "logout",
+        )
+
+        assert result.exit_code == 2, result.output
+        assert f"name {SAND_AUTH_BASE}." in result.flat_stderr
+        assert "made-up-code" not in result.output
+        assert "made-up-state" not in result.output
+        assert broker.requests == []
+
+    def test_a_malformed_selector_is_refused_without_echoing_it(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+    ) -> None:
+        seed.custom_server(_FOREIGN_AUTH_BASE, base_url=_PROD_URL, alias="fork")
+
+        result = _logout(
+            sbplus, "--auth-base-url", "https://[made-up-host", "auth", "logout"
+        )
+
+        assert result.exit_code == 2, result.output
+        assert "name an invalid URL." in result.flat_stderr
+        assert "made-up-host" not in result.output
+        assert broker.requests == []
+
+
+class TestSelectorNamingTheOwnServer:
+    """A selector agreeing with every target's stored server changes nothing."""
+
+    @pytest.mark.parametrize(
+        "argv", [(), ("prod",), ("--all",)], ids=["active", "alias", "all"]
+    )
+    @pytest.mark.parametrize(
+        ("options", "env"),
+        [
+            (("--env", "prod"), {}),
+            ((), {"SMARTBROKER_AUTH_BASE_URL": PROD_AUTH_BASE}),
+            (("--env", "sand", "--auth-base-url", PROD_AUTH_BASE), {}),
+        ],
+        ids=["env", "auth-base-url", "auth-base-url-wins-over-env"],
+    )
+    def test_the_credential_is_revoked_at_its_own_server(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        argv: tuple[str, ...],
+        options: tuple[str, ...],
+        env: dict[str, str],
+    ) -> None:
+        prod = _cache_credential(seed, _PROD_URL, "prod", "prod", "secret-prod")
+        _set_active(seed, prod)
+
+        result = sbplus(*options, "auth", "logout", *argv, env=env)
 
         assert result.exit_code == 0, result.output
         sent = _sent(broker.requests)
         assert list(sent) == [_PROD_LOGOUT]
         _assert_form(sent[_PROD_LOGOUT], "prod")
+        assert seed.cached_keys() == []
+        assert seed.active() is None
+
+    def test_a_custom_server_named_by_auth_base_url_is_revoked(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+    ) -> None:
+        seed.custom_server(
+            _FOREIGN_AUTH_BASE,
+            base_url=_PROD_URL,
+            client_id=_CLIENT_ID,
+            alias="fork",
+            client_secret=_FORK_SECRET,
+            access_token="access-fork",
+            refresh_token="refresh-fork",
+        )
+
+        result = _logout(
+            sbplus, "--auth-base-url", _FOREIGN_AUTH_BASE, "auth", "logout"
+        )
+
+        assert result.exit_code == 0, result.output
+        sent = _sent(broker.requests)
+        logout_url = f"{_FOREIGN_AUTH_BASE}/protocol/openid-connect/logout"
+        assert list(sent) == [logout_url]
+        _assert_form(sent[logout_url], "fork")
+        assert seed.cached_keys() == []
 
 
 class TestNothingToRevokeWith:
@@ -159,14 +374,12 @@ class TestNothingToRevokeWith:
         prod = _cache_credential(seed, _PROD_URL, "prod", "prod", secret=None)
         _set_active(seed, sand)
 
-        result = _logout(
-            sbplus, "auth", "logout", "prod", SMARTBROKER_CLIENT_SECRET=_SUPPLIED_SECRET
-        )
+        result = _logout(sbplus, "auth", "logout", "prod")
 
         assert result.exit_code == 0, result.output
         assert broker.requests == []
         assert _NOT_REVOKED in result.stderr
-        assert _SUPPLIED_SECRET not in result.output
+        assert ".. The local credential" not in result.flat_stderr
         assert "refresh-prod" not in result.output
         assert seed.token(prod) is None
 
@@ -180,32 +393,15 @@ class TestNothingToRevokeWith:
         _cache_credential(seed, _PROD_URL, "prod", None, "secret-prod")
         _set_active(seed, sand)
 
-        result = _logout(sbplus, "auth", "logout", "--all", SMARTBROKER_ENV="prod")
+        result = _logout(sbplus, "auth", "logout", "--all", SMARTBROKER_ENV="sand")
 
         assert result.exit_code == 0, result.output
         assert list(_sent(broker.requests)) == [_SAND_LOGOUT]
         assert _NOT_REVOKED in result.stderr
+        assert ".. The local credential" not in result.flat_stderr
         assert "secret-prod" not in result.output
         assert "refresh-prod" not in result.output
         assert seed.cached_keys() == []
-
-    def test_the_active_credential_falls_back_to_the_supplied_secret(
-        self,
-        sbplus: Sbplus,
-        seed: Seeder,
-        broker: FakeBroker,
-    ) -> None:
-        prod = _cache_credential(seed, _PROD_URL, "prod", "prod", secret=None)
-        _set_active(seed, prod)
-
-        result = _logout(
-            sbplus, "auth", "logout", SMARTBROKER_CLIENT_SECRET=_SUPPLIED_SECRET
-        )
-
-        assert result.exit_code == 0, result.output
-        sent = _sent(broker.requests)
-        assert list(sent) == [_PROD_LOGOUT]
-        assert sent[_PROD_LOGOUT]["client_secret"] == [_SUPPLIED_SECRET]
 
     def test_the_active_credential_without_stored_endpoints_is_not_revoked(
         self,
@@ -228,47 +424,86 @@ class TestNothingToRevokeWith:
         assert seed.token(sand) is None
 
 
-class TestReplacementSecret:
-    def test_the_active_credential_uses_a_supplied_replacement_secret(
+class TestSuppliedSecret:
+    """Logout binds no secret: a supplied one may only repeat each target's own."""
+
+    @pytest.mark.parametrize(
+        "prod_secret", ["secret-prod", None], ids=["differing", "unbound"]
+    )
+    @pytest.mark.parametrize(
+        "argv", [(), ("prod",), ("--all",)], ids=["active", "alias", "all"]
+    )
+    def test_a_secret_bound_to_no_target_is_refused_before_anything_is_removed(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        prod_secret: Optional[str],
+        argv: tuple[str, ...],
+    ) -> None:
+        _cache_credential(seed, _SAND_URL, "sand", "sand", _SUPPLIED_SECRET)
+        prod = _cache_credential(seed, _PROD_URL, "prod", "prod", prod_secret)
+        _set_active(seed, prod)
+        keys = seed.cached_keys()
+
+        result = _logout(
+            sbplus, "auth", "logout", *argv, SMARTBROKER_CLIENT_SECRET=_SUPPLIED_SECRET
+        )
+
+        assert result.exit_code == 2, result.output
+        assert broker.requests == []
+        assert seed.cached_keys() == keys
+        assert seed.active() is not None
+        assert f"prod ({_CLIENT_ID} @ {_PROD_URL})" in result.flat_stderr
+        assert _UNSET_HINT in result.flat_stderr
+        assert "--rotate-client-secret" not in result.flat_stderr
+        assert _SUPPLIED_SECRET not in result.output
+        assert "secret-prod" not in result.output
+
+    def test_a_secret_for_a_row_without_preferences_points_at_unsetting_it(
         self,
         sbplus: Sbplus,
         seed: Seeder,
         broker: FakeBroker,
     ) -> None:
-        prod = _cache_credential(seed, _PROD_URL, "prod", "prod", "secret-prod")
+        # Given a cached pair with no preferences row and no cached secret
+        fork = _cache_credential(seed, _SAND_URL, "fork", None, None)
+        _set_active(seed, fork)
+        keys = seed.cached_keys()
+
+        # When it is logged out with a secret exported
+        result = _logout(
+            sbplus, "auth", "logout", SMARTBROKER_CLIENT_SECRET=_SUPPLIED_SECRET
+        )
+
+        # Then the refusal names the one way out that works, not a rotation
+        assert result.exit_code == 2, result.output
+        assert broker.requests == []
+        assert seed.cached_keys() == keys
+        assert _UNSET_HINT in result.flat_stderr
+        assert "--rotate-client-secret" not in result.flat_stderr
+        assert _SUPPLIED_SECRET not in result.output
+
+    @pytest.mark.parametrize("argv", [(), ("--all",)], ids=["active", "all"])
+    def test_a_secret_equal_to_the_targets_own_revokes_with_it(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        argv: tuple[str, ...],
+    ) -> None:
+        prod = _cache_credential(seed, _PROD_URL, "prod", "prod", _PROD_SECRET)
         _set_active(seed, prod)
 
         result = _logout(
-            sbplus, "auth", "logout", SMARTBROKER_CLIENT_SECRET=_SUPPLIED_SECRET
+            sbplus, "auth", "logout", *argv, SMARTBROKER_CLIENT_SECRET=_PROD_SECRET
         )
 
         assert result.exit_code == 0, result.output
         sent = _sent(broker.requests)
         assert list(sent) == [_PROD_LOGOUT]
-        assert sent[_PROD_LOGOUT]["client_secret"] == [_SUPPLIED_SECRET]
-
-    def test_all_gives_the_replacement_to_the_active_credential_only(
-        self,
-        sbplus: Sbplus,
-        seed: Seeder,
-        broker: FakeBroker,
-    ) -> None:
-        _cache_credential(seed, _SAND_URL, "sand", "sand", "secret-sand")
-        prod = _cache_credential(seed, _PROD_URL, "prod", "prod", "secret-prod")
-        _set_active(seed, prod)
-
-        result = _logout(
-            sbplus,
-            "auth",
-            "logout",
-            "--all",
-            SMARTBROKER_CLIENT_SECRET=_SUPPLIED_SECRET,
-        )
-
-        assert result.exit_code == 0, result.output
-        sent = _sent(broker.requests)
-        assert sent[_PROD_LOGOUT]["client_secret"] == [_SUPPLIED_SECRET]
-        _assert_form(sent[_SAND_LOGOUT], "sand")
+        _assert_form(sent[_PROD_LOGOUT], "prod")
+        assert seed.cached_keys() == []
 
 
 class TestSameAnswerOnEveryPath:

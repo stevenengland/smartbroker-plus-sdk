@@ -48,6 +48,7 @@ from tests._seeding import (
 WIREMOCK_IMAGE = "wiremock/wiremock:3.13.0"
 WIREMOCK_PORT = 8080
 TEST_TOKEN = "e2e-fixture-token"
+E2E_CLIENT_SECRET = "e2e-secret"
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -142,10 +143,18 @@ def cli_runner(
     seeded_wiremock: str,
     tmp_path: Path,
 ) -> Callable[..., subprocess.CompletedProcess[str]]:
-    """Return a callable that runs the installed ``sbplus`` entry point."""
-    Seeder(tmp_path).without_prefs(
+    """Return a callable that runs the installed ``sbplus`` entry point.
+
+    The credential is seeded with WireMock as its stored authorization
+    server, as a login at a custom server leaves it: the CLI refreshes only
+    there. ``SMARTBROKER_ENV`` and ``SMARTBROKER_AUTH_BASE_URL`` below name
+    that same server, which the CLI accepts.
+    """
+    Seeder(tmp_path).custom_server(
         seeded_wiremock,
-        client_secret=None,
+        base_url=seeded_wiremock,
+        alias="wiremock",
+        client_secret=E2E_CLIENT_SECRET,
         access_token=TEST_TOKEN,
         refresh_token=TEST_TOKEN,
     )
@@ -165,7 +174,7 @@ def cli_runner(
         env["NO_COLOR"] = "1"
         env["SMARTBROKER_ENV"] = "sand"
         env["SMARTBROKER_AUTH_BASE_URL"] = seeded_wiremock
-        env["SMARTBROKER_CLIENT_SECRET"] = "e2e-secret"
+        env["SMARTBROKER_CLIENT_SECRET"] = E2E_CLIENT_SECRET
         env["SMARTBROKER_CACHE_DIR"] = str(tmp_path)
         # SMARTBROKER_BASE_URL / SMARTBROKER_CLIENT_ID are the global
         # selectors that PRD #397 (slice #405) hard-rejects on the

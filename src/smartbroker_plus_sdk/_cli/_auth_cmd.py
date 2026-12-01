@@ -15,7 +15,6 @@ from smartbroker_plus_sdk import (
     ActiveCredentialStore,
     CachedToken,
     FileTokenCache,
-    TokenResponse,
 )
 from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferences,
@@ -26,12 +25,8 @@ from smartbroker_plus_sdk._auth._oauth import (
     generate_code_challenge,
     generate_code_verifier,
 )
-from smartbroker_plus_sdk._cli._client_factory import (
-    make_cached_client,
-    make_client_no_auth,
-    stored_endpoints,
-)
 from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli import _client_factory as factory_mod
 from smartbroker_plus_sdk._cli import _credential as credential_mod
 from smartbroker_plus_sdk._cli import _prompts as prompts_mod
 from smartbroker_plus_sdk._cli._credential import (
@@ -64,6 +59,7 @@ from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._cli._output import print_error, print_success
+from smartbroker_plus_sdk._cli._refresh_bearer import refresh_bearer
 from smartbroker_plus_sdk._cli._session_end import describe_session_end
 
 auth_app = make_group(help="Authentication commands.")
@@ -451,7 +447,7 @@ def _run_pkce(
     manual: bool,
 ) -> None:
     """Execute the PKCE authorization code flow and persist the resulting token."""
-    client = make_client_no_auth(
+    client = factory_mod.make_client_no_auth(
         credential, endpoints, cli_ctx.client_secret, cli_ctx.timeout
     )
 
@@ -528,34 +524,18 @@ def _try_refresh(
     entry: CredentialEntry,
     token: CachedToken,
     cache: FileTokenCache,
+    client_secret: str,
 ) -> bool:
-    """Attempt to refresh the cached token. Return True on success."""
+    """Refresh as ``auth refresh`` does; return False on any failure.
+
+    Login falls back to PKCE rather than surfacing the failure.
+    """
     try:
-        new_token_resp = _refreshed_token(cli_ctx, entry, token)
+        refresh_bearer(cli_ctx, entry, token, cache, client_secret=client_secret)
     except Exception as exc:
         _logger.info("token refresh failed; falling back to PKCE: %s", exc)
         return False
-
-    new_cached = CachedToken.from_token_response(
-        new_token_resp,
-        client_secret=token.client_secret,
-    )
-    cache.save(entry.cache_key, new_cached)
     return True
-
-
-def _refreshed_token(
-    cli_ctx: CliContext,
-    entry: CredentialEntry,
-    token: CachedToken,
-) -> TokenResponse:
-    client = make_cached_client(
-        entry,
-        token,
-        supplied_secret=cli_ctx.client_secret,
-        timeout=cli_ctx.timeout,
-    )
-    return client.refresh_access_token()
 
 
 def _activate_or_pkce(
@@ -573,8 +553,9 @@ def _activate_or_pkce(
         entry: The credential to activate.
         stores: The token, active-pointer and preferences stores.
         targeted: Whether the caller named this credential (``--env``) rather
-            than picking it from the list. Only a targeted fallback considers
-            the supplied secret; a picked one uses its cached secret or prompts.
+            than picking it from the list. Only a targeted refresh or fallback
+            considers the supplied secret; a picked one refreshes with its
+            cached secret, and its fallback uses that secret or prompts.
         manual: Whether ``login --manual`` asked for the paste prompt at once.
     """
     cache = stores.cache
@@ -584,20 +565,21 @@ def _activate_or_pkce(
         _announce_login(entry)
         return
 
-    if token is not None and token.refresh_token:
-        if _try_refresh(cli_ctx, entry, token, cache):
-            _set_active(stores, entry)
-            _announce_login(entry)
-            return
-
-    endpoints = stored_endpoints(entry)
     cached_secret = token.client_secret if token else None
     if targeted:
-        # Supplied before cached: a rotated secret is one reason the refresh failed.
+        # Supplied before cached: a rotated secret is one reason a refresh fails.
         known_secret = cli_ctx.client_secret or cached_secret
     else:
         # A picker choice is unscoped: the supplied secret may belong to another client.
         known_secret = cached_secret
+
+    if token is not None and token.refresh_token:
+        if _try_refresh(cli_ctx, entry, token, cache, known_secret or ""):
+            _set_active(stores, entry)
+            _announce_login(entry)
+            return
+
+    endpoints = factory_mod.stored_endpoints(entry)
     secret = prompts_mod.prompt_if_missing(
         known_secret,
         "Client secret",
@@ -642,10 +624,11 @@ def _wipe_all(cli_ctx: CliContext, stores: _AuthStores) -> None:
     """Revoke and delete every cache row, every prefs row, and the active pointer."""
     prefs_by_key = stores.prefs.load_all()
     active_key = _active_key(stores)
-    for key in stores.cache.keys():
-        entry = entry_for(key, prefs_by_key.get(key), active_key)
-        _revoke(cli_ctx, entry, stores.cache)
-        stores.cache.delete(key)
+    entries = [
+        entry_for(key, prefs_by_key.get(key), active_key)
+        for key in _configured_keys(stores, prefs_by_key)
+    ]
+    _log_out_of(cli_ctx, entries, stores.cache)
     for key in list(stores.prefs.load_all().keys()):
         stores.prefs.delete(key)
     stores.active.clear()
@@ -693,9 +676,7 @@ def logout(  # noqa: WPS213, WPS231
     else:
         target_key = _resolve_logout_target(alias, stores).cache_key
     entry = entry_for(target_key, stores.prefs.load_all().get(target_key), active_key)
-
-    _revoke(cli_ctx, entry, stores.cache)
-    stores.cache.delete(entry.cache_key)
+    _log_out_of(cli_ctx, [entry], stores.cache)
 
     active = stores.active.load()
     if (
@@ -766,6 +747,17 @@ def _print_block_view(
     )
 
 
+def _print_checked_block_view(
+    cli_ctx: CliContext,
+    entry: CredentialEntry,
+    cache: FileTokenCache,
+    now: float,
+) -> None:
+    """Print ``entry``'s block view unless a selector names another server."""
+    factory_mod.reject_selector_conflict(cli_ctx, entry)
+    _print_block_view(entry, cache, now)
+
+
 @auth_app.command()
 @cli_error_handler
 def status(  # noqa: WPS213, WPS231
@@ -799,7 +791,9 @@ def status(  # noqa: WPS213, WPS231
         raise typer.Exit(2)
 
     if alias is not None:
-        _print_block_view(_resolve_status_target(alias, stores), cache, now)
+        _print_checked_block_view(
+            cli_ctx, _resolve_status_target(alias, stores), cache, now
+        )
         return
 
     if all_credentials:
@@ -833,7 +827,7 @@ def status(  # noqa: WPS213, WPS231
         _console.print("[yellow]NOT_LOGGED_IN[/yellow] — run 'sbplus auth login'")
         return
 
-    _print_block_view(_active_entry(active, stores), cache, now)
+    _print_checked_block_view(cli_ctx, _active_entry(active, stores), cache, now)
 
 
 @auth_app.command(name="use")
@@ -902,10 +896,41 @@ def _expires_text(token: CachedToken, now: float) -> str:
     return "expired"
 
 
+def _log_out_of(
+    cli_ctx: CliContext,
+    entries: list[CredentialEntry],
+    cache: FileTokenCache,
+) -> None:
+    """Revoke each cached target at its own server and remove its token.
+
+    Every selector, then every supplied secret, is checked before the first
+    revocation, so a refusal leaves every credential in place rather than
+    half the list removed. Logout binds no secret, so a supplied one must be
+    each cached target's own.
+    """
+    for entry in entries:
+        factory_mod.reject_selector_conflict(cli_ctx, entry)
+    targets: list[tuple[CredentialEntry, CachedToken, str]] = []
+    for entry in entries:
+        token = cache.load(entry.cache_key)
+        if token is not None:
+            secret = factory_mod.bound_secret(
+                entry,
+                supplied=cli_ctx.client_secret,
+                cached=token.client_secret,
+                offer_rotation=False,
+            )
+            targets.append((entry, token, secret))
+    for entry, token, secret in targets:
+        _revoke(cli_ctx, entry, token, secret)
+        cache.delete(entry.cache_key)
+
+
 def _revoke(
     cli_ctx: CliContext,
     entry: CredentialEntry,
-    cache: FileTokenCache,
+    token: CachedToken,
+    client_secret: str,
 ) -> None:
     """End the server session behind ``entry``; warn on stderr if that fails.
 
@@ -913,21 +938,22 @@ def _revoke(
     needs no valid bearer, and the near-end notice that ``make_client``
     prints would tell the user to log out while they are doing so. Any
     failure is reported and swallowed, because the caller removes the
-    credential locally regardless.
+    credential locally regardless. That includes the configuration errors
+    ``make_cached_client`` raises when no client secret or no authorization
+    server is known for ``entry``: there is nothing to revoke with, so they
+    become the warning by design.
     """
-    token = cache.load(entry.cache_key)
-    if token is None:
-        return
     try:
-        make_cached_client(
+        factory_mod.make_cached_client(
             entry,
             token,
-            supplied_secret=cli_ctx.client_secret,
+            client_secret=client_secret,
             timeout=cli_ctx.timeout,
         ).logout()
     except Exception as exc:
         _err.print(
             f"Warning: could not end the server session for "
-            f"{display_long(entry)}: {exc}. The local credential is removed anyway.",
+            f"{display_long(entry)}: {str(exc).rstrip('.')}."
+            " The local credential is removed anyway.",
             markup=False,
         )

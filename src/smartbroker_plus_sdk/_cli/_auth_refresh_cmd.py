@@ -4,9 +4,13 @@ from dataclasses import dataclass
 
 import typer
 
-from smartbroker_plus_sdk import FileTokenCache
+from smartbroker_plus_sdk import CachedToken, FileTokenCache
 from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferencesStore,
+)
+from smartbroker_plus_sdk._cli._client_factory import (
+    bound_secret,
+    reject_selector_conflict,
 )
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._credential import (
@@ -29,9 +33,15 @@ from smartbroker_plus_sdk._cli._credential_resolver import (
     build_prefs_store,
 )
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
+from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 from smartbroker_plus_sdk._cli._output import print_error, print_success
 from smartbroker_plus_sdk._cli._refresh_bearer import refresh_bearer
 from smartbroker_plus_sdk._exceptions import SessionInvalidError
+
+_ROTATION_NEEDS_A_SECRET = (
+    "--rotate-client-secret binds the secret given with --client-secret or"
+    " SMARTBROKER_CLIENT_SECRET, and none was given."
+)
 
 
 @dataclass(frozen=True)
@@ -125,6 +135,23 @@ def _reject_legacy_account_flag(account: str | None) -> None:
     raise typer.Exit(2)
 
 
+def _refresh_secret(
+    cli_ctx: CliContext,
+    entry: CredentialEntry,
+    cached: CachedToken,
+    *,
+    rotate: bool,
+) -> str:
+    """The secret to refresh with: a new one only when the flag binds it."""
+    if not rotate:
+        return bound_secret(
+            entry, supplied=cli_ctx.client_secret, cached=cached.client_secret
+        )
+    if not cli_ctx.client_secret:
+        raise CliConfigurationError(_ROTATION_NEEDS_A_SECRET)
+    return cli_ctx.client_secret
+
+
 @cli_error_handler
 def refresh(
     ctx: typer.Context,
@@ -142,6 +169,16 @@ def refresh(
         hidden=True,
         expose_value=True,
     ),
+    rotate_client_secret: bool = typer.Option(
+        False,
+        "--rotate-client-secret",
+        help=(
+            "Refresh with the secret given with --client-secret or"
+            " SMARTBROKER_CLIENT_SECRET and bind it to the credential once its"
+            " authorization server accepts it. Without this flag a given"
+            " secret must be the bound one."
+        ),
+    ),
 ) -> None:
     """Refresh the bearer token of the active or a specified credential."""
     _reject_legacy_account_flag(account)
@@ -157,8 +194,10 @@ def refresh(
         print_error(f"No cached credentials for {display_long(entry)}")
         raise typer.Exit(1)
 
+    reject_selector_conflict(cli_ctx, entry)
+    secret = _refresh_secret(cli_ctx, entry, cached, rotate=rotate_client_secret)
     try:
-        refresh_bearer(cli_ctx, entry, cached, cache)
+        refresh_bearer(cli_ctx, entry, cached, cache, client_secret=secret)
     except SessionInvalidError as exc:
         raise CredentialSessionEndedError(exc, _recovery_for(entry)) from exc
     print_success(f"Refreshed {display_long(entry)}")

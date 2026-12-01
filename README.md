@@ -230,9 +230,25 @@ type your credentials and approve the login in the app.
 removes — the active one, `sbplus auth logout <alias>`, or all of them with
 `--all` — so the next `sbplus auth login` starts a fresh session. Each is
 revoked at the authorization server it logged in to, with its own cached
-client secret, whatever `--env` says. If the server refuses, or a credential
+client secret. An `--env` or `--auth-base-url` (or their variables) naming
+another server than one of them, or a `--client-secret` or
+`SMARTBROKER_CLIENT_SECRET` that is not that secret, makes it exit `2` before
+anything is revoked or removed. If the server refuses, or a credential
 cannot be revoked, the command says so on stderr and removes the credential
 locally anyway.
+
+A client secret belongs to the credential it was logged in with.
+`sbplus auth login` binds a supplied secret only when it authenticates for the
+credential it names (with `--env`, or a new one): after a browser login, or
+after the authorization server accepted a refresh made with it. A login that
+finds the session still valid changes nothing, and a credential picked from
+the login list keeps its cached secret. After rotating it at the provider, put
+the new one in `SMARTBROKER_CLIENT_SECRET` and bind it with
+`sbplus auth refresh <alias> --rotate-client-secret`: the refresh sends it to
+the credential's authorization server and saves it only once the server
+accepts it. Until then, every other command that authenticates refuses the
+new secret rather than sending it; `auth status`, `auth list` and `auth use`
+send nothing and ignore it.
 
 A login session ends 30 days after the login that opened it, and refreshing
 does not extend it. `sbplus auth status` shows the end; in the last seven days
@@ -282,10 +298,10 @@ sbplus -o json orders calculate --portfolio <portfolioId> --isin US0378331005 \
 | Variable | Flag | Description |
 |---|---|---|
 | `SMARTBROKER_BASE_URL` | `--base-url` | API base URL |
-| `SMARTBROKER_ENV` | `--env` | Deployment environment (`sand` or `prod`) |
-| `SMARTBROKER_AUTH_BASE_URL` | `--auth-base-url` | Auth/IdP base URL (defaults to `--base-url`) |
+| `SMARTBROKER_ENV` | `--env` | Deployment environment (`sand` or `prod`) that `sbplus auth login` logs in to. API commands and `sbplus auth logout`, `auth refresh` and `auth status` exit `2` when it names another environment than their credential's; `auth status --all`, `auth list` and `auth use` do not check it. With `--auth-base-url`, the authorization server is the one `--auth-base-url` names |
+| `SMARTBROKER_AUTH_BASE_URL` | `--auth-base-url` | Custom authorization server that `sbplus auth login` logs in to, in place of the one `--env` names. When both are given, the authorization server is the one `--auth-base-url` names. API commands and `sbplus auth logout`, `auth refresh` and `auth status` exit `2` when it names another server than their credential's; `auth status --all`, `auth list` and `auth use` do not check it |
 | `SMARTBROKER_CLIENT_ID` | `--client-id` | OAuth2 client ID |
-| `SMARTBROKER_CLIENT_SECRET` | `--client-secret` | OAuth2 client secret |
+| `SMARTBROKER_CLIENT_SECRET` | `--client-secret` | OAuth2 client secret. Only `sbplus auth login` (when it authenticates for the credential it names; a still-valid session changes nothing) and `sbplus auth refresh --rotate-client-secret` bind it to a credential; every other command that authenticates uses the credential's cached secret and exits `2` when this one differs from it or the credential has none. `auth status`, `auth list` and `auth use` send nothing and ignore it |
 | `SMARTBROKER_REDIRECT_URI` | `--redirect-uri` | OAuth2 redirect URI (defaults to the loopback URI registered for the environment: `http://127.0.0.1:8765/callback` for `sand`, `http://127.0.0.1:9442/reachme` for `prod`) |
 | `SMARTBROKER_CACHE_DIR` | `--cache-dir` | Token cache directory |
 | `SMARTBROKER_OUTPUT` | `--output` / `-o` | Default output format (`table`, `wide`, `detail`, `json`) |

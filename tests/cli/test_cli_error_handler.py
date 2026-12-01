@@ -52,6 +52,8 @@ _EXIT_CODES_HEADING = "## Exit codes"
 _EXHAUSTED_HEADLINE = "Retry Exhausted: All 3 retries exhausted"
 _SAND_AUTH_HOST = "auth.sand.paas.winning.wocio.de"
 _CUSTOM_AUTH_BASE = "https://sso.example.test/realms/custom"
+_CUSTOM_API = "https://api.example.test"
+_PROD_AUTH_BASE = "https://secure.smartbrokerplus.de/realms/smartbroker"
 _PROD_LOOPBACK = "http://127.0.0.1:9442/reachme"
 _CUSTOM_LOOPBACK = "http://127.0.0.1:8765/callback"
 _CACHED_SECRET = "cached-secret"  # pragma: allowlist secret
@@ -722,20 +724,51 @@ class TestAutomaticRelogin:
         assert result.exit_code == 0, result.output
         assert browser.authorize_params()["redirect_uri"] == _PROD_LOOPBACK
 
-    def test_an_overridden_authority_keeps_the_login_loopback(
+    def test_a_custom_server_credential_logs_in_again_there_on_its_loopback(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
     ) -> None:
         _require_registered_loopback(_CUSTOM_LOOPBACK)
-        _end_session(seed, broker)
+        seed.custom_server(_CUSTOM_AUTH_BASE, base_url=_CUSTOM_API, token=EXPIRED)
+        broker.oauth.reject_refresh()
         broker.on("GET", _PORTFOLIOS_PATH, json=[])
 
-        result = _relogin(
-            sbplus, "--env", "prod", "--auth-base-url", _CUSTOM_AUTH_BASE, *_LIST
-        )
+        result = _relogin(sbplus, *_LIST)
 
         assert result.exit_code == 0, result.output
         assert browser.opened[0].startswith(_CUSTOM_AUTH_BASE)
         assert browser.authorize_params()["redirect_uri"] == _CUSTOM_LOOPBACK
+
+    def test_a_matching_selector_does_not_move_the_login_loopback(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        _require_registered_loopback(_PROD_LOOPBACK)
+        seed.credential("prod", token=EXPIRED)
+        broker.oauth.reject_refresh()
+        broker.on("GET", _PORTFOLIOS_PATH, json=[])
+
+        result = _relogin(
+            sbplus, "--env", "prod", "--auth-base-url", _PROD_AUTH_BASE, *_LIST
+        )
+
+        assert result.exit_code == 0, result.output
+        assert browser.opened[0].startswith(_PROD_AUTH_BASE)
+        assert browser.authorize_params()["redirect_uri"] == _PROD_LOOPBACK
+
+    def test_a_conflicting_selector_ends_before_a_token_request_or_browser(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        """An ended session on a terminal never reaches re-login past the refusal.
+
+        The client factory refuses the selector first, so neither the refresh
+        that would fail nor the browser login after it is ever attempted.
+        """
+        _end_session(seed, broker)
+
+        result = _relogin(sbplus, "--env", "prod", *_LIST)
+
+        assert result.exit_code == 2
+        assert "re-authenticating" not in result.stderr
+        assert broker.requests == []
 
     def test_a_session_still_ended_after_relogin_exits_eleven_without_usage(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
@@ -751,7 +784,7 @@ class TestAutomaticRelogin:
         assert result.exit_code == 11
         assert "Session Expired:" in result.stderr
         assert "Usage:" not in result.output
-        assert "No environment configured" not in result.output
+        assert "No authorization server is stored" not in result.output
 
     def test_a_command_without_a_session_of_its_own_exits_eleven(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
@@ -804,10 +837,23 @@ class TestRefusedCodeRendering:
 class TestTokensPersistedAfterTheCommand:
     """The session a command opened is written back when the command ends."""
 
+    def test_a_differing_supplied_secret_is_never_persisted(
+        self, sbplus: Sbplus, seed: Seeder
+    ) -> None:
+        credential = seed.credential(client_secret=_CACHED_SECRET)
+
+        result = sbplus("--client-secret", _ROTATED_SECRET, *_LIST)
+
+        assert result.exit_code == 2
+        stored = seed.token(credential)
+        assert stored is not None
+        assert stored.client_secret == _CACHED_SECRET
+        assert stored.access_token == credential.access_token
+
     @pytest.mark.parametrize(
         ("status", "exit_code"), [(200, 0), (404, 3)], ids=["success", "failure"]
     )
-    def test_a_supplied_secret_is_persisted_whatever_the_outcome(
+    def test_the_bound_secret_is_kept_whatever_the_outcome(
         self,
         sbplus: Sbplus,
         seed: Seeder,
@@ -818,12 +864,12 @@ class TestTokensPersistedAfterTheCommand:
         credential = seed.credential(client_secret=_CACHED_SECRET)
         broker.on("GET", _PORTFOLIOS_PATH, status=status, json=[])
 
-        result = sbplus("--client-secret", _ROTATED_SECRET, *_LIST)
+        result = sbplus("--client-secret", _CACHED_SECRET, *_LIST)
 
         assert result.exit_code == exit_code
         stored = seed.token(credential)
         assert stored is not None
-        assert stored.client_secret == _ROTATED_SECRET
+        assert stored.client_secret == _CACHED_SECRET
         assert stored.access_token == credential.access_token
 
 

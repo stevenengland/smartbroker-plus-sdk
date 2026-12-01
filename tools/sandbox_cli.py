@@ -253,9 +253,9 @@ def build_environment(
     No credential selector is set. The CLI takes the credential from the
     sandbox cache's active pointer and its issuer from the preferences stored
     with it, which :func:`tools.sandbox_credential.check_sandbox_cache` has
-    checked against the configuration; ``SMARTBROKER_ENV`` would instead
-    force the declared issuer onto API commands while ``auth refresh`` used
-    the stored one.
+    checked against the configuration. A selector would add nothing: the CLI
+    refreshes a credential only at its stored issuer and refuses an API
+    command whose ``SMARTBROKER_ENV`` names another.
 
     Args:
         environ: The inherited environment.

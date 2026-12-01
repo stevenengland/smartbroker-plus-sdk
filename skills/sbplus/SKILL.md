@@ -70,8 +70,12 @@ sbplus auth status 2>/tmp/sbplus.err | python3 "$SKILL/redact.py"
 
 ## Orientation
 
-**Environments.** `--env sand` or `--env prod`, or `SMARTBROKER_ENV`.
-Base URLs and the OAuth authority follow from it.
+**Environments.** `sbplus auth login --env sand` (or `--env prod`) picks
+the environment a credential logs in to. Every other command runs as its
+credential, at that credential's own API and authorization server; an API
+command, `auth logout`, `auth refresh` or `auth status` exits 2 when
+`--env`, `--auth-base-url` or their variables name another.
+`auth status --all`, `auth list` and `auth use` ignore them.
 
 **Credentials.** `sbplus auth login` runs a browser PKCE flow and caches
 the token. `sbplus auth list` shows the cached credentials, and

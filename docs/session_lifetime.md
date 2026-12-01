@@ -122,10 +122,11 @@ server, ends that session, and removes the credential locally — even when
 the server refuses, in which case it says so on stderr. `sbplus auth logout
 <alias>` and `sbplus auth logout --all` revoke every credential they remove
 in the same way, each at the authorization server it logged in to and with
-its own cached client secret; `--env`, `--auth-base-url` and a supplied
-secret never redirect another credential's revocation. A credential other
-than the active one that has no stored environment or no cached secret is
-not revoked — the command says so on stderr — and is removed locally.
+its own cached client secret; an `--env`, `--auth-base-url` or supplied
+secret that does not match one of them makes the command exit 2 before
+anything is revoked or removed. A credential, the active one included, that
+has no stored environment or no cached secret is not revoked — the command
+says so on stderr — and is removed locally.
 
 Plan the monthly login ahead of an unattended job's next run: the stderr
 notice and `sbplus auth status` give you a week's warning.

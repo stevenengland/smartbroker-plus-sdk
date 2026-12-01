@@ -28,6 +28,7 @@ from tests._token_state import (
 
 CliRunner = Callable[..., subprocess.CompletedProcess[str]]
 TEST_TOKEN = "e2e-fixture-token"
+E2E_CLIENT_SECRET = "e2e-secret"  # pragma: allowlist secret
 
 
 @pytest.mark.e2e
@@ -80,9 +81,11 @@ def test_portfolios_list_invalid_grant_non_tty_exits_cleanly(
     relogin browser path is intentionally skipped, so the CLI exits with
     code 11 and renders an actionable session-expired message on stderr.
     """
-    Seeder(tmp_path).without_prefs(
+    Seeder(tmp_path).custom_server(
         seeded_wiremock,
-        client_secret=None,
+        base_url=seeded_wiremock,
+        alias="wiremock",
+        client_secret=E2E_CLIENT_SECRET,
         access_token=TEST_TOKEN,
         refresh_token=TEST_TOKEN,
         token=EXPIRED,

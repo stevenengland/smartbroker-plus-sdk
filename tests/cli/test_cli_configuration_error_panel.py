@@ -2,9 +2,9 @@
 
 Covers the two behavior ACs of #437:
 
-* AC1: With an active credential but no environment configured (no
-  ``--env`` / ``SMARTBROKER_ENV`` and no persisted preference), running
-  a command renders the ``Configuration Error`` Rich panel and exits 2.
+* AC1: With an active credential that has no stored authorization
+  server (no persisted preference), running a command renders the
+  ``Configuration Error`` Rich panel and exits 2.
   No ``Usage:`` block precedes the error.
 * AC2: With ``--env=garbage``, the parse-time callback still raises
   ``typer.BadParameter`` so Click's standard ``Invalid value for
@@ -43,7 +43,9 @@ class TestConfigurationErrorPanel:
 
         assert result.exit_code == 2
         assert "Configuration Error" in result.output
-        assert "No environment configured" in result.output
+        assert "No authorization server is stored for this credential" in (
+            result.output
+        )
         assert "sbplus auth login" in result.output
         assert broker.requests == []
 

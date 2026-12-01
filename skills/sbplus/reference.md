@@ -11,11 +11,11 @@ Set on `sbplus` itself, before the command group.
 | Option | Environment variable | Notes |
 |---|---|---|
 | `-o`, `--output` | `SMARTBROKER_OUTPUT` | `table`, `wide`, `detail`, `json`. Use `json`. |
-| `--env` | `SMARTBROKER_ENV` | `sand` or `prod`. |
-| `--base-url` | `SMARTBROKER_BASE_URL` | Overrides the URL derived from `--env`. |
-| `--auth-base-url` | `SMARTBROKER_AUTH_BASE_URL` | Authorization server override. |
+| `--env` | `SMARTBROKER_ENV` | `sand` or `prod`: where `auth login` logs in. API commands and `auth logout`, `auth refresh` and `auth status` exit 2 when it names another environment than their credential's; `auth status --all`, `auth list` and `auth use` ignore it. With `--auth-base-url`, the authorization server is the one `--auth-base-url` names. |
+| `--base-url` | `SMARTBROKER_BASE_URL` | API base URL of the credential `auth login` creates; defaults to the one `--env` names. API commands use it only to pick which cached credential runs, together with `--client-id` or the active credential's client id. `auth status`, `refresh` and `logout` exit 2 on it. |
+| `--auth-base-url` | `SMARTBROKER_AUTH_BASE_URL` | Custom authorization server for `auth login`, in place of the one `--env` names. When both are given, the authorization server is the one `--auth-base-url` names. API commands and `auth logout`, `auth refresh` and `auth status` exit 2 when it names another server than their credential's; `auth status --all`, `auth list` and `auth use` ignore it. |
 | `--client-id` | `SMARTBROKER_CLIENT_ID` | OAuth2 client id. |
-| `--client-secret` | `SMARTBROKER_CLIENT_SECRET` | OAuth2 client secret. Never print it. |
+| `--client-secret` | `SMARTBROKER_CLIENT_SECRET` | OAuth2 client secret. Never print it. Only `auth login` (when it authenticates for the credential it names; a still-valid session changes nothing) and `auth refresh --rotate-client-secret` bind it to a credential; every other command that authenticates uses the credential's cached secret and exits 2 when this one differs from it or the credential has none. `auth status`, `auth list` and `auth use` send nothing and ignore it. |
 | `--cache-dir` | `SMARTBROKER_CACHE_DIR` | Token cache location. |
 | `--timeout` | `SMARTBROKER_TIMEOUT` | Seconds; default 30. |
 | `--non-interactive` | `SMARTBROKER_NON_INTERACTIVE` | Fail instead of prompting, and exit 11 instead of opening a browser when the session has ended. An explicit `auth login` still opens one. Set this. |
@@ -31,11 +31,11 @@ Per-command options with an environment fallback: `--portfolio`
 | Command | What it does |
 |---|---|
 | `auth login` | OAuth2 PKCE browser flow; caches the token. |
-| `auth logout [<alias>] [--all]` | End the session on the server, then remove the cached tokens; warns on stderr if the server refuses. |
+| `auth logout [<alias>] [--all]` | End the session on the server with each credential's cached secret, then remove the cached tokens; warns on stderr if the server refuses. |
 | `auth status` | Show authentication state (no token values). |
 | `auth list` | List cached credentials. |
 | `auth use <alias>` | Switch the active credential. |
-| `auth refresh` | Refresh the bearer token. |
+| `auth refresh [<alias>] [--rotate-client-secret]` | Refresh the bearer token. `--rotate-client-secret` (no environment variable) refreshes with the secret `--client-secret` or `SMARTBROKER_CLIENT_SECRET` gives and binds it once the server accepts it; the operator's step after rotating the secret. |
 | `health check` | Probe API reachability. |
 | `profile account-numbers` | Account numbers for the authenticated profile. |
 | `portfolios list` | All portfolios. |

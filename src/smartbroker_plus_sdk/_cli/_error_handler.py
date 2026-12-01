@@ -215,7 +215,7 @@ def _persist_session_if_active() -> None:
     if session is None:
         return
     with contextlib.suppress(Exception):
-        _factory.persist_tokens(*session)
+        _factory.persist_tokens(session)
 
 
 def _reauth_oauth() -> None:
@@ -223,13 +223,13 @@ def _reauth_oauth() -> None:
     session = _factory.get_active_session()
     if session is None:
         return
-    client, cli_ctx, credential = session
+    client, cli_ctx, credential = session.client, session.ctx, session.credential
 
     verifier = generate_code_verifier()
     challenge = generate_code_challenge(verifier)
     state = generate_code_verifier()
 
-    endpoints = _factory._resolve_endpoints_or_raise(cli_ctx, credential=credential)
+    endpoints = _factory.resolve_endpoints(cli_ctx, credential)
     redirect_uri = resolve_redirect_uri(cli_ctx.redirect_uri, endpoints)
     auth_url = build_authorize_url(
         endpoints,
@@ -252,7 +252,7 @@ def _reauth_oauth() -> None:
         redirect_uri=redirect_uri,
         code_verifier=verifier,
     )
-    _factory.persist_tokens(client, cli_ctx, credential)
+    _factory.persist_tokens(session)
 
 
 def _run_with_retry(

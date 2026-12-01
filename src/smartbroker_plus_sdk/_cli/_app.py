@@ -105,7 +105,13 @@ def main(
     environment: str = typer.Option(
         "",
         "--env",
-        help="Deployment environment (sand or prod).",
+        help=(
+            "Deployment environment (sand or prod) that 'auth login' logs in"
+            " to. API commands and 'auth logout', 'auth refresh' and"
+            " 'auth status' refuse one that differs from their credential's;"
+            " 'auth status --all', 'auth list' and 'auth use' do not. With"
+            " --auth-base-url, the server is the one --auth-base-url names."
+        ),
         envvar="SMARTBROKER_ENV",
         callback=_validate_environment_option,
         is_eager=False,
@@ -113,7 +119,14 @@ def main(
     auth_base_override: str = typer.Option(
         "",
         "--auth-base-url",
-        help="Auth base URL override — normally derived from --env.",
+        help=(
+            "Custom authorization server that 'auth login' logs in to, in"
+            " place of the one --env names. When both are given, the server"
+            " is the one --auth-base-url names. API commands and 'auth logout',"
+            " 'auth refresh' and 'auth status' refuse one that differs from"
+            " their credential's; 'auth status --all', 'auth list' and"
+            " 'auth use' do not."
+        ),
         envvar="SMARTBROKER_AUTH_BASE_URL",
     ),
     client_id: str = typer.Option(
@@ -125,7 +138,13 @@ def main(
     client_secret: str = typer.Option(
         "",
         "--client-secret",
-        help="OAuth2 client secret.",
+        help=(
+            "OAuth2 client secret. 'auth login' binds it to the credential it"
+            " names when it authenticates with it, and 'auth refresh"
+            " --rotate-client-secret' once the server accepts it; every other"
+            " command that authenticates refuses one that is not its"
+            " credential's cached secret."
+        ),
         envvar="SMARTBROKER_CLIENT_SECRET",
     ),
     redirect_uri: str = typer.Option(

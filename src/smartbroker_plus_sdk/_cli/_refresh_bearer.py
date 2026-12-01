@@ -15,20 +15,24 @@ def refresh_bearer(
     entry: CredentialEntry,
     cached: CachedToken,
     cache: FileTokenCache,
+    *,
+    client_secret: str,
 ) -> CachedToken:
     """Refresh an expired bearer and persist the renewed token.
 
     Performs the OAuth refresh-token exchange for ``entry`` at the
     authorization server stored for it, writes the renewed token back under
-    the entry's cache key, and returns it. The ``client_secret`` is carried
-    over verbatim from ``cached``; the bearer fields and the session expiry
-    are replaced with the values from the refresh response.
+    the entry's cache key, and returns it. The token is saved with the
+    secret the server just accepted, and only once it has: a rejected
+    exchange leaves the cached row as it was.
 
     Args:
-        cli_ctx: The CLI context, carrying any supplied secret and the timeout.
+        cli_ctx: The CLI context, carrying the timeout.
         entry: The credential whose bearer is being refreshed.
         cached: The cache entry holding the expired bearer.
         cache: The token cache the refreshed entry is persisted into.
+        client_secret: The secret to refresh with: the bound one, or the
+            new one ``--rotate-client-secret`` binds.
 
     Returns:
         The refreshed ``CachedToken``, already persisted under the entry's
@@ -43,13 +47,13 @@ def refresh_bearer(
     client = make_cached_client(
         entry,
         cached,
-        supplied_secret=cli_ctx.client_secret,
+        client_secret=client_secret,
         timeout=cli_ctx.timeout,
     )
     token_response = client.refresh_access_token()
 
     refreshed = CachedToken.from_token_response(
-        token_response, client_secret=cached.client_secret
+        token_response, client_secret=client_secret
     )
     cache.save(entry.cache_key, refreshed)
     _logger.debug("refreshed bearer for %s", entry.cache_key)
