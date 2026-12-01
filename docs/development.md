@@ -85,6 +85,24 @@ so the exchange still matches. The `state` parameter is generated per run,
 so a pasted URL only completes the invocation it belongs to; a restarted CLI
 rejects it as a state mismatch.
 
+The listener goes further and only counts a callback that carries the run's
+`state`, exactly once. Any other request to the listener's port with OAuth
+parameters (`code`, `error` or `state`), whatever its path — a tab left over
+from an earlier run, or a page in the same browser requesting the address on
+its own — is answered `400`, the CLI notes once on stderr that it ignored a
+callback, and the wait goes on. Only the authorization server, redirecting the
+browser this run opened, knows the state, so nothing else can end the login or
+put its words in front of you. An authorization server that reports an error
+without echoing the state is ignored the same way: the CLI waits until
+`Authorization timed out`, and the error is in the browser's address bar. A
+parameter given twice counts even when one of its values is blank, and a
+request whose target does not parse as a URL is answered `400` without quoting
+it. Each connection gets a few seconds to send its whole request, and never
+past the login's deadline: one that sends nothing, or sends it a byte at a
+time, is cut off, and one that is reset before its answer is dropped without
+a word, so none holds up the login or writes to the terminal. A callback the
+listener finishes reading after the deadline is not accepted.
+
 > **Do not edit the port on the *authorize* URL.** Rewriting the address bar
 > before you have logged in changes the `redirect_uri` the authorization
 > server records against the issued code. The exchange then sends the port
@@ -331,6 +349,7 @@ ended, exit code `11`, run `sbplus auth logout` and then `sbplus auth login`.
 |---|---|---|
 | `Session Expired`, exit code 11 | The login session reached its fixed end, or the server ended it | `sbplus auth logout`, then `sbplus auth login` |
 | Browser hangs on the environment's loopback (`127.0.0.1:8765/callback` on sand, `127.0.0.1:9442/reachme` on prod), then `Authorization timed out` | A login, or the automatic re-login after the session ended, opened a browser, and the callback port is forwarded to a different local port | Paste the callback URL at the prompt; see [OAuth Callback in the Dev Container](#oauth-callback-in-the-dev-container) |
+| `Ignored a callback that does not carry this login's state` on stderr, then `Authorization timed out` | A callback this run did not ask for reached the listener: a tab from an earlier run, a page requesting the callback address, or an authorization-server error that did not echo the state | Finish the login in the tab this run opened, or paste its callback URL at the prompt; an error the server sent is in the ignored tab's address bar |
 | `Authorization Code Rejected: … (invalid_grant: Incorrect redirect_uri)` | The port was edited on the *authorize* URL, so the server recorded a redirect URI the exchange does not send | Re-run the login and use `--manual` instead of editing the address bar |
 
 ## Logging

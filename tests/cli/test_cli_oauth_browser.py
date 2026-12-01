@@ -15,10 +15,11 @@ import io
 import socket
 import sys
 import threading
-from typing import Optional, Union
+from typing import Callable, Iterator, Optional, Union
 from urllib.parse import urlparse
 
 import pytest
+import typer
 from mockito import when
 
 from smartbroker_plus_sdk import Environment, resolve_environment
@@ -51,6 +52,16 @@ _NOT_FOUND = 404
 _OFFER_DELAY = 10.0
 _DEFAULT_DEADLINE = 300.0
 _JUST_SHORT = 0.5
+_BAD_REQUEST = 400
+_IGNORED_NOTICE = "does not carry this login's state"
+_PAGE_CHOSEN = "text-the-page-chose"
+_FLOOD = 20
+_RESETS = 3
+_LAST_SECOND = 1.0
+_IGNORED_PAGE = "does not belong to the login in progress and was ignored"
+_REPEATS = "a parameter repeats"
+_STATE_MISMATCH = "State mismatch"
+_NOT_A_URL = "could not be read as a URL"
 
 
 def _login(
@@ -102,6 +113,30 @@ def _registered_port(environment: Environment) -> int:
 def _stall(*args: object) -> str:
     threading.Event().wait(_STALL_SECONDS)
     return "slow.example"
+
+
+def _page_chosen_error(state: str) -> str:
+    """A forged callback query: an error of the page's choosing, no state."""
+    return f"error={_PAGE_CHOSEN}"
+
+
+def _paste_at_the_prompt(browser: FakeBrowser, query: Callable[[str], str]) -> None:
+    """Answer the paste prompt with ``query(<advertised state>)`` on the callback URI.
+
+    Stubs the prompt rather than feeding stdin, whose test stream decodes
+    strictly: a terminal under the C locale hands undecodable bytes on as
+    lone surrogates, which only a prompt answer can carry here. Every other
+    prompt takes its default, and the browser never calls the listener back.
+    """
+    browser.never_arrive()
+
+    def answer(text: str, *args: object, **kwargs: object) -> object:
+        if _PASTE_PROMPT not in text:
+            return kwargs.get("default", "")
+        state = browser.authorize_params()["state"]
+        return f"{browser.redirect_uri}?{query(state)}"
+
+    when(typer).prompt(...).thenAnswer(answer)
 
 
 class TestLoopbackValidation:
@@ -234,6 +269,106 @@ class TestManualCallbackEntry:
         assert "State mismatch" in result.output
         assert broker.oauth.token_requests == []
 
+    @pytest.mark.parametrize(
+        "query",
+        [
+            pytest.param(lambda state: "code=pasted&state=fälschung", id="non-ascii"),
+            pytest.param(lambda state: "code=pasted&state=\udcff", id="lone-surrogate"),
+            pytest.param(
+                lambda state: f"code=pasted&state={state}&state=forged",
+                id="repeated-advertised-first",
+            ),
+            pytest.param(
+                lambda state: f"code=pasted&state=forged&state={state}",
+                id="repeated-advertised-last",
+            ),
+            pytest.param(
+                lambda state: f"code=pasted&state={state}&state=",
+                id="the-state-and-a-blank-one",
+            ),
+        ],
+    )
+    def test_a_pasted_url_not_carrying_exactly_the_state_is_a_state_mismatch(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        query: Callable[[str], str],
+    ) -> None:
+        # Given a pasted URL whose state is not the advertised one, alone
+        _paste_at_the_prompt(browser, query)
+
+        # When it is pasted at the prompt
+        result = _login(sbplus, browser.redirect_uri, "--manual", tty=True)
+
+        # Then the login is refused as a state mismatch, nothing exchanged
+        assert result.exit_code == 2, result.output
+        assert _STATE_MISMATCH in result.stderr
+        assert broker.oauth.token_requests == []
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            pytest.param(
+                lambda state: f"error=access_denied&error=other&state={state}",
+                id="two-errors",
+            ),
+            pytest.param(
+                lambda state: f"error=access_denied&error=&state={state}",
+                id="an-error-and-a-blank-one",
+            ),
+        ],
+    )
+    def test_a_pasted_url_repeating_its_error_is_refused_as_malformed(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        query: Callable[[str], str],
+    ) -> None:
+        # Given a pasted URL with the state that repeats the error
+        _paste_at_the_prompt(browser, query)
+
+        # When it is pasted at the prompt
+        result = _login(sbplus, browser.redirect_uri, "--manual", tty=True)
+
+        # Then neither error is believed and the login is refused
+        assert result.exit_code == 2, result.output
+        assert _REPEATS in result.flat_stderr
+        assert "access_denied" not in result.stderr
+        assert broker.oauth.token_requests == []
+
+    def test_a_pasted_url_that_does_not_parse_is_asked_for_again(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a paste whose authority no URL parser accepts, then the
+        # genuine callback
+        browser.never_arrive()
+        pastes: Iterator[Callable[[str], str]] = iter(
+            [
+                lambda state: f"http://[{_PAGE_CHOSEN}]/callback?code=x&state={state}",
+                lambda state: f"{browser.redirect_uri}?code={browser.code}&state={state}",
+            ]
+        )
+
+        def answer(text: str, *args: object, **kwargs: object) -> object:
+            if _PASTE_PROMPT not in text:
+                return kwargs.get("default", "")
+            return next(pastes)(browser.authorize_params()["state"])
+
+        when(typer).prompt(...).thenAnswer(answer)
+
+        # When both are pasted at the prompt
+        result = _login(sbplus, browser.redirect_uri, "--manual", tty=True)
+
+        # Then the first was refused in words of our own and the second
+        # completed the login
+        assert result.exit_code == 0, result.output
+        assert _NOT_A_URL in result.flat_stderr
+        assert _PAGE_CHOSEN not in result.stderr
+        assert "Traceback" not in result.stderr
+        assert _exchanged_code(broker) == browser.code
+
     def test_a_pasted_url_carrying_an_error_surfaces_that_error(
         self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
     ) -> None:
@@ -248,7 +383,27 @@ class TestManualCallbackEntry:
 
         # Then that error is what the login reports
         assert result.exit_code == 2
-        assert "access_denied" in result.output
+        assert "access_denied" in result.stderr
+        assert broker.oauth.token_requests == []
+
+    def test_a_pasted_url_carrying_an_error_under_a_foreign_state_is_a_state_mismatch(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a pasted error callback that answers a different run
+        browser.error("access_denied")
+        browser.wrong_state("forged")
+        pasted = browser.stdin(_CONSENT_AND_DEFAULT_ALIAS)
+
+        # When it is pasted at the prompt
+        result = _login(
+            sbplus, browser.redirect_uri, "--manual", input=pasted, tty=True
+        )
+
+        # Then the state is judged before the error: the mismatch is reported
+        # and the error the URL carries is not
+        assert result.exit_code == 2
+        assert "State mismatch" in result.stderr
+        assert "access_denied" not in result.stderr
         assert broker.oauth.token_requests == []
 
     def test_a_callback_arriving_during_the_prompt_still_wins(
@@ -393,20 +548,6 @@ class TestStrayRequests:
         assert browser.statuses[0] == _NOT_FOUND
         assert _exchanged_code(broker) == browser.code
 
-    def test_a_callback_carrying_a_foreign_state_aborts_the_wait(
-        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
-    ) -> None:
-        # Given a callback bearing someone else's state
-        browser.wrong_state("forged")
-
-        # When it arrives
-        result = _login(sbplus, browser.redirect_uri)
-
-        # Then the login is rejected rather than exchanging the code
-        assert result.exit_code == 2
-        assert "State mismatch" in result.output
-        assert broker.oauth.token_requests == []
-
     def test_a_callback_reporting_an_error_aborts_the_wait(
         self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
     ) -> None:
@@ -435,6 +576,319 @@ class TestStrayRequests:
         assert "127.0.0.1:8766" in message
         assert "--redirect-uri" in message
         assert broker.oauth.token_requests == []
+
+
+class TestCallbacksThatDoNotAnswerTheLogin:
+    """Only a callback carrying the run's state can end the wait.
+
+    Any page open in the operator's browser can request the loopback
+    callback with parameters of its choosing, but none can know the state
+    the CLI advertised.
+    """
+
+    @pytest.mark.parametrize(
+        "forged",
+        [
+            pytest.param(_page_chosen_error, id="error-without-state"),
+            pytest.param(
+                lambda state: f"error={_PAGE_CHOSEN}&state=forged",
+                id="error-under-a-foreign-state",
+            ),
+            pytest.param(
+                lambda state: f"code={_PAGE_CHOSEN}&state=forged",
+                id="code-under-a-foreign-state",
+            ),
+            pytest.param(
+                lambda state: f"error={_PAGE_CHOSEN}&state=f%C3%A4lschung",
+                id="error-under-a-non-ascii-state",
+            ),
+            pytest.param(
+                lambda state: f"error={_PAGE_CHOSEN}&state={state}&state=forged",
+                id="error-under-a-repeated-state-advertised-first",
+            ),
+            pytest.param(
+                lambda state: f"error={_PAGE_CHOSEN}&state=forged&state={state}",
+                id="error-under-a-repeated-state-advertised-last",
+            ),
+            pytest.param(
+                lambda state: f"error={_PAGE_CHOSEN}&state={state}&state=",
+                id="error-under-the-state-and-a-blank-one",
+            ),
+            pytest.param(
+                lambda state: f"error={_PAGE_CHOSEN}&state=&state={state}",
+                id="error-under-a-blank-state-and-the-state",
+            ),
+        ],
+    )
+    def test_a_forged_callback_is_ignored_and_the_genuine_one_completes_the_login(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        forged: Callable[[str], str],
+    ) -> None:
+        # Given a page that requests the callback before the browser does
+        browser.forge_first(forged)
+
+        # When the genuine callback follows
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then the forgery was turned away without ending the wait, the
+        # operator was told, and only the genuine code was exchanged
+        assert result.exit_code == 0, result.output
+        assert browser.statuses[0] == _BAD_REQUEST
+        assert _IGNORED_NOTICE in result.flat_stderr
+        assert _PAGE_CHOSEN not in result.output
+        assert _exchanged_code(broker) == browser.code
+
+    def test_a_forged_callback_under_a_foreign_authority_is_ignored(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a page reached through DNS rebinding, which requests the
+        # callback under its own host name and without the state
+        browser.forge_first(_page_chosen_error, authority="rebound.example:80")
+
+        # When the genuine callback follows
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then neither the foreign authority nor the error ended the wait,
+        # and the page it was answered with is ours, quoting nothing it sent
+        assert result.exit_code == 0, result.output
+        assert browser.statuses[0] == _BAD_REQUEST
+        assert _IGNORED_PAGE in browser.pages[0]
+        assert _PAGE_CHOSEN not in browser.pages[0]
+        assert "rebound.example" not in browser.pages[0]
+        assert "rebound.example" not in result.output
+        assert _exchanged_code(broker) == browser.code
+
+    def test_a_flood_of_forged_callbacks_is_noted_once_and_the_login_completes(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a page that requests the callback over and over first
+        for _ in range(_FLOOD):
+            browser.forge_first(_page_chosen_error)
+
+        # When the genuine callback follows
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then every forgery was turned away, the operator was told once,
+        # and the genuine callback still completed the login
+        assert result.exit_code == 0, result.output
+        assert browser.statuses.count(_BAD_REQUEST) == _FLOOD
+        assert result.flat_stderr.count(_IGNORED_NOTICE) == 1
+        assert _exchanged_code(broker) == browser.code
+
+    @pytest.mark.parametrize(
+        "forged",
+        [
+            pytest.param(
+                lambda state: f"code=first&code=second&state={state}", id="two-codes"
+            ),
+            pytest.param(
+                lambda state: f"code=first&code=&state={state}",
+                id="a-code-and-a-blank-one",
+            ),
+        ],
+    )
+    def test_a_forged_callback_repeating_its_code_under_the_state_aborts_the_login(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        forged: Callable[[str], str],
+    ) -> None:
+        # Given a callback with the state, so from the authorization server,
+        # that names its code twice
+        browser.forge_first(forged)
+
+        # When it reaches the listener
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then neither code is redeemed and the login is refused as malformed
+        assert result.exit_code == 2, result.output
+        assert _REPEATS in result.flat_stderr
+        assert broker.oauth.token_requests == []
+
+    def test_a_request_target_that_does_not_parse_is_ignored_quoting_nothing(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a page that requests a target whose authority no URL parser
+        # accepts, with text of its choosing inside it
+        browser.stray_first(f"http://[{_PAGE_CHOSEN}]/callback?error=x")
+
+        # When the genuine callback follows
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then the request was refused with a page of our own, nothing it
+        # sent reached the terminal, and the login completed
+        assert result.exit_code == 0, result.output
+        assert browser.statuses[0] == _BAD_REQUEST
+        assert _PAGE_CHOSEN not in browser.pages[0]
+        assert _PAGE_CHOSEN not in result.stderr
+        assert "Traceback" not in result.stderr
+        assert _exchanged_code(broker) == browser.code
+
+    def test_a_blank_oauth_parameter_alone_is_not_a_callback(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a request whose only OAuth parameter is blank
+        browser.stray_first("/callback?error=")
+
+        # When the genuine callback follows
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then it was answered as any other unrelated request
+        assert result.exit_code == 0, result.output
+        assert browser.statuses[0] == _NOT_FOUND
+        assert _IGNORED_NOTICE not in result.flat_stderr
+        assert _exchanged_code(broker) == browser.code
+
+    def test_connections_reset_before_their_answer_leave_no_traceback(
+        self, sbplus: Sbplus, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a page that sends forged callbacks and other requests and
+        # resets each connection before the listener can answer
+        for _ in range(_RESETS):
+            browser.forge_first(_page_chosen_error, reset=True)
+            browser.forge_first(lambda state: "", reset=True)
+
+        # When the genuine callback follows
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then the resets put nothing of the listener's internals on stderr,
+        # and the login completed
+        assert result.exit_code == 0, result.output
+        assert "Traceback" not in result.stderr
+        assert "Exception occurred" not in result.stderr
+        assert _exchanged_code(broker) == browser.code
+
+    def test_a_callback_without_the_state_leaves_the_login_waiting_until_its_deadline(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        clock: FakeClock,
+    ) -> None:
+        # Given an error callback without the state, forged or from a server
+        # that does not echo it, and nothing after it
+        browser.forge_first(_page_chosen_error)
+        browser.never_arrive(lambda: clock.advance(_DEFAULT_DEADLINE))
+
+        # When the login waits
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then the listener turned it away and kept answering, and the login
+        # timed out at its deadline instead of reporting what the request said
+        assert browser.statuses == [_BAD_REQUEST, _NOT_FOUND, _NOT_FOUND]
+        assert result.exit_code == 2
+        assert _TIMED_OUT in result.flat
+        assert _PAGE_CHOSEN not in result.output
+        assert broker.oauth.token_requests == []
+
+
+class TestSilentConnections:
+    """A connection that never sends a request cannot hold the listener.
+
+    Any page can open one to the callback port. The listener drops it after
+    a short read, and never later than the login's deadline, so these tests
+    put the login one second from its deadline: that second is all a silent
+    connection costs them.
+    """
+
+    def test_a_silent_connection_does_not_keep_the_login_past_its_deadline(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        clock: FakeClock,
+    ) -> None:
+        # Given a page that holds a silent connection to the listener while
+        # the login's last second runs out
+        def connect_and_run_out() -> None:
+            browser.connect_silently()
+            clock.advance(_LAST_SECOND)
+
+        browser.never_arrive(
+            lambda: clock.advance(_DEFAULT_DEADLINE - _LAST_SECOND),
+            connect_and_run_out,
+        )
+
+        # When the login waits
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then it gave up at its deadline rather than waiting on the connection
+        assert browser.statuses == [_NOT_FOUND, _NOT_FOUND, _NOT_FOUND, _NOT_FOUND]
+        assert result.exit_code == 2
+        assert _TIMED_OUT in result.flat
+        assert broker.oauth.token_requests == []
+
+    def test_a_request_sent_a_byte_at_a_time_does_not_keep_the_login_past_its_deadline(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        clock: FakeClock,
+    ) -> None:
+        # Given a page that keeps a request to the listener incomplete, one
+        # byte at a time, while the login's last second runs out
+        def trickle_and_run_out() -> None:
+            browser.trickle()
+            clock.advance(_LAST_SECOND)
+
+        browser.never_arrive(
+            lambda: clock.advance(_DEFAULT_DEADLINE - _LAST_SECOND),
+            trickle_and_run_out,
+        )
+
+        # When the login waits
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then the listener cut the request off and gave up at its deadline
+        assert result.exit_code == 2
+        assert _TIMED_OUT in result.flat
+        browser.join()
+        assert browser.trickles_cut == [True]
+        assert broker.oauth.token_requests == []
+
+    def test_a_callback_read_after_the_deadline_is_not_accepted(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        clock: FakeClock,
+    ) -> None:
+        # Given a login whose deadline passes while the listener is reading
+        # the genuine callback
+        browser.mid_callback(lambda: clock.advance(_DEFAULT_DEADLINE + _LAST_SECOND))
+
+        # When the rest of the callback arrives
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then the login timed out rather than redeem a late code
+        assert result.exit_code == 2, result.output
+        assert _TIMED_OUT in result.flat
+        assert broker.oauth.token_requests == []
+
+    def test_a_callback_after_a_silent_connection_completes_the_login(
+        self,
+        sbplus: Sbplus,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        clock: FakeClock,
+    ) -> None:
+        # Given a login one second from its deadline, and a page holding a
+        # silent connection to the listener
+        browser.before_callback(
+            lambda: clock.advance(_DEFAULT_DEADLINE - _LAST_SECOND),
+            browser.connect_silently,
+        )
+
+        # When the genuine callback follows
+        result = _login(sbplus, browser.redirect_uri)
+
+        # Then the listener dropped the silent connection and served it
+        assert result.exit_code == 0, result.output
+        assert _exchanged_code(broker) == browser.code
 
 
 class TestListenerFollowsTheRedirectUri:

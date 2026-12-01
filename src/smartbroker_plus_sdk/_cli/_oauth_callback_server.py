@@ -1,5 +1,6 @@
 """HTTP server for the OAuth loopback callback."""
 
+import socket
 import socketserver
 import sys
 from http.server import HTTPServer
@@ -21,6 +22,22 @@ class OAuthCallbackServer(HTTPServer):
     """
 
     allow_reuse_address = sys.platform != "win32"
+
+    def handle_error(
+        self,
+        request: socket.socket | tuple[bytes, socket.socket],
+        client_address: object,
+    ) -> None:
+        """Stay silent when a client drops its connection; report anything else.
+
+        Any page can connect to the callback port and reset or abandon the
+        connection, and a traceback per connection would let it flood the
+        terminal. Anything else is a fault of the listener's own.
+        """
+        if isinstance(sys.exc_info()[1], (ConnectionError, TimeoutError)):
+            return
+        # Kept loud: the handler raises no exception whose message quotes the request.
+        super().handle_error(request, client_address)
 
     def server_bind(self) -> None:
         """Bind the socket, taking the server name from the address itself."""

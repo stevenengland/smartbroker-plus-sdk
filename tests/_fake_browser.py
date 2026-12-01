@@ -37,12 +37,13 @@ from __future__ import annotations
 import io
 import os
 import socket
+import struct
 import sys
 import threading
 from contextlib import contextmanager
-from http.client import HTTPConnection
-from typing import TYPE_CHECKING, Callable, Iterator, Optional
-from urllib.parse import parse_qs, urlencode, urlparse
+from http.client import HTTPConnection, HTTPResponse
+from typing import TYPE_CHECKING, Callable, Iterator, NamedTuple, Optional
+from urllib.parse import ParseResult, parse_qs, urlencode, urlparse
 
 import pytest
 
@@ -55,9 +56,28 @@ _CALLBACK_TIMEOUT = 5.0
 _NOT_FOUND = 404
 _PROBE_PATH = "/favicon.ico"
 _PROBES_PER_STEP = 2
+_TRICKLE_INTERVAL = 0.1
+_TRICKLE_HEAD = b"GET /callback?"
 _EMPTY_LINE = b"\n"
 _LOOPBACK = "127.0.0.1"
 _LOCALHOST = "localhost"
+# ``SO_LINGER`` on, with a zero timeout; Windows declares its fields u_short.
+_RESET_ON_CLOSE = struct.pack("HH" if sys.platform == "win32" else "ii", 1, 0)
+
+
+class _EarlyRequest(NamedTuple):
+    """A request the browser sends the listener before the callback.
+
+    Attributes:
+        path: The request target for the callback's URL, or ``None`` for a
+            bare probe that connects and closes without sending a request.
+        authority: The ``Host`` to send; ``None`` for the callback's own.
+        reset: Tear the connection down with a TCP reset once sent.
+    """
+
+    path: Optional[Callable[[ParseResult], str]]
+    authority: Optional[str] = None
+    reset: bool = False
 
 
 def reserve_port() -> int:
@@ -206,6 +226,8 @@ class FakeBrowser:
         statuses: The HTTP status the listener answered each request with,
             stray GETs included, in the order they were sent; ``0`` when
             the connection failed.
+        pages: The body the listener answered each of those requests with,
+            in the same order; ``""`` when the connection failed.
     """
 
     def __init__(self) -> None:
@@ -213,13 +235,17 @@ class FakeBrowser:
         self.code = "fake-authorization-code"
         self.opened: list[str] = []
         self.statuses: list[int] = []
+        self.pages: list[str] = []
         self._state_override: Optional[str] = None
         self._error: Optional[str] = None
         self._deliver = True
         self._while_waiting: tuple[Callable[[], None], ...] = ()
         self._before_callback: tuple[Callable[[], None], ...] = ()
+        self._mid_callback: tuple[Callable[[], None], ...] = ()
         self._host_header: Optional[str] = None
-        self._strays: list[Optional[str]] = []
+        self._early: list[_EarlyRequest] = []
+        self._silent: list[socket.socket] = []
+        self.trickles_cut: list[bool] = []
         self._paste_into: Optional[ScriptedStdin] = None
         self._prompt_first: Optional[ScriptedStdin] = None
         self._streams: list[ScriptedStdin] = []
@@ -230,7 +256,12 @@ class FakeBrowser:
         self._state_override = state
 
     def error(self, error: str = "access_denied") -> None:
-        """Make the callback report ``error=<error>`` instead of a code."""
+        """Make the callback report ``error=<error>`` instead of a code.
+
+        The callback still carries the state, as RFC 6749 section 4.1.2.1
+        requires of an authorization server that received one; combine
+        with :meth:`wrong_state` for an error that answers another run.
+        """
         self._error = error
 
     def never_arrive(self, *while_waiting: Callable[[], None]) -> None:
@@ -259,6 +290,15 @@ class FakeBrowser:
         """
         self._before_callback = steps
 
+    def mid_callback(self, *steps: Callable[[], None]) -> None:
+        """Run ``steps`` on the browser's thread halfway through sending the callback.
+
+        The request line goes out first and the headers only after the
+        steps, so the listener is already reading the callback while they
+        run, as it would be reading one from a slow connection.
+        """
+        self._mid_callback = steps
+
     def forge_host(self, authority: str) -> None:
         """Send the callback under ``Host: <authority>``, as a forwarder would.
 
@@ -272,9 +312,81 @@ class FakeBrowser:
 
         ``path=None`` opens and closes a connection without sending a
         request, as a port forwarder checking the port does. Call it again
-        to queue several, sent in order.
+        to queue several; they share :meth:`forge_first`'s queue, sent in
+        order.
         """
-        self._strays.append(path)
+        self._early.append(_EarlyRequest(None if path is None else lambda _: path))
+
+    def forge_first(
+        self,
+        query: Callable[[str], str],
+        *,
+        authority: Optional[str] = None,
+        reset: bool = False,
+    ) -> None:
+        """Request the callback with ``query`` before the browser does.
+
+        Stands in for a page open in the same browser that requests the
+        loopback callback on its own: it chooses every parameter, but it
+        cannot know the state the CLI advertised. Each request goes to the
+        redirect URI's path on the listener's own port, under the advertised
+        authority, or under ``authority`` as a page reached through DNS
+        rebinding would send it. Call it again to queue more; forgeries and
+        :meth:`stray_first` requests share one queue, sent in order before
+        the callback, or before the first probe when it never arrives. Each
+        lands in :attr:`statuses`.
+
+        ``query`` is given the state the CLI advertised and returns the raw
+        query string, so a test can pair that state with others as a page
+        could only do if the authorization server had echoed it. With
+        ``reset`` the request is sent and the connection torn down with a
+        TCP reset before any answer is read; it lands in no attribute.
+        """
+
+        def path(target: ParseResult) -> str:
+            advertised = parse_qs(target.query).get("state", [""])[0]
+            forged = query(advertised)
+            return f"{target.path}?{forged}" if forged else target.path
+
+        self._early.append(_EarlyRequest(path, authority, reset))
+
+    def connect_silently(self) -> None:
+        """Open a connection to the listener and never send a byte on it.
+
+        A step for :meth:`never_arrive` or :meth:`before_callback`: it
+        returns at once and the connection stays open, idle, until
+        :meth:`join`, as a page holding a socket to the callback port would
+        keep it. Dials :attr:`redirect_uri`.
+        """
+        target = urlparse(self.redirect_uri)
+        address = (_dialled_host(target.hostname), target.port)
+        self._silent.append(socket.create_connection(address, _CALLBACK_TIMEOUT))
+
+    def trickle(self) -> None:
+        """Start a request to the listener and send the rest a byte at a time.
+
+        A step for :meth:`never_arrive` or :meth:`before_callback`: it
+        returns at once while a thread keeps the request incomplete, one
+        byte every ``_TRICKLE_INTERVAL`` of real time, for up to
+        ``_CALLBACK_TIMEOUT``. Whether the listener closed the connection
+        before then lands in :attr:`trickles_cut`.
+        """
+        target = urlparse(self.redirect_uri)
+        address = (_dialled_host(target.hostname), target.port)
+        connection = socket.create_connection(address, _CALLBACK_TIMEOUT)
+        connection.sendall(_TRICKLE_HEAD)
+        worker = threading.Thread(
+            target=self._keep_trickling, args=(connection,), daemon=True
+        )
+        self._threads.append(worker)
+        worker.start()
+
+    def _keep_trickling(self, connection: socket.socket) -> None:
+        connection.settimeout(_TRICKLE_INTERVAL)
+        with connection:
+            sends = int(_CALLBACK_TIMEOUT / _TRICKLE_INTERVAL)
+            cut = any(_listener_closed(connection) for _ in range(sends))
+        self.trickles_cut.append(cut)
 
     def stdin(
         self, answers: str = "", *, paste: bool = True, prompt_first: bool = False
@@ -333,17 +445,19 @@ class FakeBrowser:
         """
         for worker in self._threads:
             worker.join(_CALLBACK_TIMEOUT)
+        for silent in self._silent:
+            silent.close()
         for stream in self._streams:
             stream.release()
 
     def _callback_for(self, url: str) -> str:
         query = parse_qs(urlparse(url).query)
         redirect_uri = query["redirect_uri"][0]
+        state = self._state_override or query.get("state", [""])[0]
         if self._error is None:
-            state = self._state_override or query.get("state", [""])[0]
             params = {"code": self.code, "state": state}
         else:
-            params = {"error": self._error}
+            params = {"error": self._error, "state": state}
         return f"{redirect_uri}?{urlencode(params)}"
 
     def _start(self, target: Callable[[str], None], callback_url: str) -> None:
@@ -354,6 +468,7 @@ class FakeBrowser:
     def _wait_alongside(self, callback_url: str) -> None:
         target = urlparse(callback_url)
         host = _dialled_host(target.hostname)
+        self._send_early(target)
         for step in self._while_waiting:
             for _ in range(_PROBES_PER_STEP):
                 self._get(host, target.port, _PROBE_PATH, target.netloc)
@@ -367,15 +482,41 @@ class FakeBrowser:
             step()
         target = urlparse(callback_url)
         host = _dialled_host(target.hostname)
-        for stray in self._strays:
-            if stray is None:
-                socket.create_connection((host, target.port), _CALLBACK_TIMEOUT).close()
-            else:
-                self._get(host, target.port, stray, target.netloc)
+        self._send_early(target)
         if self._prompt_first is not None:
             self._prompt_first.wait_until_drained(_CALLBACK_TIMEOUT)
         callback = f"{target.path}?{target.query}"
-        self._get(host, target.port, callback, self._host_header or target.netloc)
+        authority = self._host_header or target.netloc
+        if self._mid_callback:
+            self._get_in_two_parts(host, target.port, callback, authority)
+        else:
+            self._get(host, target.port, callback, authority)
+
+    def _get_in_two_parts(
+        self, host: str, port: Optional[int], path: str, authority: str
+    ) -> None:
+        with socket.create_connection((host, port), _CALLBACK_TIMEOUT) as connection:
+            connection.sendall(f"GET {path} HTTP/1.1\r\n".encode("ascii"))
+            for step in self._mid_callback:
+                step()
+            connection.sendall(f"Host: {authority}\r\n\r\n".encode("ascii"))
+            response = HTTPResponse(connection, method="GET")
+            response.begin()
+            self.statuses.append(response.status)
+            self.pages.append(response.read().decode("utf-8"))
+
+    def _send_early(self, target: ParseResult) -> None:
+        host = _dialled_host(target.hostname)
+        for request in self._early:
+            if request.path is None:
+                socket.create_connection((host, target.port), _CALLBACK_TIMEOUT).close()
+                continue
+            path = request.path(target)
+            authority = request.authority or target.netloc
+            if request.reset:
+                _reset_after_sending(host, target.port, path, authority)
+            else:
+                self._get(host, target.port, path, authority)
 
     def _get(self, host: str, port: Optional[int], path: str, authority: str) -> None:
         connection = HTTPConnection(host, port, timeout=_CALLBACK_TIMEOUT)
@@ -383,11 +524,35 @@ class FakeBrowser:
             connection.putrequest("GET", path, skip_host=True)
             connection.putheader("Host", authority)
             connection.endheaders()
-            self.statuses.append(connection.getresponse().status)
+            response = connection.getresponse()
+            self.statuses.append(response.status)
+            self.pages.append(response.read().decode("utf-8"))
         except OSError:
             self.statuses.append(0)
+            self.pages.append("")
         finally:
             connection.close()
+
+
+def _reset_after_sending(
+    host: str, port: Optional[int], path: str, authority: str
+) -> None:
+    """Send ``GET path`` and close with a TCP reset before reading the answer."""
+    request = f"GET {path} HTTP/1.1\r\nHost: {authority}\r\n\r\n"
+    with socket.create_connection((host, port), _CALLBACK_TIMEOUT) as connection:
+        connection.sendall(request.encode("ascii"))
+        connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, _RESET_ON_CLOSE)
+
+
+def _listener_closed(connection: socket.socket) -> bool:
+    """Send one more byte; whether the listener has closed ``connection``."""
+    try:
+        connection.sendall(b"a")
+        return connection.recv(1) == b""
+    except socket.timeout:
+        return False
+    except OSError:
+        return True
 
 
 def _dialled_host(hostname: Optional[str]) -> str:

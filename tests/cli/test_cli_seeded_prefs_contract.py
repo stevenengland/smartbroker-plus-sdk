@@ -153,10 +153,11 @@ def test_a_real_login_leaves_what_the_seeder_writes(
     assert stored.client_secret == CLIENT_SECRET
 
 
-def test_a_wrong_state_callback_is_refused(
+def test_a_pasted_callback_under_a_wrong_state_is_refused(
     sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
 ) -> None:
     browser.wrong_state()
+    pasted = browser.stdin(_ACCEPT_PERSISTENCE_AND_DEFAULT_ALIAS)
 
     result = sbplus(
         "--redirect-uri",
@@ -169,10 +170,12 @@ def test_a_wrong_state_callback_is_refused(
         "login",
         "--env",
         "sand",
-        input=_ACCEPT_PERSISTENCE_AND_DEFAULT_ALIAS,
+        "--manual",
+        input=pasted,
+        tty=True,
     )
 
     assert result.exit_code == 2
-    assert "State mismatch" in result.output
+    assert "State mismatch" in result.stderr
     assert broker.oauth.token_requests == []
     assert seed.stored_prefs() == {}

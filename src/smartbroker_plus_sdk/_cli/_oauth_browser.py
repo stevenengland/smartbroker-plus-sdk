@@ -1,14 +1,18 @@
 """OAuth browser flow — spins a local HTTP server to receive the callback."""
 
 import errno
+import secrets
+import socket
 import threading
 import time
 import webbrowser
+from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler
 from typing import Optional
 from urllib.parse import parse_qs, urlparse
 
 import typer
+from rich.console import Console
 
 from smartbroker_plus_sdk._cli._oauth_callback_server import OAuthCallbackServer
 from smartbroker_plus_sdk._exceptions import AuthenticationError
@@ -16,25 +20,53 @@ from smartbroker_plus_sdk._exceptions import AuthenticationError
 _CALLBACK_TIMEOUT = 300.0
 _MANUAL_OFFER_DELAY = 10.0
 _SERVE_SLICE = 0.25
+# A browser sends its request as soon as it connects; the listener serves one
+# connection at a time, so a silent or slow one must not hold it for long.
+_REQUEST_BUDGET = 5.0
 _LOOPBACK_HOSTS = frozenset(("127.0.0.1", "localhost", "::1"))
 _OAUTH_CALLBACK_PARAMS = frozenset(("code", "error", "state"))
 _NOT_FOUND = 404
 
 _SUCCESS_PAGE = "Authentication successful! You can close this window."
 _FAILURE_PAGE = "Authentication failed. You can close this window."
+_IGNORED_PAGE = (
+    "This callback does not belong to the login in progress and was ignored."
+)
+_IGNORED_NOTICE = (
+    "[dim]Ignored a callback that does not carry this login's state;"
+    " still waiting for the browser.[/dim]"
+)
 _STATE_MISMATCH = "State mismatch"
+_REPEATED_PARAMETER = "Malformed callback: a parameter repeats"
+_SINGLE_VALUED = ("code", "error")
+_ENCODING = "utf-8"
+_SURROGATE_SAFE = "surrogatepass"
 _NO_CODE = "No authorization code received"
+_NOT_A_URL = (
+    "[yellow]That could not be read as a URL; paste the full callback URL"
+    " from the address bar.[/yellow]"
+)
 _MANUAL_PROMPT = (
     "If your browser cannot reach this machine, paste the full callback URL"
     " from its address bar here"
 )
 
+_err = Console(stderr=True)
+
+_Query = dict[str, list[str]]
+_Answer = tuple[Optional[str], Optional[str]]
+
 
 class _CallbackOutcome:
-    """First-resolution-wins handoff between the listener and the prompt."""
+    """First-resolution-wins handoff between the listener and the prompt.
 
-    def __init__(self) -> None:
+    Nothing is accepted once *deadline* has passed, so a callback whose
+    reading ran past it cannot resolve a login that has already timed out.
+    """
+
+    def __init__(self, deadline: float) -> None:
         self._lock = threading.Lock()
+        self._deadline = deadline
         self.code: Optional[str] = None
         self.error: Optional[str] = None
 
@@ -43,13 +75,18 @@ class _CallbackOutcome:
         """Whether a code or an error has already been recorded."""
         return bool(self.code or self.error)
 
-    def accept(self, code: Optional[str], error: Optional[str]) -> None:
-        """Record the first outcome to arrive; later ones are discarded."""
+    def accept(self, code: Optional[str], error: Optional[str]) -> bool:
+        """Record the first outcome to arrive in time; discard any other.
+
+        Returns:
+            Whether this outcome was the one recorded.
+        """
         with self._lock:
-            if self.resolved:
-                return
+            if self.resolved or time.monotonic() >= self._deadline:
+                return False
             self.code = code
             self.error = error
+            return True
 
 
 def _authority_mismatch_message(advertised: str, observed: str) -> str:
@@ -74,47 +111,146 @@ def _authority_mismatch_message(advertised: str, observed: str) -> str:
     )
 
 
-def _resolve_callback_query(
-    query: dict[str, list[str]],
-    state: str,
-) -> tuple[Optional[str], Optional[str]]:
-    """Validate an OAuth callback query into a ``(code, error)`` pair.
+def _carries_state(query: _Query, state: str) -> bool:
+    """Whether a callback query carries the state this run advertised.
 
-    Applied identically to a callback the listener received and to one the
-    user pasted: the server's ``error`` first, then the anti-CSRF state,
-    then the code.
+    Only the authorization server, redirecting the browser this run
+    opened, sends the state back, so a query without it was not sent in
+    answer to this login. A repeated ``state`` is no answer either: which
+    value counts would be the sender's choice. Compared in constant time,
+    as bytes that any string encodes to, so a value outside ASCII, a lone
+    surrogate included, is a mismatch rather than an error.
 
     Args:
         query: The parsed query string of the callback URL.
         state: The state this run advertised.
 
     Returns:
+        True when the query carries exactly one ``state``, equal to *state*.
+    """
+    received = query.get("state", [])
+    if len(received) != 1:
+        return False
+    return secrets.compare_digest(
+        received[0].encode(_ENCODING, _SURROGATE_SAFE),
+        state.encode(_ENCODING, _SURROGATE_SAFE),
+    )
+
+
+def _callback_query(url: str) -> Optional[_Query]:
+    """Parse the query of a callback *url*, or ``None`` when it does not parse.
+
+    Blank values are kept, so a parameter given twice counts as a repeat
+    even when one of its values is empty. A URL the parser refuses is
+    reported as ``None`` rather than raised: some of those errors quote
+    the URL, and it is text a page chose.
+    """
+    try:
+        return parse_qs(urlparse(url).query, keep_blank_values=True)
+    except ValueError:
+        return None
+
+
+def _is_callback(query: _Query) -> bool:
+    """Whether *query* gives any OAuth callback parameter a non-blank value."""
+    given = (query.get(name, ()) for name in _OAUTH_CALLBACK_PARAMS)
+    return any(any(occurrences) for occurrences in given)
+
+
+def _repeats_a_single_valued_parameter(query: _Query) -> bool:
+    given = (query.get(name, ()) for name in _SINGLE_VALUED)
+    return any(len(occurrences) > 1 for occurrences in given)
+
+
+def _resolve_answer(query: _Query) -> _Answer:
+    """Read a ``(code, error)`` pair from a callback query that carries the state.
+
+    Callers check :func:`_carries_state` first, each in the order its own
+    path needs, so nothing here is believed before the state proves the
+    query answers this run. A ``code`` or ``error`` given twice is not
+    believed at all; a blank one counts as absent.
+
+    Args:
+        query: The parsed query string of the callback URL.
+
+    Returns:
         The authorization code, or the reason it was refused.
     """
-    reported_error = query.get("error")
+    if _repeats_a_single_valued_parameter(query):
+        return None, _REPEATED_PARAMETER
+    reported_error = query.get("error", [""])[0]
     if reported_error:
-        return None, reported_error[0]
-    if query.get("state", [""])[0] != state:
-        return None, _STATE_MISMATCH
-    code_values = query.get("code")
-    if code_values:
-        return code_values[0], None
+        return None, reported_error
+    code = query.get("code", [""])[0]
+    if code:
+        return code, None
     return None, _NO_CODE
+
+
+def _request_budget(deadline: float) -> float:
+    """How long one connection may take to send its request.
+
+    Briefly, and not past *deadline*; never less than a serve slice, so a
+    request that connects just as the deadline passes is still read rather
+    than dropped unread. Whatever it carries then is refused by
+    :meth:`_CallbackOutcome.accept`.
+    """
+    return min(_REQUEST_BUDGET, max(deadline - time.monotonic(), _SERVE_SLICE))
 
 
 def _build_callback_handler(
     outcome: _CallbackOutcome,
     state: str,
     advertised_authority: str,
+    deadline: float,
 ) -> type[BaseHTTPRequestHandler]:
-    """Build the request handler that resolves *outcome* from the callback."""
+    """Build the request handler that resolves *outcome* from the callback.
+
+    Only a callback carrying *state* reaches *outcome*. Any other request
+    with OAuth parameters is answered ``400`` and the wait goes on: the
+    listener cannot tell who sent it, and a page open in the same browser
+    must not be able to end the login. The first one is noted on stderr,
+    in words of our own, so an operator whose callback is ignored learns
+    why the wait goes on. A request target that does not parse is answered
+    ``400`` too, quoting nothing of it. Each connection is cut off once
+    :func:`_request_budget` has passed since it was accepted, however it
+    spends that time, so neither a silent nor a slow one can hold the
+    listener past *deadline* for long.
+    """
+    noticed = threading.Event()
 
     class _CallbackHandler(BaseHTTPRequestHandler):  # noqa: WPS338, WPS431
 
+        def setup(self) -> None:
+            super().setup()
+            self._cut_off = threading.Event()
+            self._watchdog = threading.Timer(_request_budget(deadline), self._cut)
+            self._watchdog.daemon = True
+            self._watchdog.start()
+
+        def finish(self) -> None:
+            self._watchdog.cancel()
+            super().finish()
+
+        def _cut(self) -> None:
+            self._cut_off.set()
+            try:
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                return
+
         def do_GET(self) -> None:  # noqa: N802
-            query = parse_qs(urlparse(self.path).query)
-            if not query.keys() & _OAUTH_CALLBACK_PARAMS:
+            if self._cut_off.is_set():
+                return
+            query = _callback_query(self.path)
+            if query is None:
+                self.send_error(HTTPStatus.BAD_REQUEST)
+                return
+            if not _is_callback(query):
                 self.send_error(_NOT_FOUND)
+                return
+            if not _carries_state(query, state):
+                self._ignore()
                 return
             observed_authority = self.headers.get("Host", "")
             if observed_authority and observed_authority != advertised_authority:
@@ -126,12 +262,18 @@ def _build_callback_handler(
                 )
                 self._send_html(_FAILURE_PAGE)
                 return
-            code, error = _resolve_callback_query(query, state)
-            outcome.accept(code, error)
-            self._send_html(_SUCCESS_PAGE if code else _FAILURE_PAGE)
+            code, error = _resolve_answer(query)
+            accepted = outcome.accept(code, error)
+            self._send_html(_SUCCESS_PAGE if accepted and code else _FAILURE_PAGE)
 
-        def _send_html(self, message: str) -> None:
-            self.send_response(200)  # noqa: WPS432
+        def _ignore(self) -> None:
+            if not noticed.is_set():
+                noticed.set()
+                _err.print(_IGNORED_NOTICE)
+            self._send_html(_IGNORED_PAGE, HTTPStatus.BAD_REQUEST)
+
+        def _send_html(self, message: str, status: HTTPStatus = HTTPStatus.OK) -> None:
+            self.send_response(status)
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             body = f"<html><body><p>{message}</p></body></html>"
@@ -176,9 +318,18 @@ def _offer_manual_entry(
         _wait_out_offer_delay(outcome, delay)
     while not outcome.resolved:
         pasted = typer.prompt(_MANUAL_PROMPT, default="", show_default=False)
-        query = parse_qs(urlparse(pasted).query)
-        if query.keys() & _OAUTH_CALLBACK_PARAMS:
-            outcome.accept(*_resolve_callback_query(query, state))
+        query = _callback_query(pasted)
+        if query is None:
+            _err.print(_NOT_A_URL)
+        elif _is_callback(query):
+            outcome.accept(*_judge_pasted(query, state))
+
+
+def _judge_pasted(query: _Query, state: str) -> _Answer:
+    """Judge a pasted callback: its state first, then what it answers."""
+    if _carries_state(query, state):
+        return _resolve_answer(query)
+    return None, _STATE_MISMATCH
 
 
 def _serve_until_resolved(
@@ -264,7 +415,10 @@ def wait_for_authorization_code(
 
     The listener and — when offered — the manual-entry prompt run
     concurrently: whichever resolves first wins, and the deadline is the
-    same either way.
+    same either way. Both judge a callback by its state first. The listener
+    ignores one that does not carry *state* and keeps waiting; a pasted URL
+    without it is refused, since the operator pasted it and acts on the
+    answer.
 
     Args:
         redirect_uri: The redirect URI (must be a loopback address).
@@ -283,13 +437,16 @@ def wait_for_authorization_code(
         The authorization code from the callback.
 
     Raises:
-        AuthenticationError: On state mismatch, timeout, authority
-            mismatch, or an error response.
+        AuthenticationError: On a pasted URL whose state does not match,
+            timeout, authority mismatch, or an error response.
         OSError: If the redirect URI's port cannot be bound.
     """
     host, port, advertised_authority = _resolve_loopback_target(redirect_uri)
-    outcome = _CallbackOutcome()
-    callback_handler = _build_callback_handler(outcome, state, advertised_authority)
+    deadline = time.monotonic() + timeout
+    outcome = _CallbackOutcome(deadline)
+    callback_handler = _build_callback_handler(
+        outcome, state, advertised_authority, deadline
+    )
     server = _bind_callback_server(redirect_uri, callback_handler, host, port)
 
     webbrowser.open(auth_url)
@@ -299,7 +456,7 @@ def wait_for_authorization_code(
             args=(outcome, state, manual, offer_delay),
             daemon=True,
         ).start()
-    _serve_until_resolved(server, outcome, time.monotonic() + timeout)
+    _serve_until_resolved(server, outcome, deadline)
     server.server_close()
 
     if outcome.error:
