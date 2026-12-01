@@ -1,9 +1,10 @@
 """Scrub identifiers out of ``sbplus`` output before an agent reads it.
 
-Reads JSON on stdin, writes the same structure on stdout with sensitive
-fields replaced by stable placeholders. Standalone and stdlib-only: the
-skill installer copies this file out of the SDK repository, so it must
-not import from it.
+Reads JSON on stdin — one document or several back to back, terminal
+colour codes and all — and writes the same structure on stdout with
+sensitive fields replaced by stable placeholders. Standalone and
+stdlib-only: the skill installer copies this file out of the SDK
+repository, so it must not import from it.
 
 The filter fails closed. ``PUBLIC_FIELDS`` lists every wire name the SDK
 models are known to emit and judged safe to show; anything else is
@@ -11,6 +12,14 @@ replaced with ``<REDACTED>`` whether or not it was anticipated. A skill
 installed today therefore stays safe against an SDK that grows a field
 tomorrow — the cost is that genuinely new fields arrive masked until
 this list is updated.
+
+Input that is not JSON has no field names to judge, so it is refused:
+the filter prints only ``<UNPARSEABLE n bytes>`` and exits 65. ``--text``
+accepts plain text instead — ``auth status`` and ``auth list`` output —
+and scrubs it by shape, a far weaker guarantee;
+JSON objects embedded in that text are still judged by field name. Input
+that parses as JSON is judged by field name either way. A usage error
+exits 64.
 """
 
 from __future__ import annotations
@@ -20,8 +29,10 @@ import json
 import os
 import re
 import sys
+from http import HTTPStatus
+from functools import partial
 from types import MappingProxyType
-from typing import Mapping, Sequence, Union
+from typing import Callable, Mapping, NoReturn, Sequence, Union
 
 JsonValue = Union[
     dict[str, "JsonValue"], list["JsonValue"], str, int, float, bool, None
@@ -67,6 +78,8 @@ PLACEHOLDERS: Mapping[str, str] = MappingProxyType(
         "comment2": _FREE_TEXT,
         "comment3": _FREE_TEXT,
         "comment4": _FREE_TEXT,
+        "detail": _FREE_TEXT,
+        "message": _FREE_TEXT,
         "instance": _REQUEST_PATH,
     }
 )
@@ -85,12 +98,38 @@ _CONTEXTUAL_RULES = (
     (frozenset(("key",)), "value", _FREE_TEXT),
 )
 
-# Fields whose value is a map keyed by *data* rather than by wire names:
-# an order number in one case, a vendor extension name in the other.
-# Classifying that level would delete the whole map, so its keys are kept
-# and each value is classified on its own. String values are shape-
-# scrubbed, since a bag of vendor-defined keys carries no names to match.
-_INDEX_FIELDS = frozenset(("partialExecutionSummaries", "properties"))
+_DIGITS_ONLY = re.compile("[0-9]+")
+_UUID_ONLY = re.compile(
+    "(?i:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+)
+
+# Error prose can quote the submitted value, a name or a short account
+# number no shape catches, so ``detail`` and a violation's ``message`` are
+# masked by name. These members are kept only while they hold a value
+# known to quote nothing, and masked whole otherwise.
+_REASON_PHRASES = frozenset(status.phrase for status in HTTPStatus)
+_ATTRIBUTE_PATH = re.compile(
+    r"[A-Za-z_][A-Za-z0-9_]*(?:\[[0-9]+\])*(?:\.[A-Za-z_][A-Za-z0-9_]*(?:\[[0-9]+\])*)*"
+)
+_ATTRIBUTE_SEGMENT = re.compile("[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _is_reason_phrase(text: str) -> bool:
+    """Report whether a title is a standard HTTP reason phrase."""
+    return text in _REASON_PHRASES
+
+
+def _is_attribute_path(text: str) -> bool:
+    """Report whether an attribute is a dotted path made only of wire names."""
+    if not _ATTRIBUTE_PATH.fullmatch(text):
+        return False
+    known = PUBLIC_FIELDS | PLACEHOLDERS.keys()
+    return all(name in known for name in _ATTRIBUTE_SEGMENT.findall(text))
+
+
+# Prices, amounts and rates arrive as strings in the models; a whole
+# decimal is a quantity, not an identifier, however many digits it has.
+_DECIMAL_ONLY = re.compile("-?[0-9]+[.,][0-9]+")
 
 PUBLIC_FIELDS = frozenset(
     (
@@ -150,7 +189,6 @@ PUBLIC_FIELDS = frozenset(
         "custodyCountry",
         "custody_country",
         "datetime",
-        "detail",
         "deviseDetails",
         "direction",
         "displayName",
@@ -285,6 +323,187 @@ PUBLIC_FIELDS = frozenset(
     )
 )
 
+# A member rule judges the value of one member its schema keeps; a schema
+# names the members kept in one object and the rule for each. A member it
+# does not name is masked, and a name masked anywhere is masked first.
+_Rule = Callable[[JsonValue, Mapping[str, str]], JsonValue]
+_Schema = Mapping[str, _Rule]
+
+
+def _any_value(entry: JsonValue, config: Mapping[str, str]) -> JsonValue:
+    """Judge a public member's value: objects by the public schema, strings by shape.
+
+    A field judged safe can still quote an identifier — an asset name or
+    a reason is text the vendor writes — so the shapes the text path masks
+    are masked in every string too, without the epoch exemption, which is
+    for labelled plain text only.
+
+    Args:
+        entry: The value of a key judged safe, or of a data key.
+        config: Mapping of field name to placeholder string.
+
+    Returns:
+        The redacted structure, a shape-scrubbed string, or the scalar.
+    """
+    if isinstance(entry, dict):
+        return _redact_object(entry, config, _PUBLIC_SCHEMA)
+    if isinstance(entry, list):
+        return [_any_value(member, config) for member in entry]
+    if isinstance(entry, str):
+        return _scrub_kept(entry)
+    return entry
+
+
+def _text(entry: JsonValue, config: Mapping[str, str]) -> JsonValue:
+    """Keep a string, shape-scrubbed; mask a value of any other type."""
+    return _scrub_kept(entry) if isinstance(entry, str) else _UNKNOWN
+
+
+def _verbatim(
+    shape: re.Pattern[str],
+    entry: JsonValue,
+    config: Mapping[str, str],
+) -> JsonValue:
+    """Keep a vendor-formatted handle whole while it has its shape.
+
+    Args:
+        shape: The whole-value pattern the vendor formats it in.
+        entry: The member's value.
+        config: Mapping of field name to placeholder string.
+
+    Returns:
+        The value itself, or the value judged like any public member.
+    """
+    if isinstance(entry, str) and shape.fullmatch(entry):
+        return entry
+    return _any_value(entry, config)
+
+
+def _vouched(
+    is_safe: Callable[[str], bool],
+    placeholder: str,
+    entry: JsonValue,
+    config: Mapping[str, str],
+) -> JsonValue:
+    """Keep a string its check vouches for; mask anything else whole.
+
+    Args:
+        is_safe: Whether a string is known to quote nothing.
+        placeholder: What replaces a value the check does not vouch for.
+        entry: The member's value.
+        config: Mapping of field name to placeholder string.
+
+    Returns:
+        The value itself, or ``placeholder``.
+    """
+    if isinstance(entry, str) and is_safe(entry):
+        return entry
+    return placeholder
+
+
+def _index(entry: JsonValue, config: Mapping[str, str]) -> JsonValue:
+    """Redact a map whose keys are data, keeping the keys themselves.
+
+    Args:
+        entry: The map value, or anything else if the vendor sent one.
+        config: Mapping of field name to placeholder string.
+
+    Returns:
+        The map with each value judged like a public member.
+    """
+    if not isinstance(entry, dict):
+        return _any_value(entry, config)
+    redacted: dict[str, JsonValue] = {}
+    for key, member in entry.items():
+        distinct = _distinct_key(_scrub_index_key(key), redacted)
+        redacted[distinct] = _any_value(member, config)
+    return redacted
+
+
+def _object_of(
+    schema: _Schema,
+    entry: JsonValue,
+    config: Mapping[str, str],
+) -> JsonValue:
+    """Judge an object against a schema of its own; mask anything else.
+
+    Args:
+        schema: The members kept in the object.
+        entry: The member's value.
+        config: Mapping of field name to placeholder string.
+
+    Returns:
+        The judged object, or ``<REDACTED>`` for a value that is not one.
+    """
+    if not isinstance(entry, dict):
+        return _UNKNOWN
+    return _redact_object(entry, config, schema)
+
+
+def _list_of(rule: _Rule, entry: JsonValue, config: Mapping[str, str]) -> JsonValue:
+    """Judge every element of a list by one rule; mask anything else.
+
+    Args:
+        rule: The rule each element is judged by.
+        entry: The member's value.
+        config: Mapping of field name to placeholder string.
+
+    Returns:
+        The judged list, or ``<REDACTED>`` for a value that is not one.
+    """
+    if not isinstance(entry, list):
+        return _UNKNOWN
+    return [rule(element, config) for element in entry]
+
+
+# A problem body's ``properties`` bag is vendor-defined: only the
+# extension members the SDK reads out of it are kept, at the level and of
+# the type it reads them, and a name that is public elsewhere earns
+# nothing. A violation's ``message`` is masked by name as prose.
+_VIOLATION_SCHEMA: _Schema = MappingProxyType(
+    {"attribute": partial(_vouched, _is_attribute_path, _UNKNOWN)}
+)
+_PROPERTIES_SCHEMA: _Schema = MappingProxyType(
+    {
+        "messageKey": _text,
+        "violations": partial(_list_of, partial(_object_of, _VIOLATION_SCHEMA)),
+    }
+)
+
+# Fields whose value is a map rather than a model: keyed by *data* — order
+# numbers, kept for the reason ``number`` is — or by vendor extension
+# names judged against a schema of their own. Judging either level by the
+# public names would delete or misjudge the whole map.
+_MAP_RULES: _Schema = MappingProxyType(
+    {
+        "partialExecutionSummaries": _index,
+        "properties": partial(_object_of, _PROPERTIES_SCHEMA),
+    }
+)
+
+# Public fields read by a rule of their own. A handle or a timestamp the
+# vendor formats is kept verbatim while it has the vendor's shape: the
+# order number an agent passes to ``orders get`` and ``orders cancel``,
+# the request id it passes to ``cost-report estimate``, and fourteen-digit
+# dates. A title is kept only while it is a standard reason phrase.
+_VALUE_RULES: _Schema = MappingProxyType(
+    {
+        "exanteRequestid": partial(_verbatim, _UUID_ONLY),
+        "number": partial(_verbatim, _DIGITS_ONLY),
+        "tradeDate": partial(_verbatim, _DIGITS_ONLY),
+        "valueDate": partial(_verbatim, _DIGITS_ONLY),
+        "title": partial(_vouched, _is_reason_phrase, _FREE_TEXT),
+    }
+)
+
+# The schema every object without one of its own is judged by.
+_PUBLIC_SCHEMA: _Schema = MappingProxyType(
+    {
+        name: _MAP_RULES.get(name) or _VALUE_RULES.get(name) or _any_value
+        for name in PUBLIC_FIELDS
+    }
+)
+
 # Operator-exported identifiers, keyed by the shape group that masks them.
 _ENV_IDENTIFIERS: Mapping[str, str] = MappingProxyType(
     {
@@ -327,6 +546,32 @@ _MASK_ID_HELP = (
     "Mask every bare 'id' key, for payload shapes the sibling rules "
     "do not recognise."
 )
+_TEXT_HELP = (
+    "Accept plain text as well: auth status and auth list output. Text "
+    "is scrubbed by shape only; JSON objects inside it are still judged "
+    "by field name."
+)
+# EX_DATAERR and EX_USAGE from sysexits.h. Outside 1-11, which sbplus
+# itself returns, so a pipeline's status says which of the two failed;
+# argparse's own 2 would read as an sbplus usage error.
+_EXIT_UNPARSEABLE = 65
+_EXIT_USAGE = 64
+_UNPARSEABLE_HINT = (
+    "redact.py: the input is not JSON, so none of it was printed. --text is "
+    "only for auth status or auth list output. For anything else, report "
+    "this notice to the operator; never add --text to get past it, and "
+    "never run the command without the filter.\n"
+)
+_JSON_BLANK = re.compile("[ \t\r\n]*")
+# CSI (colour and cursor), OSC (hyperlinks and titles) and the remaining
+# two-byte escapes: what Rich writes when FORCE_COLOR is set on a pipe.
+# CSI and OSC also have one-character C1 introducers, and OSC a C1
+# terminator, which a terminal honours just the same.
+_ANSI_ESCAPE = re.compile(
+    r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
+    r"|(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)"
+    r"|\x1b[@-Z\\-_]"
+)
 
 
 def _config_for_object(
@@ -355,22 +600,48 @@ def _config_for_object(
 def redact(payload: JsonValue, config: Mapping[str, str]) -> JsonValue:
     """Replace sensitive and unrecognised fields with stable placeholders.
 
+    A value reached without a key has no field name to be judged by, so a
+    scalar at the top of the document, or in a top-level array, is masked
+    outright.
+
     Args:
-        payload: Parsed JSON value to redact.
+        payload: Parsed JSON document to redact.
         config: Mapping of field name to placeholder string.
 
     Returns:
         New structure with masked fields replaced; input not mutated.
     """
     if isinstance(payload, dict):
-        local = _config_for_object(payload, config)
-        return {
-            key: _redact_entry(key, entry, local, config)
-            for key, entry in payload.items()
-        }
+        return _redact_object(payload, config, _PUBLIC_SCHEMA)
     if isinstance(payload, list):
         return [redact(entry, config) for entry in payload]
-    return payload
+    return _UNKNOWN
+
+
+def _redact_object(
+    payload: dict[str, JsonValue],
+    config: Mapping[str, str],
+    schema: _Schema,
+) -> JsonValue:
+    """Judge each key of one object against the schema for its level.
+
+    A key is shape-scrubbed as well, since one that is data rather than a
+    wire name can be an identifier. No classified wire name has a shape,
+    so only a key judged unknown, whose value is masked anyway, changes.
+
+    Args:
+        payload: The object to redact.
+        config: Mapping of field name to placeholder string.
+        schema: The members kept in this object and the rule for each.
+
+    Returns:
+        The object with every key judged and scrubbed.
+    """
+    local = _config_for_object(payload, config)
+    return {
+        _scrub_key(key): _redact_entry(key, entry, local, config, schema)
+        for key, entry in payload.items()
+    }
 
 
 def _redact_entry(
@@ -378,84 +649,104 @@ def _redact_entry(
     entry: JsonValue,
     local: Mapping[str, str],
     config: Mapping[str, str],
+    schema: _Schema,
 ) -> JsonValue:
-    """Decide one key's fate: named mask, recurse, or fail closed.
+    """Decide one key's fate: named mask, its schema's rule, or fail closed.
 
     Args:
         key: The wire name being considered.
         entry: Its value.
         local: The mask map including any contextual rules this object triggered.
         config: The mask map to carry into nested values.
+        schema: The members kept in the object holding it.
 
     Returns:
-        A placeholder, or the recursively redacted value.
+        A placeholder, or the value as its rule judges it.
     """
     masked = local.get(key)
     if masked is not None:
         return masked
-    if key in _INDEX_FIELDS:
-        return _redact_index(entry, config)
-    if key in PUBLIC_FIELDS:
-        return redact(entry, config)
-    return _UNKNOWN
+    rule = schema.get(key)
+    if rule is None:
+        return _UNKNOWN
+    return rule(entry, config)
 
 
-def _redact_index(payload: JsonValue, config: Mapping[str, str]) -> JsonValue:
-    """Redact a map whose keys are data, keeping the keys themselves.
+def _scrub_index_key(key: str) -> str:
+    """Keep an order-number key whole; scrub any other key like a non-wire name."""
+    if _DIGITS_ONLY.fullmatch(key):
+        return key
+    return _scrub_key(key)
 
-    Args:
-        payload: The map value, or anything else if the vendor sent one.
-        config: Mapping of field name to placeholder string.
 
-    Returns:
-        The map with each value classified on its own terms.
+def _scrub_key(key: str) -> str:
+    """Shape-scrub a key decoded out of JSON, its escape codes removed first."""
+    return scrub_text(_strip_ansi(key), keep_epochs=False)
+
+
+def _distinct_key(key: str, taken: Mapping[str, JsonValue]) -> str:
+    """Number a key that collides with one already taken, so neither is lost.
+
+    Two keys that scrub alike would otherwise overwrite each other, and an
+    index's values are summaries worth keeping, not masked placeholders.
     """
-    if not isinstance(payload, dict):
-        return redact(payload, config)
-    return {key: _redact_indexed_entry(entry, config) for key, entry in payload.items()}
+    candidate = key
+    suffix = 1
+    while candidate in taken:
+        suffix += 1
+        candidate = f"{key} #{suffix}"
+    return candidate
 
 
-def _redact_indexed_entry(
-    entry: JsonValue,
-    config: Mapping[str, str],
-) -> JsonValue:
-    """Classify one value found under a data key.
-
-    Args:
-        entry: The value stored against a data key.
-        config: Mapping of field name to placeholder string.
-
-    Returns:
-        The redacted structure, or a shape-scrubbed string.
-    """
-    if isinstance(entry, str):
-        return scrub_text(entry, keep_epochs=False)
-    return redact(entry, config)
+def _scrub_kept(text: str) -> str:
+    """Shape-scrub a string a field-name rule kept, sparing a whole decimal."""
+    plain = _strip_ansi(text)
+    if _DECIMAL_ONLY.fullmatch(plain):
+        return plain
+    return scrub_text(plain, keep_epochs=False)
 
 
-def _mask_id_requested(argv: Sequence[str]) -> bool:
-    """Parse the command line and report whether ``--mask-id`` was given.
+def _parse_options(argv: Sequence[str]) -> argparse.Namespace:
+    """Parse the command line.
 
     Args:
         argv: Arguments without the program name.
 
     Returns:
-        True when bare ``id`` keys are to be masked unconditionally.
+        ``mask_id`` and ``text``, each True when its flag was given.
     """
-    parser = argparse.ArgumentParser(prog="redact.py", description=__doc__)
+    parser = _UsageParser(prog="redact.py", description=__doc__)
     parser.add_argument("--mask-id", action="store_true", help=_MASK_ID_HELP)
-    return bool(parser.parse_args(argv).mask_id)
+    parser.add_argument("--text", action="store_true", help=_TEXT_HELP)
+    return parser.parse_args(argv)
+
+
+class _UsageParser(argparse.ArgumentParser):
+    """An argument parser whose usage errors exit 64, not argparse's 2."""
+
+    def error(self, message: str) -> NoReturn:
+        """Print the usage and the error, then exit with ``EX_USAGE``.
+
+        Args:
+            message: What argparse found wrong with the arguments.
+        """
+        self.print_usage(sys.stderr)
+        self.exit(_EXIT_USAGE, f"{self.prog}: error: {message}\n")
 
 
 def scrub_text(text: str, *, keep_epochs: bool = True) -> str:
     """Scrub identifier-shaped tokens out of arbitrary text.
 
-    Used for input that is not JSON — captured stderr, where the CLI's
-    own error messages quote the identifier that failed, and commands
-    that print text whatever ``-o`` says. Matching by shape is
-    best-effort by nature; JSON input takes the exact field-name path in
-    :func:`redact` instead. A recognised shape is masked whole and named
-    by its shape, since its meaning cannot be known from the text.
+    Used, when ``--text`` allows it, for input that is not JSON: the
+    commands that print text whatever ``-o`` says. Matching by shape is best-effort by nature; JSON input takes
+    the exact field-name path in :func:`redact` instead. A recognised
+    shape is masked whole and named by its shape, since its meaning
+    cannot be known from the text.
+
+    The caller removes terminal escape sequences first: one placed right
+    before a number or a UUID hides the word boundary its shape starts
+    with. :func:`main` strips the raw input, and a string decoded out of
+    JSON is stripped where it is scrubbed.
 
     Every shape is matched in one pass over the original text, so a
     shape matched first cannot be broken up by a later one; where two
@@ -513,18 +804,135 @@ def _write(text: str) -> None:
     sys.stdout.buffer.flush()
 
 
-def main() -> None:
-    """Filter stdin through :func:`redact` onto stdout."""
-    config = dict(PLACEHOLDERS)
-    if _mask_id_requested(sys.argv[1:]):
-        config["id"] = _PORTFOLIO_ID
-    raw = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+def _strip_ansi(text: str) -> str:
+    """Remove terminal escape sequences, which hide a shape's word boundary."""
+    return _ANSI_ESCAPE.sub("", text)
+
+
+def _documents(text: str) -> list[JsonValue] | None:
+    """Split the input into the JSON documents it holds, back to back.
+
+    Args:
+        text: The whole input, escape sequences already removed.
+
+    Returns:
+        Every document in order, an empty list for blank input, or None
+        when any part of the text is not JSON.
+    """
+    decoder = json.JSONDecoder()
+    documents: list[JsonValue] = []
+    position = _skip_blank(text, 0)
+    while position < len(text):
+        try:
+            document, position = decoder.raw_decode(text, position)
+        except ValueError:
+            return None
+        documents.append(document)
+        position = _skip_blank(text, position)
+    return documents
+
+
+def _skip_blank(text: str, position: int) -> int:
+    """Return the first index from ``position`` on that is not JSON whitespace."""
+    blank = _JSON_BLANK.match(text, position)
+    return blank.end() if blank else position
+
+
+def _render(document: JsonValue, config: Mapping[str, str]) -> str:
+    """Redact one document and format it the way a single document prints."""
+    return f"{json.dumps(redact(document, config), indent=2)}\n"
+
+
+def _scrub_mixed(text: str, config: Mapping[str, str]) -> str:
+    """Scrub text by shape, but judge each JSON object inside it by field name.
+
+    An array is reached through the objects it holds, so bracketed text
+    such as ``[404]`` stays text.
+
+    Args:
+        text: The whole input, escape sequences already removed.
+        config: Mapping of field name to placeholder string.
+
+    Returns:
+        The text shape-scrubbed, each embedded object replaced by its
+        redacted form on one line.
+    """
+    decoder = json.JSONDecoder()
+    pieces: list[str] = []
+    copied = 0
+    brace = text.find("{")
+    while brace != -1:
+        found = _object_at(decoder, text, brace)
+        if found is None:
+            brace = text.find("{", brace + 1)
+            continue
+        document, end = found
+        pieces.append(scrub_text(text[copied:brace]))
+        pieces.append(json.dumps(redact(document, config)))
+        copied = end
+        brace = text.find("{", copied)
+    pieces.append(scrub_text(text[copied:]))
+    return "".join(pieces)
+
+
+def _object_at(
+    decoder: json.JSONDecoder,
+    text: str,
+    position: int,
+) -> tuple[JsonValue, int] | None:
+    """Decode a non-empty JSON object starting at ``position``, with where it ends."""
     try:
-        parsed: JsonValue = json.loads(raw)
+        document, end = decoder.raw_decode(text, position)
     except ValueError:
-        _write(scrub_text(raw))
+        return None
+    if isinstance(document, dict) and document:
+        return document, end
+    return None
+
+
+def _filter(text: str, config: Mapping[str, str], *, accept_text: bool) -> str | None:
+    """Redact the whole input, or return None when it must be refused.
+
+    Args:
+        text: The whole input, escape sequences already removed.
+        config: Mapping of field name to placeholder string.
+        accept_text: Whether ``--text`` was given.
+
+    Returns:
+        What to print, or None when the input is not JSON and ``--text``
+        does not admit text.
+    """
+    documents = _documents(text)
+    if documents is not None:
+        return "".join(_render(document, config) for document in documents)
+    if accept_text:
+        return _scrub_mixed(text, config)
+    return None
+
+
+def _refuse(size: int) -> None:
+    """Print the notice in place of the input, explain on stderr, and exit 65."""
+    _write(f"<UNPARSEABLE {size} bytes>\n")
+    sys.stderr.write(_UNPARSEABLE_HINT)
+    sys.exit(_EXIT_UNPARSEABLE)
+
+
+def main() -> None:
+    """Filter stdin onto stdout: JSON by field name, text by shape with ``--text``."""
+    options = _parse_options(sys.argv[1:])
+    config = dict(PLACEHOLDERS)
+    if options.mask_id:
+        config["id"] = _PORTFOLIO_ID
+    raw = sys.stdin.buffer.read()
+    text = _strip_ansi(raw.decode("utf-8-sig", errors="replace"))
+    try:
+        filtered = _filter(text, config, accept_text=bool(options.text))
+    except RecursionError:
+        filtered = None
+    if filtered is None:
+        _refuse(len(raw))
         return
-    _write(f"{json.dumps(redact(parsed, config), indent=2)}\n")
+    _write(filtered)
 
 
 if __name__ == "__main__":

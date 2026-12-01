@@ -30,9 +30,10 @@ A clear and concise description of what you expected to happen.
 >
 > Verbose CLI output is the biggest risk: `-vv`, `-vvv` and
 > `SBP_LOG=debug|trace` dump full request and response bodies with **no**
-> field-level redaction. Pipe anything you intend to share through
-> [`skills/sbplus/redact.py`](../../skills/sbplus/redact.py) first, and read
-> the result before attaching it.
+> field-level redaction, and no filter makes them safe to share — leave them
+> out. If a response body matters, run the command with `-o json`, pipe the
+> output through [`skills/sbplus/redact.py`](../../skills/sbplus/redact.py),
+> and read the result before attaching it.
 
 **Screenshots & Logfiles**
 If applicable, add screenshots and logfiles to help explain your problem.

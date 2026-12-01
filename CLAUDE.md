@@ -14,9 +14,10 @@ Redact.
 
 Driving `sbplus` against a live sandbox or production environment: read
 `skills/sbplus/SKILL.md` first and pipe every invocation through
-`skills/sbplus/redact.py`. Send stderr to a file and read it back through the
-filter, and never use `-v`/`SBP_LOG`: they dump unfiltered bodies. That skill
-is also what external agents install, so it stays self-contained.
+`skills/sbplus/redact.py`. Send stderr to a file and never read it back:
+report the exit code and ask the operator to inspect the file. Never use
+`-v`/`SBP_LOG`: they dump unfiltered bodies. That skill is also what
+external agents install, so it stays self-contained.
 Sandbox calls from this repo go through `python -m tools.sandbox_cli <args>`, still piped through `redact.py`;
 the operator logs in once with `python -m tools.sandbox_login`.
 

@@ -12,8 +12,10 @@ runs the CLI against the sandbox token cache (see ``tools/sandbox_target.py``)
 with no credential selectors: in that directory the sandbox login is the only
 and active credential, so every command, ``auth`` included, acts on it. It
 does not redact: stdout and stderr pass through byte for byte, so callers
-still pipe stdout through ``skills/sbplus/redact.py`` and send stderr to a
-file, and an ``orders calculate`` response written to a file stays fit for
+still pipe stdout through ``skills/sbplus/redact.py`` (adding ``--text`` for
+``auth status``, which prints text), send stderr to a file
+that only the operator reads, and an
+``orders calculate`` response written to a file stays fit for
 ``orders place``.
 
 It aborts before the CLI starts when:

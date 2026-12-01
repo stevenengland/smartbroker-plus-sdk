@@ -22,10 +22,11 @@ counterparty account number), IBANs, account holder and portfolio names,
 portfolio ids, account/customer/profile/device ids, free-text booking fields,
 and unsanitized request or response bodies. Verbose CLI output (`-vv`, `-vvv`,
 `SBP_LOG=debug|trace`) contains full request and response bodies with no
-field-level redaction; pipe it through
-[`skills/sbplus/redact.py`](skills/sbplus/redact.py) and read the result before
-sharing it. A report with the sensitive parts removed is easier to act on, not
-harder.
+field-level redaction, and no filter makes it safe to share: leave it out. If
+the report needs a response body, run the command with `-o json`, pipe the
+output through [`skills/sbplus/redact.py`](skills/sbplus/redact.py), and read
+the result before sharing it. A report with the sensitive parts removed is
+easier to act on, not harder.
 
 ## Before This Repository Goes Public
 

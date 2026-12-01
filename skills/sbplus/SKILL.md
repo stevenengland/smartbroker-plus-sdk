@@ -27,6 +27,18 @@ There is no recovery from getting this wrong. A bare invocation has
 already put the raw values in front of you by the time you notice, and
 you cannot unsee them into the transcript.
 
+The filter reads JSON. Anything else — a stray line before the JSON, or
+text piped in by mistake — is refused: it prints only
+`<UNPARSEABLE n bytes>`, exits 65, and none of the input reaches you.
+One thing is text by design: `auth status` and `auth list`, which print
+text whatever `-o` says. Pass `--text` for their output, and only for
+it. In text mode a JSON object inside the text is still
+judged by field name, but the text around it is only scrubbed by shape: a
+seven-digit account number or a name in a sentence passes through. An
+unparseable notice from a JSON command is therefore not a cue to add
+`--text`, and never one to run the command without the filter: report the
+notice to the operator, with what you ran.
+
 Resolve `$SKILL` once at the start of the session and write the absolute
 path literally into every command afterwards — each shell call starts
 fresh, so an exported variable will not survive:
@@ -39,13 +51,24 @@ ls -d "$HOME"/.claude/skills/sbplus .claude/skills/sbplus 2>/dev/null | head -1
 
 **1. stdout is not the only channel.** `sbplus` writes errors, warnings
 and progress to stderr, and its error messages quote the identifier that
-failed — `No portfolio with id … found.` Redirect stderr to a file. When
-the exit code is non-zero, read that file back *through* the filter,
-which scrubs plain text as well as JSON:
+failed — `No portfolio with id … found.` Redirect stderr to a file and
+never read it, not even through the filter: its messages are built from
+the vendor's own prose, and once a holder's name or a short account
+number sits in a sentence, no shape tells it apart from ordinary text.
+Report the exit code instead, and whether the file is empty; when it is
+not, ask the operator to inspect it. In the same shell call, straight
+after the command:
 
 ```bash
-python3 "$SKILL/redact.py" < /tmp/sbplus.err
+echo "exit ${PIPESTATUS[0]}"; test -s /tmp/sbplus.err && echo "stderr not empty"
 ```
+
+`reference.md` maps the exit code to what went wrong.
+
+A pipeline's exit status is the filter's, not `sbplus`'s: 0 when it
+printed a redacted copy, 64 when its own arguments were wrong, 65 when it
+refused input that is not JSON.
+`${PIPESTATUS[0]}` holds `sbplus`'s own code.
 
 **2. Verbose mode cannot be filtered.** `-v`, `-vv`, `-vvv` and the
 `SBP_LOG` environment variable dump full request and response bodies with
@@ -65,7 +88,7 @@ places, modifies or cancels an order against `prod` needs the operator to
 say so explicitly, in this session, for this order.
 
 ```bash
-sbplus auth status 2>/tmp/sbplus.err | python3 "$SKILL/redact.py"
+sbplus auth status 2>/tmp/sbplus.err | python3 "$SKILL/redact.py" --text
 ```
 
 ## Orientation
@@ -86,13 +109,14 @@ never handle one directly.
 
 **Session end.** A login session ends at a fixed date that refreshing
 does not move. In its last seven days every command prints one notice
-to stderr; once it has ended, commands exit 11. Both are the operator's
+to stderr, so a command that exits 0 with a non-empty stderr file is
+worth handing to the operator; once it has ended, commands exit 11. Both are the operator's
 cue to run `sbplus auth logout`, then `sbplus auth login` — a browser
 flow, so not yours to run. Placing, modifying and cancelling orders need
 nothing beyond that session; there is no separate second-factor step.
 
 **Output.** `-o json` is what you want; the filter parses JSON exactly,
-where the text fallback can only guess by shape. `sbplus` already selects
+where `--text` can only guess by shape. `sbplus` already selects
 JSON when stdout is not a TTY — which is always, for you — but pass it
 explicitly so the intent is on the record.
 
@@ -104,7 +128,7 @@ Each of these assumes `SMARTBROKER_PORTFOLIO` is exported. Replace
 ```bash
 # Is the API up and am I authenticated?
 sbplus health check 2>/tmp/sbplus.err | python3 "$SKILL/redact.py"
-sbplus auth status 2>/tmp/sbplus.err | python3 "$SKILL/redact.py"
+sbplus auth status 2>/tmp/sbplus.err | python3 "$SKILL/redact.py" --text
 
 # What is in the portfolio?
 sbplus -o json positions list 2>/tmp/sbplus.err | python3 "$SKILL/redact.py"
@@ -150,10 +174,13 @@ sbplus orders cancel ORD0001 2>/tmp/sbplus.err | python3 "$SKILL/redact.py"
 
 ## What the filter masks
 
-**It fails closed.** Every field carries an explicit verdict: masked, or
-listed as safe. Anything the filter has never heard of comes back as
-`<REDACTED>` — so a field the API grows after this skill was installed is
-hidden by default rather than printed by default.
+**It fails closed.** Input it cannot read as JSON is refused rather than
+guessed at — `<UNPARSEABLE n bytes>` and exit 65 — unless you passed
+`--text`. JSON, one document or several back to back, terminal colour
+codes and all, is judged field by field. Every field carries an explicit
+verdict: masked, or listed as safe. Anything the filter has never heard
+of comes back as `<REDACTED>` — so a field the API grows after this skill
+was installed is hidden by default rather than printed by default.
 
 Masked: account numbers of every spelling (`accountNumber`,
 `custodyAccountNumber`, `customerNumber`, `counterPartyAccountNumber`,
@@ -161,13 +188,24 @@ Masked: account numbers of every spelling (`accountNumber`,
 `accountId` / `customerId` / `profileId` / `deviceId`, the OAuth token
 fields, free-text booking fields (`bookingText`, `comment1`–`4`)
 because that is where a counterparty's name lands on a bank statement,
-and an error body's `instance` (`<REQUEST_PATH>`) because the request
-path embeds the identifiers it addressed — `title`, `detail` and
-`messageKey` still tell you what went wrong.
+an error body's `instance` (`<REQUEST_PATH>`) because the request
+path embeds the identifiers it addressed, and its prose — `detail` and a
+violation's `message` (`<FREE_TEXT>`) — because a validation message can
+repeat the rejected value, a name or a short account number no shape
+catches. `status`, `messageKey`, a `title` that is a standard HTTP reason
+phrase (any other title is `<FREE_TEXT>`) and a violation's `attribute`
+still tell you what went wrong.
 
 Kept, because you need them to act and they identify nobody: order `id`
 and `number`, `isin`, `exchange`, `units`, prices, fees, `status`, dates,
-currencies, tradeability flags.
+currencies, tradeability flags. Every kept string is still scrubbed by
+shape, so a UUID, an IBAN or a run of eight or more digits quoted in
+a kept string comes back as `<UUID>`, `<IBAN>` or `<ACCOUNT_NUMBER>`; a string
+that is a whole decimal, such as a price, is left alone. Four are kept
+verbatim, because you hand them back to a command or read them as dates:
+an order's `number`, the `exanteRequestid` that `cost-report estimate`
+takes, `tradeDate` and `valueDate` — each only while it has the vendor's
+shape (digits; a UUID for the request id), and shape-scrubbed otherwise.
 
 Two fields are decided by context rather than by name. A bare `id` is an
 order's handle on an order but a portfolio's primary key on a portfolio,
@@ -177,22 +215,39 @@ free text on a key/value detail pair, so it is masked only when the
 object also carries `key`. Pass `--mask-id` if you are looking at
 something unfamiliar and want the stricter reading.
 
-Two fields hold maps keyed by data rather than by field names —
-`partialExecutionSummaries` and the `properties` error bag — so their
-keys survive and each value is judged on its own. That is why a rejected
-order still tells you `messageKey`.
+`partialExecutionSummaries` is a map keyed by order number, so its
+all-digit keys survive and each summary is judged on its own; other keys
+are shape-scrubbed, and two that scrub alike are numbered apart
+(`<IBAN>`, `<IBAN> #2`). The
+`properties` error bag is judged by member name against a schema of its
+own: a string `messageKey` and a `violations` list survive, and inside
+each violation an `attribute` that is a dotted path of known wire names
+(anything else is `<REDACTED>`) and a `message`, masked as prose. A name
+masked anywhere
+is masked there too, and anything else — another member, a member at the
+wrong level, or an allowed name holding something other than its type —
+comes back `<REDACTED>`.
+That is why a rejected order still tells you `messageKey` and which
+attribute was wrong.
+
+A key that is not a field name is scrubbed by shape, like a value. A
+value with no key at all — a bare string at the top, or a top-level array
+of them — comes back `<REDACTED>`: there is no field name to judge it by.
 
 If a field you expected comes back `<REDACTED>`, that is the filter
 working, not breaking. Say so and ask the operator rather than reaching
 for `--no-` anything.
 
-One weakness to respect: the plain-text path — used for captured
-stderr and for commands that print text whatever `-o` says — matches
-by shape, not by field name, so it is far weaker than the JSON path. It masks a recognised shape whole and names the
-shape rather than guessing its meaning: any UUID becomes `<UUID>`, an
-IBAN `<IBAN>`, and a run of eight or more digits `<ACCOUNT_NUMBER>` —
-unless it is a ten-digit epoch straight after an `iat`, `exp` or
-`expiry` label. Prefer `-o json` whenever there is a choice.
+One weakness to respect: the plain-text path — `--text`, for `auth status`
+and `auth list` output — matches by shape, not by
+field name, so it is far weaker than the JSON path. It masks a
+recognised shape whole and names the shape rather than guessing its
+meaning: any UUID becomes `<UUID>`, an IBAN `<IBAN>`, and a run of eight
+or more digits `<ACCOUNT_NUMBER>` — unless it is a ten-digit epoch
+straight after an `iat`, `exp` or `expiry` label. Prefer `-o json`
+whenever there is a choice. `--text` never weakens JSON: input that
+parses is still judged by field name, and so is each JSON object found
+inside text, printed on one line in its place.
 
 Never quote a masked value in prose even if you somehow saw one, and
 never write one into a file, commit message or issue.
