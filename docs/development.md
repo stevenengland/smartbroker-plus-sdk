@@ -648,20 +648,39 @@ The release process is entirely PR-based — no manual tag pushes or version-bum
 
 1. **Edit `version.txt`** on a feature branch (e.g. change `0.2.0` → `0.3.0`).
 2. **Open a PR** and merge it to `main`.
-3. **`release_publishing.yml` takes over automatically:**
-   - [salsify/action-detect-and-tag-new-version](https://github.com/salsify/action-detect-and-tag-new-version) reads `version.txt` and creates a matching git tag if the version changed.
-   - The package is built with `python tools/build.py` (sdist + wheel, validated by `twine check`).
-   - The built files pass the [artifact tier](#artifact-tier) before they are uploaded, so what is published is what was smoked.
-   - Artifacts are published to **Test PyPI** (always, when a `[test-release]` keyword is in the commit message or a new tag was created).
-   - Artifacts are published to **PyPI** only when a new tag was created.
-   - Release notes are drafted via release-drafter.
+3. **`release_publishing.yml` takes over on the push to `main`:**
+   - `detect-and-tag-new-version` runs on a push only. [salsify/action-detect-and-tag-new-version](https://github.com/salsify/action-detect-and-tag-new-version) reads `version.txt` and creates a matching git tag if the version changed.
+   - `build-and-upload-artifacts` installs nothing but `build` and `twine`, constrained by `requirements/constraints.txt`, builds with `python tools/build.py` (sdist + wheel, validated by `twine check`), records the sha256 of every file in `dist` as a job output and uploads `dist`. No development dependency is installed in this job, so none can change the bytes that are published.
+   - `test-and-smoke` installs the development dependencies, runs the code checks and the unit and E2E tests, then downloads that `dist`, checks it against the recorded digests and runs the [artifact tier](#artifact-tier) against it.
+   - When a new tag was created and both jobs passed, `pypi_publish` uploads that `dist` to **PyPI** through the `pypi` environment, and `pypi-test-publish` uploads it to **Test PyPI** through the `testpypi` environment. The publish jobs check out nothing and install nothing: each downloads the artifact, checks it against the recorded digests and hands it to the publish action.
+   - Release notes are drafted via release-drafter after the PyPI upload.
 
-### `.devN` pre-releases (TestPyPI seed)
+A push that leaves `version.txt` unchanged builds and tests `main` and publishes nothing. No condition in the workflow reads a commit message or a pull request, so neither can start a test release or widen what a run publishes. GitHub's own [skip instructions](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/skip-workflow-runs) are the exception that can only subtract: `[skip ci]` or a similar marker in the pushed commit's message suppresses the whole push run before any condition is read, so a version bump pushed with one is neither tagged nor published.
 
-To push a pre-release to Test PyPI without cutting a real version:
+The tag is created at the start of the run, before the build and the tests finish. A release whose build, tests or upload fail leaves that tag in place without a published version (existing behaviour).
 
-1. Make any commit on your branch and include `[test-release]` in the commit message.
-2. Merge to `main`.
-3. The workflow reads `version.txt`, appends `.dev1` (or increments an existing `.devN`), and publishes that version to Test PyPI only.
+What is published is what was smoked because of a digest hand-off. The build job writes the sha256 of each file in `dist` into a job output; `test-and-smoke` and each publish job check the downloaded `dist` against it before using it, and fail on a changed, missing or extra file. The build job is also the only job that uploads `dist`, its upload never overwrites, and no job's token holds `actions: write`, but those alone do not settle it: an artifact can be replaced through a job's runtime token, which is not the `GITHUB_TOKEN` those permissions limit. `tests/test_artifact_smoke_wiring.py` and `tests/test_release_publishing.py` pin these properties of the workflow, and `tests/test_release_dist_digests.py` runs the two digest scripts against a scratch `dist`.
+
+### `.devN` pre-releases (Test PyPI)
+
+A test release is a manual run of the workflow from `main`; nothing in a commit or a pull request starts one. Anyone with write access to the repository can start it, and the `testpypi` environment decides whether it may publish:
+
+- On GitHub: **Actions → Release Publishing → Run workflow**, branch `main`.
+- From a terminal:
+
+  ```bash
+  gh workflow run release_publishing.yml --ref main
+  ```
+
+The build job finds the most recently uploaded release on Test PyPI (by the upload time of its files; a release whose files were all deleted is not a candidate) and takes its base version `X.Y.Z`. The next version is `X.Y.Z.devN` with `N` one above the highest `.devN` on that base among every release the index lists, deleted ones included, because a deleted release's file names cannot be uploaded again (a final release with no `.devN` on its base gives `.dev1`). When no release on the index has files, `version.txt` gives the base and the same numbering applies. It builds that version. `tools/next_dev_version.py` computes it from the index's answer and the HTTP status the workflow step passes to it: a 404 means the project is not on Test PyPI yet, so `version.txt` plus `.dev1` seeds the first test release; any other status than 200, and index data the script cannot read, fails the run. `pypi-test-publish` uploads it once the checks, the tests and the artifact tier pass. A test release never creates a tag and never publishes to PyPI. Started from any other branch, a run uses that branch's copy of `release_publishing.yml`, not the one on `main`: this copy's condition publishes nothing outside `main`, but an edited copy on another branch can say anything, and what stops it is the environments' deployment branch rule (see below), not this file.
 
 No `.devN` tag is created; the canonical `version.txt` is unchanged.
+
+### Release environments (one-time setup)
+
+The publish jobs authenticate by trusted publishing: each mints a short-lived OIDC token, which PyPI exchanges for an upload credential. Two settings outside this repository decide whose token that can be. The workflow names them but cannot check them.
+
+1. **GitHub, Settings → Environments.** Create `pypi` and `testpypi`. For each, set **Deployment branches and tags** to **Selected branches and tags** with the single branch rule `main` and no tag rule. Optionally add required reviewers, so that every release or test release waits for an approval, and turn off the administrator bypass. Deployment branch rules and required reviewers depend on the repository's visibility and the account's plan: if the Environments page offers no deployment branch rule for this repository, the `environment:` lines in the workflow add no protection, and any branch's copy of the workflow can publish through a trusted publisher bound to the environment. A job that names an environment the repository lacks creates it when it runs, without any rule, so create both before the first release.
+2. **PyPI and Test PyPI, the project's Publishing settings.** The trusted publisher names this repository, the workflow `release_publishing.yml` and the environment: `pypi` on pypi.org, `testpypi` on test.pypi.org. A publisher without an environment accepts a token from any branch whose workflow has that file name, so remove it once the environment-bound one exists.
+
+Not covered: `python -m build` installs the build backend (`setuptools`, from `build-system.requires` in `pyproject.toml`) into an isolated environment straight from the index, so it is not pinned, and `requirements/constraints.txt` pins versions without hashes.

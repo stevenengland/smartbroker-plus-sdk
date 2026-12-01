@@ -5,10 +5,15 @@ name: Release Publishing
   push:
     branches:
       - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   detect-and-tag-new-version:
     name: Detect and tag new version.
+    if: github.event_name == 'push'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -36,11 +41,14 @@ jobs:
 
   build-and-upload-artifacts:
     name: Build and upload artifacts
-    needs: [detect-and-tag-new-version]
     runs-on: ubuntu-latest
+    outputs:
+      dist_sha256: ${{ steps.digests.outputs.manifest }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@v7
@@ -48,48 +56,60 @@ jobs:
           python-version: "3.12"
 
       - name: Create test release version in the current version file
-        if: ${{ contains(github.event.head_commit.message, '[test-release]') && needs.detect-and-tag-new-version.outputs.new_tag == '' }}
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
         run: |
-          response=$(curl -s https://test.pypi.org/pypi/smartbroker-plus-sdk/json || echo "{}")
-          latest_previous_version=$(echo $response | jq --raw-output "select(.releases != null) | .releases | keys_unsorted | last")
-          new_version=''
-
-          # First publish: no previous release exists on Test PyPI — seed from version.txt
-          if [ -z "$latest_previous_version" ] || [ "$latest_previous_version" = "null" ]; then
-            base=$(cat version.txt | tr -d '[:space:]')
-            if [[ ! $base =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "Error: version.txt does not contain a valid X.Y.Z version: $base" >&2
-              exit 1
-            fi
-            new_version="${base}.dev1"
-            echo "No previous release found on Test PyPI. Seeding from version.txt: $new_version"
-            echo "$new_version" > version.txt
-            exit 0
-          fi
-
-          echo "Latest version on PyPI: ->$latest_previous_version"
-
-          # Check if version matches the dev format (e.g., 0.0.1.dev1)
-          if [[ $latest_previous_version =~ ^([0-9]+\.[0-9]+\.[0-9]+)\.dev([0-9]+)$ ]]; then
-            base_version=${BASH_REMATCH[1]}
-            dev_num=${BASH_REMATCH[2]}
-
-            # Increment dev number
-            new_dev_num=$((dev_num + 1))
-            new_version="${base_version}.dev${new_dev_num}"
-
-          # Check if version matches the standard format (e.g., 0.0.1)
-          elif [[ $latest_previous_version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            # Add .dev1 to the version
-            new_version="${latest_previous_version}.dev1"
-          else
-            echo "Error: Invalid version format" >&2
-            exit 1
-          fi
-
+          index="$RUNNER_TEMP/test-pypi.json"
+          url="https://test.pypi.org/pypi/smartbroker-plus-sdk/json"
+          status=$(curl -sS -o "$index" -w '%{http_code}' "$url")
+          new_version=$(python tools/next_dev_version.py --http-status "$status" "$index" version.txt)
           echo "New version: $new_version"
-
           echo "$new_version" > version.txt
+
+      # Only the build tooling: no development dependency runs in the job
+      # whose output is published.
+      - name: Install the build tooling
+        shell: bash
+        run: "pip install build twine -c requirements/constraints.txt"
+
+      - name: Build and check package
+        shell: bash
+        run: "python tools/build.py"
+
+      # The jobs that download dist check it against this manifest, so bytes
+      # put in place of the uploaded artifact are never smoked or published.
+      - name: Record the digests of the built files
+        id: digests
+        shell: bash
+        run: |
+          delimiter="dist_sha256_$(openssl rand -hex 16)"
+          {
+            echo "manifest<<$delimiter"
+            (cd dist && sha256sum -- *)
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  test-and-smoke:
+    name: Check, test and smoke-test the built artifacts
+    needs: [build-and-upload-artifacts]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
 
       - name: Install dependencies
         shell: bash
@@ -104,25 +124,54 @@ jobs:
         shell: bash
         run: "python ./tools/tests.py --all"
 
-      - name: Build and check package
+      - name: Download the built artifacts
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+
+      - &verify-dist
+        name: Verify the downloaded artifacts against the build's digests
         shell: bash
-        run: "python tools/build.py"
+        env:
+          DIST_SHA256: ${{ needs.build-and-upload-artifacts.outputs.dist_sha256 }}
+        run: |
+          set -euo pipefail
+          test -n "$DIST_SHA256"
+          manifest="$RUNNER_TEMP/dist.sha256"
+          printf '%s\n' "$DIST_SHA256" > "$manifest"
+          expected=$(sed 's/^[0-9a-f]\{64\}  //' "$manifest" | sort)
+          actual=$(cd dist && find . -mindepth 1 -printf '%P\n' | sort)
+          if [ "$expected" != "$actual" ]; then
+            echo "dist does not hold exactly the files the build recorded" >&2
+            exit 1
+          fi
+          (cd dist && sha256sum --check --strict "$manifest")
 
       - name: Smoke-test the built artifacts
         shell: bash
         run: "python ./tools/tests.py tests/artifacts"
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: dist
-          path: dist/
-
   pypi-test-publish:
     name: Upload release to Test PyPI
-    needs: [build-and-upload-artifacts, detect-and-tag-new-version]
-    if: ${{ contains(github.event.head_commit.message, '[test-release]') || needs.detect-and-tag-new-version.outputs.new_tag != '' }}
+    needs: [detect-and-tag-new-version, build-and-upload-artifacts, test-and-smoke]
+    # A dispatch skips the tagging job. cancelled() replaces the implicit
+    # success() over every need, so the results that matter are named; a
+    # push also needs the tagging job to have succeeded.
+    if: >-
+      needs.build-and-upload-artifacts.result == 'success'
+      && needs.test-and-smoke.result == 'success'
+      && !cancelled()
+      && (
+        (
+          github.event_name == 'push'
+          && needs.detect-and-tag-new-version.result == 'success'
+          && needs.detect-and-tag-new-version.outputs.new_tag != ''
+        )
+        || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      )
     runs-on: ubuntu-latest
+    environment: testpypi
     permissions:
       id-token: write
     steps:
@@ -131,6 +180,8 @@ jobs:
         with:
           name: dist
           path: dist/
+
+      - *verify-dist
 
       - name: Publish distribution to Test PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
@@ -139,9 +190,10 @@ jobs:
 
   pypi_publish:
     name: Upload release to PyPI
-    needs: [detect-and-tag-new-version, build-and-upload-artifacts]
-    if: needs.detect-and-tag-new-version.outputs.new_tag != ''
+    needs: [detect-and-tag-new-version, build-and-upload-artifacts, test-and-smoke]
+    if: github.event_name == 'push' && needs.detect-and-tag-new-version.outputs.new_tag != ''
     runs-on: ubuntu-latest
+    environment: pypi
     permissions:
       id-token: write
     steps:
@@ -150,7 +202,9 @@ jobs:
         with:
           name: dist
           path: dist/
-  
+
+      - *verify-dist
+
       - name: Publish distribution to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
 
