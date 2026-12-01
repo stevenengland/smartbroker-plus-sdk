@@ -6,12 +6,15 @@ import io
 import json
 import logging
 import os
+import sys
+import tempfile
 import webbrowser
 from pathlib import Path
 from typing import Callable, ContextManager
 
 import httpx
 import pytest
+from mockito import when
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
@@ -44,6 +47,9 @@ from tests.cli._browser_slot import (
     BrowserSlot,
     UnexpectedBrowserError,
 )
+from tests.cli._fresh_sbplus import (
+    run_on_a_terminal,
+)
 from tests.cli._harness import (
     CliResult,
     Sbplus,
@@ -55,6 +61,17 @@ from tests.cli._help_tree import (
 _PORTFOLIOS = f"{B2B}/portfolios"
 _HEALTH = f"{B2B}/health"
 _TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._http_transport"
+_LOUD_STDERR_THEN_STDOUT = (
+    "import sys; sys.stderr.write('e' * 200_000); sys.stdout.write('x' * 1_000_000)"
+)
+
+
+def _is_open(descriptor: int) -> bool:
+    try:
+        os.fstat(descriptor)
+    except OSError:
+        return False
+    return True
 
 
 def _broken_answer(request: httpx.Request) -> httpx.Response:
@@ -356,6 +373,37 @@ class TestTtySimulation:
         assert "Proceed?" in interactive.output
         assert "aborted by user" in piped.stdout
         assert "aborted by user" in interactive.stdout
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX-only")
+class TestPseudoTerminal:
+    def test_a_child_filling_stderr_still_shows_everything(self) -> None:
+        """More stderr than a pipe holds must not stall the terminal's reader."""
+        command = [sys.executable, "-c", _LOUD_STDERR_THEN_STDOUT]
+
+        result = run_on_a_terminal(command, dict(os.environ))
+
+        assert result.returncode == 0
+        assert result.stdout == "x" * 1_000_000
+        assert result.stderr == "e" * 200_000
+
+    def test_a_failed_stderr_file_leaves_no_terminal_end_open(self) -> None:
+        import pty
+
+        opened: list[int] = []
+
+        def recording_openpty() -> tuple[int, int]:
+            ends = os.openpty()
+            opened.extend(ends)
+            return ends
+
+        when(pty).openpty().thenAnswer(recording_openpty)
+        when(tempfile).TemporaryFile().thenRaise(OSError("no space left on device"))
+
+        with pytest.raises(OSError, match="no space left"):
+            run_on_a_terminal([sys.executable, "-c", "pass"], dict(os.environ))
+
+        assert [end for end in opened if _is_open(end)] == []
 
 
 class TestFakeBrowser:

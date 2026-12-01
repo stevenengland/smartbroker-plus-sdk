@@ -13,6 +13,7 @@ from typing import (
     TypeVar,
 )
 
+import typer
 from pydantic import BaseModel
 from rich.console import Console
 from rich.table import Table
@@ -27,6 +28,20 @@ _console = Console()
 _err_console = Console(stderr=True)
 
 ModelT = TypeVar("ModelT")
+
+
+def stdout_is_tty() -> bool:
+    """Return True when stdout is a real terminal.
+
+    The one probe the CLI asks about stdout: it picks the default output
+    format, and whether JSON is highlighted or written plain. It asks the
+    stream itself, never Rich, whose ``is_terminal`` answers yes on a pipe
+    whenever ``FORCE_COLOR`` or ``TTY_COMPATIBLE`` is set. No stream at
+    all, as after ``>&-``, is no terminal.
+    """
+    # Click annotates a TextIO but hands back None when the stream is missing.
+    isatty = getattr(typer.get_text_stream("stdout"), "isatty", None)
+    return isatty is not None and bool(isatty())
 
 
 class ColumnDef(NamedTuple):
@@ -62,14 +77,27 @@ def render_table(
 
 
 def render_json(source: Any) -> None:
-    """Render source as JSON to stdout."""
+    """Render source as JSON to stdout.
+
+    Highlighted on a terminal; anywhere else plain text, whatever
+    ``FORCE_COLOR`` says, so a pipe or a file can parse it. A reader that
+    has gone ends the run quietly with exit 1, as Rich does for its own
+    writes.
+    """
     if hasattr(source, "model_dump"):
         dumped = source.model_dump(mode="json", by_alias=True)
     elif isinstance(source, list):
         dumped = [entry.model_dump(mode="json", by_alias=True) for entry in source]
     else:
         dumped = source
-    _console.print_json(json.dumps(dumped, default=str))
+    document = json.dumps(dumped, default=str, indent=2, ensure_ascii=False)
+    if stdout_is_tty():
+        _console.print_json(document)
+        return
+    try:
+        typer.echo(document)
+    except BrokenPipeError:
+        _console.on_broken_pipe()
 
 
 def _render_item_detail(

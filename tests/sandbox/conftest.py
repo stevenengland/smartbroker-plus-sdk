@@ -494,9 +494,9 @@ def cleanup_registry(
 
 def _build_sandbox_cli_env() -> dict[str, str]:
     env = scrubbed_environment(os.environ)
-    # NO_COLOR alone still leaves rich emitting bold escapes, which would make
-    # JSON output unparseable. The E2E CLI runner drops FORCE_COLOR for the
-    # same reason.
+    # With FORCE_COLOR set, rich writes bold escapes into tables and stderr
+    # even under NO_COLOR, and these tests read both. JSON off a terminal is
+    # plain either way. The E2E CLI runner drops FORCE_COLOR as well.
     env.pop("FORCE_COLOR", None)
     env["NO_COLOR"] = "1"
     env.update(selector_variables(os.environ))

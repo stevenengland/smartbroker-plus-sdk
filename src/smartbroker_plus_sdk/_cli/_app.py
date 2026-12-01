@@ -16,6 +16,7 @@ from smartbroker_plus_sdk._cli._health_cmd import health_app
 from smartbroker_plus_sdk._cli._logging_setup import configure_cli_logging
 from smartbroker_plus_sdk._cli._marketstate_cmd import marketstate_app
 from smartbroker_plus_sdk._cli._orders_cmd import orders_app
+from smartbroker_plus_sdk._cli._output import stdout_is_tty
 from smartbroker_plus_sdk._cli._output_format import OutputFormat
 from smartbroker_plus_sdk._cli._portfolios_cmd import portfolios_app
 from smartbroker_plus_sdk._cli._positions_cmd import positions_app
@@ -24,10 +25,6 @@ from smartbroker_plus_sdk._cli._tradeability_cmd import tradeability_app
 from smartbroker_plus_sdk._cli._version import exit_with_version
 
 auth_app.command()(auth_refresh)
-
-
-def _is_tty() -> bool:
-    return typer.get_text_stream("stdout").isatty()
 
 
 def _validate_environment_option(
@@ -183,7 +180,11 @@ def main(
     """Global options for the Smartbroker+ CLI."""
     configure_cli_logging(verbose)
     output_source = ctx.get_parameter_source("output")
-    if output_source is not None and output_source.name == "DEFAULT" and not _is_tty():
+    if (
+        output_source is not None
+        and output_source.name == "DEFAULT"
+        and not stdout_is_tty()
+    ):
         output = OutputFormat.JSON
     ctx.obj = CliContext(
         base_url=base_url,

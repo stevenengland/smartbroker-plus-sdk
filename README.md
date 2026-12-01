@@ -258,6 +258,8 @@ exit `11`. See [docs/session_lifetime.md](docs/session_lifetime.md).
 Use `--output` (or `-o`) to change the format: `table`, `wide`, `detail`,
 `json`. `table` is the default on a terminal; when stdout is redirected or
 piped, the format becomes `json` automatically unless `-o` says otherwise.
+JSON is highlighted on a terminal and plain everywhere else: a pipe or a
+file never receives colour codes, even with `FORCE_COLOR` set.
 `--output` is a global option, so it goes before the subcommand.
 
 Scope `orders list` to a single account with `--account` (env: `SMARTBROKER_ACCOUNT`), and add `--with-partial-executions` to receive the richer V2 listing whose entries carry partial-execution summaries:
