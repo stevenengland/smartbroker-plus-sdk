@@ -6,6 +6,11 @@ writes the redacted response corpus under
 check of ``tools/sandbox_target.py`` and the ``SB_SANDBOX_*`` env-var
 contract before running.
 
+Raw responses are recorded unredacted, so they exist only while a capture
+runs: each is written into a private temporary directory, the redacted
+corpus is written from it, and the directory is removed when the capture
+ends, also when it fails or is interrupted.
+
 Usage::
 
     python -m tests.sandbox.capture_responses
@@ -59,6 +64,7 @@ from ._response_recorder import record_response
 from ._response_redactor import load_redaction_config, redact
 from ._url_redactor import CompiledTemplate, load_url_templates, redact_urls
 from ._sandbox_client import build_mutating_client
+from ._stop_request import StopRequest
 from .mutating._bracketing import RestingSellDescriptor, bracket_resting_sell
 from tools.env_file import read_env_file
 from tools.sandbox_target import is_sandbox_url
@@ -74,6 +80,11 @@ _REQUIRED_ENV_VARS = (
 )
 
 _ENV_CAPTURE_DIR = "SB_SANDBOX_CAPTURE_DIR"
+# Raw responses are unredacted: they live in a private temporary directory
+# that is removed when the capture ends. The prefix makes one left behind
+# by a killed run recognisable.
+_RAW_DIR_PREFIX = "sandbox-capture-raw-"
+_RAW_DIR_MODE = 0o700
 
 _ENDPOINT_STEM_MARKERS: tuple[tuple[str, str], ...] = (
     ("orders_calculate_basic", "POST_calculate"),
@@ -203,7 +214,9 @@ def _classify_endpoint(raw_filename: str) -> Optional[str]:
     Recorder filenames look like
     ``POST_b2b_api_v1_portfolios_<id>_orders_calculate_basic.json``. Only
     the three order-flow endpoints belong in the corpus; everything else
-    (portfolio listings, token calls) is skipped.
+    (portfolio listings and other surfaces) is skipped. Token and logout
+    responses never reach the raw directory: the recorder does not write
+    them.
 
     Args:
         raw_filename: The recorder-produced filename.
@@ -310,7 +323,7 @@ def _error_message_key(payload: object) -> Optional[str]:
 
     Returns:
         The ``messageKey`` string when the body is a problem detail that
-        carries one, else ``None`` (success bodies, auth calls).
+        carries one, else ``None`` (a success body or any other shape).
     """
     if not isinstance(payload, dict):
         return None
@@ -336,7 +349,8 @@ def write_error_corpus(
     qualifies. The first match is run through field redaction then URL
     redaction (notably scrubbing the ``instance`` URL) and written to
     ``corpus_root / errors / <message_key>.json``. Non-matching files
-    (success bodies, auth/token calls) are skipped.
+    (success bodies) are skipped; the recorder never writes token or
+    logout responses into ``raw_dir``.
 
     Args:
         raw_dir: Directory of recorder-produced raw response files.
@@ -395,7 +409,7 @@ def write_readonly_v2_list_corpus(
     The single V2-list GET response in ``raw_dir`` is parsed, run through
     field redaction then URL redaction, and written to
     ``corpus_root / orders_v2 / <scope> / GET_orders_<scope>.json``.
-    Non-matching files (auth/token calls) are skipped.
+    Non-matching files (other surfaces) are skipped.
 
     Args:
         raw_dir: Directory of recorder-produced raw response files.
@@ -431,7 +445,7 @@ def _is_tradeability_file(raw_filename: str) -> bool:
 
     Returns:
         True when the file is a V2 portfolio-scoped tradeability response,
-        else False (token/auth calls and other surfaces are skipped).
+        else False (other surfaces are skipped).
     """
     return (
         raw_filename.startswith("GET_")
@@ -451,7 +465,7 @@ def write_readonly_tradeability_turbo_corpus(
     The single tradeability-check GET response in ``raw_dir`` is parsed, run
     through field redaction then URL redaction, and written to
     ``corpus_root / tradeability / turbo / GET_tradeability_check.json``.
-    Non-matching files (auth/token calls) are skipped.
+    Non-matching files (other surfaces) are skipped.
 
     Args:
         raw_dir: Directory of recorder-produced raw response files.
@@ -507,6 +521,41 @@ def _corpus_writing_context(
     return corpus_root, config, url_templates
 
 
+def _capture_raw(
+    env: Mapping[str, str],
+    drive: Callable[[SmartbrokerClient], None],
+    write: Callable[[Path], Optional[Path]],
+) -> Optional[Path]:
+    """Record one readonly surface into a raw directory that never outlives it.
+
+    The directory exists before the client is built, so a failure to make
+    it leaves no client open. ``SB_SANDBOX_CAPTURE_DIR`` is set inside the
+    ``try`` whose ``finally`` unsets it, and the corpus is written before
+    the directory is removed, on return or on any exception.
+
+    Args:
+        env: Resolved environment mapping.
+        drive: Issues the surface's SDK call through the recorder-hooked
+            client.
+        write: Redacts the raw directory into the corpus.
+
+    Returns:
+        The corpus file ``write`` produced, or ``None``.
+    """
+    with tempfile.TemporaryDirectory(prefix=_RAW_DIR_PREFIX) as raw_dir:
+        client, httpx_client = build_mutating_client(
+            env=dict(env),
+            event_hooks={"response": [record_response]},
+        )
+        try:
+            os.environ[_ENV_CAPTURE_DIR] = raw_dir
+            drive(client)
+        finally:
+            os.environ.pop(_ENV_CAPTURE_DIR, None)
+            _close_httpx_client(httpx_client)
+        return write(Path(raw_dir))
+
+
 def capture_readonly_v2_list(
     env: Mapping[str, str],
     *,
@@ -539,29 +588,24 @@ def capture_readonly_v2_list(
     repo_root = Path(__file__).parent.parent.parent
     corpus_root, config, url_templates = _corpus_writing_context(config_path, repo_root)
 
-    client, httpx_client = build_mutating_client(
-        env=dict(env),
-        event_hooks={"response": [record_response]},
-    )
-    raw_dir = Path(tempfile.mkdtemp())
-    os.environ[_ENV_CAPTURE_DIR] = raw_dir.as_posix()
-    try:
+    def _drive(client: SmartbrokerClient) -> None:
         client.orders.list(
             portfolio_id,
             scope=scope,
             filters=OrderListFilters(order_direction=OrderDirectionFilter.ALL),
             include_partial_executions=True,
         )
-    finally:
-        os.environ.pop(_ENV_CAPTURE_DIR, None)
-        _close_httpx_client(httpx_client)
 
-    return write_readonly_v2_list_corpus(
-        raw_dir,
-        scope.value,
-        corpus_root,
-        config,
-        url_templates,
+    return _capture_raw(
+        env,
+        _drive,
+        lambda raw_dir: write_readonly_v2_list_corpus(
+            raw_dir,
+            scope.value,
+            corpus_root,
+            config,
+            url_templates,
+        ),
     )
 
 
@@ -597,23 +641,18 @@ def capture_readonly_tradeability_turbo(
     repo_root = Path(__file__).parent.parent.parent
     corpus_root, config, url_templates = _corpus_writing_context(config_path, repo_root)
 
-    client, httpx_client = build_mutating_client(
-        env=dict(env),
-        event_hooks={"response": [record_response]},
-    )
-    raw_dir = Path(tempfile.mkdtemp())
-    os.environ[_ENV_CAPTURE_DIR] = raw_dir.as_posix()
-    try:
+    def _drive(client: SmartbrokerClient) -> None:
         client.tradeability.check_tradeability(portfolio_id, isin)
-    finally:
-        os.environ.pop(_ENV_CAPTURE_DIR, None)
-        _close_httpx_client(httpx_client)
 
-    return write_readonly_tradeability_turbo_corpus(
-        raw_dir,
-        corpus_root,
-        config,
-        url_templates,
+    return _capture_raw(
+        env,
+        _drive,
+        lambda raw_dir: write_readonly_tradeability_turbo_corpus(
+            raw_dir,
+            corpus_root,
+            config,
+            url_templates,
+        ),
     )
 
 
@@ -668,39 +707,35 @@ def capture_error_mininvamount(
     repo_root = Path(__file__).parent.parent.parent
     corpus_root, config, url_templates = _corpus_writing_context(config_path, repo_root)
 
-    client, httpx_client = build_mutating_client(
-        env=dict(env),
-        event_hooks={"response": [record_response]},
-    )
-    raw_dir = Path(tempfile.mkdtemp())
-    os.environ[_ENV_CAPTURE_DIR] = raw_dir.as_posix()
-    try:
-        client.orders.calculate(
-            portfolio_id,
-            trading.OrderRequest(
-                direction=trading.OrderDirection.BUY,
-                isin=isin,
-                exchange=exchange,
-                model=trading.OrderModel.MARKET,
-                units=1.0,
-                validity_type=trading.ValidityType.GOOD_FOR_THE_DAY,
-            ),
-        )
-    except SmartbrokerApiError as exc:
-        # Expected when provocation succeeds: the recorder already wrote the
-        # error body. The typed exception is the SDK surfacing it; log and
-        # continue so the capture run is not aborted.
-        _logger.debug("mininvamount calculate rejected: %s", exc)
-    finally:
-        os.environ.pop(_ENV_CAPTURE_DIR, None)
-        _close_httpx_client(httpx_client)
+    def _drive(client: SmartbrokerClient) -> None:
+        try:
+            client.orders.calculate(
+                portfolio_id,
+                trading.OrderRequest(
+                    direction=trading.OrderDirection.BUY,
+                    isin=isin,
+                    exchange=exchange,
+                    model=trading.OrderModel.MARKET,
+                    units=1.0,
+                    validity_type=trading.ValidityType.GOOD_FOR_THE_DAY,
+                ),
+            )
+        except SmartbrokerApiError as exc:
+            # Expected when provocation succeeds: the recorder already wrote the
+            # error body. The typed exception is the SDK surfacing it; log and
+            # continue so the capture run is not aborted.
+            _logger.debug("mininvamount calculate rejected: %s", exc)
 
-    return write_error_corpus(
-        raw_dir,
-        _MININVAMOUNT_MESSAGE_KEY,
-        corpus_root,
-        config,
-        url_templates,
+    return _capture_raw(
+        env,
+        _drive,
+        lambda raw_dir: write_error_corpus(
+            raw_dir,
+            _MININVAMOUNT_MESSAGE_KEY,
+            corpus_root,
+            config,
+            url_templates,
+        ),
     )
 
 
@@ -751,40 +786,38 @@ def capture_readonly_stop_market_calculate(
     repo_root = Path(__file__).parent.parent.parent
     corpus_root, config, url_templates = _corpus_writing_context(config_path, repo_root)
 
-    client, httpx_client = build_mutating_client(
-        env=dict(env),
-        event_hooks={"response": [record_response]},
-    )
-    raw_dir = Path(tempfile.mkdtemp())
-    os.environ[_ENV_CAPTURE_DIR] = raw_dir.as_posix()
-    try:
-        client.orders.calculate(
-            portfolio_id,
-            trading.OrderRequest(
-                direction=trading.OrderDirection.BUY,
-                isin=isin,
-                exchange=exchange,
-                model=trading.OrderModel.STOP_MARKET,
-                units=1.0,
-                stop_limit=_STOP_MARKET_STOP_LIMIT,
-                validity_type=trading.ValidityType.GOOD_FOR_THE_DAY,
-            ),
-        )
-    except SmartbrokerApiError as exc:
-        _logger.debug("stop_market calculate rejected: %s", exc)
-    finally:
-        os.environ.pop(_ENV_CAPTURE_DIR, None)
-        _close_httpx_client(httpx_client)
+    def _drive(client: SmartbrokerClient) -> None:
+        try:
+            client.orders.calculate(
+                portfolio_id,
+                trading.OrderRequest(
+                    direction=trading.OrderDirection.BUY,
+                    isin=isin,
+                    exchange=exchange,
+                    model=trading.OrderModel.STOP_MARKET,
+                    units=1.0,
+                    stop_limit=_STOP_MARKET_STOP_LIMIT,
+                    validity_type=trading.ValidityType.GOOD_FOR_THE_DAY,
+                ),
+            )
+        except SmartbrokerApiError as exc:
+            _logger.debug("stop_market calculate rejected: %s", exc)
 
-    written = write_redacted_corpus(
-        raw_dir,
-        "stop_market",
-        "buy",
-        corpus_root,
-        config,
-        url_templates,
-    )
-    return written[0] if written else None
+    def _write(raw_dir: Path) -> Optional[Path]:
+        written = write_redacted_corpus(
+            raw_dir,
+            "stop_market",
+            "buy",
+            corpus_root,
+            config,
+            url_templates,
+        )
+        return written[0] if written else None
+
+    return _capture_raw(env, _drive, _write)
+
+
+_ReadonlySurface = Callable[[], Optional[Path]]
 
 
 def _capture_readonly_surfaces(env: dict[str, str]) -> list[Path]:
@@ -793,7 +826,8 @@ def _capture_readonly_surfaces(env: dict[str, str]) -> list[Path]:
     The readonly seam runs ahead of the mutating drive in
     :func:`_capture_all`: it is cheap, places no orders, and seeds the
     ``orders_v2/`` family that the mutating run never touches. A surface
-    that produces no response (empty ``raw_dir``) contributes nothing.
+    that produces no response (empty ``raw_dir``) contributes nothing. A
+    SIGTERM or SIGHUP stops the run before the next surface.
 
     Args:
         env: Resolved environment mapping.
@@ -801,19 +835,18 @@ def _capture_readonly_surfaces(env: dict[str, str]) -> list[Path]:
     Returns:
         The corpus file paths written by the readonly surfaces.
     """
+    surfaces: list[_ReadonlySurface] = [
+        lambda: capture_readonly_v2_list(env, scope=OrderStateScope.EXECUTED),
+        lambda: capture_readonly_tradeability_turbo(env),
+        lambda: capture_readonly_stop_market_calculate(env),
+        lambda: capture_error_mininvamount(env),
+    ]
     written: list[Path] = []
-    v2_list = capture_readonly_v2_list(env, scope=OrderStateScope.EXECUTED)
-    if v2_list is not None:
-        written.append(v2_list)
-    tradeability_turbo = capture_readonly_tradeability_turbo(env)
-    if tradeability_turbo is not None:
-        written.append(tradeability_turbo)
-    stop_market = capture_readonly_stop_market_calculate(env)
-    if stop_market is not None:
-        written.append(stop_market)
-    mininvamount = capture_error_mininvamount(env)
-    if mininvamount is not None:
-        written.append(mininvamount)
+    for capture in surfaces:
+        _STOP_REQUEST.raise_if_requested()
+        path = capture()
+        if path is not None:
+            written.append(path)
     return written
 
 
@@ -821,8 +854,10 @@ def _capture_all(env: dict[str, str]) -> int:
     """Drive every order model through the recorder-hooked client.
 
     For each ``(model, descriptor)`` pair, best-effort drives
-    ``calculate`` -> ``place`` -> ``modification-properties`` into a
-    fresh temp capture dir, then writes the redacted corpus. Per-
+    ``calculate`` -> ``place`` -> ``modification-properties`` into its
+    ``(model, direction)`` raw directory, then writes the redacted corpus.
+    The raw directories share one private temporary directory, which is
+    removed when the run ends, whether it returns or raises. Per-
     descriptor failures are collected on ``session.failures``; a
     failing descriptor never aborts the run. Total absence of
     captured files surfaces as exit code ``1`` (treated as a run-
@@ -843,35 +878,38 @@ def _capture_all(env: dict[str, str]) -> int:
 
     readonly_written = _capture_readonly_surfaces(env)
 
-    client, httpx_client = build_mutating_client(
-        env=env,
-        event_hooks={"response": [record_response]},
-    )
-    registry = CleanupRegistry(portfolio_id=portfolio_id)
-    session = CaptureSession()
-
     raw_dirs: dict[tuple[str, str], str] = {}
-    try:
-        _drive_descriptors(
-            client,
-            portfolio_id,
-            run_stamped_descriptors(env),
-            registry,
-            session,
-            capture_dir_factory=lambda key: raw_dirs.setdefault(
-                key,
-                tempfile.mkdtemp(),
-            ),
-        )
-    finally:
-        _teardown_capture_run(session, registry, client, httpx_client)
+    with tempfile.TemporaryDirectory(prefix=_RAW_DIR_PREFIX) as raw_root:
 
-    written, captured = _write_redacted_corpora(
-        raw_dirs,
-        corpus_root,
-        config,
-        url_templates,
-    )
+        def _raw_dir_for(key: tuple[str, str]) -> str:
+            if key not in raw_dirs:
+                raw_dirs[key] = _make_raw_key_dir(raw_root, key)
+            return raw_dirs[key]
+
+        client, httpx_client = build_mutating_client(
+            env=env,
+            event_hooks={"response": [record_response]},
+        )
+        registry = CleanupRegistry(portfolio_id=portfolio_id)
+        session = CaptureSession()
+        try:
+            _drive_descriptors(
+                client,
+                portfolio_id,
+                run_stamped_descriptors(env),
+                registry,
+                session,
+                capture_dir_factory=_raw_dir_for,
+            )
+        finally:
+            _teardown_capture_run(session, registry, client, httpx_client)
+
+        written, captured = _write_redacted_corpora(
+            raw_dirs,
+            corpus_root,
+            config,
+            url_templates,
+        )
     written = readonly_written + written
 
     if not written:
@@ -890,6 +928,22 @@ def _capture_all(env: dict[str, str]) -> int:
 
 
 _CorporaSummary = tuple[list[Path], dict[str, list[str]]]
+
+
+def _make_raw_key_dir(raw_root: str, key: tuple[str, str]) -> str:
+    """Create the private raw-response directory for one ``(model, direction)``.
+
+    Args:
+        raw_root: The run's raw-response temporary directory.
+        key: The ``(model, direction)`` pair the directory collects.
+
+    Returns:
+        The directory path.
+    """
+    model, direction = key
+    key_dir = Path(raw_root) / f"{model}-{direction}"
+    key_dir.mkdir(mode=_RAW_DIR_MODE)
+    return key_dir.as_posix()
 
 
 def _write_redacted_corpora(
@@ -1094,7 +1148,9 @@ def _drive_descriptors(
     """Iterate descriptors via :func:`_drive_model`.
 
     A failing descriptor records onto ``session.failures`` and never
-    aborts the loop — every entry is attempted (PRD #320 D5).
+    aborts the loop — every entry is attempted (PRD #320 D5). A SIGTERM or
+    SIGHUP stops the loop before the next descriptor, except before the
+    SELL that closes a filling BUY.
 
     When ``capture_dir_factory`` is supplied, it is invoked per
     descriptor with the ``(model, direction)`` key to obtain a fresh
@@ -1112,19 +1168,32 @@ def _drive_descriptors(
             callback.
     """
     for model, direction, descriptor in descriptors:
+        if not _closes_a_fill(descriptor):
+            _STOP_REQUEST.raise_if_requested()
         if capture_dir_factory is None:
             _dispatch_descriptor(
                 client, portfolio_id, descriptor, model, registry, session
             )
             continue
         raw_dir = capture_dir_factory((model, direction))
-        os.environ[_ENV_CAPTURE_DIR] = raw_dir
         try:
+            os.environ[_ENV_CAPTURE_DIR] = raw_dir
             _dispatch_descriptor(
                 client, portfolio_id, descriptor, model, registry, session
             )
         finally:
             os.environ.pop(_ENV_CAPTURE_DIR, None)
+
+
+def _closes_a_fill(descriptor: OrderDescriptor) -> bool:
+    """Return ``True`` for the SELL that flattens the preceding filling BUY.
+
+    The run must not stop between the two: the BUY's inventory is
+    registered with no cleanup, so only its closing SELL removes it.
+    """
+    if isinstance(descriptor, (MarketDescriptor, QuoteDescriptor)):
+        return descriptor.direction == "SELL"
+    return False
 
 
 def _dispatch_descriptor(
@@ -1572,8 +1641,23 @@ def _run_from_env(env: Optional[dict[str, str]] = None) -> int:
     return _capture_all(env)
 
 
-if __name__ == "__main__":
+# The operator's SIGTERM or SIGHUP, honoured between complete order flows.
+_STOP_REQUEST = StopRequest()
+
+
+def main() -> int:
+    """Script entry point: configure logging, arm the signal handlers, run.
+
+    Returns:
+        The capture run's exit code, or ``128 + signum`` when a SIGTERM or
+        SIGHUP arrived after the run's last stopping point.
+    """
     logging.basicConfig(  # basicconfig-allow: standalone script entrypoint
         level=logging.INFO, format="%(message)s"
     )
-    sys.exit(_run_from_env())
+    _STOP_REQUEST.arm()
+    return _STOP_REQUEST.exit_status(_run_from_env())
+
+
+if __name__ == "__main__":
+    sys.exit(main())

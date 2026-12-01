@@ -91,8 +91,9 @@ is the one structural exemption; see
 | Path | Role |
 |---|---|
 | `tests/sandbox/_sandbox_client.py` | Shared mutating-tier client assembly: builds an SDK client wired for sandbox order capture. |
-| `tests/sandbox/capture_responses.py` | Sandbox-guarded operator script: drives the SDK against the sandbox and writes the redacted response corpus. |
-| `tests/sandbox/_response_recorder.py` | Writes a single captured response to its `<model>/<method>_<endpoint>.json` corpus file. |
+| `tests/sandbox/capture_responses.py` | Sandbox-guarded operator script: drives the SDK against the sandbox and writes the redacted response corpus. Raw responses exist only in a private temporary directory that the script removes when the run ends. |
+| `tests/sandbox/_stop_request.py` | Records the capture script's SIGTERM or SIGHUP instead of raising it, so the run stops only between complete order flows and its teardown always finishes. |
+| `tests/sandbox/_response_recorder.py` | httpx response hook: while `SB_SANDBOX_CAPTURE_DIR` names an existing directory, writes each raw, unredacted response body to `<METHOD>_<path>.json` in it. It skips responses from the authorization server's OpenID Connect token and logout endpoints before reading their bodies, and it never creates the directory. The capture script creates it, redacts the corpus from there and removes it. |
 | `tests/sandbox/_response_redactor.py` | Pure, config-driven redactor: scrubs identifier fields to stable placeholders. |
 | `tests/sandbox/_redaction.toml` | Declarative redaction config (`[placeholders]` table) consumed by the redactor, plus the `[url_redaction]` table, whose `required_spec_files` and `optional_spec_files` lists point at the hydrated vendor swagger. |
 | `docs/api_official/captured_responses/` | Committed-redacted response corpus — the observed-reality API-truth pillar beside swagger and bruno. |

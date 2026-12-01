@@ -643,3 +643,49 @@ tests hard-fail and assert that the committed files here exist and are
 redacted — they never rewrite the corpus. See
 [`tests/sandbox/mutating/README.md`](../../../tests/sandbox/mutating/README.md#relationship-to-the-captured-responses-corpus)
 for the full comparison.
+
+### Raw responses
+
+The script records every API response unredacted before it redacts it.
+The raw copies carry sandbox account and portfolio identifiers, in their
+file names as well as their bodies. Responses from the authorization
+server's token and logout endpoints are never recorded, so a token refresh
+during the run writes no access or refresh token there. The raw copies
+exist only while the script runs, in a directory named `sandbox-capture-raw-*`
+under Python's temporary directory: the first of `TMPDIR`, `TEMP` and
+`TMP` that names a usable directory, otherwise the platform default
+(`/tmp` on Linux). On Linux and macOS the directory is private to the
+operator (`0700`). On Windows, Python 3.11 before 3.11.10 and 3.12 before
+3.12.4 ignore that mode, and the directory inherits the access rules of
+its parent; with those versions, set `TMPDIR` (it is checked first) to a
+directory only your user can read. The script writes the redacted files
+here from that directory and removes it when the run ends: on success, on an error, on
+Ctrl-C, and on SIGTERM or SIGHUP. A SIGTERM or SIGHUP does not stop the
+run at once: the script finishes the order flow in progress (a BUY that
+fills runs on to the SELL that closes it), then cancels its orders,
+removes the directory and exits with status `128 + signal number`. A
+signal during the order teardown or the directory removal lets both
+finish. Ctrl-C or SIGKILL remain the way to stop at once. A signal
+the script was started with ignored stays ignored, so a run under `nohup`
+survives a closed terminal. Nothing can remove the directory after
+SIGKILL or a crash of the interpreter itself. When no capture is running,
+list what such a run left behind and delete it (the commands here assume
+`TMPDIR` or `/tmp`; substitute the directory if `TEMP` or `TMP` names
+it):
+
+```bash
+ls -d "${TMPDIR:-/tmp}"/sandbox-capture-raw-*
+```
+
+Earlier versions of the script never removed their raw directories. They
+sit in the same place under the default `tmp*` names and hold files named
+after the request path, such as
+`POST_b2b_api_v1_portfolios_…_orders_calculate_basic.json`, or nothing
+but a token-endpoint response whose name ends in
+`openid-connect_token.json`. This lists those directories without
+printing the file names, which embed the portfolio id; check each one and
+delete it by hand:
+
+```bash
+find "${TMPDIR:-/tmp}" -maxdepth 2 \( -name '*_b2b_api_*.json' -o -name '*openid-connect_token.json' \) -exec dirname {} \; | sort -u
+```
