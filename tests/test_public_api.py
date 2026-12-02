@@ -13,6 +13,7 @@ EXPECTED_SYMBOLS = frozenset(
         # Auth helpers
         "CachedToken",
         "FileTokenCache",
+        "UnparsableRow",
         "ActiveCredential",
         "ActiveCredentialStore",
         "resolve_cache_dir",

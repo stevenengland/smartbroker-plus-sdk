@@ -41,6 +41,9 @@ from tests._seeding import (
 from tests._wire_shapes import (
     portfolio_json,
 )
+from tests.cli._cache_race import (
+    after_first_row_read,
+)
 from tests.cli._harness import (
     CliResult,
     Sbplus,
@@ -299,7 +302,7 @@ class TestUnwritableCache:
         assert _persist_warnings(caplog), caplog.text
         assert seed.stored_prefs()[cred.key]["alias"] is None
 
-    def test_a_command_reading_twice_announces_once(
+    def test_a_login_migrates_and_announces_once(
         self, sbplus: Sbplus, seed: Seeder, caplog: pytest.LogCaptureFixture
     ) -> None:
         cred = _legacy(seed, "prod")
@@ -320,4 +323,22 @@ class TestUnwritableCache:
 
         assert result.exit_code == 1
         assert _notices(result.stderr) == [f"migrated: {cred.key} → alias 'prod'"]
-        assert len(_persist_warnings(caplog)) == 2
+        assert len(_persist_warnings(caplog)) == 1
+
+
+def test_a_row_aliased_meanwhile_keeps_its_alias_and_is_not_announced(
+    sbplus: Sbplus, seed: Seeder
+) -> None:
+    cred = _legacy(seed, "sand")
+    seed.activate(cred)
+    after_first_row_read(
+        seed.cache_dir,
+        lambda _cache: seed.prefs_row(cred.key, "sand", None, "named-meanwhile"),
+        key=cred.key,
+    )
+
+    result = sbplus("auth", "status")
+
+    assert result.exit_code == 0, result.output
+    assert _notices(result.stderr) == []
+    assert seed.stored_prefs()[cred.key]["alias"] == "named-meanwhile"

@@ -2,6 +2,7 @@
 
 import dataclasses
 
+from smartbroker_plus_sdk import FileTokenCache
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._prepared_credential import PreparedCredential
 from smartbroker_plus_sdk._client import SmartbrokerClient
@@ -24,9 +25,12 @@ class ClientSession:
             row to hold: the one it was seeded from, then each one it wrote.
             A row holding another was written by a concurrent command, such
             as a rotation, and is left alone.
+        tokens: The token cache the command opened, which persistence
+            writes the row back to.
     """
 
     client: SmartbrokerClient
     ctx: CliContext
     prepared: PreparedCredential
     seen_access_token: str
+    tokens: FileTokenCache

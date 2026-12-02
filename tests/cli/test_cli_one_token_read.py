@@ -9,10 +9,9 @@ check that the command still sends, or still reports, what that read found.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable
 
 import pytest
-from mockito import when
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
 from tests._fake_broker import (
@@ -31,6 +30,9 @@ from tests._seeding import (
 )
 from tests._token_state import (
     EXPIRED,
+)
+from tests.cli._cache_race import (
+    after_first_row_read,
 )
 from tests.cli._harness import (
     CliResult,
@@ -72,23 +74,7 @@ def after_first_read(cache_dir: Path) -> Callable[[str, _Change], None]:
     """Change one row right after the first time the CLI reads it."""
 
     def arm(key: str, change: _Change) -> None:
-        load = FileTokenCache.load
-        # A stub's answer never sees the instance; the cache holds no state
-        # beyond its directory, so one on the CLI's directory stands in. This
-        # assumes the command reads that directory: one pointed elsewhere
-        # would be served this directory's rows.
-        cache = FileTokenCache(cache_dir)
-        fired = False
-
-        def load_then_change(wanted: str) -> Optional[CachedToken]:
-            nonlocal fired
-            found = load(cache, wanted)
-            if wanted == key and not fired:
-                fired = True
-                change(cache, key)
-            return found
-
-        when(FileTokenCache).load(...).thenAnswer(load_then_change)
+        after_first_row_read(cache_dir, lambda cache: change(cache, key), key=key)
 
     return arm
 
@@ -381,3 +367,21 @@ class TestStatus:
         assert result.exit_code == 0, result.output
         assert "NOT_LOGGED_IN" in result.stdout
         assert "Status:" not in result.stdout
+
+    @_CHANGES
+    def test_the_table_reports_the_row_first_read(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        after_first_read: Callable[[str, _Change], None],
+        change: _Change,
+    ) -> None:
+        sand = _sand(seed)
+        after_first_read(sand.key, change)
+
+        result = sbplus("auth", "status", "--all")
+
+        assert result.exit_code == 0, result.output
+        assert "VALID" in result.stdout
+        assert "EXPIRED" not in result.stdout
+        assert "CORRUPT" not in result.stdout

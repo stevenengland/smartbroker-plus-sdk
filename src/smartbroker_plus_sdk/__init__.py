@@ -15,6 +15,7 @@ from ._auth._oauth import OAuthClient as OAuthClient
 from ._auth._token_cache._cached_token import CachedToken as CachedToken
 from ._auth._token_cache._file_token_cache import FileTokenCache as FileTokenCache
 from ._auth._token_cache._path_resolver import resolve_cache_dir as resolve_cache_dir
+from ._auth._token_cache._unparsable_row import UnparsableRow as UnparsableRow
 from ._auth._environments import AuthEndpoints as AuthEndpoints
 from ._auth._environments import Environment as Environment
 from ._auth._environments import (
@@ -170,6 +171,7 @@ __all__ = [
     # Auth helpers
     "CachedToken",
     "FileTokenCache",
+    "UnparsableRow",
     "ActiveCredential",
     "ActiveCredentialStore",
     "resolve_cache_dir",

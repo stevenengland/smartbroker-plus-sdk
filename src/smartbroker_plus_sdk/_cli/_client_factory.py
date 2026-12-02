@@ -16,12 +16,8 @@ from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
 from smartbroker_plus_sdk._cli._checked_target import check_target
 from smartbroker_plus_sdk._cli._client_session import ClientSession
 from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._credential import (
-    Credential,
-    CredentialEntry,
-    entry_for,
-    key_for,
-)
+from smartbroker_plus_sdk._cli._credential import Credential, key_for
+from smartbroker_plus_sdk._cli._credential_cache import open_credential_cache
 from smartbroker_plus_sdk._cli._credential_gate import require_active_credential
 from smartbroker_plus_sdk._cli._login_destination import LoginDestination
 from smartbroker_plus_sdk._cli._prepared_credential import (
@@ -29,14 +25,9 @@ from smartbroker_plus_sdk._cli._prepared_credential import (
     prepare_credential,
 )
 from smartbroker_plus_sdk._cli._secret_policy import SecretPolicy
-from smartbroker_plus_sdk._cli._token_snapshot import snapshot_token
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
 from smartbroker_plus_sdk._cli._session_end import near_end_notice
-from smartbroker_plus_sdk._cli._credential_resolver import (
-    build_file_cache,
-    build_prefs_store,
-    resolve_credential,
-)
+from smartbroker_plus_sdk._cli._credential_resolver import resolve_credential
 from smartbroker_plus_sdk._cli._environments import AuthEndpoints
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import AuthenticationError
@@ -68,11 +59,6 @@ _active_session: ContextVar[_ActiveSession] = ContextVar(
     "_active_session", default=None
 )
 _resuming: ContextVar[bool] = ContextVar("_resuming", default=False)
-
-
-def _entry_of(ctx: CliContext, credential: Credential) -> CredentialEntry:
-    key = key_for(credential)
-    return entry_for(key, build_prefs_store(ctx).load(key), None)
 
 
 def get_active_session() -> _ActiveSession:
@@ -131,8 +117,11 @@ def _resumed_session() -> _ActiveSession:
 def make_client(ctx: CliContext) -> SmartbrokerClient:
     """Build an authenticated SmartbrokerClient from cached tokens.
 
-    Inside :func:`resume_session` it resolves nothing and reads no token
-    row: it returns that session's client.
+    Inside :func:`resume_session` it resolves nothing, opens no credential
+    cache and reads no token row: it returns that session's client.
+    Otherwise the credential is resolved from the cache as the command reads
+    it, and the cache is migrated only once every refusal is behind, so a
+    refused command leaves a cache an older ``sbplus`` wrote as it was.
 
     Args:
         ctx: The CLI context.
@@ -149,23 +138,20 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
     if resumed is not None:
         return _resumed_client(resumed)
 
-    cache = require_active_credential(ctx)
-    credential = resolve_credential(ctx)
-    if credential is None:
-        raise AuthenticationError(
-            "[unreachable] credential resolved to None after active gate"
-        )
-
-    snapshot = snapshot_token(cache, key_for(credential))
-    if snapshot.token is None:
+    credentials = open_credential_cache(ctx)
+    view = credentials.read()
+    require_active_credential(view)
+    read = view.read(key_for(resolve_credential(ctx, view)))
+    if read.snapshot.token is None:
         _no_cached_token()
 
-    target = check_target(ctx, _entry_of(ctx, credential), snapshot)
+    target = check_target(ctx, read)
     # A missing server is reported before a secret refusal.
     target.require_issuer()
     prepared = (
         prepare_credential(ctx, target, SecretPolicy.REUSE_BOUND) or _no_cached_token()
     )
+    stores = credentials.migrate(view, [prepared])
     client = _client_for(prepared, ctx.timeout)
     now = time.time()
     token = prepared.token
@@ -176,7 +162,7 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
         refresh_expires_at=token.refresh_expires_at,
     )
     _announce_near_end(client.refresh_expires_at, now)
-    session = ClientSession(client, ctx, prepared, token.access_token)
+    session = ClientSession(client, ctx, prepared, token.access_token, stores.tokens)
     _active_session.set(session)
     client.register_credentials_hook(partial(_persist_rotation, session))
     return client
@@ -365,7 +351,7 @@ def persist_tokens(session: ClientSession) -> Optional[ReplaceOutcome]:
         return None
 
     remaining_secs = (expires_at or 0) - time.monotonic()
-    outcome = build_file_cache(session.ctx)._replace_if(
+    outcome = session.tokens._replace_if(
         session.prepared.target.entry.cache_key,
         CachedToken(
             access_token=access_token,

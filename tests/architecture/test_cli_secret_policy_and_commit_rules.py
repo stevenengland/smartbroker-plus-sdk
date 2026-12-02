@@ -17,7 +17,6 @@ from smartbroker_plus_sdk._cli import (  # private-import-allow: pins the intern
     _prompts as prompts_mod,
 )
 from smartbroker_plus_sdk._cli._checked_target import (  # private-import-allow: pins the internal producers' decisions
-    check_target,
     check_targets,
 )
 from smartbroker_plus_sdk._cli._context import (  # private-import-allow: pins the internal producers' decisions
@@ -25,6 +24,12 @@ from smartbroker_plus_sdk._cli._context import (  # private-import-allow: pins t
 )
 from smartbroker_plus_sdk._cli._credential import (  # private-import-allow: pins the internal producers' decisions
     Credential,
+)
+from smartbroker_plus_sdk._cli._credential_cache import (  # private-import-allow: pins the internal producers' decisions
+    CredentialCache,
+)
+from smartbroker_plus_sdk._cli._credential_read import (  # private-import-allow: pins the internal producers' decisions
+    read_credential,
 )
 from smartbroker_plus_sdk._cli._login_destination import (  # private-import-allow: pins the internal producers' decisions
     fallback_destination,
@@ -41,12 +46,10 @@ from smartbroker_plus_sdk._cli._token_commit import (  # private-import-allow: p
     login_commit,
     refresh_commit,
 )
-from smartbroker_plus_sdk._cli._token_snapshot import (  # private-import-allow: pins the internal producers' decisions
-    snapshot_token,
-)
 from tests.architecture._cli_credential_values import (
     SECRET,
     SUPPLIED,
+    cached_read,
     checked,
     entry,
     prepared,
@@ -66,31 +69,31 @@ def test_the_prepared_value_binds_the_target_its_token_and_the_chosen_secret(
     assert value.secret == SECRET
 
 
-def test_a_snapshot_of_another_row_prepares_nothing(tmp_path: pathlib.Path) -> None:
-    other_row = snapshot(tmp_path, entry("prod"))
+def test_a_credential_is_read_with_its_own_row_only(tmp_path: pathlib.Path) -> None:
+    snapshot(tmp_path, entry("prod"))
 
-    with pytest.raises(ValueError):
-        check_target(CliContext(), entry("sand"), other_row)
+    read = read_credential(FileTokenCache(tmp_path), entry("sand"))
+
+    assert read.snapshot.cache_key == entry("sand").cache_key
+    assert not read.snapshot.has_row
 
 
-def test_a_snapshot_of_another_row_checks_no_target_of_a_list(
+def test_each_checked_target_of_a_list_carries_its_own_read(
     tmp_path: pathlib.Path,
 ) -> None:
-    prod_row = snapshot(tmp_path, entry("prod"))
+    reads = [cached_read(tmp_path, entry("prod")), cached_read(tmp_path, entry("sand"))]
 
-    with pytest.raises(ValueError):
-        check_targets(
-            CliContext(),
-            [(entry("prod"), prod_row), (entry("sand"), prod_row)],
-        )
+    targets = check_targets(CliContext(), reads)
+
+    assert [target.snapshot for target in targets] == [read.snapshot for read in reads]
 
 
 def test_a_checked_target_carries_the_row_it_was_checked_with(
     tmp_path: pathlib.Path,
 ) -> None:
-    read = snapshot(tmp_path, entry("sand"))
+    read = cached_read(tmp_path, entry("sand"))
 
-    assert checked(tmp_path, read).snapshot is read
+    assert checked(tmp_path, read).snapshot is read.snapshot
 
 
 def test_an_empty_row_prepares_no_credential(tmp_path: pathlib.Path) -> None:
@@ -142,9 +145,9 @@ def test_a_cached_credential_is_never_prepared_under_the_new_credential_policy(
 ) -> None:
     sand = entry("sand")
     read = (
-        snapshot(tmp_path, sand)
+        cached_read(tmp_path, sand)
         if cached
-        else snapshot_token(FileTokenCache(tmp_path), sand.cache_key)
+        else read_credential(FileTokenCache(tmp_path), sand)
     )
     prepare: Any = prepare_credential
 
@@ -165,7 +168,7 @@ def test_a_login_fallback_takes_only_a_login_fallback_policy(
     with pytest.raises(ValueError):
         fallback(
             CliContext(client_secret=SUPPLIED),
-            checked(tmp_path, snapshot(tmp_path, entry("sand"))),
+            checked(tmp_path, cached_read(tmp_path, entry("sand"))),
             policy,
         )
 
@@ -180,7 +183,7 @@ def test_a_login_fallback_policy_still_chooses_its_secret(
 ) -> None:
     destination = fallback_destination(
         CliContext(client_secret=SUPPLIED),
-        checked(tmp_path, snapshot(tmp_path, entry("sand"))),
+        checked(tmp_path, cached_read(tmp_path, entry("sand"))),
         policy,
     )
 
@@ -219,7 +222,7 @@ def test_a_refresh_commit_binds_only_what_its_policy_took_from_the_operator(
 ) -> None:
     value = prepare_credential(
         CliContext(client_secret=supplied),
-        checked(tmp_path, snapshot(tmp_path, entry("sand"), cached)),
+        checked(tmp_path, cached_read(tmp_path, entry("sand"), cached)),
         policy,
     )
     assert value is not None
@@ -256,7 +259,7 @@ def test_a_fallback_commit_starts_from_the_row_the_login_read(
     when(prompts_mod).prompt_if_missing(...).thenAnswer(
         lambda value, *_, **__: value or _TYPED
     )
-    read = snapshot(tmp_path, entry("sand"), cached)
+    read = cached_read(tmp_path, entry("sand"), cached)
     destination = fallback_destination(
         CliContext(client_secret=supplied), checked(tmp_path, read), policy
     )
@@ -264,7 +267,7 @@ def test_a_fallback_commit_starts_from_the_row_the_login_read(
     commit = login_commit(destination)
 
     assert destination.secret == secret
-    assert commit.started_from is read.token
+    assert commit.started_from is read.snapshot.token
     assert commit.binds_secret is binds
 
 
@@ -279,7 +282,7 @@ def test_a_new_credential_commit_creates_or_binds_the_supplied_secret(
         CliContext(client_secret=SUPPLIED),
         Credential(base_url=sand.base_url, client_id=sand.client_id),
         checked(tmp_path).require_issuer(),
-        FileTokenCache(tmp_path),
+        CredentialCache(tmp_path).read(),
     )
 
     commit = login_commit(destination)

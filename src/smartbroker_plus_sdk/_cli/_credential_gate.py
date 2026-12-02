@@ -4,12 +4,8 @@ import logging
 
 import typer
 
-from smartbroker_plus_sdk._auth._token_cache._file_token_cache import FileTokenCache
+from smartbroker_plus_sdk._cli._cache_view import CacheView
 from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._credential_resolver import (
-    build_active_store,
-    build_file_cache,
-)
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
 from smartbroker_plus_sdk._cli._output import print_error
 
@@ -30,29 +26,33 @@ LOGIN_GLOBALS_REJECTED_MSG = (
 )
 
 
-def require_active_credential(ctx: CliContext) -> FileTokenCache:
+def require_active_credential(view: CacheView) -> None:
     """Raise NotConfiguredError if no active credential is configured.
 
     Three-way branch:
-      1. Active store non-empty → return the file cache for caller reuse.
-      2. Active empty, cache empty → zero-credential message.
-      3. Active empty, cache non-empty → inactive-credential message.
+      1. Active pointer set → return.
+      2. No active pointer, cache empty → zero-credential message.
+      3. No active pointer, cache non-empty → inactive-credential message.
+
+    Args:
+        view: The command's cache view.
     """
-    store = build_active_store(ctx)
-    cache = build_file_cache(ctx)
-    if store.load() is not None:
-        return cache
-    if cache.keys():
+    if view.active_key is not None:
+        return
+    if view.cached_keys:
         logger.debug("gate: active store empty, cache non-empty → inactive credential")
         raise NotConfiguredError(_INACTIVE_CREDENTIAL_MSG)
     logger.debug("gate: active store empty, cache empty → zero credentials")
     raise NotConfiguredError(_ZERO_CREDENTIAL_MSG)
 
 
-def require_any_credential(ctx: CliContext) -> None:
-    """Raise NotConfiguredError if the multi-credential cache is empty."""
-    cache = build_file_cache(ctx)
-    if cache.keys():
+def require_any_credential(view: CacheView) -> None:
+    """Raise NotConfiguredError if the multi-credential cache is empty.
+
+    Args:
+        view: The command's cache view.
+    """
+    if view.cached_keys:
         return
     raise NotConfiguredError(_AUTH_USE_ZERO_MSG)
 

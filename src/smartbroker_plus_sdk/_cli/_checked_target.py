@@ -6,8 +6,9 @@ credential on to code that acts on it, and :func:`check_target` and
 selector (``--env``, ``--auth-base-url``, ``SMARTBROKER_ENV``,
 ``SMARTBROKER_AUTH_BASE_URL``) that resolves to another server than the one
 stored for the credential, so a value of this type has passed that check.
-Each is checked together with the one read of its token row, which it
-carries: whatever acts on the target uses that row and no other.
+Each takes a ``CredentialRead``, the entry paired with the one read of its
+token row, and the target carries that read: whatever acts on the target
+uses that row and no other.
 The type enforces that at run time as well: constructing one takes a proof
 private to this module, so ``dataclasses.replace``, a local alias of the class
 or ``type(target)(...)`` cannot produce one for an entry the check never saw.
@@ -22,6 +23,7 @@ from smartbroker_plus_sdk._cli._credential import (
     display_redacted,
     redacted_url,
 )
+from smartbroker_plus_sdk._cli._credential_read import CredentialRead
 from smartbroker_plus_sdk._cli._environments import (
     AuthEndpoints,
     Environment,
@@ -44,7 +46,6 @@ _SELECTOR_CONFLICT = (
     " or switch credentials with 'sbplus auth use <alias>'."
 )
 _ONLY_CHECKED = "CheckedTarget is built only by check_target / check_targets."
-_ANOTHER_ROW = "The token snapshot was read for another credential than the entry."
 _SEAL = Seal(_ONLY_CHECKED)
 
 
@@ -82,10 +83,8 @@ class CheckedTarget:
         return self.issuer
 
 
-def check_target(
-    ctx: CliContext, entry: CredentialEntry, snapshot: TokenSnapshot
-) -> CheckedTarget:
-    """Pair ``entry`` with its stored server unless a selector names another.
+def check_target(ctx: CliContext, read: CredentialRead) -> CheckedTarget:
+    """Pair a credential with its stored server unless a selector names another.
 
     The selectors choose a server for ``auth login``. A command acting on a
     cached credential may only be given ones that agree with the stored
@@ -94,49 +93,47 @@ def check_target(
     whoever set it believes the command acts there. With no stored server
     there is nothing to compare, so nothing is refused here.
 
-    The command reads the credential's token row before the check, and the
-    target carries that read, so everything after the check uses one row.
+    The command resolves the credential together with the read of its token
+    row, and the target carries that read, so everything after the check
+    uses one row.
 
     Args:
         ctx: The CLI context, carrying the selectors.
-        entry: The cached credential the command acts on.
-        snapshot: The command's one read of ``entry``'s token row.
+        read: The cached credential the command acts on, with the command's
+            one read of its token row.
 
     Returns:
         The checked target.
 
     Raises:
         CliConfigurationError: If a selector names another server.
-        ValueError: If ``snapshot`` was read under another key than
-            ``entry``'s, which would pair one credential with another's row.
     """
-    if snapshot.cache_key != entry.cache_key:
-        raise ValueError(_ANOTHER_ROW)
-    issuer = _issuer_of(entry, snapshot)
+    entry = read.entry
+    issuer = _issuer_of(entry, read.snapshot)
     _reject_selector_conflict(ctx, entry, issuer)
-    return CheckedTarget(entry=entry, issuer=issuer, snapshot=snapshot, proof=_SEAL)
+    return CheckedTarget(
+        entry=entry, issuer=issuer, snapshot=read.snapshot, proof=_SEAL
+    )
 
 
 def check_targets(
-    ctx: CliContext, checks: Iterable[tuple[CredentialEntry, TokenSnapshot]]
+    ctx: CliContext, reads: Iterable[CredentialRead]
 ) -> list[CheckedTarget]:
-    """Check every entry before returning any, as :func:`check_target` does.
+    """Check every credential before returning any, as :func:`check_target` does.
 
     Args:
         ctx: The CLI context, carrying the selectors.
-        checks: The cached credentials the command acts on, each with the
-            one read of its token row.
+        reads: The cached credentials the command acts on, each with the one
+            read of its token row.
 
     Returns:
         The checked targets, in the order given.
 
     Raises:
         CliConfigurationError: If a selector names another server than any
-            one entry's own.
-        ValueError: If any snapshot was read under another key than its
-            entry's.
+            one credential's own.
     """
-    return [check_target(ctx, entry, snapshot) for entry, snapshot in checks]
+    return [check_target(ctx, read) for read in reads]
 
 
 def _reject_selector_conflict(

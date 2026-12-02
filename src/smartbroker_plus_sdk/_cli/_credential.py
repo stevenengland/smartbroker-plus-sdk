@@ -12,7 +12,7 @@ import sys
 from dataclasses import dataclass, replace
 from enum import Enum
 from types import MappingProxyType
-from typing import Iterable, Mapping, Optional, Protocol
+from typing import Iterable, Mapping, Optional
 from urllib.parse import urlparse, urlsplit, urlunsplit
 
 from smartbroker_plus_sdk._auth._credential_prefs import (
@@ -193,7 +193,7 @@ def display_label(entry: CredentialEntry) -> str:
     Per addendum F1, this is the *picker* form — preserves today's
     one-line picker UX. ``display_long`` returns the canonical user-
     visible form. Every entry built from a preferences row carries an
-    alias, because loading the rows migrates legacy ones first.
+    alias, because the cache view gives legacy rows theirs on reading.
     """
     return entry.alias or entry.cache_key
 
@@ -261,67 +261,46 @@ class ReservedAliasUncachedError(AliasResolutionError):
     """A reserved alias resolves to a canonical base URL with no cached row."""
 
 
-class _PrefsLike(Protocol):
-    def load_all(self) -> dict[str, CredentialPreferences]: ...
+def resolve_alias(alias: str, entries: Iterable[CredentialEntry]) -> CredentialEntry:
+    """Resolve ``alias`` to one of ``entries``, taken in order.
 
-
-class _StoresLike(Protocol):
-    @property
-    def prefs(self) -> _PrefsLike: ...
-
-
-def resolve_alias(
-    alias: str,
-    stores: _StoresLike,
-    active_key: Optional[str] = None,
-) -> CredentialEntry:
-    """Resolve ``alias`` to a cached credential entry.
-
-    Reserved aliases (``sand``, ``prod``) are looked up by canonical base
-    URL against ``stores.prefs.load_all()``; on miss
-    ``ReservedAliasUncachedError`` is raised carrying the canonical URL.
-    All other aliases scan the prefs rows in insertion order; the first
-    row whose ``alias`` field matches wins. Lazy migration of legacy
-    ``alias=None`` rows is triggered by ``load_all`` itself, so the scan
-    sees fully-populated aliases on the second-and-later loads.
+    Reserved aliases (``sand``, ``prod``) name the first entry at the
+    canonical base URL; on miss ``ReservedAliasUncachedError`` is raised
+    carrying the canonical URL. Any other alias names the first entry that
+    carries it. A legacy row carries the alias the migration gives it, as
+    every ``CacheView`` holds it.
 
     Args:
         alias: User-typed alias from ``sbplus auth use <alias>``.
-        stores: Carrier exposing ``prefs.load_all() -> dict[key, prefs]``.
-        active_key: The active credential's cache key, if the caller needs
-            ``is_active`` to be decided; it is ``False`` without one.
+        entries: The credentials to search, consumed only up to the match.
 
     Returns:
-        The matching ``CredentialEntry``, built by :func:`entry_for`.
+        The matching entry.
 
     Raises:
         ReservedAliasUncachedError: ``alias`` is a member of
-            ``ReservedCredential`` but no row matches the canonical
-            base URL. Message embeds the canonical URL so the CLI
-            layer can surface it verbatim.
-        UnknownAliasError: ``alias`` is not reserved and no prefs row
-            carries it.
+            ``ReservedCredential`` but no entry has the canonical base URL.
+            Message embeds the canonical URL so the CLI layer can surface it
+            verbatim.
+        UnknownAliasError: ``alias`` is not reserved and no entry carries it.
     """
     reserved_canonical = {
         member.value: RESERVED_BASE_URLS[member] for member in ReservedCredential
     }
-    rows = stores.prefs.load_all()
-
     canonical = reserved_canonical.get(alias)
     if canonical is not None:
-        for key, prefs in rows.items():
-            base_url, _, _ = key.partition("|")
-            if base_url == canonical:
-                return entry_for(key, prefs, active_key)
+        for entry in entries:
+            if entry.base_url == canonical:
+                return entry
         raise ReservedAliasUncachedError(
             f"Reserved alias {alias!r} resolves to {canonical} "
             "but no matching credential is cached. "
             f"Run 'sbplus auth login --env {alias}' first."
         )
 
-    for key, prefs in rows.items():
-        if prefs.alias is not None and prefs.alias == alias:
-            return entry_for(key, prefs, active_key)
+    for entry in entries:
+        if entry.alias is not None and entry.alias == alias:
+            return entry
 
     raise UnknownAliasError(
         f"No credential aliased {alias!r}. "

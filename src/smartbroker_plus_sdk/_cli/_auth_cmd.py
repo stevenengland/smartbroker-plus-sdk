@@ -4,7 +4,7 @@ import dataclasses
 import logging
 import time
 from functools import partial
-from typing import Callable, NoReturn
+from typing import Callable
 
 import typer
 from rich.console import Console
@@ -12,17 +12,21 @@ from rich.table import Table
 
 from smartbroker_plus_sdk import (
     ActiveCredential,
-    ActiveCredentialStore,
     CachedToken,
     FileTokenCache,
+    UnparsableRow,
 )
-from smartbroker_plus_sdk._auth._credential_prefs import (
-    CredentialPreferences,
-    CredentialPreferencesStore,
-)
+from smartbroker_plus_sdk._auth._credential_prefs import CredentialPreferences
 from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
     ReplaceOutcome,
 )
+from smartbroker_plus_sdk._cli._alias_target import (
+    chosen_target,
+    named_in,
+    named_target,
+    reject_raw_key,
+)
+from smartbroker_plus_sdk._cli._cache_view import CacheView
 from smartbroker_plus_sdk._cli._checked_target import (
     CheckedTarget,
     check_target,
@@ -34,24 +38,20 @@ from smartbroker_plus_sdk._cli import _client_factory as factory_mod
 from smartbroker_plus_sdk._cli import _credential as credential_mod
 from smartbroker_plus_sdk._cli import _prompts as prompts_mod
 from smartbroker_plus_sdk._cli._credential import (
-    AliasResolutionError,
     Credential,
     CredentialEntry,
     display_label,
     display_long,
-    entry_for,
+    display_redacted,
     key_for,
-    resolve_alias,
 )
+from smartbroker_plus_sdk._cli._credential_cache import open_credential_cache
 from smartbroker_plus_sdk._cli._credential_gate import (
     reject_login_globals,
     require_any_credential,
 )
-from smartbroker_plus_sdk._cli._credential_resolver import (
-    build_active_store,
-    build_file_cache,
-    build_prefs_store,
-)
+from smartbroker_plus_sdk._cli._credential_read import CredentialRead
+from smartbroker_plus_sdk._cli._credential_stores import CredentialStores
 from smartbroker_plus_sdk._cli._environments import (
     Environment,
     resolve_environment,
@@ -63,7 +63,11 @@ from smartbroker_plus_sdk._cli._login_destination import (
     fallback_destination,
     new_credential_destination,
 )
-from smartbroker_plus_sdk._cli._output import print_error, print_success
+from smartbroker_plus_sdk._cli._output import (
+    exit_with_error,
+    print_error,
+    print_success,
+)
 from smartbroker_plus_sdk._cli._pkce_login import run_pkce
 from smartbroker_plus_sdk._cli._prepared_credential import (
     PreparedCredential,
@@ -71,7 +75,6 @@ from smartbroker_plus_sdk._cli._prepared_credential import (
 )
 from smartbroker_plus_sdk._cli._refresh_bearer import refresh_bearer
 from smartbroker_plus_sdk._cli._secret_policy import LoginFallbackPolicy, SecretPolicy
-from smartbroker_plus_sdk._cli._token_snapshot import snapshot_token
 from smartbroker_plus_sdk._cli._session_end import describe_session_end
 
 auth_app = make_group(help="Authentication commands.")
@@ -79,23 +82,6 @@ auth_app = make_group(help="Authentication commands.")
 _console = Console()
 _err = Console(stderr=True)
 _logger = logging.getLogger(__name__)
-
-
-@dataclasses.dataclass(frozen=True)
-class _AuthStores:
-    """Bundles the three credential-related stores built from a CliContext."""
-
-    cache: FileTokenCache
-    active: ActiveCredentialStore
-    prefs: CredentialPreferencesStore
-
-
-def _make_stores(ctx: CliContext) -> _AuthStores:
-    return _AuthStores(
-        cache=build_file_cache(ctx),
-        active=build_active_store(ctx),
-        prefs=build_prefs_store(ctx),
-    )
 
 
 def _validate_environment(env_str: str) -> None:
@@ -110,89 +96,47 @@ def _validate_environment(env_str: str) -> None:
         )
 
 
-def _active_key(stores: _AuthStores) -> str | None:
-    active = stores.active.load()
-    if not active:
-        return None
-    return key_for(Credential(base_url=active.base_url, client_id=active.client_id))
-
-
-def _entry_for_key(
-    key: str,
-    prefs_by_key: dict[str, CredentialPreferences],
-    active_key: str | None,
-) -> CredentialEntry | None:
-    """Build the display entry for ``key`` from an already-loaded prefs map.
-
-    Takes the map rather than the store so a caller iterating N keys pays
-    for one ``load_all`` instead of N. Since ``load`` delegates to
-    ``load_all``, a per-key read would re-parse the whole prefs file each
-    time round — and, while a legacy row is still unmigrated, re-run the
-    migration and rewrite the file on every iteration of what is meant to
-    be a display path. A row without preferences has no entry to display.
-    """
-    pref = prefs_by_key.get(key)
-    if pref is None:
-        return None
-    return entry_for(key, pref, active_key)
-
-
 def _pick_existing_or_new(
-    cli_ctx: CliContext, stores: _AuthStores, *, manual: bool
+    cli_ctx: CliContext, view: CacheView, stores: CredentialStores, *, manual: bool
 ) -> bool:
     """Show the picker if any cached credentials exist.
+
+    Only cached credentials with a preferences row are offered.
 
     Returns True if an existing credential was activated (caller should return),
     False if the user chose "Add new" or no cached credentials exist.
     """
-    keys = stores.cache.keys()
-    if not keys:
+    if not view.cached_keys:
         return False
-    active_key = _active_key(stores)
-    prefs_by_key = stores.prefs.load_all()
-    entries: list[CredentialEntry] = []
-    for key in keys:
-        entry = _entry_for_key(key, prefs_by_key, active_key)
-        if entry is not None:
-            entries.append(entry)
-    choice = prompts_mod.select_credential(entries)
+    offered = {read.entry.cache_key: read for read in view.offered()}
+    choice = prompts_mod.select_credential([read.entry for read in offered.values()])
     if choice == "new":
         return False
-    _activate_or_pkce(cli_ctx, choice, stores, targeted=False, manual=manual)
+    picked = offered[choice.cache_key]
+    _activate_or_pkce(cli_ctx, picked, stores, targeted=False, manual=manual)
     return True
 
 
-def _exit_with_error(message: str) -> NoReturn:
-    """Print ``message`` via ``print_error`` and exit 1."""
-    print_error(message)
-    raise typer.Exit(1)
+def _is_requested(cli_ctx: CliContext, existing: CredentialRead) -> bool:
+    """Whether the login names the environment's credential rather than a new one."""
+    client_id = existing.entry.client_id
+    return (cli_ctx.client_id or client_id) == client_id
 
 
-def _maybe_replace_env_credential(
-    cli_ctx: CliContext, stores: _AuthStores, environment: str, *, manual: bool
-) -> bool:
-    """Handle the sand/prod singleton guard.
-
-    Returns True if the existing credential was activated (caller should return).
-    """
-    existing_entry = _find_env_credential(stores, environment)
-    if existing_entry is None:
-        return False
-    requested_id = cli_ctx.client_id or existing_entry.client_id
-    if requested_id == existing_entry.client_id:
-        print_success(f"{environment} already configured — activating instead.")
-        _activate_or_pkce(cli_ctx, existing_entry, stores, targeted=True, manual=manual)
-        return True
+def _replace(
+    environment: str, existing: CredentialRead, stores: CredentialStores
+) -> None:
+    """Remove the environment's credential once the user confirms; else exit 1."""
+    entry = existing.entry
     confirmed = typer.confirm(
         f"{environment.capitalize()} credential already exists"
-        f" — {display_long(existing_entry)}. Replace credentials?",
+        f" — {display_long(entry)}. Replace credentials?",
         default=False,
     )
     if not confirmed:
-        _exit_with_error("Aborted.")
-    stores.cache.delete(existing_entry.cache_key)
-    stores.prefs.delete(existing_entry.cache_key)
-    return False
+        exit_with_error("Aborted.")
+    stores.tokens.delete(entry.cache_key)
+    stores.prefs.delete(entry.cache_key)
 
 
 def _confirm_credentials_persistence(cli_ctx: CliContext) -> None:
@@ -314,16 +258,16 @@ def _suggested_alias(
 
 def _prompt_alias(
     cli_ctx: CliContext,
-    stores: _AuthStores,
-    own_key: str,
+    current: str | None,
+    aliases_taken: list[str | None],
     is_custom: bool,
 ) -> str:
     """Prompt for the credential alias with an environment-aware default.
 
     Validates against ``validate_alias``; up to ``_ALIAS_RETRY_LIMIT``
     attempts. Reserved aliases typed on a custom-URL login abort early
-    with a reserved-name error. Uniqueness is enforced against every
-    cached prefs row but ``own_key``'s, the row this login upserts. A
+    with a reserved-name error. Uniqueness is enforced against
+    ``aliases_taken``, every other configured credential's alias. A
     named-env login accepts its canonical sand/prod name, which
     ``validate_alias`` alone would refuse as reserved.
 
@@ -334,11 +278,6 @@ def _prompt_alias(
     never proposes a default it would then reject. Every candidate,
     typed ones included, goes through ``_alias_refusal``.
     """
-    # load_all runs the lazy migration of legacy alias=None rows first.
-    rows = stores.prefs.load_all()
-    own = rows.pop(own_key, None)
-    aliases_taken = [pref.alias for pref in rows.values()]
-    current = own.alias if own else None
     default = _suggested_alias(cli_ctx, current, is_custom, aliases_taken)
 
     for _ in range(_ALIAS_RETRY_LIMIT):
@@ -348,10 +287,10 @@ def _prompt_alias(
             return typed
         message, may_retry = refusal
         if not may_retry:
-            _exit_with_error(message)
+            exit_with_error(message)
         print_error(message)
 
-    _exit_with_error("Too many invalid alias attempts; aborting.")
+    exit_with_error("Too many invalid alias attempts; aborting.")
 
 
 @auth_app.command()
@@ -377,14 +316,16 @@ def login(  # noqa: WPS231
     if env is not None:
         cli_ctx = dataclasses.replace(cli_ctx, environment=env.value)
 
-    stores = _make_stores(cli_ctx)
+    credentials = open_credential_cache(cli_ctx)
+    view = credentials.read()
+    stores = credentials.migrate_unchecked(view)
     is_custom = bool(cli_ctx.auth_base_override)
     env_flag_given = env is not None or bool(cli_ctx.environment)
     id_flag_given = bool(cli_ctx.client_id)
 
     # ── no-flags path: picker or onboarding ──────────────────────────────
     if not env_flag_given and not id_flag_given and not is_custom:
-        if _pick_existing_or_new(cli_ctx, stores, manual=manual):
+        if _pick_existing_or_new(cli_ctx, view, stores, manual=manual):
             return
 
     # ── flagged path: env or id given ────────────────────────────────────
@@ -404,27 +345,34 @@ def login(  # noqa: WPS231
         base_url = cli_ctx.base_url or endpoints.api_base_url
 
     # ── sand/prod auto-redirect or replace-prompt ─────────────────────────
+    existing = None
     if not is_custom and cli_ctx.environment:
-        if _maybe_replace_env_credential(
-            cli_ctx, stores, cli_ctx.environment, manual=manual
-        ):
+        existing = view.in_environment(cli_ctx.environment)
+    if existing is not None:
+        if _is_requested(cli_ctx, existing):
+            print_success(
+                f"{cli_ctx.environment} already configured — activating instead."
+            )
+            _activate_or_pkce(cli_ctx, existing, stores, targeted=True, manual=manual)
             return
+        _replace(cli_ctx.environment, existing, stores)
 
     client_id = prompts_mod.prompt_if_missing(cli_ctx.client_id or None, "Client ID")
     credential = Credential(base_url=base_url, client_id=client_id)
-    destination = new_credential_destination(
-        cli_ctx, credential, endpoints, stores.cache
-    )
+    destination = new_credential_destination(cli_ctx, credential, endpoints, view)
     key = key_for(credential)
 
     if destination.snapshot.token is None:
         _confirm_credentials_persistence(cli_ctx)
 
-    alias = _prompt_alias(cli_ctx, stores, key, is_custom)
+    replaced = {key} if existing is None else {key, existing.entry.cache_key}
+    aliases_taken = [read.entry.alias for read in view.others(replaced)]
+    current = view.read(key).entry.alias
+    alias = _prompt_alias(cli_ctx, current, aliases_taken, is_custom)
     prefs = _prefs_for(cli_ctx, is_custom, alias)
     _or_exit(partial(stores.prefs.check_admission, key, prefs))
 
-    outcome = run_pkce(cli_ctx, destination, stores.cache, manual=manual)
+    outcome = run_pkce(cli_ctx, destination, stores.tokens, manual=manual)
 
     if outcome is not ReplaceOutcome.ROW_GONE:
         _or_exit(partial(stores.prefs.save, key, prefs))
@@ -441,45 +389,12 @@ def login(  # noqa: WPS231
 
 
 def _finish_login(
-    stores: _AuthStores, entry: CredentialEntry, outcome: ReplaceOutcome
+    stores: CredentialStores, entry: CredentialEntry, outcome: ReplaceOutcome
 ) -> None:
     """Activate ``entry`` unless a logout removed it, then report the outcome."""
     if outcome is not ReplaceOutcome.ROW_GONE:
         _set_active(stores, entry)
     report_commit(entry, outcome, success=f"Logged in as {display_long(entry)}")
-
-
-def _configured_keys(
-    stores: _AuthStores,
-    prefs_by_key: dict[str, CredentialPreferences],
-) -> list[str]:
-    """Every key that names a configured credential, cached ones first.
-
-    A credential is configured once it has a preferences row, whether or
-    not it still holds a token. Scanning the token cache alone hides rows
-    whose tokens were cleared or never minted — and the store's own
-    per-environment singleton rule counts those rows, so a guard that
-    misses them lets the flow walk into a rejection it cannot recover
-    from.
-    """
-    cached = list(stores.cache.keys())
-    cached_set = set(cached)
-    prefs_only = [key for key in prefs_by_key if key not in cached_set]
-    return cached + prefs_only
-
-
-def _find_env_credential(
-    stores: _AuthStores, environment: str
-) -> CredentialEntry | None:
-    """Return the configured CredentialEntry for a named environment, or None."""
-    active_key = _active_key(stores)
-    prefs_by_key = stores.prefs.load_all()
-    for key in _configured_keys(stores, prefs_by_key):
-        pref = prefs_by_key.get(key)
-        if pref is None or pref.environment != environment:
-            continue
-        return entry_for(key, pref, active_key)
-    return None
 
 
 def _try_refresh(
@@ -500,32 +415,33 @@ def _try_refresh(
 
 def _activate_or_pkce(
     cli_ctx: CliContext,
-    entry: CredentialEntry,
-    stores: _AuthStores,
+    read: CredentialRead,
+    stores: CredentialStores,
     *,
     targeted: bool,
     manual: bool,
 ) -> None:
-    """Activate entry: use cached tokens if valid, refresh if stale, PKCE on failure.
+    """Activate a credential: use cached tokens if valid, refresh if stale, PKCE on failure.
 
     Args:
         cli_ctx: The CLI context, carrying any supplied client secret.
-        entry: The credential to activate. A valid token activates it as
-            it is; anything that sends a request uses it checked.
+        read: The credential to activate, with the one read of its token
+            row. A valid token activates it as it is; anything that sends a
+            request uses it checked.
         stores: The token, active-pointer and preferences stores.
         targeted: Whether the caller named this credential (``--env``) rather
             than picking it from the list: ``LOGIN_TARGETED`` or
             ``LOGIN_PICKED`` chooses the secret.
         manual: Whether ``login --manual`` asked for the paste prompt at once.
     """
-    cache = stores.cache
-    snapshot = snapshot_token(cache, entry.cache_key)
-    token = snapshot.token
+    cache = stores.tokens
+    entry = read.entry
+    token = read.snapshot.token
     if token is not None and not token.is_expired():
         _finish_login(stores, entry, ReplaceOutcome.SAVED)
         return
 
-    target = check_target(cli_ctx, entry, snapshot)
+    target = check_target(cli_ctx, read)
     policy: LoginFallbackPolicy = (
         SecretPolicy.LOGIN_TARGETED if targeted else SecretPolicy.LOGIN_PICKED
     )
@@ -541,45 +457,20 @@ def _activate_or_pkce(
     _finish_login(stores, entry, outcome)
 
 
-def _set_active(stores: _AuthStores, entry: CredentialEntry) -> None:
+def _set_active(stores: CredentialStores, entry: CredentialEntry) -> None:
     stores.active.save(
         ActiveCredential(base_url=entry.base_url, client_id=entry.client_id)
     )
 
 
-def _resolve_logout_target(
-    alias: str,
-    stores: _AuthStores,
-) -> CredentialEntry:
-    """Resolve a positional ``alias`` for ``auth logout``.
-
-    Raw cache-key shapes (containing ``|``) are rejected before any store
-    lookup with the same wording as ``auth use`` (#401). Unknown or
-    reserved-uncached aliases surface the resolver error verbatim.
-    """
-    if "|" in alias:
-        _exit_with_error(
-            f"'{alias}' looks like a raw cache key; "
-            "auth logout accepts a credential alias — see 'sbplus auth list'"
-        )
-    try:
-        return resolve_alias(alias, stores)
-    except AliasResolutionError as exc:
-        _exit_with_error(str(exc))
-
-
-def _wipe_all(cli_ctx: CliContext, stores: _AuthStores) -> None:
-    """Revoke and delete every cache row, every prefs row, and the active pointer."""
-    prefs_by_key = stores.prefs.load_all()
-    active_key = _active_key(stores)
-    entries = [
-        entry_for(key, prefs_by_key.get(key), active_key)
-        for key in _configured_keys(stores, prefs_by_key)
-    ]
-    _log_out_of(cli_ctx, entries, stores.cache)
-    for key in list(stores.prefs.load_all().keys()):
-        stores.prefs.delete(key)
-    stores.active.clear()
+def _logout_reads(
+    view: CacheView, alias: str | None, all_credentials: bool
+) -> list[CredentialRead]:
+    """The credentials ``auth logout`` acts on, each with its one row read."""
+    if all_credentials:
+        return view.configured()
+    none_active = "No active credential to log out of"
+    return [chosen_target(view, alias, "logout", none_active=none_active)]
 
 
 @auth_app.command()
@@ -601,7 +492,6 @@ def logout(  # noqa: WPS213, WPS231
     """Log out and remove cached tokens."""
     cli_ctx: CliContext = ctx.obj
     reject_login_globals(cli_ctx)
-    stores = _make_stores(cli_ctx)
 
     if alias is not None and all_credentials:
         print_error(
@@ -610,22 +500,21 @@ def logout(  # noqa: WPS213, WPS231
         )
         raise typer.Exit(2)
 
+    credentials = open_credential_cache(cli_ctx)
+    view = credentials.read()
+    reads = _logout_reads(view, alias, all_credentials)
+    revocable, unparsable = _checked_removals(cli_ctx, reads)
+    stores = credentials.migrate(view, [*revocable, *unparsable])
+    _remove(cli_ctx, revocable, unparsable, stores.tokens)
+
     if all_credentials:
-        _wipe_all(cli_ctx, stores)
+        for read in reads:
+            stores.prefs.delete(read.entry.cache_key)
+        stores.active.clear()
         print_success("Logged out of all credentials")
         return
 
-    active_key = _active_key(stores)
-    if alias is None:
-        if active_key is None:
-            print_error("No active credential to log out of")
-            raise typer.Exit(1)
-        target_key = active_key
-    else:
-        target_key = _resolve_logout_target(alias, stores).cache_key
-    entry = entry_for(target_key, stores.prefs.load_all().get(target_key), active_key)
-    _log_out_of(cli_ctx, [entry], stores.cache)
-
+    entry = reads[0].entry
     active = stores.active.load()
     if (
         active
@@ -635,54 +524,6 @@ def logout(  # noqa: WPS213, WPS231
         stores.active.clear()
 
     print_success(f"Logged out {display_long(entry)}")
-
-
-def _active_entry(
-    active: ActiveCredential,
-    stores: _AuthStores,
-) -> CredentialEntry:
-    """Return the ``CredentialEntry`` for the active credential.
-
-    The ``load_all`` here is what triggers lazy migration, so aliases land
-    before the first read.
-    """
-    cache_key = key_for(
-        Credential(base_url=active.base_url, client_id=active.client_id)
-    )
-    return entry_for(cache_key, stores.prefs.load_all().get(cache_key), cache_key)
-
-
-def _resolve_status_target(
-    alias: str,
-    stores: _AuthStores,
-) -> CredentialEntry:
-    """Resolve a positional ``alias`` for the read-only status block view.
-
-    Raw cache-key shapes (containing ``|``) are rejected before any store
-    lookup with the same wording as ``auth use`` (#401). Unknown or
-    reserved-uncached aliases surface the resolver error verbatim and
-    exit 1. The active-credential pointer is never touched.
-    """
-    if "|" in alias:
-        _exit_with_error(
-            f"'{alias}' looks like a raw cache key; "
-            "auth status accepts a credential alias — see 'sbplus auth list'"
-        )
-    try:
-        return resolve_alias(alias, stores)
-    except AliasResolutionError as exc:
-        _exit_with_error(str(exc))
-
-
-def _show_checked(
-    cli_ctx: CliContext,
-    entry: CredentialEntry,
-    cache: FileTokenCache,
-    now: float,
-) -> None:
-    """Read ``entry``'s row once, check it, and print its block view."""
-    target = check_target(cli_ctx, entry, snapshot_token(cache, entry.cache_key))
-    _print_block_view(target, now)
 
 
 def _print_block_view(target: CheckedTarget, now: float) -> None:
@@ -722,9 +563,6 @@ def status(  # noqa: WPS213, WPS231
     """Show authentication status."""
     cli_ctx: CliContext = ctx.obj
     reject_login_globals(cli_ctx)
-    stores = _make_stores(cli_ctx)
-    cache = stores.cache
-    store = stores.active
     now = time.time()
 
     if alias is not None and all_credentials:
@@ -734,42 +572,45 @@ def status(  # noqa: WPS213, WPS231
         )
         raise typer.Exit(2)
 
-    if alias is not None:
-        _show_checked(cli_ctx, _resolve_status_target(alias, stores), cache, now)
-        return
-
+    credentials = open_credential_cache(cli_ctx)
+    view = credentials.read()
     if all_credentials:
-        keys = cache.keys()
-        if not keys:
-            _console.print("No cached credentials.")
-            return
-        active_key = _active_key(stores)
-        prefs_by_key = stores.prefs.load_all()
-        table = Table(title="Cached Credentials")
-        table.add_column("Credential")
-        table.add_column("Status")
-        table.add_column("Expires")
-        table.add_column("Session ends")
-        for key in keys:
-            token = cache.load(key)
-            if token is None:
-                table.add_row(key, "[red]CORRUPT[/red]", "-", "-")
-                continue
-            entry = _entry_for_key(key, prefs_by_key, active_key)
-            label = key if entry is None else display_label(entry)
-            status_text = _token_status_text(token, now)
-            expires_text = _expires_text(token, now)
-            session_text = describe_session_end(token.refresh_expires_at, now)
-            table.add_row(label, status_text, expires_text, session_text)
-        _console.print(table)
+        credentials.migrate_unchecked(view)
+        _print_table(view, now)
         return
 
-    active = store.load()
-    if not active:
+    read = view.active() if alias is None else named_target(view, alias, "status")
+    target = None if read is None else check_target(cli_ctx, read)
+    credentials.migrate(view, [] if target is None else [target])
+    if target is None:
         _console.print("[yellow]NOT_LOGGED_IN[/yellow] — run 'sbplus auth login'")
         return
+    _print_block_view(target, now)
 
-    _show_checked(cli_ctx, _active_entry(active, stores), cache, now)
+
+def _print_table(view: CacheView, now: float) -> None:
+    """Print every cached credential's state, as ``auth status --all`` does."""
+    reads = view.cached()
+    if not reads:
+        _console.print("No cached credentials.")
+        return
+    table = Table(title="Cached Credentials")
+    table.add_column("Credential")
+    table.add_column("Status")
+    table.add_column("Expires")
+    table.add_column("Session ends")
+    for read in reads:
+        entry = read.entry
+        token = read.snapshot.token
+        if token is None:
+            table.add_row(entry.cache_key, "[red]CORRUPT[/red]", "-", "-")
+            continue
+        label = display_label(entry)
+        status_text = _token_status_text(token, now)
+        expires_text = _expires_text(token, now)
+        session_text = describe_session_end(token.refresh_expires_at, now)
+        table.add_row(label, status_text, expires_text, session_text)
+    _console.print(table)
 
 
 @auth_app.command(name="use")
@@ -782,21 +623,13 @@ def use_credential(
 ) -> None:
     """Switch the active credential pointer to the named alias."""
     cli_ctx: CliContext = ctx.obj
-    if "|" in alias:
-        print_error(
-            f"'{alias}' looks like a raw cache key; "
-            "auth use accepts a credential alias — see 'sbplus auth list'"
-        )
-        raise typer.Exit(1)
+    reject_raw_key(alias, "use")
 
-    require_any_credential(cli_ctx)
-    stores = _make_stores(cli_ctx)
-
-    try:
-        entry = resolve_alias(alias, stores)
-    except AliasResolutionError as exc:
-        print_error(str(exc))
-        raise typer.Exit(1)
+    credentials = open_credential_cache(cli_ctx)
+    view = credentials.read()
+    require_any_credential(view)
+    stores = credentials.migrate_unchecked(view)
+    entry = named_in(view, alias).entry
 
     stores.active.save(
         ActiveCredential(base_url=entry.base_url, client_id=entry.client_id)
@@ -809,18 +642,16 @@ def use_credential(
 def list_credentials(ctx: typer.Context) -> None:
     """List all cached credentials."""
     cli_ctx: CliContext = ctx.obj
-    stores = _make_stores(cli_ctx)
-    keys = stores.cache.keys()
-    if not keys:
+    credentials = open_credential_cache(cli_ctx)
+    view = credentials.read()
+    credentials.migrate_unchecked(view)
+    reads = view.cached()
+    if not reads:
         _console.print("No cached credentials.")
         return
-    active_key = _active_key(stores)
-    prefs_by_key = stores.prefs.load_all()
-    for key in keys:
-        entry = _entry_for_key(key, prefs_by_key, active_key)
-        label = key if entry is None else display_label(entry)
-        prefix = "* " if key == active_key else "  "
-        _console.print(f"{prefix}{label}")
+    for read in reads:
+        prefix = "* " if read.entry.is_active else "  "
+        _console.print(f"{prefix}{display_label(read.entry)}")
 
 
 def _token_status_text(token: CachedToken, now: float) -> str:
@@ -838,30 +669,62 @@ def _expires_text(token: CachedToken, now: float) -> str:
     return "expired"
 
 
-def _log_out_of(
-    cli_ctx: CliContext,
-    entries: list[CredentialEntry],
-    cache: FileTokenCache,
-) -> None:
-    """Revoke each cached target at its own server and remove its token.
+def _checked_removals(
+    cli_ctx: CliContext, reads: list[CredentialRead]
+) -> tuple[list[PreparedCredential], list[CheckedTarget]]:
+    """Check every selector, then every secret, before anything is removed.
 
-    Each row is read once, before its check. Every selector, then every
-    supplied secret, is checked before the first revocation, so a refusal
-    leaves every credential in place rather than half the list removed.
-    Logout binds no secret, so a supplied one must be each cached target's
-    own.
+    A refusal therefore leaves every credential in place rather than half
+    the list removed. Logout binds no secret, so a supplied one must be
+    each cached target's own. A credential without a token row has nothing
+    to remove and is left out.
+
+    Returns:
+        The rows that parsed, prepared for their revocation, and the rows
+        that did not, for which no secret is chosen, a supplied one
+        included.
     """
-    reads = [(entry, snapshot_token(cache, entry.cache_key)) for entry in entries]
-    revocations: list[PreparedCredential] = []
-    for target in check_targets(cli_ctx, reads):
-        prepared = prepare_credential(
+    targets = [
+        target for target in check_targets(cli_ctx, reads) if target.snapshot.has_row
+    ]
+    unparsable = [
+        target for target in targets if target.snapshot.row is UnparsableRow.ROW
+    ]
+    prepared = [
+        prepare_credential(
             cli_ctx, target, SecretPolicy.REUSE_BOUND, offer_rotation=False
         )
-        if prepared is not None:
-            revocations.append(prepared)
-    for prepared in revocations:
+        for target in targets
+        if target.snapshot.row is not UnparsableRow.ROW
+    ]
+    return [value for value in prepared if value is not None], unparsable
+
+
+def _remove(
+    cli_ctx: CliContext,
+    revocable: list[PreparedCredential],
+    unparsable: list[CheckedTarget],
+    tokens: FileTokenCache,
+) -> None:
+    """Revoke each prepared credential at its own server, then remove each row.
+
+    A row that did not parse has nothing to revoke with; it is removed all
+    the same, with a note on stderr.
+    """
+    for prepared in revocable:
         _revoke(cli_ctx, prepared)
-        cache.delete(prepared.target.entry.cache_key)
+        tokens.delete(prepared.target.entry.cache_key)
+    for target in unparsable:
+        _note_unreadable_removed(target.entry)
+        tokens.delete(target.entry.cache_key)
+
+
+def _note_unreadable_removed(entry: CredentialEntry) -> None:
+    _err.print(
+        "Warning: removed the unreadable cached login for "
+        f"{display_redacted(entry)}; its server session could not be ended.",
+        markup=False,
+    )
 
 
 def _revoke(cli_ctx: CliContext, prepared: PreparedCredential) -> None:

@@ -14,6 +14,7 @@ from mockito import when
 
 from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk import FileTokenCache
+from smartbroker_plus_sdk import UnparsableRow
 
 
 def _make_token(suffix: str = "") -> CachedToken:
@@ -315,3 +316,50 @@ class TestALockTheFilesystemCannotTake:
 
         assert raised.value.errno == errno.EIO
         assert cache.load("k") is None
+
+
+class TestReadRow:
+    def test_a_missing_key_reads_as_no_row(self, tmp_path: Path) -> None:
+        cache = FileTokenCache(tmp_path)
+        cache.save("other", _make_token())
+
+        assert cache.read_row("k1") is None
+
+    def test_a_valid_row_reads_as_its_token(self, tmp_path: Path) -> None:
+        cache = FileTokenCache(tmp_path)
+        token = _make_token()
+        cache.save("k1", token)
+
+        assert cache.read_row("k1") == token
+
+    @pytest.mark.parametrize(
+        "content", [{"access_token": "only"}, "not an object"], ids=["fields", "type"]
+    )
+    def test_a_malformed_row_reads_as_unparsable(
+        self, tmp_path: Path, content: object
+    ) -> None:
+        (tmp_path / "tokens.json").write_text(
+            json.dumps({"k1": content}), encoding="utf-8"
+        )
+
+        assert FileTokenCache(tmp_path).read_row("k1") is UnparsableRow.ROW
+
+    @pytest.mark.parametrize(
+        "content",
+        [None, {"access_token": "only"}, "not an object"],
+        ids=["missing", "fields", "type"],
+    )
+    def test_load_still_answers_none_for_no_token(
+        self, tmp_path: Path, content: object
+    ) -> None:
+        rows = {} if content is None else {"k1": content}
+        (tmp_path / "tokens.json").write_text(json.dumps(rows), encoding="utf-8")
+
+        assert FileTokenCache(tmp_path).load("k1") is None
+
+    def test_load_still_answers_a_valid_rows_token(self, tmp_path: Path) -> None:
+        cache = FileTokenCache(tmp_path)
+        token = _make_token()
+        cache.save("k1", token)
+
+        assert cache.load("k1") == token

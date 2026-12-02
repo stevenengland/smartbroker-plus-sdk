@@ -1,7 +1,8 @@
 """Only the issuer and secret rules produce the values that reach a cached credential's sinks.
 
 ``CheckedTarget`` carries a cached credential that no selector contradicts,
-``TokenSnapshot`` the one read of its token row, ``PreparedCredential`` that
+``CredentialRead`` the credential a command resolved paired with
+``TokenSnapshot``, the one read of its token row, ``PreparedCredential`` that
 target with its token and the secret its policy chose, ``LoginDestination``
 the server and secret of a browser login, and ``TokenCommit`` how a command
 writes its token, derived from one of the last two. The type checker makes every sink
@@ -31,7 +32,7 @@ from typing import Any, Callable, Iterator
 
 import pytest
 
-from smartbroker_plus_sdk import CachedToken, FileTokenCache
+from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk._cli._checked_target import (  # private-import-allow: the seam guard checks internal types
     CheckedTarget,
     check_target,
@@ -46,6 +47,12 @@ from smartbroker_plus_sdk._cli._context import (  # private-import-allow: the se
 from smartbroker_plus_sdk._cli._credential import (  # private-import-allow: the seam guard checks internal types
     Credential,
     CredentialEntry,
+)
+from smartbroker_plus_sdk._cli._credential_cache import (  # private-import-allow: the seam guard checks internal types
+    CredentialCache,
+)
+from smartbroker_plus_sdk._cli._credential_read import (  # private-import-allow: the seam guard checks internal types
+    CredentialRead,
 )
 from smartbroker_plus_sdk._cli._environments import (  # private-import-allow: the seam guard checks internal types
     AuthEndpoints,
@@ -78,6 +85,7 @@ from tests.architecture._ast_support import (
 )
 from tests.architecture._cli_credential_values import (
     SECRET,
+    cached_read,
     checked,
     entry,
     prepared,
@@ -125,13 +133,19 @@ def _login_destination(tmp_path: pathlib.Path) -> LoginDestination:
         CliContext(client_secret=SECRET),
         Credential(base_url="https://api.example", client_id="new"),
         checked(tmp_path).require_issuer(),
-        FileTokenCache(tmp_path),
+        CredentialCache(tmp_path).read(),
     )
 
 
 _GUARDED = [
     _guarded(
         "_checked_target", checked, "CheckedTarget", "check_target", "check_targets"
+    ),
+    _guarded(
+        "_credential_read",
+        lambda tmp_path: cached_read(tmp_path, entry("sand")),
+        "CredentialRead",
+        "read_credential",
     ),
     _guarded(
         "_token_snapshot",
@@ -563,11 +577,10 @@ def test_a_guarded_class_reached_through_an_instance_builds_nothing(
         build(*fields, proof)
 
 
-def test_the_issuer_check_takes_the_row_it_checks() -> None:
-    assert TokenSnapshot in typing.get_type_hints(check_target).values()
+def test_the_issuer_check_takes_the_credential_with_its_read_whole() -> None:
+    assert typing.get_type_hints(check_target)["read"] is CredentialRead
     assert (
-        typing.get_type_hints(check_targets)["checks"]
-        == typing.Iterable[tuple[CredentialEntry, TokenSnapshot]]
+        typing.get_type_hints(check_targets)["reads"] == typing.Iterable[CredentialRead]
     )
 
 

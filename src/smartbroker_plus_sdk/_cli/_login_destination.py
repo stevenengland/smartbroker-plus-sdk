@@ -10,8 +10,8 @@ private to this module.
 import dataclasses
 from typing import get_args
 
-from smartbroker_plus_sdk import FileTokenCache
 from smartbroker_plus_sdk._cli import _prompts as prompts_mod
+from smartbroker_plus_sdk._cli._cache_view import CacheView
 from smartbroker_plus_sdk._cli._checked_target import CheckedTarget
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._credential import Credential, key_for
@@ -22,7 +22,7 @@ from smartbroker_plus_sdk._cli._secret_policy import (
     SecretPolicy,
     choose_secret,
 )
-from smartbroker_plus_sdk._cli._token_snapshot import TokenSnapshot, snapshot_token
+from smartbroker_plus_sdk._cli._token_snapshot import TokenSnapshot
 
 _ONLY_PRODUCED = (
     "LoginDestination is built only by new_credential_destination"
@@ -64,18 +64,19 @@ def new_credential_destination(
     ctx: CliContext,
     credential: Credential,
     endpoints: AuthEndpoints,
-    cache: FileTokenCache,
+    view: CacheView,
 ) -> LoginDestination:
     """Send a new credential to the server the selectors name.
 
-    The credential's row is read once the secret is known, as login always
-    has, and that read is the row the exchanged token is written over.
+    The credential's row is read through the login's cache view once the
+    secret is known, as login always has, and that read is the row the
+    exchanged token is written over.
 
     Args:
         ctx: The CLI context, carrying any supplied secret.
         credential: The credential being created.
         endpoints: The server the selectors resolve to.
-        cache: The token cache holding the credential's row, if any.
+        view: The login's cache view, through which the row is read.
 
     Returns:
         The destination, with the supplied secret or the one typed at the
@@ -92,7 +93,7 @@ def new_credential_destination(
         credential=credential,
         endpoints=endpoints,
         secret=secret,
-        snapshot=snapshot_token(cache, key_for(credential)),
+        snapshot=view.read(key_for(credential)).snapshot,
         binds_secret=chosen.binds,
         proof=_SEAL,
     )

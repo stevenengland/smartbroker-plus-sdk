@@ -8,6 +8,7 @@ from typing import (
     Callable,
     Generic,
     NamedTuple,
+    NoReturn,
     Optional,
     Sequence,
     TypeVar,
@@ -182,3 +183,9 @@ def print_error(message: str) -> None:
     OS error are never read as Rich markup.
     """
     _err_console.print(Text.assemble(("✗", "bold red"), " ", message))
+
+
+def exit_with_error(message: str) -> NoReturn:
+    """Print ``message`` as :func:`print_error` does and exit 1."""
+    print_error(message)
+    raise typer.Exit(1)

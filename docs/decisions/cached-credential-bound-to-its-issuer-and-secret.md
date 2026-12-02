@@ -104,14 +104,16 @@ credential's material takes one of those values or builds one first.
 
 - `CheckedTarget` (`_cli/_checked_target.py`) is a credential that passed the
   issuer rule, with its stored server and the token snapshot it was checked
-  with. `check_target` and `check_targets` take that snapshot, so every
-  command reads the row once, before the check, and everything after the
-  check uses that row. The issuer is still derived from the preferences row
+  with. `check_target` and `check_targets` take a `CredentialRead`
+  (`_cli/_credential_read.py`), the entry paired with that snapshot, whole;
+  only the command's `CacheView` builds one, so every command reads the row
+  once, before the check, the entry and the row always belong together, and
+  everything after the check uses that row. The issuer is still derived from the preferences row
   alone, in one private function that is also handed the snapshot: making
   the token row the source of the issuer changes that function only.
 - `SecretPolicy` (`_cli/_secret_policy.py`) names how a command chooses its
-  secret: `REUSE_BOUND`, `ROTATE`, `LOGIN_TARGETED`, `LOGIN_PICKED` or
-  `LOGIN_NEW`. Its one function, `choose_secret`, is the only code that reads
+  secret, as one of `REUSE_BOUND`, `ROTATE`, `LOGIN_TARGETED`,
+  `LOGIN_PICKED` or `LOGIN_NEW`. Its one function, `choose_secret`, is the only code that reads
   a supplied or cached secret, and it reads the cached one only from the row
   its checked target carries. It returns the secret together with whether
   the command binds it: a secret the operator supplied, or will type at
@@ -121,7 +123,11 @@ credential's material takes one of those values or builds one first.
   what to send and which error to report from that one read, even if another
   process changes the row meanwhile. `auth status` and `auth logout` read it
   before their check as the other commands do; reading raises nothing, so
-  which error a command reports first is unchanged.
+  which error a command reports first is unchanged. The row is one value in
+  one of three states: a token, a row that is there but does not parse, or
+  no row, as the public `FileTokenCache.read_row` tells them apart from one
+  read of the cache file. An unparsable row reads as no token, so nothing is
+  prepared from it, and logout can still remove it.
 - `PreparedCredential` (`_cli/_prepared_credential.py`) binds a checked target,
   the token its snapshot read and the secret its policy chose. It takes the
   row only through the target. Only
@@ -255,8 +261,8 @@ A read is seen in every form that names the attribute literally:
 - The one-read contract is pinned through the CLI. The tests change a row
   right after the command's first read, and check that the data command,
   `auth refresh`, login (its fresh-token shortcut, refresh and browser
-  fallback), `auth logout` (single and `--all`) and `auth status` (active and
-  named) still send, prompt for or report what that read found. Where the
+  fallback), `auth logout` (single and `--all`) and `auth status` (active,
+  named and `--all`) still send, prompt for or report what that read found. Where the
   row was removed meanwhile, a refresh or login still sends what it read,
   then reports that the credential was logged out meanwhile rather than
   recreating the row.
@@ -266,15 +272,16 @@ A read is seen in every form that names the attribute literally:
   the reported errors is the one the refusal-precedence tests pin.
 - A command retried after an automatic re-login runs as its re-authenticated
   `ClientSession` (#896): inside `resume_session`, `make_client` returns that
-  session's client without resolving the active credential or reading the
-  row again, so neither a switched active credential nor a pair a concurrent
+  session's client without resolving the active credential, opening the
+  credential cache or reading the row again, so neither a switched active credential nor a pair a concurrent
   login wrote under the same key reaches the retry, and session persistence
   still leaves that row alone. A row a logout removed while the browser was
   open stops the command before its retry with the "logged out meanwhile"
   error and exit 2, as for `auth login` and `auth refresh`: the re-login
   acts on the outcome of the one write that stored its pair. Its exchange
   runs on a client with no rotation hook, and `log_in_again` seeds the
-  session's client and writes the pair once, so no second write can find
+  session's client and writes the pair once, through the token cache the
+  command itself opened (the session's), so no second write can find
   a row a login recreated after the first found it gone; an unwritable
   cache fails the command.
   The retry prints the near-end notice only when the re-login reported
@@ -295,3 +302,63 @@ A read is seen in every form that names the attribute literally:
   checks that no other CLI module takes one of the browser steps.
 - A later change that takes a credential's issuer from its token row has one
   function to change and no call site: the row is already in the check.
+- Every command reaches the cached credentials through one
+  `CredentialCache` (`_cli/_credential_cache.py`): `auth logout`, `auth
+  refresh` and `auth status`, single and `--all`, `auth list`, `auth use`,
+  `auth login`, and the data commands through `make_client`. Reading the
+  cache changes nothing. It returns a `CacheView` in which the aliases a
+  legacy preferences row will get are already derived, by the same rules
+  the migration writes. A credential leaves the view only as a
+  `CredentialRead`, its entry with the one read of its token row, and every
+  query a command makes goes through the one method that pairs them; no
+  caller reads the preferences rows. Renaming the legacy files, writing
+  those aliases back and announcing the ones written is one step that takes
+  the view and returns the stores the command writes through; nothing else
+  hands them out. A command that checks a selector reaches that step only
+  through `CredentialCache.migrate`, which also takes what its selector and
+  secret checks produced, so it cannot persist anything before them; `auth
+  refresh` and the data commands raise the missing-issuer refusal before it
+  as well. The commands that check no selector migrate through
+  `migrate_unchecked` ahead of their first write: right after reading, or
+  for `auth use` right after its no-credential check, before it looks the
+  alias up, an order kept as it was rather than one the interface requires.
+  Login reads and migrates once. Every refusal of a command that checks a
+  selector (a conflicting selector, a secret that is not the bound one, a
+  missing server, a missing token, an unknown alias, a raw cache key, no
+  active credential) therefore leaves a cache an older `sbplus` wrote
+  exactly as it was, legacy file names included, and prints neither a cache
+  key nor URL userinfo, for the auth commands and the data commands alike.
+  The announcement of a migrated alias names the key without its URL
+  userinfo.
+- Because every query reads through `CacheView.read`, a later rule that
+  lets a row bound to its credential decide that credential's alias or
+  environment changes what that method pairs, and alias resolution, the
+  login picker, `auth list` and login's one-per-environment check see it
+  without a second read. The issuer is still derived in `_issuer_of` from the
+  entry. Two places stay outside the view: the preferences store's own
+  one-per-environment check on save, which reads the raw preferences file,
+  and the sandbox credential tool, which reads a credential's issuer from
+  its preferences row.
+- The stores in `_auth` hold no migration policy and import nothing from
+  `_cli`. One rule, `LegacyFilename`, says which file a store reads while
+  only the file an older `sbplus` wrote exists, and both stores use it.
+  Clearing the active pointer removes a legacy pointer as well, so it cannot
+  come back from that file. The SDK's public `ActiveCredentialStore` holds
+  one active-pointer file, keeps renaming the legacy file when it is built
+  and exposes no migration step; the CLI never uses it.
+- Those commands resolve their targets once, from the cache as they find it
+  when they start reading it. A change another process makes before that,
+  such as `auth use` or a login adding a row, is resolved and checked like
+  any other; one made after they read their targets' rows changes neither
+  what they checked nor what they act on. `logout --all` removes the
+  preferences rows of the credentials it checked, not rows added meanwhile.
+- `auth logout`, single and `--all`, removes a selected token row it cannot
+  parse, revoking only rows that parsed. It prints one stderr line per such
+  row, naming the credential without URL userinfo and saying that its server
+  session could not be ended, and exits 0. A supplied client secret is not
+  compared for such a row, since no secret is chosen for it. The token
+  cache tells such a row from a missing one: `FileTokenCache.read_row`
+  classifies the row from one read of the cache file, so a row another
+  process removes as logout reads it is a missing row, not an unreadable
+  one. `load` goes through it, and the one-read tests arm their change on
+  it, so a second read of a row through either still turns them red.

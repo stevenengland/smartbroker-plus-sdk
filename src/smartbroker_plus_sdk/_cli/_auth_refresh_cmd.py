@@ -1,109 +1,35 @@
 """Auth CLI subcommand — explicit bearer-token refresh."""
 
-from dataclasses import dataclass
 from typing import NoReturn
 
 import typer
 
-from smartbroker_plus_sdk import FileTokenCache
-from smartbroker_plus_sdk._auth._credential_prefs import (
-    CredentialPreferencesStore,
-)
+from smartbroker_plus_sdk._cli._alias_target import chosen_target
 from smartbroker_plus_sdk._cli._checked_target import check_target
 from smartbroker_plus_sdk._cli._commit_report import report_commit
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._credential import (
-    AliasResolutionError,
-    Credential,
     CredentialEntry,
     derive_alias_from_base_url,
     display_long,
-    entry_for,
-    key_for,
     login_command,
-    resolve_alias,
 )
+from smartbroker_plus_sdk._cli._credential_cache import open_credential_cache
 from smartbroker_plus_sdk._cli._credential_gate import reject_login_globals
 from smartbroker_plus_sdk._cli._credential_session_ended_error import (
     CredentialSessionEndedError,
-)
-from smartbroker_plus_sdk._cli._credential_resolver import (
-    build_active_store,
-    build_file_cache,
-    build_prefs_store,
 )
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._output import print_error
 from smartbroker_plus_sdk._cli._prepared_credential import prepare_credential
 from smartbroker_plus_sdk._cli._refresh_bearer import refresh_bearer
 from smartbroker_plus_sdk._cli._secret_policy import CachedPolicy, SecretPolicy
-from smartbroker_plus_sdk._cli._token_snapshot import snapshot_token
 from smartbroker_plus_sdk._exceptions import SessionInvalidError
 
+_NO_ACTIVE = "No active credential. Run 'sbplus auth login' first."
 _WITHOUT_THE_NEW_SECRET = (
     " with neither --client-secret nor SMARTBROKER_CLIENT_SECRET set"
 )
-
-
-@dataclass(frozen=True)
-class _PrefsCarrier:
-    """Minimal ``_StoresLike`` adapter for ``resolve_alias``."""
-
-    prefs: CredentialPreferencesStore
-
-
-def _entry_for_active(cli_ctx: CliContext) -> CredentialEntry:
-    """Return a ``CredentialEntry`` for the active credential.
-
-    Raises ``typer.Exit(1)`` with a login pointer if no active credential is
-    set. When the prefs row is missing or carries ``alias=None`` (legacy
-    pre-migration), the alias is derived from the canonical base URL so
-    ``display_long`` always produces a stable user-visible line.
-    """
-    active = build_active_store(cli_ctx).load()
-    if active is None:
-        print_error("No active credential. Run 'sbplus auth login' first.")
-        raise typer.Exit(1)
-    cache_key = key_for(
-        Credential(base_url=active.base_url, client_id=active.client_id)
-    )
-    prefs = build_prefs_store(cli_ctx).load_all().get(cache_key)
-    return entry_for(cache_key, prefs, cache_key)
-
-
-def _resolve_refresh_target(
-    cli_ctx: CliContext,
-    alias: str | None,
-) -> CredentialEntry:
-    """Resolve which credential ``auth refresh`` operates on.
-
-    Without a positional ``alias`` the active credential is used. With one,
-    the shared :func:`resolve_alias` performs the reserved-first /
-    prefs-scan lookup. The raw-cache-key format check runs before any
-    store lookup — see AC3 (#402).
-    """
-    if alias is None:
-        return _entry_for_active(cli_ctx)
-
-    if "|" in alias:
-        print_error(
-            f"'{alias}' looks like a raw cache key; "
-            "auth refresh accepts a credential alias — see 'sbplus auth list'"
-        )
-        raise typer.Exit(1)
-
-    stores = _PrefsCarrier(prefs=build_prefs_store(cli_ctx))
-    active = build_active_store(cli_ctx).load()
-    active_key = (
-        None
-        if active is None
-        else key_for(Credential(base_url=active.base_url, client_id=active.client_id))
-    )
-    try:
-        return resolve_alias(alias, stores, active_key)
-    except AliasResolutionError as exc:
-        print_error(str(exc))
-        raise typer.Exit(1)
 
 
 def _recovery_for(entry: CredentialEntry, *, rotating: bool) -> str:
@@ -172,21 +98,23 @@ def refresh(
 
     cli_ctx: CliContext = ctx.obj
     reject_login_globals(cli_ctx)
-    cache: FileTokenCache = build_file_cache(cli_ctx)
-
-    entry = _resolve_refresh_target(cli_ctx, alias)
-
-    snapshot = snapshot_token(cache, entry.cache_key)
-    if snapshot.token is None:
+    credentials = open_credential_cache(cli_ctx)
+    view = credentials.read()
+    read = chosen_target(view, alias, "refresh", none_active=_NO_ACTIVE)
+    entry = read.entry
+    if read.snapshot.token is None:
         _no_cached_token(entry)
 
-    target = check_target(cli_ctx, entry, snapshot)
+    target = check_target(cli_ctx, read)
     policy: CachedPolicy = (
         SecretPolicy.ROTATE if rotate_client_secret else SecretPolicy.REUSE_BOUND
     )
     prepared = prepare_credential(cli_ctx, target, policy) or _no_cached_token(entry)
+    # A differing secret is reported before a missing server.
+    target.require_issuer()
+    stores = credentials.migrate(view, [prepared])
     try:
-        outcome = refresh_bearer(cli_ctx, prepared, cache)
+        outcome = refresh_bearer(cli_ctx, prepared, stores.tokens)
     except SessionInvalidError as exc:
         raise CredentialSessionEndedError(
             exc, _recovery_for(entry, rotating=rotate_client_secret)

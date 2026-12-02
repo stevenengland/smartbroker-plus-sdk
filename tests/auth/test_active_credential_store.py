@@ -97,3 +97,26 @@ class TestLegacyActiveAccountFileMigratesToNewName:
         assert loaded.client_id == "new"
         # legacy file untouched so the operator can inspect.
         assert (tmp_path / "active_account.json").exists()
+
+
+def test_a_cleared_pointer_stays_cleared_beside_a_legacy_file(tmp_path: Path) -> None:
+    import json
+
+    (tmp_path / "active_account.json").write_text(
+        json.dumps({"base_url": "https://legacy.example.com", "client_id": "old"}),
+        encoding="utf-8",
+    )
+    store = ActiveCredentialStore(tmp_path)
+    store.save(ActiveCredential(base_url="https://new.example.com", client_id="new"))
+    (tmp_path / "active_account.json").write_text(
+        json.dumps({"base_url": "https://legacy.example.com", "client_id": "old"}),
+        encoding="utf-8",
+    )
+
+    store.clear()
+
+    assert store.load() is None
+
+
+def test_the_store_offers_no_migration_step(tmp_path: Path) -> None:
+    assert not hasattr(ActiveCredentialStore(tmp_path), "rename_legacy_file")

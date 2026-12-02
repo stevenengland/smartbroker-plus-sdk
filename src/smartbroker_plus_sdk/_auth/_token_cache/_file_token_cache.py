@@ -8,7 +8,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
 from smartbroker_plus_sdk._auth._token_cache._cache_file_lock import (
     cache_file_lock,
@@ -20,6 +20,7 @@ from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
     ReplaceOutcome,
 )
 from smartbroker_plus_sdk._auth._token_cache._token_cache import TokenCache
+from smartbroker_plus_sdk._auth._token_cache._unparsable_row import UnparsableRow
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,8 @@ _FILENAME = "tokens.json"
 _LOCK_FILENAME = "tokens.json.lock"
 _DIR_MODE = 0o700
 _FILE_MODE = stat.S_IRUSR | stat.S_IWUSR  # 0600
+
+Row = Union[CachedToken, UnparsableRow, None]
 
 
 class FileTokenCache(TokenCache):
@@ -50,14 +53,24 @@ class FileTokenCache(TokenCache):
         Returns:
             The deserialized token, or ``None`` on any failure.
         """
-        store = self._read_store()
-        entry = store.get(key)
-        if entry is None:
-            return None
-        try:
-            return CachedToken.from_dict(entry)
-        except (ValueError, TypeError, KeyError):
-            return None
+        row = self.read_row(key)
+        return row if isinstance(row, CachedToken) else None
+
+    def read_row(self, key: str) -> Row:
+        """Read the row under ``key`` once, telling its three states apart.
+
+        One read of the cache file decides the answer, so a row another
+        process removes meanwhile reads as missing, never as unparsable.
+        Like :meth:`load` it takes no lock.
+
+        Args:
+            key: Logical cache key.
+
+        Returns:
+            The token the row holds, ``UnparsableRow.ROW`` when the row is
+            there but holds no token, or ``None`` when there is no row.
+        """
+        return _row_in(self._read_store(), key)
 
     def save(self, key: str, token: CachedToken) -> None:
         """Save a token atomically, keeping rows other writers save meanwhile.
@@ -194,3 +207,14 @@ class FileTokenCache(TokenCache):
             if os.path.exists(tmp_path):
                 os.unlink(tmp_path)
             raise
+
+
+def _row_in(store: dict[str, dict[str, object]], key: str) -> Row:
+    """Classify ``key``'s row in a store already read: the one rule for it."""
+    entry = store.get(key)
+    if entry is None:
+        return None
+    try:
+        return CachedToken.from_dict(entry)
+    except (ValueError, TypeError, KeyError):
+        return UnparsableRow.ROW
