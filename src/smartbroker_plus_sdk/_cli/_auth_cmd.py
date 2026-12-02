@@ -23,6 +23,11 @@ from smartbroker_plus_sdk._auth._credential_prefs import (
 from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
     ReplaceOutcome,
 )
+from smartbroker_plus_sdk._cli._checked_target import (
+    CheckedTarget,
+    check_target,
+    check_targets,
+)
 from smartbroker_plus_sdk._cli._commit_report import report_commit
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli import _client_factory as factory_mod
@@ -479,7 +484,7 @@ def _find_env_credential(
 
 def _try_refresh(
     cli_ctx: CliContext,
-    entry: CredentialEntry,
+    target: CheckedTarget,
     token: CachedToken,
     cache: FileTokenCache,
     client_secret: str,
@@ -493,7 +498,7 @@ def _try_refresh(
     try:
         return refresh_bearer(
             cli_ctx,
-            entry,
+            target,
             token,
             cache,
             client_secret=client_secret,
@@ -516,7 +521,8 @@ def _activate_or_pkce(
 
     Args:
         cli_ctx: The CLI context, carrying any supplied client secret.
-        entry: The credential to activate.
+        entry: The credential to activate. A valid token activates it as
+            it is; anything that sends a request uses it checked.
         stores: The token, active-pointer and preferences stores.
         targeted: Whether the caller named this credential (``--env``) rather
             than picking it from the list. Only a targeted refresh or fallback
@@ -529,6 +535,8 @@ def _activate_or_pkce(
     if token is not None and not token.is_expired():
         _finish_login(stores, entry, ReplaceOutcome.SAVED)
         return
+
+    target = check_target(cli_ctx, entry)
 
     cached_secret = token.client_secret if token else None
     # A picker choice is unscoped: the supplied secret may belong to another client.
@@ -543,13 +551,13 @@ def _activate_or_pkce(
 
     if token is not None and token.refresh_token:
         refreshed = _try_refresh(
-            cli_ctx, entry, token, cache, known_secret or "", commit=commit
+            cli_ctx, target, token, cache, known_secret or "", commit=commit
         )
         if refreshed is not None:
             _finish_login(stores, entry, refreshed)
             return
 
-    endpoints = factory_mod.stored_endpoints(entry)
+    endpoints = target.require_issuer()
     secret = prompts_mod.prompt_if_missing(
         known_secret,
         "Client secret",
@@ -698,11 +706,12 @@ def _resolve_status_target(
 
 
 def _print_block_view(
-    entry: CredentialEntry,
+    target: CheckedTarget,
     cache: FileTokenCache,
     now: float,
 ) -> None:
-    """Print the canonical block view for ``entry``: header + token state lines."""
+    """Print the canonical block view for ``target``: header + token state lines."""
+    entry = target.entry
     _console.print(f"[bold]{display_long(entry)}[/bold]")
     token = cache.load(entry.cache_key)
     if token is None:
@@ -716,17 +725,6 @@ def _print_block_view(
     _console.print(
         f"Session ends: {describe_session_end(token.refresh_expires_at, now)}"
     )
-
-
-def _print_checked_block_view(
-    cli_ctx: CliContext,
-    entry: CredentialEntry,
-    cache: FileTokenCache,
-    now: float,
-) -> None:
-    """Print ``entry``'s block view unless a selector names another server."""
-    factory_mod.reject_selector_conflict(cli_ctx, entry)
-    _print_block_view(entry, cache, now)
 
 
 @auth_app.command()
@@ -762,9 +760,8 @@ def status(  # noqa: WPS213, WPS231
         raise typer.Exit(2)
 
     if alias is not None:
-        _print_checked_block_view(
-            cli_ctx, _resolve_status_target(alias, stores), cache, now
-        )
+        target = check_target(cli_ctx, _resolve_status_target(alias, stores))
+        _print_block_view(target, cache, now)
         return
 
     if all_credentials:
@@ -798,7 +795,8 @@ def status(  # noqa: WPS213, WPS231
         _console.print("[yellow]NOT_LOGGED_IN[/yellow] — run 'sbplus auth login'")
         return
 
-    _print_checked_block_view(cli_ctx, _active_entry(active, stores), cache, now)
+    target = check_target(cli_ctx, _active_entry(active, stores))
+    _print_block_view(target, cache, now)
 
 
 @auth_app.command(name="use")
@@ -879,31 +877,29 @@ def _log_out_of(
     half the list removed. Logout binds no secret, so a supplied one must be
     each cached target's own.
     """
-    for entry in entries:
-        factory_mod.reject_selector_conflict(cli_ctx, entry)
-    targets: list[tuple[CredentialEntry, CachedToken, str]] = []
-    for entry in entries:
-        token = cache.load(entry.cache_key)
+    revocations: list[tuple[CheckedTarget, CachedToken, str]] = []
+    for target in check_targets(cli_ctx, entries):
+        token = cache.load(target.entry.cache_key)
         if token is not None:
             secret = factory_mod.bound_secret(
-                entry,
+                target,
                 supplied=cli_ctx.client_secret,
                 cached=token.client_secret,
                 offer_rotation=False,
             )
-            targets.append((entry, token, secret))
-    for entry, token, secret in targets:
-        _revoke(cli_ctx, entry, token, secret)
-        cache.delete(entry.cache_key)
+            revocations.append((target, token, secret))
+    for target, token, secret in revocations:
+        _revoke(cli_ctx, target, token, secret)
+        cache.delete(target.entry.cache_key)
 
 
 def _revoke(
     cli_ctx: CliContext,
-    entry: CredentialEntry,
+    target: CheckedTarget,
     token: CachedToken,
     client_secret: str,
 ) -> None:
-    """End the server session behind ``entry``; warn on stderr if that fails.
+    """End the server session behind ``target``; warn on stderr if that fails.
 
     Builds a bare client rather than going through ``make_client``: logout
     needs no valid bearer, and the near-end notice that ``make_client``
@@ -911,12 +907,12 @@ def _revoke(
     failure is reported and swallowed, because the caller removes the
     credential locally regardless. That includes the configuration errors
     ``make_cached_client`` raises when no client secret or no authorization
-    server is known for ``entry``: there is nothing to revoke with, so they
+    server is known for ``target``: there is nothing to revoke with, so they
     become the warning by design.
     """
     try:
         factory_mod.make_cached_client(
-            entry,
+            target,
             token,
             client_secret=client_secret,
             timeout=cli_ctx.timeout,
@@ -924,7 +920,7 @@ def _revoke(
     except Exception as exc:
         _err.print(
             f"Warning: could not end the server session for "
-            f"{display_long(entry)}: {str(exc).rstrip('.')}."
+            f"{display_long(target.entry)}: {str(exc).rstrip('.')}."
             " The local credential is removed anyway.",
             markup=False,
         )

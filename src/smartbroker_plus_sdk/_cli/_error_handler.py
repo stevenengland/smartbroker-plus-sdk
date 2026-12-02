@@ -229,7 +229,7 @@ def _reauth_oauth() -> None:
     challenge = generate_code_challenge(verifier)
     state = generate_code_verifier()
 
-    endpoints = _factory.resolve_endpoints(cli_ctx, credential)
+    endpoints = session.target.require_issuer()
     redirect_uri = resolve_redirect_uri(cli_ctx.redirect_uri, endpoints)
     auth_url = build_authorize_url(
         endpoints,

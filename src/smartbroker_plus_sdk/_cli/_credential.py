@@ -9,11 +9,11 @@ downstream slice depends on; the five helpers (``key_for``,
 
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from types import MappingProxyType
 from typing import Iterable, Mapping, Optional, Protocol
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferences,
@@ -37,7 +37,7 @@ class Credential:
     alias: Optional[str] = None
 
 
-@dataclass
+@dataclass(frozen=True)
 class CredentialEntry:
     """Picker/list record for a cached credential.
 
@@ -70,6 +70,7 @@ RESERVED_BASE_URLS: Mapping[ReservedCredential, str] = MappingProxyType(
 
 ALIAS_MAX_LENGTH = 32
 _ALIAS_PATTERN = re.compile(rf"^[a-z0-9._\-]{{1,{ALIAS_MAX_LENGTH}}}$")
+_INVALID_URL = "an invalid URL"
 
 
 def key_for(credential: Credential) -> str:
@@ -207,6 +208,23 @@ def display_long(entry: CredentialEntry) -> str:
     """
     alias = entry.alias or derive_alias_from_base_url(entry.base_url)
     return f"{alias} ({entry.client_id} @ {entry.base_url})"
+
+
+def display_redacted(entry: CredentialEntry) -> str:
+    """Return :func:`display_long` with the base URL cut by :func:`redacted_url`."""
+    return display_long(replace(entry, base_url=redacted_url(entry.base_url)))
+
+
+def redacted_url(url: str) -> str:
+    """Scheme, host and path only: userinfo, query and fragment can hold secrets."""
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return _INVALID_URL
+    host = parts.netloc.rpartition("@")[2]
+    if not parts.scheme or not host:
+        return _INVALID_URL
+    return urlunsplit((parts.scheme, host, parts.path, "", ""))
 
 
 def login_command(entry: CredentialEntry, *, with_new_secret: bool = False) -> str:

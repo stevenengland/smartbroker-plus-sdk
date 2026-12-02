@@ -8,10 +8,8 @@ from smartbroker_plus_sdk import CachedToken, FileTokenCache
 from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferencesStore,
 )
-from smartbroker_plus_sdk._cli._client_factory import (
-    bound_secret,
-    reject_selector_conflict,
-)
+from smartbroker_plus_sdk._cli._checked_target import CheckedTarget, check_target
+from smartbroker_plus_sdk._cli._client_factory import bound_secret
 from smartbroker_plus_sdk._cli._commit_report import report_commit
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._credential import (
@@ -141,7 +139,7 @@ def _reject_legacy_account_flag(account: str | None) -> None:
 
 def _refresh_secret(
     cli_ctx: CliContext,
-    entry: CredentialEntry,
+    target: CheckedTarget,
     cached: CachedToken,
     *,
     rotate: bool,
@@ -149,7 +147,7 @@ def _refresh_secret(
     """The secret to refresh with: a new one only when the flag binds it."""
     if not rotate:
         return bound_secret(
-            entry, supplied=cli_ctx.client_secret, cached=cached.client_secret
+            target, supplied=cli_ctx.client_secret, cached=cached.client_secret
         )
     if not cli_ctx.client_secret:
         raise CliConfigurationError(_ROTATION_NEEDS_A_SECRET)
@@ -198,12 +196,12 @@ def refresh(
         print_error(f"No cached credentials for {display_long(entry)}")
         raise typer.Exit(1)
 
-    reject_selector_conflict(cli_ctx, entry)
-    secret = _refresh_secret(cli_ctx, entry, cached, rotate=rotate_client_secret)
+    target = check_target(cli_ctx, entry)
+    secret = _refresh_secret(cli_ctx, target, cached, rotate=rotate_client_secret)
     try:
         outcome = refresh_bearer(
             cli_ctx,
-            entry,
+            target,
             cached,
             cache,
             client_secret=secret,

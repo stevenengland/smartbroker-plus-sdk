@@ -1,12 +1,10 @@
 """Client factory — constructs SmartbrokerClient from cached tokens."""
 
-import dataclasses
 import hmac
 import time
 from contextvars import ContextVar, Token
 from functools import partial
 from typing import Optional
-from urllib.parse import urlsplit, urlunsplit
 
 import httpx
 import typer
@@ -15,12 +13,13 @@ from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
     ReplaceOutcome,
 )
+from smartbroker_plus_sdk._cli._checked_target import CheckedTarget, check_target
 from smartbroker_plus_sdk._cli._client_session import ClientSession
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._credential import (
     Credential,
     CredentialEntry,
-    display_long,
+    display_redacted,
     entry_for,
     key_for,
 )
@@ -32,12 +31,7 @@ from smartbroker_plus_sdk._cli._credential_resolver import (
     build_prefs_store,
     resolve_credential,
 )
-from smartbroker_plus_sdk._cli._environments import (
-    AuthEndpoints,
-    Environment,
-    resolve_environment,
-    resolve_custom_environment,
-)
+from smartbroker_plus_sdk._cli._environments import AuthEndpoints
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import AuthenticationError
 from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
@@ -57,17 +51,6 @@ def _build_cli_httpx_client(base_url: str, timeout: float) -> httpx.Client:
     )
 
 
-_NO_STORED_ISSUER = (
-    "No authorization server is stored for this credential."
-    " Log in to it again with 'sbplus auth login', or with"
-    " 'sbplus --auth-base-url <url> auth login' for a custom server."
-)
-_SELECTOR_CONFLICT = (
-    "{credential} was issued by {stored}, but --env / --auth-base-url"
-    " (or SMARTBROKER_ENV / SMARTBROKER_AUTH_BASE_URL) name {selected}."
-    " This command would still run as that credential: unset the selector,"
-    " or switch credentials with 'sbplus auth use <alias>'."
-)
 _NO_CLIENT_SECRET = (
     "No client secret is cached for this credential."  # pragma: allowlist secret
 )
@@ -86,7 +69,6 @@ _ROTATE_UNBOUND = " Bind it with '{rotate}'."
 _DROP_SUPPLIED = (
     " Drop --client-secret or unset SMARTBROKER_CLIENT_SECRET for this command."
 )
-_INVALID_URL = "an invalid URL"
 _ENCODING = "utf-8"
 _ENCODE_ERRORS = "surrogatepass"
 
@@ -96,69 +78,13 @@ _active_session: ContextVar[_ActiveSession] = ContextVar(
 )
 
 
-def resolve_endpoints(
-    ctx: CliContext,
-    credential: Credential,
-) -> AuthEndpoints:
-    """Return the authorization server ``credential`` was issued by.
-
-    Args:
-        ctx: The CLI context, carrying the selectors.
-        credential: The credential the command runs as.
-
-    Returns:
-        The stored server's endpoints.
-
-    Raises:
-        CliConfigurationError: If no server is stored for ``credential``,
-            or a selector names another one.
-    """
-    return _checked_endpoints(ctx, _entry_of(ctx, credential))
-
-
-def _checked_endpoints(ctx: CliContext, entry: CredentialEntry) -> AuthEndpoints:
-    stored = stored_endpoints(entry)
-    reject_selector_conflict(ctx, entry)
-    return stored
-
-
-def reject_selector_conflict(ctx: CliContext, entry: CredentialEntry) -> None:
-    """Refuse a selector that names another server than ``entry``'s own.
-
-    The selectors choose a server for ``auth login``. A command acting on a
-    cached credential may only be given ones that agree with the stored
-    server, compared as resolved servers: one naming another server is
-    refused before any request or store change rather than ignored, because
-    whoever set it believes the command acts there. With no stored server
-    there is nothing to compare, so nothing is refused here.
-
-    Args:
-        ctx: The CLI context, carrying the selectors.
-        entry: The cached credential the command acts on.
-
-    Raises:
-        CliConfigurationError: If a selector names another server.
-    """
-    stored = _issuer_of(entry)
-    selected = _selected_endpoints(ctx)
-    if stored is None or selected is None or selected.auth_url == stored.auth_url:
-        return
-    raise CliConfigurationError(
-        _SELECTOR_CONFLICT.format(
-            credential=_shown(entry),
-            stored=_shown_url(stored.auth_url),
-            selected=_shown_url(selected.auth_url),
-        )
-    )
-
-
 def _entry_of(ctx: CliContext, credential: Credential) -> CredentialEntry:
     key = key_for(credential)
     return entry_for(key, build_prefs_store(ctx).load(key), None)
 
 
 def bound_secret(
-    entry: CredentialEntry,
+    target: CheckedTarget,
     *,
     supplied: str,
     cached: Optional[str],
@@ -178,10 +104,10 @@ def bound_secret(
     the operator to drop the supplied secret. It never shows a secret.
 
     Args:
-        entry: The credential the command runs as.
+        target: The credential the command runs as.
         supplied: The secret given on the command line or in the
             environment, or an empty string.
-        cached: The secret cached for ``entry``, if any.
+        cached: The secret cached for the credential, if any.
         offer_rotation: Whether binding a new secret is advice that fits
             the command; ``auth logout`` passes ``False``.
 
@@ -198,9 +124,9 @@ def bound_secret(
         return cached
     raise CliConfigurationError(
         _secret_refusal(
-            entry,
+            target.entry,
             differs=bool(cached),
-            offer_rotation=offer_rotation and _can_rotate(entry),
+            offer_rotation=offer_rotation and _can_rotate(target),
         )
     )
 
@@ -213,48 +139,21 @@ def _same_secret(supplied: str, cached: str) -> bool:
     )
 
 
-def _can_rotate(entry: CredentialEntry) -> bool:
+def _can_rotate(target: CheckedTarget) -> bool:
     """Whether ``auth refresh <alias> --rotate-client-secret`` can reach it."""
-    return bool(entry.alias) and _issuer_of(entry) is not None
+    return bool(target.entry.alias) and target.issuer is not None
 
 
 def _secret_refusal(
     entry: CredentialEntry, *, differs: bool, offer_rotation: bool
 ) -> str:
     template = _SUPPLIED_SECRET_DIFFERS if differs else _SUPPLIED_SECRET_UNBOUND
-    message = template.format(credential=_shown(entry))
+    message = template.format(credential=display_redacted(entry))
     if not offer_rotation:
         return f"{message}{_DROP_SUPPLIED}"
     hint = _ROTATE_DIFFERS if differs else _ROTATE_UNBOUND
     rotate = f"sbplus auth refresh {entry.alias} --rotate-client-secret"
     return f"{message}{hint.format(rotate=rotate)}"
-
-
-def _shown(entry: CredentialEntry) -> str:
-    return display_long(dataclasses.replace(entry, base_url=_shown_url(entry.base_url)))
-
-
-def _shown_url(url: str) -> str:
-    """Scheme, host and path only: userinfo, query and fragment can hold secrets."""
-    try:
-        parts = urlsplit(url)
-    except ValueError:
-        return _INVALID_URL
-    host = parts.netloc.rpartition("@")[2]
-    if not parts.scheme or not host:
-        return _INVALID_URL
-    return urlunsplit((parts.scheme, host, parts.path, "", ""))
-
-
-def _selected_endpoints(ctx: CliContext) -> Optional[AuthEndpoints]:
-    if ctx.environment:
-        return resolve_environment(
-            Environment(ctx.environment),
-            override_auth_base=ctx.auth_base_override or None,
-        )
-    if ctx.auth_base_override:
-        return resolve_custom_environment(ctx.auth_base_override)
-    return None
 
 
 def get_active_session() -> _ActiveSession:
@@ -312,12 +211,13 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
             "No cached credentials. Run 'sbplus auth login' first."
         )
 
-    entry = _entry_of(ctx, credential)
-    endpoints = _checked_endpoints(ctx, entry)
+    target = check_target(ctx, _entry_of(ctx, credential))
+    # A missing server is reported before a secret refusal.
+    target.require_issuer()
     client_secret = bound_secret(
-        entry, supplied=ctx.client_secret, cached=cached.client_secret
+        target, supplied=ctx.client_secret, cached=cached.client_secret
     )
-    client = make_client_no_auth(credential, endpoints, client_secret, ctx.timeout)
+    client = _client_for(target, client_secret, ctx.timeout)
     now = time.time()
     client.set_credentials(
         access_token=cached.access_token,
@@ -326,7 +226,7 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
         refresh_expires_at=cached.refresh_expires_at,
     )
     _announce_near_end(client.refresh_expires_at, now)
-    session = ClientSession(client, ctx, credential, cached.access_token)
+    session = ClientSession(client, ctx, credential, target, cached.access_token)
     _active_session.set(session)
     client.register_credentials_hook(partial(_persist_rotation, session))
     return client
@@ -366,34 +266,8 @@ def make_client_no_auth(
     )
 
 
-def stored_endpoints(entry: CredentialEntry) -> AuthEndpoints:
-    """Return the authorization server stored for ``entry``.
-
-    Args:
-        entry: The cached credential.
-
-    Returns:
-        The endpoints of the server that issued the credential.
-
-    Raises:
-        CliConfigurationError: If no server is stored for it.
-    """
-    stored = _issuer_of(entry)
-    if stored is None:
-        raise CliConfigurationError(_NO_STORED_ISSUER)
-    return stored
-
-
-def _issuer_of(entry: CredentialEntry) -> Optional[AuthEndpoints]:
-    if entry.environment:
-        return resolve_environment(Environment(entry.environment))
-    if entry.auth_base_override:
-        return resolve_custom_environment(entry.auth_base_override)
-    return None
-
-
 def make_cached_client(
-    entry: CredentialEntry,
+    target: CheckedTarget,
     token: CachedToken,
     *,
     client_secret: str,
@@ -412,7 +286,7 @@ def make_cached_client(
     choice for ``auth login``.
 
     Args:
-        entry: The cached credential.
+        target: The cached credential, checked against the selectors.
         token: The credential's cached token.
         client_secret: The secret to authenticate with, or an empty string
             when none is known.
@@ -423,23 +297,31 @@ def make_cached_client(
         treated as expired.
 
     Raises:
-        CliConfigurationError: If no client secret is known for ``entry``,
-            or no authorization server is stored for it.
+        CliConfigurationError: If no client secret is known for the
+            credential, or no authorization server is stored for it.
     """
     if not client_secret:
         raise CliConfigurationError(_NO_CLIENT_SECRET)
-    client = make_client_no_auth(
-        Credential(base_url=entry.base_url, client_id=entry.client_id),
-        stored_endpoints(entry),
-        client_secret,
-        timeout,
-    )
+    client = _client_for(target, client_secret, timeout)
     client.set_credentials(
         access_token=token.access_token,
         refresh_token=token.refresh_token,
         expires_in=0,
     )
     return client
+
+
+def _client_for(
+    target: CheckedTarget, client_secret: str, timeout: float
+) -> SmartbrokerClient:
+    """Build an unseeded client for ``target`` at its stored server only."""
+    entry = target.entry
+    return make_client_no_auth(
+        Credential(base_url=entry.base_url, client_id=entry.client_id),
+        target.require_issuer(),
+        client_secret,
+        timeout,
+    )
 
 
 def persist_tokens(session: ClientSession) -> None:

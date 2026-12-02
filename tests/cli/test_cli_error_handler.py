@@ -11,7 +11,6 @@ from __future__ import annotations
 import base64
 import hashlib
 import logging
-import threading
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -39,6 +38,9 @@ from tests.cli._harness import (
     CliResult,
     Sbplus,
 )
+from tests.cli._interactive_run import (
+    run_interactive,
+)
 
 _TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._http_transport"
 _CANCEL_PATH = f"{B2B}/portfolios/P1/orders/ord-1"
@@ -58,7 +60,6 @@ _PROD_LOOPBACK = "http://127.0.0.1:9442/reachme"
 _CUSTOM_LOOPBACK = "http://127.0.0.1:8765/callback"
 _CACHED_SECRET = "cached-secret"  # pragma: allowlist secret
 _ROTATED_SECRET = "rotated-secret"  # pragma: allowlist secret
-_THREAD_GRACE = 2.0
 _SESSION_ENDED = (
     "Your session has ended. Run 'sbplus auth logout', then 'sbplus auth login'"
     " to start a new one."
@@ -312,20 +313,6 @@ class TestExitCodeTable:
 def _refuse_cancel(seed: Seeder, broker: FakeBroker, status: int, body: object) -> None:
     seed.credential()
     broker.on("DELETE", _CANCEL_PATH, status=status, json=body)
-
-
-def _relogin(sbplus: Sbplus, *argv: str) -> CliResult:
-    """Run a command on an interactive terminal, where re-login may open a browser.
-
-    The login's manual-entry helper runs on a thread of its own; it is let
-    finish before the test ends, so it never wakes after ``sleep`` is unstubbed.
-    """
-    before = set(threading.enumerate())
-    try:
-        return sbplus(*argv, tty=True)
-    finally:
-        for thread in set(threading.enumerate()) - before:
-            thread.join(_THREAD_GRACE)
 
 
 def _end_session(
@@ -668,7 +655,7 @@ class TestAutomaticRelogin:
         credential = _end_session(seed, broker)
         listed = broker.on("GET", _PORTFOLIOS_PATH, json=[])
 
-        result = _relogin(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
+        result = run_interactive(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
 
         assert result.exit_code == 0, result.output
         assert "Session expired — re-authenticating..." in result.stderr
@@ -686,7 +673,7 @@ class TestAutomaticRelogin:
         _end_session(seed, broker)
         broker.on("GET", _PORTFOLIOS_PATH, json=[])
 
-        _relogin(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
+        run_interactive(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
 
         opened = urlparse(browser.opened[0])
         params = browser.authorize_params()
@@ -701,7 +688,7 @@ class TestAutomaticRelogin:
         _end_session(seed, broker)
         broker.on("GET", _PORTFOLIOS_PATH, json=[])
 
-        _relogin(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
+        run_interactive(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
 
         exchange = broker.oauth.forms()[-1]
         assert exchange["grant_type"] == "authorization_code"
@@ -719,7 +706,7 @@ class TestAutomaticRelogin:
         broker.oauth.reject_refresh()
         broker.on("GET", _PORTFOLIOS_PATH, json=[])
 
-        result = _relogin(sbplus, *_LIST)
+        result = run_interactive(sbplus, *_LIST)
 
         assert result.exit_code == 0, result.output
         assert browser.authorize_params()["redirect_uri"] == _PROD_LOOPBACK
@@ -732,7 +719,7 @@ class TestAutomaticRelogin:
         broker.oauth.reject_refresh()
         broker.on("GET", _PORTFOLIOS_PATH, json=[])
 
-        result = _relogin(sbplus, *_LIST)
+        result = run_interactive(sbplus, *_LIST)
 
         assert result.exit_code == 0, result.output
         assert browser.opened[0].startswith(_CUSTOM_AUTH_BASE)
@@ -746,7 +733,7 @@ class TestAutomaticRelogin:
         broker.oauth.reject_refresh()
         broker.on("GET", _PORTFOLIOS_PATH, json=[])
 
-        result = _relogin(
+        result = run_interactive(
             sbplus, "--env", "prod", "--auth-base-url", _PROD_AUTH_BASE, *_LIST
         )
 
@@ -764,7 +751,7 @@ class TestAutomaticRelogin:
         """
         _end_session(seed, broker)
 
-        result = _relogin(sbplus, "--env", "prod", *_LIST)
+        result = run_interactive(sbplus, "--env", "prod", *_LIST)
 
         assert result.exit_code == 2
         assert "re-authenticating" not in result.stderr
@@ -779,7 +766,7 @@ class TestAutomaticRelogin:
         broker.oauth.expires_in = 0
         broker.on("GET", _PORTFOLIOS_PATH, json=[])
 
-        result = _relogin(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
+        result = run_interactive(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
 
         assert result.exit_code == 11
         assert "Session Expired:" in result.stderr
@@ -793,7 +780,7 @@ class TestAutomaticRelogin:
         # log in again for: no browser opens (the fixture would refuse it).
         _end_session(seed, broker)
 
-        result = _relogin(sbplus, "auth", "refresh")
+        result = run_interactive(sbplus, "auth", "refresh")
 
         assert result.exit_code == 11
         assert "re-authenticating" not in result.stderr
@@ -822,7 +809,7 @@ class TestRefusedCodeRendering:
         _end_session(seed, broker)
         broker.oauth.reject_code(description)
 
-        result = _relogin(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
+        result = run_interactive(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
 
         stderr = result.flat_stderr
         assert result.exit_code == 2

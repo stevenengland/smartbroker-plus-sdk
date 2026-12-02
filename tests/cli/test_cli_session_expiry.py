@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import threading
 import time
 from datetime import datetime, timezone
 from typing import Callable, ContextManager, Optional
@@ -30,8 +29,10 @@ from tests._token_state import (
     session_ending_in,
 )
 from tests.cli._harness import (
-    CliResult,
     Sbplus,
+)
+from tests.cli._interactive_run import (
+    run_interactive,
 )
 
 _DAY = 24 * 60 * 60
@@ -41,7 +42,6 @@ _NOTICE_FRAGMENT = "Your session ends on"
 _LIBRARY_RECOVERY = "log out, then log in to start a new session"
 # Clock drift between seeding the cache and reading it back.
 _TOLERANCE = 5
-_THREAD_GRACE = 2.0
 
 SessionEndWarning = Callable[[], ContextManager[None]]
 
@@ -68,16 +68,6 @@ def _ended(seed: Seeder, broker: FakeBroker) -> SeededCredential:
     credential = seed.credential(token=session_ending_in(-1 / 24, expires_in=-3600))
     broker.oauth.reject_refresh("Session not active")
     return credential
-
-
-def _interactive(sbplus: Sbplus, *argv: str) -> CliResult:
-    """Run on a terminal; the login's helper thread finishes before teardown."""
-    before = set(threading.enumerate())
-    try:
-        return sbplus(*argv, tty=True)
-    finally:
-        for thread in set(threading.enumerate()) - before:
-            thread.join(_THREAD_GRACE)
 
 
 class TestPersistAndReseed:
@@ -216,7 +206,7 @@ class TestPersistAndReseed:
         broker.oauth.refresh_expires_in = 30 * _DAY
 
         with session_end_warning():
-            result = _interactive(
+            result = run_interactive(
                 sbplus, "--redirect-uri", browser.redirect_uri, *_LIST
             )
 
