@@ -32,32 +32,47 @@ from typing import Any, Callable, Iterator
 import pytest
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
-from smartbroker_plus_sdk._cli._checked_target import (
+from smartbroker_plus_sdk._cli._checked_target import (  # private-import-allow: the seam guard checks internal types
     CheckedTarget,
     check_target,
     check_targets,
 )
-from smartbroker_plus_sdk._cli._client_session import ClientSession
-from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._credential import Credential, CredentialEntry
-from smartbroker_plus_sdk._cli._environments import AuthEndpoints
-from smartbroker_plus_sdk._cli._login_destination import (
+from smartbroker_plus_sdk._cli._client_session import (  # private-import-allow: the seam guard checks internal types
+    ClientSession,
+)
+from smartbroker_plus_sdk._cli._context import (  # private-import-allow: the seam guard checks internal types
+    CliContext,
+)
+from smartbroker_plus_sdk._cli._credential import (  # private-import-allow: the seam guard checks internal types
+    Credential,
+    CredentialEntry,
+)
+from smartbroker_plus_sdk._cli._environments import (  # private-import-allow: the seam guard checks internal types
+    AuthEndpoints,
+)
+from smartbroker_plus_sdk._cli._login_destination import (  # private-import-allow: the seam guard checks internal types
     LoginDestination,
     fallback_destination,
     new_credential_destination,
 )
-from smartbroker_plus_sdk._cli._prepared_credential import (
+from smartbroker_plus_sdk._cli._prepared_credential import (  # private-import-allow: the seam guard checks internal types
     PreparedCredential,
     prepare_credential,
 )
-from smartbroker_plus_sdk._cli._seal import Seal
-from smartbroker_plus_sdk._cli._secret_policy import choose_secret
-from smartbroker_plus_sdk._cli._token_commit import (
+from smartbroker_plus_sdk._cli._seal import (  # private-import-allow: the seam guard checks internal types
+    Seal,
+)
+from smartbroker_plus_sdk._cli._secret_policy import (  # private-import-allow: the seam guard checks internal types
+    choose_secret,
+)
+from smartbroker_plus_sdk._cli._token_commit import (  # private-import-allow: the seam guard checks internal types
     TokenCommit,
     login_commit,
     refresh_commit,
 )
-from smartbroker_plus_sdk._cli._token_snapshot import TokenSnapshot
+from smartbroker_plus_sdk._cli._token_snapshot import (  # private-import-allow: the seam guard checks internal types
+    TokenSnapshot,
+)
 from tests.architecture._ast_support import (
     parse_module,
 )
@@ -145,8 +160,8 @@ _GUARDED = [
 _EACH_GUARDED = pytest.mark.parametrize(
     "guarded", _GUARDED, ids=[guarded.type_name for guarded in _GUARDED]
 )
-_SECRET_ATTRIBUTE = "client_secret"
-_PRIVATE_SECRET = "_client_secret"
+_SECRET_ATTRIBUTE = "client_secret"  # pragma: allowlist secret
+_PRIVATE_SECRET = "_client_secret"  # pragma: allowlist secret
 _SECRET_POLICY_FILE = _CLI / "_secret_policy.py"
 _CLIENT_FACTORY_FILE = _CLI / "_client_factory.py"
 _SDK_CLIENT = "SmartbrokerClient"

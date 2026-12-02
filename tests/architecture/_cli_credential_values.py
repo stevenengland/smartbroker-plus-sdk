@@ -4,15 +4,27 @@ import pathlib
 from typing import Optional
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
-from smartbroker_plus_sdk._cli._checked_target import CheckedTarget, check_target
-from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._credential import CredentialEntry
-from smartbroker_plus_sdk._cli._prepared_credential import (
+from smartbroker_plus_sdk._cli._checked_target import (  # private-import-allow: builds values via their internal producers
+    CheckedTarget,
+    check_target,
+)
+from smartbroker_plus_sdk._cli._context import (  # private-import-allow: builds values via their internal producers
+    CliContext,
+)
+from smartbroker_plus_sdk._cli._credential import (  # private-import-allow: builds values via their internal producers
+    CredentialEntry,
+)
+from smartbroker_plus_sdk._cli._prepared_credential import (  # private-import-allow: builds values via their internal producers
     PreparedCredential,
     prepare_credential,
 )
-from smartbroker_plus_sdk._cli._secret_policy import SecretPolicy
-from smartbroker_plus_sdk._cli._token_snapshot import TokenSnapshot, snapshot_token
+from smartbroker_plus_sdk._cli._secret_policy import (  # private-import-allow: builds values via their internal producers
+    SecretPolicy,
+)
+from smartbroker_plus_sdk._cli._token_snapshot import (  # private-import-allow: builds values via their internal producers
+    TokenSnapshot,
+    snapshot_token,
+)
 
 SECRET = "bound-secret"  # pragma: allowlist secret
 SUPPLIED = "supplied-secret"  # pragma: allowlist secret

@@ -10,20 +10,40 @@ import pathlib
 from typing import Any, Optional
 
 import pytest
+from mockito import when
 
 from smartbroker_plus_sdk import FileTokenCache
-from smartbroker_plus_sdk._cli import _prompts as prompts_mod
-from smartbroker_plus_sdk._cli._checked_target import check_target, check_targets
-from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._credential import Credential
-from smartbroker_plus_sdk._cli._login_destination import (
+from smartbroker_plus_sdk._cli import (  # private-import-allow: pins the internal producers' decisions
+    _prompts as prompts_mod,
+)
+from smartbroker_plus_sdk._cli._checked_target import (  # private-import-allow: pins the internal producers' decisions
+    check_target,
+    check_targets,
+)
+from smartbroker_plus_sdk._cli._context import (  # private-import-allow: pins the internal producers' decisions
+    CliContext,
+)
+from smartbroker_plus_sdk._cli._credential import (  # private-import-allow: pins the internal producers' decisions
+    Credential,
+)
+from smartbroker_plus_sdk._cli._login_destination import (  # private-import-allow: pins the internal producers' decisions
     fallback_destination,
     new_credential_destination,
 )
-from smartbroker_plus_sdk._cli._prepared_credential import prepare_credential
-from smartbroker_plus_sdk._cli._secret_policy import SecretPolicy, choose_secret
-from smartbroker_plus_sdk._cli._token_commit import login_commit, refresh_commit
-from smartbroker_plus_sdk._cli._token_snapshot import snapshot_token
+from smartbroker_plus_sdk._cli._prepared_credential import (  # private-import-allow: pins the internal producers' decisions
+    prepare_credential,
+)
+from smartbroker_plus_sdk._cli._secret_policy import (  # private-import-allow: pins the internal producers' decisions
+    SecretPolicy,
+    choose_secret,
+)
+from smartbroker_plus_sdk._cli._token_commit import (  # private-import-allow: pins the internal producers' decisions
+    login_commit,
+    refresh_commit,
+)
+from smartbroker_plus_sdk._cli._token_snapshot import (  # private-import-allow: pins the internal producers' decisions
+    snapshot_token,
+)
 from tests.architecture._cli_credential_values import (
     SECRET,
     SUPPLIED,
@@ -227,15 +247,14 @@ def test_a_refresh_commit_binds_only_what_its_policy_took_from_the_operator(
 )
 def test_a_fallback_commit_starts_from_the_row_the_login_read(
     tmp_path: pathlib.Path,
-    monkeypatch: pytest.MonkeyPatch,
     policy: Any,
     supplied: str,
     cached: Optional[str],
     secret: str,
     binds: bool,
 ) -> None:
-    monkeypatch.setattr(
-        prompts_mod, "prompt_if_missing", lambda value, *_, **__: value or _TYPED
+    when(prompts_mod).prompt_if_missing(...).thenAnswer(
+        lambda value, *_, **__: value or _TYPED
     )
     read = snapshot(tmp_path, entry("sand"), cached)
     destination = fallback_destination(

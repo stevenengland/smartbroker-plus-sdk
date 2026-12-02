@@ -8,9 +8,11 @@ check that the command still sends, or still reports, what that read found.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Callable, Optional
 
 import pytest
+from mockito import when
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
 from tests._fake_broker import (
@@ -66,18 +68,19 @@ def _remove(cache: FileTokenCache, key: str) -> None:
 
 
 @pytest.fixture
-def after_first_read(
-    monkeypatch: pytest.MonkeyPatch,
-) -> Callable[[str, _Change], None]:
+def after_first_read(cache_dir: Path) -> Callable[[str, _Change], None]:
     """Change one row right after the first time the CLI reads it."""
 
     def arm(key: str, change: _Change) -> None:
         load = FileTokenCache.load
+        # A stub's answer never sees the instance; the cache holds no state
+        # beyond its directory, so one on the CLI's directory stands in. This
+        # assumes the command reads that directory: one pointed elsewhere
+        # would be served this directory's rows.
+        cache = FileTokenCache(cache_dir)
         fired = False
 
-        def load_then_change(
-            cache: FileTokenCache, wanted: str
-        ) -> Optional[CachedToken]:
+        def load_then_change(wanted: str) -> Optional[CachedToken]:
             nonlocal fired
             found = load(cache, wanted)
             if wanted == key and not fired:
@@ -85,7 +88,7 @@ def after_first_read(
                 change(cache, key)
             return found
 
-        monkeypatch.setattr(FileTokenCache, "load", load_then_change)
+        when(FileTokenCache).load(...).thenAnswer(load_then_change)
 
     return arm
 

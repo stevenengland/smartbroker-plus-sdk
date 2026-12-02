@@ -14,6 +14,7 @@ import time
 
 import httpx
 import pytest
+from mockito import when
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
 from tests._fake_broker import (
@@ -543,7 +544,6 @@ class TestARotationDuringAnotherCommandIsKept:
         sbplus: Sbplus,
         seed: Seeder,
         broker: FakeBroker,
-        monkeypatch: pytest.MonkeyPatch,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         import fcntl
@@ -552,7 +552,7 @@ class TestARotationDuringAnotherCommandIsKept:
             raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
 
         credential = _seed_active(seed)
-        monkeypatch.setattr(fcntl, "flock", unsupported)
+        when(fcntl).flock(...).thenAnswer(unsupported)
         broker.on(
             "POST",
             _SAND_TOKEN_PATH,

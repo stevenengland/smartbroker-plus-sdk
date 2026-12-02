@@ -11,7 +11,6 @@ the one operator-tool allowance.
 import ast
 import functools
 import pathlib
-import subprocess
 from typing import Iterable, NamedTuple, Optional
 
 from tests.architecture._ast_support import (
@@ -20,6 +19,7 @@ from tests.architecture._ast_support import (
 from tests.architecture._scoped_module import (
     ScopedModule,
 )
+from tests.architecture._tracked_files import tracked_python_files
 
 _ROOT = pathlib.Path(__file__).parents[2]
 PACKAGE = "smartbroker_plus_sdk"
@@ -413,16 +413,7 @@ def swept_modules() -> list[str]:
     Asking git rather than walking the directory drops pytest's scratch tree
     and every cache by construction, as the locale guard does.
     """
-    listed = subprocess.run(
-        ["git", "ls-files", "--", "tests", "tools", "examples"],
-        cwd=_ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=True,
-    )
-    return sorted(line for line in listed.stdout.splitlines() if line.endswith(".py"))
+    return tracked_python_files("tests", "tools", "examples")
 
 
 def _is_exempt(path: str) -> bool:

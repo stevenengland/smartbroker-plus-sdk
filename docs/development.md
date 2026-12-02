@@ -553,8 +553,8 @@ Pre-commit hooks run automatically on `git commit`. They execute:
 - **flake8** — linting (wemake-python-styleguide)
 - **mypy** — type checking
 - **pyright** — type checking (Pylance engine)
-- **check-mockito** — rejects `unittest.mock` in the test suite; mocking is
-  mockito throughout
+- **check-mockito** — rejects `unittest.mock` and `monkeypatch.setattr` in
+  the test suite; mocking is mockito throughout
 - **check-no-basic-config** — rejects `logging.basicConfig` under `src/` and
   `tests/`; a library never configures the root logger
 - **check-no-private-import** — rejects imports of underscore modules; tests
@@ -566,7 +566,24 @@ Pre-commit hooks run automatically on `git commit`. They execute:
 
 The last three come from the shared
 [sten-precommit-hooks](https://github.com/stevenengland/sten-precommit-hooks)
-repository; the rest run from this environment.
+repository; the rest run from this environment. Hooks run only on commit, so
+the unit suite applies the same three rules to every tracked file as well,
+reading the import allowances from the hook arguments: a commit made where
+the hooks were not installed still fails `python ./tools/tests.py`. The sweep
+is a hand-kept mirror of the hook package at the pinned `rev:` and fails when
+that `rev:` moves, so a bump means re-reading the guards. Where it departs
+from the hooks it is deliberately stricter: it ignores a `files:` override,
+reads only the single-token `--allow=X` form, and matches `src` and `tools`
+path segments on the repository-relative path rather than the resolved one.
+Running the hook package's own code is the intended replacement for the
+mirror. Run the sweep on its own with:
+
+```bash
+python ./tools/tests.py --short tests/architecture/test_commit_hook_guards_hold_over_the_tree.py
+```
+
+detect-secrets stays a hook only: its verdict depends on its plugin set and
+the audited baseline.
 
 The hook reads import lines only. The same rule, extended to attribute chains,
 `sys.modules` lookups and module paths handed to the import machinery, mockito

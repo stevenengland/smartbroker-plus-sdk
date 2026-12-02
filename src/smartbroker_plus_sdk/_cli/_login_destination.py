@@ -30,7 +30,7 @@ _ONLY_PRODUCED = (
 )
 _NOT_A_FALLBACK_POLICY = "{policy} does not choose the secret of a login fallback."
 _FALLBACK_POLICIES = frozenset(get_args(LoginFallbackPolicy))
-_SECRET_LABEL = "Client secret"
+_SECRET_LABEL = "Client secret"  # pragma: allowlist secret
 _SEAL = Seal(_ONLY_PRODUCED)
 
 

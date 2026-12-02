@@ -10,6 +10,7 @@ import threading
 from pathlib import Path
 
 import pytest
+from mockito import when
 
 from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk import FileTokenCache
@@ -223,7 +224,7 @@ class TestConcurrentWriters:
 
 class TestFailedReplace:
     def test_cleanup_never_closes_a_descriptor_opened_after_the_temp_file_closed(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path
     ) -> None:
         reopened: list[int] = []
 
@@ -231,7 +232,7 @@ class TestFailedReplace:
             reopened.extend(os.pipe())
             raise OSError("replace failed")
 
-        monkeypatch.setattr(os, "replace", replace_after_another_open)
+        when(os).replace(...).thenAnswer(replace_after_another_open)
 
         with pytest.raises(OSError, match="replace failed"):
             FileTokenCache(tmp_path).save("k", _make_token())
@@ -262,7 +263,10 @@ def refuse(fd, operation):
 
 
 fcntl.flock = refuse
-logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
+handler = logging.StreamHandler()
+handler.setFormatter(logging.Formatter("%(levelname)s %(message)s"))
+logging.getLogger().addHandler(handler)
+logging.getLogger().setLevel(logging.WARNING)
 cache = FileTokenCache(Path(sys.argv[1]))
 for key in ("a", "b"):
     cache.save(key, CachedToken(access_token=key, refresh_token=key, expires_at=1.0))
@@ -297,15 +301,13 @@ class TestALockTheFilesystemCannotTake:
         assert len(warnings) == 1, child.stderr
         assert _NO_LOCK_WARNING in warnings[0]
 
-    def test_any_other_lock_error_is_raised(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_any_other_lock_error_is_raised(self, tmp_path: Path) -> None:
         import fcntl
 
         def refuse(fd: int, operation: int) -> None:
             raise OSError(errno.EIO, os.strerror(errno.EIO))
 
-        monkeypatch.setattr(fcntl, "flock", refuse)
+        when(fcntl).flock(...).thenAnswer(refuse)
         cache = FileTokenCache(tmp_path)
 
         with pytest.raises(OSError) as raised:
