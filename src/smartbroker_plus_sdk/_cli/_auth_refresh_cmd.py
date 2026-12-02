@@ -12,6 +12,7 @@ from smartbroker_plus_sdk._cli._client_factory import (
     bound_secret,
     reject_selector_conflict,
 )
+from smartbroker_plus_sdk._cli._commit_report import report_commit
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._credential import (
     AliasResolutionError,
@@ -21,6 +22,7 @@ from smartbroker_plus_sdk._cli._credential import (
     display_long,
     entry_for,
     key_for,
+    login_command,
     resolve_alias,
 )
 from smartbroker_plus_sdk._cli._credential_gate import reject_login_globals
@@ -34,13 +36,17 @@ from smartbroker_plus_sdk._cli._credential_resolver import (
 )
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
-from smartbroker_plus_sdk._cli._output import print_error, print_success
+from smartbroker_plus_sdk._cli._output import print_error
 from smartbroker_plus_sdk._cli._refresh_bearer import refresh_bearer
+from smartbroker_plus_sdk._cli._token_commit import TokenCommit
 from smartbroker_plus_sdk._exceptions import SessionInvalidError
 
 _ROTATION_NEEDS_A_SECRET = (
     "--rotate-client-secret binds the secret given with --client-secret or"
     " SMARTBROKER_CLIENT_SECRET, and none was given."
+)
+_WITHOUT_THE_NEW_SECRET = (
+    " with neither --client-secret nor SMARTBROKER_CLIENT_SECRET set"
 )
 
 
@@ -105,22 +111,20 @@ def _resolve_refresh_target(
         raise typer.Exit(1)
 
 
-def _login_command(entry: CredentialEntry) -> str:
-    """Return the login that recreates ``entry`` at its own authorization server."""
-    if entry.environment:
-        return f"sbplus auth login --env {entry.environment}"
-    if entry.auth_base_override:
-        return f"sbplus --auth-base-url {entry.auth_base_override} auth login"
-    return "sbplus auth login"
+def _recovery_for(entry: CredentialEntry, *, rotating: bool) -> str:
+    """Name the commands that start a new session for ``entry`` alone.
 
-
-def _recovery_for(entry: CredentialEntry) -> str:
-    """Name the commands that start a new session for ``entry`` alone."""
+    A rejected rotation leaves the old secret bound, so a logout given the
+    new one would be refused; only the login that follows may carry it.
+    """
     alias = entry.alias or derive_alias_from_base_url(entry.base_url)
+    logout = f"Run 'sbplus auth logout {alias}'"
+    if rotating:
+        logout = f"{logout}{_WITHOUT_THE_NEW_SECRET}"
+    login = login_command(entry, with_new_secret=rotating)
     return (
         f"The session for {display_long(entry)} has ended."
-        f" Run 'sbplus auth logout {alias}', then '{_login_command(entry)}'"
-        " to start a new one."
+        f" {logout}, then {login} to start a new one."
     )
 
 
@@ -197,7 +201,21 @@ def refresh(
     reject_selector_conflict(cli_ctx, entry)
     secret = _refresh_secret(cli_ctx, entry, cached, rotate=rotate_client_secret)
     try:
-        refresh_bearer(cli_ctx, entry, cached, cache, client_secret=secret)
+        outcome = refresh_bearer(
+            cli_ctx,
+            entry,
+            cached,
+            cache,
+            client_secret=secret,
+            commit=TokenCommit(started_from=cached, binds_secret=rotate_client_secret),
+        )
     except SessionInvalidError as exc:
-        raise CredentialSessionEndedError(exc, _recovery_for(entry)) from exc
-    print_success(f"Refreshed {display_long(entry)}")
+        raise CredentialSessionEndedError(
+            exc, _recovery_for(entry, rotating=rotate_client_secret)
+        ) from exc
+    report_commit(
+        entry,
+        outcome,
+        success=f"Refreshed {display_long(entry)}",
+        new_secret=rotate_client_secret,
+    )

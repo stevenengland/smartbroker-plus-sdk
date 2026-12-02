@@ -248,7 +248,25 @@ the new one in `SMARTBROKER_CLIENT_SECRET` and bind it with
 the credential's authorization server and saves it only once the server
 accepts it. Until then, every other command that authenticates refuses the
 new secret rather than sending it; `auth status`, `auth list` and `auth use`
-send nothing and ignore it.
+send nothing and ignore it. If the rotation fails because the session has
+ended, the old secret stays bound: run `sbplus auth logout <alias>` with
+`SMARTBROKER_CLIENT_SECRET` unset, then log in again with the new secret.
+
+A refresh never undoes tokens another command saved meanwhile unless it binds
+a new secret. When another command replaced the credential's tokens while
+`sbplus auth refresh` without `--rotate-client-secret`, a data command's
+refresh, or an `sbplus auth login` reusing the cached secret waited for its
+own, that newer state is kept: `auth refresh` and `auth login` exit `0` and
+say so on stderr instead of reporting their own tokens as saved.
+`sbplus auth refresh --rotate-client-secret`, and an `sbplus auth login` given
+the secret or prompted for it, bind that secret and so replace the newer
+tokens. When a logout ran meanwhile, none of them brings the credential back,
+since nothing is cached any more: `auth refresh` and `auth login` exit `2` and
+name the login that starts over, and `auth refresh --rotate-client-secret`
+also says the new secret was not saved. A data command has already done its
+work by then and keeps its exit code. These guarantees need a cache directory
+whose filesystem supports file locks; where it does not, every command warns
+once on stderr, and two commands writing at once may drop one another's update.
 
 A login session ends 30 days after the login that opened it, and refreshing
 does not extend it. `sbplus auth status` shows the end; in the last seven days

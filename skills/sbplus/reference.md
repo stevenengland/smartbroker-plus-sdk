@@ -38,7 +38,7 @@ Per-command options with an environment fallback: `--portfolio`
 | `auth status` | Show authentication state (no token values). Prints text: filter it with `redact.py --text`. |
 | `auth list` | List cached credentials. Prints text: filter it with `redact.py --text`. |
 | `auth use <alias>` | Switch the active credential. |
-| `auth refresh [<alias>] [--rotate-client-secret]` | Refresh the bearer token. `--rotate-client-secret` (no environment variable) refreshes with the secret `--client-secret` or `SMARTBROKER_CLIENT_SECRET` gives and binds it once the server accepts it; the operator's step after rotating the secret. |
+| `auth refresh [<alias>] [--rotate-client-secret]` | Refresh the bearer token. `--rotate-client-secret` (no environment variable) refreshes with the secret `--client-secret` or `SMARTBROKER_CLIENT_SECRET` gives and binds it once the server accepts it; the operator's step after rotating the secret. When another command updated the credential meanwhile, a refresh without `--rotate-client-secret` exits 0 and says on stderr that the newer tokens were kept, while a rotation replaces them. When a logout ran meanwhile, it exits 2 and names the login to run (with the new secret, after a rotation, which then was not saved). `auth login` reusing the cached secret behaves like a refresh without the flag; one given the secret or prompted for it behaves like a rotation. |
 | `health check` | Probe API reachability. |
 | `profile account-numbers` | Account numbers for the authenticated profile. |
 | `portfolios list` | All portfolios. |
@@ -98,7 +98,7 @@ variants, and `--trailing-stop` with `--trailing-stop-type`
 | 8 | Network | Connectivity; not something to work around. |
 | 9 | Response parse | The API returned an unexpected shape. Report it. |
 | 10 | Price query failed | No live price was available — the venue may be shut, or the quote path may have failed. Not a malformed request. Retry later; do not treat it as proof the venue is closed. |
-| 11 | Session expired | The login session has ended. Ask the operator to run `sbplus auth logout`, then `sbplus auth login`; logging in alone keeps the old end date. |
+| 11 | Session expired | The login session has ended. Ask the operator to run `sbplus auth logout`, then `sbplus auth login`; logging in alone keeps the old end date. After a failed `auth refresh --rotate-client-secret` the old secret stays bound: the logout runs with `SMARTBROKER_CLIENT_SECRET` unset, and only the login gets the new secret. |
 | 130 | Interrupted | — |
 
 The filter has exit codes of its own. `redact.py` exits 0 when it printed

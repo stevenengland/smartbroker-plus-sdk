@@ -23,6 +23,7 @@ _TIER_LOGGERS = (
     "smartbroker_plus_sdk._transport._http_transport",
     "smartbroker_plus_sdk._transport._logging_transport",
     "smartbroker_plus_sdk._transport._logging_transport_async",
+    "smartbroker_plus_sdk._auth._token_cache._cache_file_lock",
     "httpx",
     "httpcore",
 )

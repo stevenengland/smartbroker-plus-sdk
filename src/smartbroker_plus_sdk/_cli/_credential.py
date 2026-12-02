@@ -209,6 +209,28 @@ def display_long(entry: CredentialEntry) -> str:
     return f"{alias} ({entry.client_id} @ {entry.base_url})"
 
 
+def login_command(entry: CredentialEntry, *, with_new_secret: bool = False) -> str:
+    """Return the quoted login that recreates ``entry`` at its own server.
+
+    Args:
+        entry: The credential to log in again.
+        with_new_secret: Whether the login must carry a new client secret,
+            which the returned phrase then says.
+
+    Returns:
+        The command in single quotes, as recovery messages show it.
+    """
+    if entry.environment:
+        command = f"sbplus auth login --env {entry.environment}"
+    elif entry.auth_base_override:
+        command = f"sbplus --auth-base-url {entry.auth_base_override} auth login"
+    else:
+        command = "sbplus auth login"
+    if with_new_secret:
+        return f"'{command}' with the new secret"
+    return f"'{command}'"
+
+
 class AliasResolutionError(LookupError):
     """An alias does not resolve to a cached credential."""
 

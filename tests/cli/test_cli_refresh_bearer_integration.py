@@ -6,6 +6,10 @@ order request (PRD #337 User Story 1) and that ``auth refresh`` resolves each
 credential's own authorization server.
 """
 
+import errno
+import logging
+import os
+import sys
 import time
 
 import httpx
@@ -16,6 +20,9 @@ from tests._fake_broker import (
     B2B,
     Answer,
     FakeBroker,
+)
+from tests._fake_browser import (
+    FakeBrowser,
 )
 from tests._recorded_requests import (
     form_of,
@@ -47,9 +54,16 @@ _SAND_AUTH_HOST = "auth.sand.paas.winning.wocio.de"
 _SAND_TOKEN_PATH = "/realms/smartbroker/protocol/openid-connect/token"
 _CANCEL_PATH = f"{B2B}/portfolios/P1/orders/ord-1"
 _ROTATED_SECRET = "rotated-secret"  # pragma: allowlist secret
+_SUPPLIED_SECRET = "supplied-secret"  # pragma: allowlist secret
+_SECRET_ENV = {"SMARTBROKER_CLIENT_SECRET": _SUPPLIED_SECRET}
 _ROTATE = "--rotate-client-secret"
 _ACTIVE_LABEL = f"sand (active-client @ {_BASE_URL})"
+_KEPT_NOTE = f"Another command updated {_ACTIVE_LABEL} meanwhile; its tokens were kept."
+_LOGGED_OUT = f"{_ACTIVE_LABEL} was logged out meanwhile"
+_LOGIN_AGAIN = "Run 'sbplus auth login --env sand'"
 _NAMED_LABEL = f"named (named-client @ {_BASE_URL})"
+_CUSTOM_AUTH_BASE = "https://auth.example.com/realms/x"
+_CUSTOM_TOKEN_PATH = "/realms/x/protocol/openid-connect/token"
 
 
 def _seed_active(seed: Seeder, alias: str = "sand") -> SeededCredential:
@@ -372,6 +386,46 @@ class TestAuthRefreshRotatesTheClientSecret:
         assert stored.refresh_token == credential.refresh_token
         assert _ROTATED_SECRET not in result.output
 
+    def test_an_ended_session_is_recovered_with_the_exported_new_secret(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+    ) -> None:
+        credential = seed.credential(
+            "sand", token=EXPIRED, client_secret=_CACHED_SECRET
+        )
+        exported = {"SMARTBROKER_CLIENT_SECRET": _ROTATED_SECRET}
+        broker.oauth.reject_refresh()
+
+        rotation = sbplus("auth", "refresh", "sand", _ROTATE, env=exported)
+        refused = sbplus("auth", "logout", "sand", env=exported)
+        logout = sbplus("auth", "logout", "sand")
+        login = sbplus(
+            "--redirect-uri",
+            browser.redirect_uri,
+            "auth",
+            "login",
+            "--env",
+            "sand",
+            env=exported,
+        )
+
+        assert rotation.exit_code != 0
+        assert (
+            "Run 'sbplus auth logout sand' with neither --client-secret nor"
+            " SMARTBROKER_CLIENT_SECRET set, then 'sbplus auth login --env sand'"
+            " with the new secret"
+        ) in rotation.flat_stderr
+        assert refused.exit_code == 2
+        assert logout.exit_code == 0, logout.output
+        assert login.exit_code == 0, login.output
+        stored = seed.token(credential)
+        assert stored is not None
+        assert stored.client_secret == _ROTATED_SECRET
+        assert _ROTATED_SECRET not in rotation.output + logout.output + login.output
+
     def test_rotation_without_a_supplied_secret_is_refused_before_any_request(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
@@ -465,3 +519,395 @@ class TestARotationDuringAnotherCommandIsKept:
 
         assert result.exit_code == 0, result.output
         assert seed.token(credential) == _ROTATED_TOKEN
+
+    def test_an_auth_refresh_that_overlaps_a_rotation(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        credential = _seed_active(seed)
+        broker.on(
+            "POST",
+            _SAND_TOKEN_PATH,
+            answer=self._rotating(seed, credential, broker.oauth.answer),
+        )
+
+        result = sbplus("auth", "refresh")
+
+        assert result.exit_code == 0, result.output
+        assert seed.token(credential) == _ROTATED_TOKEN
+        assert _KEPT_NOTE in result.flat_stderr
+        assert "Refreshed" not in result.output
+
+    @pytest.mark.skipif(sys.platform == "win32", reason="POSIX flock path")
+    def test_an_auth_refresh_that_overlaps_a_rotation_where_locks_are_unsupported(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        import fcntl
+
+        def unsupported(fd: int, operation: int) -> None:
+            raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+
+        credential = _seed_active(seed)
+        monkeypatch.setattr(fcntl, "flock", unsupported)
+        broker.on(
+            "POST",
+            _SAND_TOKEN_PATH,
+            answer=self._rotating(seed, credential, broker.oauth.answer),
+        )
+
+        with caplog.at_level(logging.WARNING):
+            result = sbplus("auth", "refresh")
+
+        assert result.exit_code == 0, result.output
+        assert seed.token(credential) == _ROTATED_TOKEN
+        assert _KEPT_NOTE in result.flat_stderr
+
+    def test_an_auth_login_that_refreshes_with_the_cached_secret(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        credential = _seed_active(seed)
+        broker.on(
+            "POST",
+            _SAND_TOKEN_PATH,
+            answer=self._rotating(seed, credential, broker.oauth.answer),
+        )
+
+        result = sbplus("auth", "login", "--env", "sand")
+
+        assert result.exit_code == 0, result.output
+        assert broker.oauth.token_requests
+        assert seed.token(credential) == _ROTATED_TOKEN
+        assert _KEPT_NOTE in result.flat_stderr
+        assert "Logged in" not in result.output
+
+    def test_an_auth_login_that_falls_back_to_the_browser_with_the_cached_secret(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+    ) -> None:
+        credential = _seed_active(seed)
+        broker.oauth.reject_refresh()
+        broker.on(
+            "POST",
+            _SAND_TOKEN_PATH,
+            answer=self._rotating(seed, credential, broker.oauth.answer),
+        )
+
+        result = sbplus(
+            "--redirect-uri", browser.redirect_uri, "auth", "login", "--env", "sand"
+        )
+
+        assert result.exit_code == 0, result.output
+        assert broker.oauth.forms()[-1]["grant_type"] == "authorization_code"
+        assert seed.token(credential) == _ROTATED_TOKEN
+        assert _KEPT_NOTE in result.flat_stderr
+        assert "Logged in" not in result.output
+
+    def test_an_auth_login_given_the_secret_that_falls_back_to_the_browser(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+    ) -> None:
+        credential = _seed_active(seed)
+        broker.oauth.reject_refresh()
+        broker.on(
+            "POST",
+            _SAND_TOKEN_PATH,
+            answer=self._rotating(seed, credential, broker.oauth.answer),
+        )
+
+        result = sbplus(
+            "--redirect-uri",
+            browser.redirect_uri,
+            "auth",
+            "login",
+            "--env",
+            "sand",
+            env=_SECRET_ENV,
+        )
+
+        assert result.exit_code == 0, result.output
+        assert broker.oauth.forms()[-1]["grant_type"] == "authorization_code"
+        stored = seed.token(credential)
+        assert stored is not None
+        assert stored.client_secret == _SUPPLIED_SECRET
+        assert stored.access_token == broker.oauth.latest.access_token
+        assert "Logged in" in result.output
+
+    def test_a_rotation_writes_over_a_row_another_command_changed_meanwhile(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        credential = _seed_active(seed)
+        newer = CachedToken(
+            access_token="access-newer",
+            refresh_token="refresh-newer",
+            expires_at=time.time() + 3600,
+            client_secret=_CACHED_SECRET,
+        )
+
+        def replaced_meanwhile(request: httpx.Request) -> httpx.Response:
+            FileTokenCache(seed.cache_dir).save(credential.key, newer)
+            return broker.oauth.answer(request)
+
+        broker.on("POST", _SAND_TOKEN_PATH, answer=replaced_meanwhile)
+
+        result = sbplus(
+            "auth",
+            "refresh",
+            _ROTATE,
+            env={"SMARTBROKER_CLIENT_SECRET": _ROTATED_SECRET},
+        )
+
+        assert result.exit_code == 0, result.output
+        stored = seed.token(credential)
+        assert stored is not None
+        assert stored.client_secret == _ROTATED_SECRET
+        assert stored.access_token == broker.oauth.latest.access_token
+
+
+class TestALogoutDuringAnotherCommandIsKept:
+    """A refresh that began before a logout never brings the deleted row back."""
+
+    def _logging_out(
+        self, seed: Seeder, credential: SeededCredential, then: Answer
+    ) -> Answer:
+        """Answer with ``then`` once another process has logged out ``credential``."""
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            FileTokenCache(seed.cache_dir).delete(credential.key)
+            return then(request)
+
+        return answer
+
+    def test_an_auth_refresh_that_overlaps_a_logout(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        credential = _seed_active(seed)
+        broker.on(
+            "POST",
+            _SAND_TOKEN_PATH,
+            answer=self._logging_out(seed, credential, broker.oauth.answer),
+        )
+
+        result = sbplus("auth", "refresh")
+
+        assert result.exit_code == 2
+        assert broker.oauth.token_requests
+        assert seed.token(credential) is None
+        assert f"{_LOGGED_OUT}, so nothing was saved." in result.flat_stderr
+        assert f"{_LOGIN_AGAIN} to log in again." in result.flat_stderr
+        assert "Refreshed" not in result.output
+
+    def test_a_rotation_that_overlaps_a_logout(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        credential = _seed_active(seed)
+        broker.on(
+            "POST",
+            _SAND_TOKEN_PATH,
+            answer=self._logging_out(seed, credential, broker.oauth.answer),
+        )
+
+        result = sbplus(
+            "auth",
+            "refresh",
+            _ROTATE,
+            env={"SMARTBROKER_CLIENT_SECRET": _ROTATED_SECRET},
+        )
+
+        assert result.exit_code == 2
+        assert broker.oauth.token_requests
+        assert seed.token(credential) is None
+        assert (
+            f"{_LOGGED_OUT}, so the new secret was not saved."
+            f" {_LOGIN_AGAIN} with the new secret to log in again."
+        ) in result.flat_stderr
+        assert _ROTATED_SECRET not in result.output
+
+    def test_an_auth_login_that_refreshes_with_the_cached_secret(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        credential = _seed_active(seed)
+        broker.on(
+            "POST",
+            _SAND_TOKEN_PATH,
+            answer=self._logging_out(seed, credential, broker.oauth.answer),
+        )
+
+        result = sbplus("auth", "login", "--env", "sand")
+
+        assert result.exit_code == 2
+        assert broker.oauth.token_requests
+        assert seed.token(credential) is None
+        assert f"{_LOGGED_OUT}, so nothing was saved." in result.flat_stderr
+        assert "Logged in" not in result.output
+
+    def test_an_auth_login_given_the_secret_that_refreshes(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        credential = _seed_active(seed)
+        broker.on(
+            "POST",
+            _SAND_TOKEN_PATH,
+            answer=self._logging_out(seed, credential, broker.oauth.answer),
+        )
+
+        result = sbplus(
+            "auth",
+            "login",
+            "--env",
+            "sand",
+            env={"SMARTBROKER_CLIENT_SECRET": _ROTATED_SECRET},
+        )
+
+        assert result.exit_code == 2
+        assert broker.oauth.token_requests
+        assert seed.token(credential) is None
+        assert f"{_LOGGED_OUT}, so nothing was saved." in result.flat_stderr
+
+    def test_an_auth_login_that_falls_back_to_the_browser_with_the_cached_secret(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+    ) -> None:
+        credential = _seed_active(seed)
+        broker.oauth.reject_refresh()
+        broker.on(
+            "POST",
+            _SAND_TOKEN_PATH,
+            answer=self._logging_out(seed, credential, broker.oauth.answer),
+        )
+
+        result = sbplus(
+            "--redirect-uri", browser.redirect_uri, "auth", "login", "--env", "sand"
+        )
+
+        assert result.exit_code == 2
+        assert broker.oauth.forms()[-1]["grant_type"] == "authorization_code"
+        assert seed.token(credential) is None
+        assert f"{_LOGGED_OUT}, so nothing was saved." in result.flat_stderr
+
+    def test_an_auth_login_given_the_secret_that_falls_back_to_the_browser(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+    ) -> None:
+        credential = _seed_active(seed)
+        broker.oauth.reject_refresh()
+        broker.on(
+            "POST",
+            _SAND_TOKEN_PATH,
+            answer=self._logging_out(seed, credential, broker.oauth.answer),
+        )
+
+        result = sbplus(
+            "--redirect-uri",
+            browser.redirect_uri,
+            "auth",
+            "login",
+            "--env",
+            "sand",
+            env=_SECRET_ENV,
+        )
+
+        assert result.exit_code == 2
+        assert broker.oauth.forms()[-1]["grant_type"] == "authorization_code"
+        assert seed.token(credential) is None
+        assert f"{_LOGGED_OUT}, so nothing was saved." in result.flat_stderr
+        assert "Logged in" not in result.output
+
+    def test_a_custom_server_login_that_overlaps_a_logout(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+    ) -> None:
+        credential = seed.custom_server(
+            _CUSTOM_AUTH_BASE, base_url=_BASE_URL, active=False
+        )
+        broker.on(
+            "POST",
+            _CUSTOM_TOKEN_PATH,
+            answer=self._logging_out(seed, credential, broker.oauth.answer),
+        )
+
+        result = sbplus(
+            "--redirect-uri",
+            browser.redirect_uri,
+            "--base-url",
+            _BASE_URL,
+            "--client-id",
+            credential.client_id,
+            "--client-secret",
+            _SUPPLIED_SECRET,
+            "--auth-base-url",
+            _CUSTOM_AUTH_BASE,
+            "auth",
+            "login",
+            input="\n",
+        )
+
+        assert result.exit_code == 2, result.output
+        assert broker.oauth.forms()[-1]["grant_type"] == "authorization_code"
+        assert seed.token(credential) is None
+        assert "was logged out meanwhile, so nothing was saved." in result.flat_stderr
+        assert seed.active() is None
+
+    def test_a_command_whose_refresh_overlaps_a_logout(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        credential = _seed_active(seed)
+        broker.on(
+            "POST",
+            _SAND_TOKEN_PATH,
+            answer=self._logging_out(seed, credential, broker.oauth.answer),
+        )
+        broker.on("DELETE", _CANCEL_PATH, status=204)
+
+        result = sbplus("orders", "cancel", "ord-1", "--portfolio", "P1")
+
+        assert result.exit_code == 0, result.output
+        assert broker.oauth.token_requests
+        assert seed.token(credential) is None
+
+
+class TestALoginWithoutACachedRowCreatesIt:
+    def test_a_configured_credential_without_tokens_is_saved_on_login(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+    ) -> None:
+        key = f"{_BASE_URL}|active-client"
+        seed.prefs_row(key, "sand", None, "sand")
+
+        result = sbplus(
+            "--redirect-uri",
+            browser.redirect_uri,
+            "auth",
+            "login",
+            "--env",
+            "sand",
+            env=_SECRET_ENV,
+        )
+
+        assert result.exit_code == 0, result.output
+        stored = FileTokenCache(seed.cache_dir).load(key)
+        assert stored is not None
+        assert stored.client_secret == _SUPPLIED_SECRET
+        assert stored.access_token == broker.oauth.latest.access_token
+        assert "Logged in" in result.output

@@ -1,9 +1,12 @@
 """Tests for FileTokenCache."""
 
+import errno
 import json
 import logging
 import os
+import subprocess
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -106,6 +109,14 @@ class TestDelete:
         cache.delete("b")
         assert cache.load("a") is not None
 
+    def test_delete_without_a_cache_file_creates_nothing(
+        self,
+        tmp_path: Path,
+    ) -> None:
+        cache_dir = tmp_path / "never-written"
+        FileTokenCache(cache_dir).delete("k")
+        assert not cache_dir.exists()
+
 
 class TestKeys:
     def test_keys_lists_saved_entries(self, tmp_path: Path) -> None:
@@ -165,3 +176,140 @@ class TestDirectoryAndFilePermissions:
         cache = FileTokenCache(subdir)
         cache.save("k", _make_token())
         assert subdir.stat().st_mode & 0o777 == 0o700
+
+
+class _HeldToken(CachedToken):
+    """A token whose serialisation waits, holding its save mid-write."""
+
+    _inside: threading.Event
+    _go_on: threading.Event
+
+    def __init__(self, inside: threading.Event, go_on: threading.Event) -> None:
+        super().__init__(access_token="held", refresh_token="held", expires_at=1.0)
+        object.__setattr__(self, "_inside", inside)
+        object.__setattr__(self, "_go_on", go_on)
+
+    def to_dict(self) -> dict[str, object]:
+        self._inside.set()
+        self._go_on.wait(timeout=5)
+        return super().to_dict()
+
+
+class TestConcurrentWriters:
+    def test_a_save_keeps_the_row_another_writer_saved_meanwhile(
+        self, tmp_path: Path
+    ) -> None:
+        inside, go_on = threading.Event(), threading.Event()
+        cache = FileTokenCache(tmp_path)
+        first = threading.Thread(
+            target=cache.save, args=("held", _HeldToken(inside, go_on))
+        )
+        second = threading.Thread(
+            target=FileTokenCache(tmp_path).save, args=("other", _make_token())
+        )
+
+        first.start()
+        assert inside.wait(timeout=5)
+        second.start()
+        second.join(timeout=0.2)
+        assert second.is_alive()
+        go_on.set()
+        first.join(timeout=5)
+        second.join(timeout=5)
+
+        assert cache.load("held") is not None
+        assert cache.load("other") == _make_token()
+
+
+class TestFailedReplace:
+    def test_cleanup_never_closes_a_descriptor_opened_after_the_temp_file_closed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        reopened: list[int] = []
+
+        def replace_after_another_open(src: str, dst: str) -> None:
+            reopened.extend(os.pipe())
+            raise OSError("replace failed")
+
+        monkeypatch.setattr(os, "replace", replace_after_another_open)
+
+        with pytest.raises(OSError, match="replace failed"):
+            FileTokenCache(tmp_path).save("k", _make_token())
+
+        for fd in reopened:
+            os.fstat(fd)
+            os.close(fd)
+
+
+_UNSUPPORTED_LOCK_ERRNOS = sorted(
+    {errno.ENOLCK, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}
+)
+_NO_LOCK_TIMEOUT_S = 60
+_NO_LOCK_WARNING = "concurrent writers are not serialised"
+# Run in a fresh interpreter: the warning is emitted once per process.
+_WRITES_WITHOUT_A_LOCK = """
+import fcntl
+import logging
+import os
+import sys
+from pathlib import Path
+
+from smartbroker_plus_sdk import CachedToken, FileTokenCache
+
+
+def refuse(fd, operation):
+    raise OSError(int(sys.argv[2]), os.strerror(int(sys.argv[2])))
+
+
+fcntl.flock = refuse
+logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(message)s")
+cache = FileTokenCache(Path(sys.argv[1]))
+for key in ("a", "b"):
+    cache.save(key, CachedToken(access_token=key, refresh_token=key, expires_at=1.0))
+cache.delete("a")
+print(",".join(cache.keys()))
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX flock path")
+class TestALockTheFilesystemCannotTake:
+    @pytest.mark.parametrize(
+        "code", _UNSUPPORTED_LOCK_ERRNOS, ids=lambda code: errno.errorcode[code]
+    )
+    def test_writes_go_ahead_unlocked_with_one_warning(
+        self, tmp_path: Path, code: int
+    ) -> None:
+        child = subprocess.run(
+            [sys.executable, "-c", _WRITES_WITHOUT_A_LOCK, str(tmp_path), str(code)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_NO_LOCK_TIMEOUT_S,
+            check=False,
+        )
+
+        assert child.returncode == 0, child.stderr
+        assert child.stdout.strip() == "b"
+        warnings = [
+            line for line in child.stderr.splitlines() if line.startswith("WARNING")
+        ]
+        assert len(warnings) == 1, child.stderr
+        assert _NO_LOCK_WARNING in warnings[0]
+
+    def test_any_other_lock_error_is_raised(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import fcntl
+
+        def refuse(fd: int, operation: int) -> None:
+            raise OSError(errno.EIO, os.strerror(errno.EIO))
+
+        monkeypatch.setattr(fcntl, "flock", refuse)
+        cache = FileTokenCache(tmp_path)
+
+        with pytest.raises(OSError) as raised:
+            cache.save("k", _make_token())
+
+        assert raised.value.errno == errno.EIO
+        assert cache.load("k") is None

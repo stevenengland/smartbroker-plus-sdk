@@ -15,7 +15,10 @@ and the whole body.
 from __future__ import annotations
 
 import logging
+import os
 import re
+import subprocess
+import sys
 from dataclasses import dataclass, field
 
 import httpx
@@ -27,6 +30,9 @@ from tests._fake_broker import (
 )
 from tests._seeding import (
     Seeder,
+)
+from tests._token_state import (
+    FRESH,
 )
 from tests._wire_shapes import (
     portfolio_json,
@@ -299,3 +305,64 @@ class TestIdempotent:
         assert probe.handlers[_PARENT] == before.handlers[_PARENT] + 1
         assert result.stderr.count(_WIRE_DUMP) == 1, result.stderr
         assert len(_HEARTBEAT.findall(result.stderr)) == 1, result.stderr
+
+
+_NO_LOCK_WARNING = (
+    "The token cache's filesystem does not support file locks; concurrent"
+    " writers are not serialised, so one may drop another's update."
+)
+_CHILD_TIMEOUT_S = 60
+# Fails every flock as a filesystem without locks does, then starts the CLI
+# as `python -m smartbroker_plus_sdk` would. Nothing configures logging here.
+_SBPLUS_WITHOUT_LOCKS = """
+import errno
+import fcntl
+import os
+import runpy
+import sys
+
+
+def refuse(fd, operation):
+    raise OSError(errno.ENOLCK, os.strerror(errno.ENOLCK))
+
+
+fcntl.flock = refuse
+sys.argv[0] = "sbplus"
+runpy.run_module("smartbroker_plus_sdk", run_name="__main__")
+"""
+
+
+def _sbplus_without_locks(seed: Seeder, *argv: str) -> subprocess.CompletedProcess[str]:
+    env = {
+        key: env_value
+        for key, env_value in os.environ.items()
+        if not key.startswith(("SMARTBROKER_", "SBP_"))
+    }
+    env.update({"SMARTBROKER_CACHE_DIR": str(seed.cache_dir), "NO_COLOR": "1"})
+    return subprocess.run(
+        [sys.executable, "-c", _SBPLUS_WITHOUT_LOCKS, *argv],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        env=env,
+        stdin=subprocess.DEVNULL,
+        timeout=_CHILD_TIMEOUT_S,
+        check=False,
+    )
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX flock path")
+class TestACacheThatCannotLock:
+    @pytest.mark.parametrize("flags", [_NO_FLAG, _TIER_ONE], ids=["default", "v"])
+    def test_the_operator_is_warned_once_per_run(
+        self, seed: Seeder, flags: tuple[str, ...]
+    ) -> None:
+        seed.without_prefs("https://api.one.example", token=FRESH)
+        seed.without_prefs("https://api.two.example", token=FRESH, active=False)
+
+        child = _sbplus_without_locks(seed, *flags, "auth", "logout", "--all")
+
+        assert child.returncode == 0, child.stderr
+        assert " ".join(child.stderr.split()).count(_NO_LOCK_WARNING) == 1, child.stderr
+        assert seed.cached_keys() == []

@@ -13,6 +13,7 @@ configuration only** — they are not public import paths:
 |---|---|
 | `smartbroker_plus_sdk` | SDK-level INFO events (auth lifecycle, user aborts) |
 | `smartbroker_plus_sdk._auth._session_expiry` | The session-expiry `WARNING` (see below); propagates to `smartbroker_plus_sdk` |
+| `smartbroker_plus_sdk._auth._token_cache._cache_file_lock` | The unlocked token-cache `WARNING` (see below); propagates to `smartbroker_plus_sdk` |
 | `smartbroker_plus_sdk._transport._http_transport` | Concise per-request line at tier 1+ |
 | `smartbroker_plus_sdk._transport._logging_transport` | Full wire dump (headers + redacted body) at tier 2+ |
 | `smartbroker_plus_sdk._transport._logging_transport_async` | The same wire dump for `AsyncSmartbrokerClient` |
@@ -97,6 +98,20 @@ record it stays silent until the application configures logging. The
 seven-day threshold is fixed; nothing configures or mutes it. The CLI
 prints its own one-line stderr notice instead, so this record reaches the
 terminal only under `-v`. See [`session_lifetime.md`](session_lifetime.md).
+
+## Unlocked token-cache warning
+
+When the filesystem holding the token cache cannot take file locks,
+`FileTokenCache` writes without them and logs one `WARNING` per process on
+`smartbroker_plus_sdk._auth._token_cache._cache_file_lock`:
+
+```
+The token cache's filesystem does not support file locks; concurrent writers are not serialised, so one may drop another's update.
+```
+
+In library mode it stays silent until the application configures logging.
+The CLI prints it on stderr, prefixed `Warning: `, without any tier as well;
+under a tier the tier's handler prints it instead, so it appears once.
 
 ## Redaction guarantees
 

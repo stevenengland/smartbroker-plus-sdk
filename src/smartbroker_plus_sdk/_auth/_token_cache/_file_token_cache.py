@@ -5,17 +5,26 @@ import logging
 import os
 import stat
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional
 
+from smartbroker_plus_sdk._auth._token_cache._cache_file_lock import (
+    cache_file_lock,
+)
 from smartbroker_plus_sdk._auth._token_cache._cached_token import (
     CachedToken,
+)
+from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
+    ReplaceOutcome,
 )
 from smartbroker_plus_sdk._auth._token_cache._token_cache import TokenCache
 
 logger = logging.getLogger(__name__)
 
 _FILENAME = "tokens.json"
+_LOCK_FILENAME = "tokens.json.lock"
 _DIR_MODE = 0o700
 _FILE_MODE = stat.S_IRUSR | stat.S_IWUSR  # 0600
 
@@ -30,6 +39,7 @@ class FileTokenCache(TokenCache):
     def __init__(self, cache_dir: Path) -> None:
         self._cache_dir = cache_dir
         self._path = cache_dir / _FILENAME
+        self._lock_path = cache_dir / _LOCK_FILENAME
 
     def load(self, key: str) -> Optional[CachedToken]:
         """Load a token from the JSON file.
@@ -50,15 +60,53 @@ class FileTokenCache(TokenCache):
             return None
 
     def save(self, key: str, token: CachedToken) -> None:
-        """Save a token atomically.
+        """Save a token atomically, keeping rows other writers save meanwhile.
 
         Args:
             key: Logical cache key.
             token: Token to persist.
         """
-        store = self._read_store()
-        store[key] = token.to_dict()
-        self._write_store(store)
+        with self._locked():
+            store = self._read_store()
+            store[key] = token.to_dict()
+            self._write_store(store)
+
+    def _replace_if(
+        self,
+        key: str,
+        token: CachedToken,
+        *,
+        expected_access_token: Optional[str],
+    ) -> ReplaceOutcome:
+        """Save ``token`` only over a row that is still there, and as expected.
+
+        The check and the write happen under one lock, so no other writer
+        can commit between them. A missing row is never recreated. Internal:
+        the CLI commits a refresh this way so that it never undoes a newer
+        row another process saved, nor brings back a logged-out one.
+
+        Args:
+            key: Logical cache key.
+            token: Token to persist.
+            expected_access_token: The access token the row must still hold,
+                or ``None`` to write over whatever the row holds.
+
+        Returns:
+            Whether ``token`` was saved, and if not, whether the row changed
+            or is gone.
+        """
+        with self._locked():
+            store = self._read_store()
+            current = store.get(key)
+            if current is None:
+                return ReplaceOutcome.ROW_GONE
+            if expected_access_token is not None and (
+                current.get("access_token") != expected_access_token
+            ):
+                return ReplaceOutcome.ROW_CHANGED
+            store[key] = token.to_dict()
+            self._write_store(store)
+            return ReplaceOutcome.SAVED
 
     def delete(self, key: str) -> None:
         """Remove a key from the cache file. Missing keys are ignored.
@@ -66,11 +114,15 @@ class FileTokenCache(TokenCache):
         Args:
             key: Logical cache key.
         """
-        store = self._read_store()
-        if key not in store:
+        if not self._path.exists():
+            # A row saved after this check was not this call's to delete.
             return
-        store.pop(key)
-        self._write_store(store)
+        with self._locked():
+            store = self._read_store()
+            if key not in store:
+                return
+            store.pop(key)
+            self._write_store(store)
 
     def keys(self) -> list[str]:
         """Return all keys in the cache.
@@ -83,6 +135,16 @@ class FileTokenCache(TokenCache):
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        self._prepare_dir()
+        with cache_file_lock(self._lock_path):
+            yield
+
+    def _prepare_dir(self) -> None:
+        self._cache_dir.mkdir(parents=True, exist_ok=True, mode=_DIR_MODE)
+        os.chmod(self._cache_dir, _DIR_MODE)
 
     def _read_store(self) -> dict[str, dict[str, object]]:
         if not self._path.exists():
@@ -114,42 +176,21 @@ class FileTokenCache(TokenCache):
         self,
         store: dict[str, dict[str, object]],
     ) -> None:
-        self._cache_dir.mkdir(parents=True, exist_ok=True, mode=_DIR_MODE)
-        os.chmod(self._cache_dir, _DIR_MODE)
-
+        encoded = json.dumps(store, indent=2).encode("utf-8")
         fd, tmp_path = tempfile.mkstemp(
             dir=str(self._cache_dir),
             suffix=".tmp",
         )
         try:
-            self._flush_and_replace(fd, tmp_path, store)
+            try:
+                os.write(fd, encoded)
+            finally:
+                # Closed exactly once: probing the number later could hit a
+                # descriptor another thread has opened since, such as its lock.
+                os.close(fd)
+            os.chmod(tmp_path, _FILE_MODE)
+            os.replace(tmp_path, str(self._path))
         except BaseException:
-            _cleanup_temp(fd, tmp_path)
+            if os.path.exists(tmp_path):
+                os.unlink(tmp_path)
             raise
-
-    def _flush_and_replace(
-        self,
-        fd: int,
-        tmp_path: str,
-        store: dict[str, dict[str, object]],
-    ) -> None:
-        encoded = json.dumps(store, indent=2).encode("utf-8")
-        os.write(fd, encoded)
-        os.close(fd)
-        os.chmod(tmp_path, _FILE_MODE)
-        os.replace(tmp_path, str(self._path))
-
-
-def _cleanup_temp(fd: int, tmp_path: str) -> None:
-    if _is_fd_open(fd):
-        os.close(fd)
-    if os.path.exists(tmp_path):
-        os.unlink(tmp_path)
-
-
-def _is_fd_open(fd: int) -> bool:
-    try:
-        os.fstat(fd)
-    except OSError:
-        return False
-    return True

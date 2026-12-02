@@ -20,11 +20,10 @@ from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferences,
     CredentialPreferencesStore,
 )
-from smartbroker_plus_sdk._auth._oauth import (
-    build_authorize_url,
-    generate_code_challenge,
-    generate_code_verifier,
+from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
+    ReplaceOutcome,
 )
+from smartbroker_plus_sdk._cli._commit_report import report_commit
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli import _client_factory as factory_mod
 from smartbroker_plus_sdk._cli import _credential as credential_mod
@@ -49,18 +48,17 @@ from smartbroker_plus_sdk._cli._credential_resolver import (
     build_prefs_store,
 )
 from smartbroker_plus_sdk._cli._environments import (
-    AuthEndpoints,
     Environment,
     resolve_environment,
     resolve_custom_environment,
-    resolve_redirect_uri,
 )
 from smartbroker_plus_sdk._cli._error_handler import cli_error_handler
 from smartbroker_plus_sdk._cli._factory import make_group
-from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._cli._output import print_error, print_success
+from smartbroker_plus_sdk._cli._pkce_login import run_pkce
 from smartbroker_plus_sdk._cli._refresh_bearer import refresh_bearer
 from smartbroker_plus_sdk._cli._session_end import describe_session_end
+from smartbroker_plus_sdk._cli._token_commit import TokenCommit
 
 auth_app = make_group(help="Authentication commands.")
 
@@ -405,7 +403,8 @@ def login(  # noqa: WPS231
     credential = Credential(base_url=base_url, client_id=client_id)
     key = key_for(credential)
 
-    if stores.cache.load(key) is None:
+    started_from = stores.cache.load(key)
+    if started_from is None:
         _confirm_credentials_persistence(cli_ctx)
 
     alias = _prompt_alias(cli_ctx, stores, key, is_custom)
@@ -413,10 +412,17 @@ def login(  # noqa: WPS231
     _or_exit(partial(stores.prefs.check_admission, key, prefs))
 
     resolved_ctx = dataclasses.replace(cli_ctx, client_secret=client_secret)
-    _run_pkce(resolved_ctx, credential, endpoints, stores.cache, manual=manual)
+    outcome = run_pkce(
+        resolved_ctx,
+        credential,
+        endpoints,
+        stores.cache,
+        manual=manual,
+        commit=TokenCommit(started_from=started_from, binds_secret=True),
+    )
 
-    _or_exit(partial(stores.prefs.save, key, prefs))
-    stores.active.save(ActiveCredential(base_url=base_url, client_id=client_id))
+    if outcome is not ReplaceOutcome.ROW_GONE:
+        _or_exit(partial(stores.prefs.save, key, prefs))
     entry = CredentialEntry(
         cache_key=key,
         base_url=base_url,
@@ -426,64 +432,16 @@ def login(  # noqa: WPS231
         auth_base_override=cli_ctx.auth_base_override if is_custom else None,
         is_active=True,
     )
-    _announce_login(entry)
+    _finish_login(stores, entry, outcome)
 
 
-def _announce_login(entry: CredentialEntry) -> None:
-    print_success(f"Logged in as {display_long(entry)}")
-
-
-def _can_prompt(cli_ctx: CliContext) -> bool:
-    """Whether this run may offer the user a prompt at all."""
-    return not cli_ctx.non_interactive and prompts_mod.stdin_is_tty()
-
-
-def _run_pkce(
-    cli_ctx: CliContext,
-    credential: Credential,
-    endpoints: AuthEndpoints,
-    cache: FileTokenCache,
-    *,
-    manual: bool,
+def _finish_login(
+    stores: _AuthStores, entry: CredentialEntry, outcome: ReplaceOutcome
 ) -> None:
-    """Execute the PKCE authorization code flow and persist the resulting token."""
-    client = factory_mod.make_client_no_auth(
-        credential, endpoints, cli_ctx.client_secret, cli_ctx.timeout
-    )
-
-    verifier = generate_code_verifier()
-    challenge = generate_code_challenge(verifier)
-    state = generate_code_verifier()
-    redirect_uri = resolve_redirect_uri(cli_ctx.redirect_uri, endpoints)
-
-    auth_url = build_authorize_url(
-        endpoints,
-        client_id=credential.client_id,
-        redirect_uri=redirect_uri,
-        code_challenge=challenge,
-        state=state,
-    )
-
-    _err.print("[dim]Opening browser for authentication...[/dim]")
-    code = wait_for_authorization_code(
-        redirect_uri=redirect_uri,
-        state=state,
-        auth_url=auth_url,
-        manual=manual,
-        interactive=_can_prompt(cli_ctx),
-    )
-
-    token_response = client.exchange_authorization_code(
-        code=code,
-        redirect_uri=redirect_uri,
-        code_verifier=verifier,
-    )
-
-    cached_token = CachedToken.from_token_response(
-        token_response,
-        client_secret=cli_ctx.client_secret or None,
-    )
-    cache.save(key_for(credential), cached_token)
+    """Activate ``entry`` unless a logout removed it, then report the outcome."""
+    if outcome is not ReplaceOutcome.ROW_GONE:
+        _set_active(stores, entry)
+    report_commit(entry, outcome, success=f"Logged in as {display_long(entry)}")
 
 
 def _configured_keys(
@@ -525,17 +483,25 @@ def _try_refresh(
     token: CachedToken,
     cache: FileTokenCache,
     client_secret: str,
-) -> bool:
-    """Refresh as ``auth refresh`` does; return False on any failure.
+    *,
+    commit: TokenCommit,
+) -> ReplaceOutcome | None:
+    """Refresh as ``auth refresh`` does; return None on any failure.
 
     Login falls back to PKCE rather than surfacing the failure.
     """
     try:
-        refresh_bearer(cli_ctx, entry, token, cache, client_secret=client_secret)
+        return refresh_bearer(
+            cli_ctx,
+            entry,
+            token,
+            cache,
+            client_secret=client_secret,
+            commit=commit,
+        )
     except Exception as exc:
         _logger.info("token refresh failed; falling back to PKCE: %s", exc)
-        return False
-    return True
+        return None
 
 
 def _activate_or_pkce(
@@ -561,22 +527,26 @@ def _activate_or_pkce(
     cache = stores.cache
     token = cache.load(entry.cache_key)
     if token is not None and not token.is_expired():
-        _set_active(stores, entry)
-        _announce_login(entry)
+        _finish_login(stores, entry, ReplaceOutcome.SAVED)
         return
 
     cached_secret = token.client_secret if token else None
-    if targeted:
-        # Supplied before cached: a rotated secret is one reason a refresh fails.
-        known_secret = cli_ctx.client_secret or cached_secret
-    else:
-        # A picker choice is unscoped: the supplied secret may belong to another client.
-        known_secret = cached_secret
+    # A picker choice is unscoped: the supplied secret may belong to another client.
+    supplied_secret = cli_ctx.client_secret if targeted else ""
+    # Supplied before cached: a rotated secret is one reason a refresh fails.
+    known_secret = supplied_secret or cached_secret
+    # Only a secret supplied to or typed into this login binds; one reused
+    # from the cache was read before any rotation that finished meanwhile.
+    commit = TokenCommit(
+        started_from=token, binds_secret=bool(supplied_secret) or not cached_secret
+    )
 
     if token is not None and token.refresh_token:
-        if _try_refresh(cli_ctx, entry, token, cache, known_secret or ""):
-            _set_active(stores, entry)
-            _announce_login(entry)
+        refreshed = _try_refresh(
+            cli_ctx, entry, token, cache, known_secret or "", commit=commit
+        )
+        if refreshed is not None:
+            _finish_login(stores, entry, refreshed)
             return
 
     endpoints = factory_mod.stored_endpoints(entry)
@@ -588,9 +558,10 @@ def _activate_or_pkce(
     )
     pkce_ctx = dataclasses.replace(cli_ctx, client_secret=secret)
     credential = Credential(base_url=entry.base_url, client_id=entry.client_id)
-    _run_pkce(pkce_ctx, credential, endpoints, cache, manual=manual)
-    _set_active(stores, entry)
-    _announce_login(entry)
+    outcome = run_pkce(
+        pkce_ctx, credential, endpoints, cache, manual=manual, commit=commit
+    )
+    _finish_login(stores, entry, outcome)
 
 
 def _set_active(stores: _AuthStores, entry: CredentialEntry) -> None:

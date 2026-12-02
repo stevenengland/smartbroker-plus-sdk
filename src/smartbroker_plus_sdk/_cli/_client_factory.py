@@ -12,6 +12,9 @@ import httpx
 import typer
 
 from smartbroker_plus_sdk import CachedToken
+from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
+    ReplaceOutcome,
+)
 from smartbroker_plus_sdk._cli._client_session import ClientSession
 from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._credential import (
@@ -448,7 +451,10 @@ def persist_tokens(session: ClientSession) -> None:
     the client's monotonic clock would shift it a little on every run. A row
     that holds another access token was written by a concurrent command,
     such as an ``auth refresh --rotate-client-secret`` that has already
-    reported success, and writing over it would undo that.
+    reported success, and writing over it would undo that; a row a logout
+    removed stays removed. The check and the write are one locked step, so
+    no writer can slip in between. A skipped write does not fail the
+    command: its request has already completed.
 
     Args:
         session: The session whose tokens to persist.
@@ -460,14 +466,9 @@ def persist_tokens(session: ClientSession) -> None:
     if access_token == session.seen_access_token:
         return
 
-    cache = build_file_cache(session.ctx)
-    key = key_for(session.credential)
-    stored = cache.load(key)
-    if stored is None or stored.access_token != session.seen_access_token:
-        return
     remaining_secs = (expires_at or 0) - time.monotonic()
-    cache.save(
-        key,
+    outcome = build_file_cache(session.ctx)._replace_if(
+        key_for(session.credential),
         CachedToken(
             access_token=access_token,
             refresh_token=refresh_token,
@@ -475,8 +476,10 @@ def persist_tokens(session: ClientSession) -> None:
             refresh_expires_at=client.refresh_expires_at,
             client_secret=client._oauth._client_secret or None,
         ),
+        expected_access_token=session.seen_access_token,
     )
-    session.seen_access_token = access_token
+    if outcome is ReplaceOutcome.SAVED:
+        session.seen_access_token = access_token
 
 
 def _persist_rotation(

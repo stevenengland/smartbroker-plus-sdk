@@ -105,14 +105,22 @@ the token. `sbplus auth list` shows the cached credentials, and
 `sbplus auth use <alias>` switches the active one. `sbplus auth status`
 reports state, never token values, and shows when the login session
 ends. Tokens live in a cache directory, not in the environment — you
-never handle one directly.
+never handle one directly. An `auth refresh` or `auth login` that overlaps
+another command exits 0 with a stderr note when that command's newer
+tokens were kept, and exits 2 when a logout ran meanwhile: hand that one
+to the operator, who logs in again. A stderr warning that the token cache's
+filesystem does not support file locks is the operator's too: concurrent
+commands may then drop one another's tokens.
 
 **Session end.** A login session ends at a fixed date that refreshing
 does not move. In its last seven days every command prints one notice
 to stderr, so a command that exits 0 with a non-empty stderr file is
 worth handing to the operator; once it has ended, commands exit 11. Both are the operator's
 cue to run `sbplus auth logout`, then `sbplus auth login` — a browser
-flow, so not yours to run. Placing, modifying and cancelling orders need
+flow, so not yours to run. When the 11 came from
+`sbplus auth refresh --rotate-client-secret`, the old secret stays bound:
+the operator logs out with `SMARTBROKER_CLIENT_SECRET` unset and gives the
+new secret only to the login. Placing, modifying and cancelling orders need
 nothing beyond that session; there is no separate second-factor step.
 
 **Output.** `-o json` is what you want; the filter parses JSON exactly,
