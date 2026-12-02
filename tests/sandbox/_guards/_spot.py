@@ -25,7 +25,7 @@ stale data would hide it.
 
 A caller-supplied cache (``dict[tuple[str, str], Decimal]``) memoises
 the discovered price for the rest of the run; see
-``CaptureSession.spot_cache`` in ``tests/sandbox/capture_responses.py``.
+``CaptureSession.spot_cache`` in ``tests/sandbox/_capture_session.py``.
 """
 
 from __future__ import annotations

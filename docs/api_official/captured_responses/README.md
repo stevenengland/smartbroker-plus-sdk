@@ -41,7 +41,7 @@ captured:
   no-placement `calculate` path (a SELL stop-market needs an existing
   holding; the BUY calculate returns a clean `orderData` without one,
   matching how `market/buy` and `limit/buy` are captured). Driven by the
-  readonly-capture seam in `tests/sandbox/capture_responses.py`
+  readonly-capture seam in `tests/sandbox/_readonly_capture.py`
   (`capture_readonly_stop_market_calculate`). The stop price is carried in
   `stopLimit` and sits above the spot so the vendor accepts it as a valid
   buy-stop trigger. The vendor rejects a STOP_MARKET calculate that omits
@@ -65,7 +65,7 @@ captured_responses/orders_v2/<scope>/GET_orders_<scope>.json
   the order-state segment of the request path (`open`, `executed`, or
   `all`); `executed/` is captured because the sandbox depot holds no open
   orders at capture time but a populated executed history. Driven by the
-  readonly-capture seam in `tests/sandbox/capture_responses.py`
+  readonly-capture seam in `tests/sandbox/_readonly_capture.py`
   (`capture_readonly_v2_list`).
 
 The list response body carries only order `id` / `number` (left
@@ -81,7 +81,7 @@ captured_responses/tradeability/turbo/GET_tradeability_check.json
   sub-segment plays the `<direction>` role and holds the response for a
   real turbo-certificate ISIN (the vendor example `DE000GQ749P5`), which
   marks `isTurboCertificate: true` on the asset details. Driven by the
-  readonly-capture seam in `tests/sandbox/capture_responses.py`
+  readonly-capture seam in `tests/sandbox/_readonly_capture.py`
   (`capture_readonly_tradeability_turbo`). The response body is
   asset-centric and carries no account or portfolio identifier, so field
   redaction finds nothing to scrub here.
@@ -99,7 +99,7 @@ captured_responses/errors/<messageKey>.json
   the request path, so any endpoint that surfaced the error qualifies.
   The `instance` URL is scrubbed by the URL-redaction pass like every
   other body. Driven by the per-error capture seams in
-  `tests/sandbox/capture_responses.py` (e.g.
+  `tests/sandbox/_readonly_capture.py` (e.g.
   `capture_error_mininvamount`).
 
 ```
@@ -121,7 +121,7 @@ captured_responses/orders_byid/executed/GET_order_byid.json
 
 Both fixtures were captured by the reconnaissance probe that characterised
 these endpoints ahead of their SDK surfaces. Neither has an operator
-capture seam in `tests/sandbox/capture_responses.py` yet: that operator
+capture seam in `tests/sandbox/_readonly_capture.py` yet: that operator
 drives the corpus through the SDK, and the two methods it would call
 (`get_account_transactions_v2`, `get_by_internal_id`) do not exist until
 the slices that wrap these endpoints land. The seams are written there,

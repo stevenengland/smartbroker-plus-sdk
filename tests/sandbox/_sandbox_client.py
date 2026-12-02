@@ -252,3 +252,10 @@ def build_mutating_client(
     _refresh_if_expired(client, httpx_client, source, on_failure=fail)
 
     return client, httpx_client
+
+
+def close_httpx_client(httpx_client: object) -> None:
+    """Close an httpx client if it exposes a callable ``close``."""
+    closer = getattr(httpx_client, "close", None)
+    if callable(closer):
+        closer()

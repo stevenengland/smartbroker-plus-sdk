@@ -20,7 +20,13 @@ import pytest
 from mockito import mock, unstub, verify, when
 
 from smartbroker_plus_sdk import SmartbrokerClient
-from tests.sandbox import capture_responses
+from tests.sandbox import (
+    _capture_session,
+    _corpus_writer,
+    _descriptor_driver,
+    _url_spec,
+    capture_responses,
+)
 from tests.sandbox._url_redactor import (
     load_url_templates,
     redact_urls,
@@ -68,7 +74,7 @@ class TestSandGuard:
 
 
 def test_classify_endpoint_maps_order_flow_filenames() -> None:
-    classify = capture_responses._classify_endpoint
+    classify = _corpus_writer._classify_endpoint
     assert (
         classify("POST_b2b_api_v1_portfolios_8904485001_orders_calculate_basic.json")
         == "POST_calculate"
@@ -140,13 +146,13 @@ class TestDriveModelDispatch:
         when(client.orders).get(...).thenReturn(self._settled_order())
         registry = CleanupRegistry(portfolio_id="P-MUT")
 
-        capture_responses._drive_model(
+        _descriptor_driver._drive_model(
             cast(SmartbrokerClient, client),
             "P-MUT",
             descriptor,
             "market",
             registry,
-            capture_responses.CaptureSession(),
+            _capture_session.CaptureSession(),
         )
 
         verify(client.orders, times=1).calculate(...)
@@ -171,13 +177,13 @@ class TestDriveModelDispatch:
         when(client.orders).get(...).thenReturn(self._settled_order())
         registry = CleanupRegistry(portfolio_id="P-MUT")
 
-        capture_responses._drive_model(
+        _descriptor_driver._drive_model(
             cast(SmartbrokerClient, client),
             "P-MUT",
             descriptor,
             "quote",
             registry,
-            capture_responses.CaptureSession(),
+            _capture_session.CaptureSession(),
         )
 
         verify(client.orders, times=1).calculate_realtime(...)
@@ -202,7 +208,7 @@ def test_write_redacted_corpus_lays_out_and_redacts(tmp_path: Path) -> None:
     corpus_root = tmp_path / "corpus"
     config = {"portfolioId": "<PORTFOLIO_ID>"}
     # when
-    written = capture_responses.write_redacted_corpus(
+    written = _corpus_writer.write_redacted_corpus(
         raw_dir, "market", "buy", corpus_root, config, []
     )
     # then
@@ -244,7 +250,7 @@ def test_write_redacted_corpus_chains_url_redaction_after_field_redaction(
     config = {"depotNumber": "<PORTFOLIO_ID>"}
 
     # when
-    written = capture_responses.write_redacted_corpus(
+    written = _corpus_writer.write_redacted_corpus(
         raw_dir,
         "market",
         "buy",
@@ -266,7 +272,7 @@ def test_write_redacted_corpus_chains_url_redaction_after_field_redaction(
 
 
 def test_is_v2_list_file_matches_only_the_scoped_v2_get() -> None:
-    is_v2 = capture_responses._is_v2_list_file
+    is_v2 = _corpus_writer._is_v2_list_file
     assert is_v2("GET_b2b_api_v2_portfolios_8904485001_orders_open.json", "open")
     # wrong scope
     assert not is_v2(
@@ -302,7 +308,7 @@ def test_write_readonly_v2_list_corpus_lays_out_and_redacts(tmp_path: Path) -> N
     config = {"portfolioId": "<PORTFOLIO_ID>"}
 
     # when
-    written = capture_responses.write_readonly_v2_list_corpus(
+    written = _corpus_writer.write_readonly_v2_list_corpus(
         raw_dir, "open", corpus_root, config, []
     )
 
@@ -328,14 +334,14 @@ def test_write_readonly_v2_list_corpus_returns_none_without_a_match(
     (raw_dir / "POST_realms_smartbroker_token.json").write_text(
         json.dumps({"access_token": "skip-me"}), encoding="utf-8"
     )
-    written = capture_responses.write_readonly_v2_list_corpus(
+    written = _corpus_writer.write_readonly_v2_list_corpus(
         raw_dir, "open", tmp_path / "corpus", {}, []
     )
     assert written is None
 
 
 def test_is_tradeability_file_matches_only_the_v2_tradeability_get() -> None:
-    is_trade = capture_responses._is_tradeability_file
+    is_trade = _corpus_writer._is_tradeability_file
     assert is_trade(
         "GET_b2b_api_v2_portfolios_8904485001_tradeability_DE000GQ749P5.json"
     )
@@ -379,7 +385,7 @@ def test_write_readonly_tradeability_turbo_corpus_lays_out_and_redacts(
     config = {"portfolioId": "<PORTFOLIO_ID>"}
 
     # when
-    written = capture_responses.write_readonly_tradeability_turbo_corpus(
+    written = _corpus_writer.write_readonly_tradeability_turbo_corpus(
         raw_dir, corpus_root, config, []
     )
 
@@ -405,7 +411,7 @@ def test_write_readonly_tradeability_turbo_corpus_returns_none_without_a_match(
     (raw_dir / "POST_realms_smartbroker_token.json").write_text(
         json.dumps({"access_token": "skip-me"}), encoding="utf-8"
     )
-    written = capture_responses.write_readonly_tradeability_turbo_corpus(
+    written = _corpus_writer.write_readonly_tradeability_turbo_corpus(
         raw_dir, tmp_path / "corpus", {}, []
     )
     assert written is None
@@ -447,7 +453,7 @@ def test_write_error_corpus_routes_by_message_key_and_redacts(
     url_templates = list(load_url_templates([spec_file]))
 
     # when
-    written = capture_responses.write_error_corpus(
+    written = _corpus_writer.write_error_corpus(
         raw_dir, "MININVAMOUNT_EXCEEDS_BP", corpus_root, {}, url_templates
     )
 
@@ -475,7 +481,7 @@ def test_write_error_corpus_returns_none_without_a_matching_error_body(
         json.dumps({"access_token": "skip-me"}), encoding="utf-8"
     )
 
-    written = capture_responses.write_error_corpus(
+    written = _corpus_writer.write_error_corpus(
         raw_dir, "MININVAMOUNT_EXCEEDS_BP", tmp_path / "corpus", {}, []
     )
     assert written is None
@@ -500,7 +506,7 @@ class TestLoadUrlSpecFiles:
         (repo_root / "docs/api/foo.yaml").write_text("paths: {}\n", encoding="utf-8")
         (repo_root / "docs/api/bar.yaml").write_text("paths: {}\n", encoding="utf-8")
 
-        resolved = capture_responses._load_url_spec_files(config_path, repo_root)
+        resolved = _url_spec.load_url_spec_files(config_path, repo_root)
 
         assert resolved == [
             repo_root / "docs/api/foo.yaml",
@@ -511,7 +517,7 @@ class TestLoadUrlSpecFiles:
         config_path = self._write_config(tmp_path, '[placeholders]\nfoo = "bar"\n')
 
         with pytest.raises(ValueError) as excinfo:
-            capture_responses._load_url_spec_files(config_path, tmp_path)
+            _url_spec.load_url_spec_files(config_path, tmp_path)
 
         assert "url_redaction" in str(excinfo.value)
         assert str(config_path) in str(excinfo.value)
@@ -520,7 +526,7 @@ class TestLoadUrlSpecFiles:
         config_path = self._write_config(tmp_path, "[url_redaction]\n")
 
         with pytest.raises(ValueError) as excinfo:
-            capture_responses._load_url_spec_files(config_path, tmp_path)
+            _url_spec.load_url_spec_files(config_path, tmp_path)
 
         assert "required_spec_files" in str(excinfo.value)
         assert str(config_path) in str(excinfo.value)
@@ -532,7 +538,7 @@ class TestLoadUrlSpecFiles:
         )
 
         with pytest.raises(ValueError) as excinfo:
-            capture_responses._load_url_spec_files(config_path, tmp_path)
+            _url_spec.load_url_spec_files(config_path, tmp_path)
 
         assert "required_spec_files" in str(excinfo.value)
 
@@ -550,7 +556,7 @@ class TestLoadUrlSpecFiles:
         (repo_root / "docs/api/b2b.yaml").write_text("paths: {}\n", encoding="utf-8")
 
         with caplog.at_level(logging.WARNING, logger="sandbox.capture"):
-            resolved = capture_responses._load_url_spec_files(config_path, repo_root)
+            resolved = _url_spec.load_url_spec_files(config_path, repo_root)
 
         assert resolved == [repo_root / "docs/api/b2b.yaml"]
         assert [record.levelname for record in caplog.records] == ["WARNING"]
@@ -567,7 +573,7 @@ class TestLoadUrlSpecFiles:
         )
 
         with caplog.at_level(logging.WARNING, logger="sandbox.capture"):
-            capture_responses._load_url_spec_files(config_path, tmp_path)
+            _url_spec.load_url_spec_files(config_path, tmp_path)
 
         assert str(tmp_path / spec_entry) in caplog.text
 
@@ -581,7 +587,7 @@ class TestLoadUrlSpecFiles:
         )
 
         with pytest.raises(FileNotFoundError) as excinfo:
-            capture_responses._load_url_spec_files(config_path, tmp_path)
+            _url_spec.load_url_spec_files(config_path, tmp_path)
 
         message = str(excinfo.value)
         assert str(tmp_path / spec_entry) in message
@@ -595,7 +601,7 @@ class TestLoadUrlSpecFiles:
         b2b_spec.write_text("paths: {}\n", encoding="utf-8")
         shipped_config = Path(capture_responses.__file__).parent / "_redaction.toml"
 
-        resolved = capture_responses._load_url_spec_files(shipped_config, tmp_path)
+        resolved = _url_spec.load_url_spec_files(shipped_config, tmp_path)
 
         assert resolved == [b2b_spec]
 
@@ -625,7 +631,7 @@ class TestCorpusWritingContext:
             encoding="utf-8",
         )
 
-        _, _, url_templates = capture_responses._corpus_writing_context(
+        _, _, url_templates = _corpus_writer.corpus_writing_context(
             config_path, repo_root
         )
 
@@ -651,7 +657,7 @@ class TestCorpusWritingContext:
         repo_root.mkdir()
 
         with pytest.raises(FileNotFoundError) as excinfo:
-            capture_responses._corpus_writing_context(config_path, repo_root)
+            _corpus_writer.corpus_writing_context(config_path, repo_root)
 
         message = str(excinfo.value)
         assert str(repo_root / spec_entry) in message
@@ -661,13 +667,13 @@ class TestCorpusWritingContext:
 
 class TestCaptureSession:
     def test_spot_cache_defaults_to_empty_dict(self) -> None:
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
         assert session.spot_cache == {}
 
     def test_clear_drops_cached_state(self) -> None:
         from decimal import Decimal
 
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
         session.spot_cache[("US67066G1040", "NAD")] = Decimal("100")
         session.clear()
         assert session.spot_cache == {}
@@ -678,9 +684,9 @@ class TestCaptureSession:
         The entry point reads ``session.failures`` after teardown to
         compute the exit code, so ``clear()`` must not wipe it.
         """
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
         session.failures.append(
-            capture_responses.DescriptorFailure(
+            _capture_session.DescriptorFailure(
                 descriptor="quote_buy_equity",
                 stage="place",
                 message_key=None,
@@ -691,8 +697,8 @@ class TestCaptureSession:
         assert len(session.failures) == 1
 
     def test_each_session_holds_independent_cache(self) -> None:
-        first = capture_responses.CaptureSession()
-        second = capture_responses.CaptureSession()
+        first = _capture_session.CaptureSession()
+        second = _capture_session.CaptureSession()
         first.spot_cache[("US67066G1040", "NAD")] = Decimal("100")
         assert second.spot_cache == {}
 
@@ -706,15 +712,15 @@ class TestSpotResolverCaptureSuppression:
 
     def test_resolver_unsets_capture_dir_during_resolution_then_restores(self) -> None:
         client = SimpleNamespace(orders=mock())
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
         observed: list[Optional[str]] = []
 
         def _fake_resolve(*_args: object, **_kwargs: object) -> Decimal:
             observed.append(os.environ.get("SB_SANDBOX_CAPTURE_DIR"))
             return Decimal("100")
 
-        when(capture_responses).resolve_spot(...).thenAnswer(_fake_resolve)
-        resolver = capture_responses._make_spot_resolver(
+        when(_descriptor_driver).resolve_spot(...).thenAnswer(_fake_resolve)
+        resolver = _descriptor_driver._make_spot_resolver(
             cast(SmartbrokerClient, client),
             "P-MUT",
             session,
@@ -745,7 +751,7 @@ class TestTeardownCaptureRun:
         unstub()
 
     def test_chains_cancel_flatten_and_drain_in_order(self) -> None:
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
         registry = mock(CleanupRegistry)
         client = mock(SmartbrokerClient)
         httpx_client = mock()

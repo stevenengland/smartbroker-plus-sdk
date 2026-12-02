@@ -16,8 +16,9 @@ so before the CLI starts this module requires that:
 The stored issuer is read through the SDK's internal preferences store: the
 CLI's on-disk format has no public reader, and publishing one would make that
 format part of the library's versioned surface for one development tool.
-``tests/architecture/test_tests_use_the_public_surface.py`` names this module
-and that store as its one allowance.
+The public-surface sweep's allowance, in
+``tests/architecture/_public_surface_detector.py``, names this module and
+that store as its one allowance.
 """
 
 from __future__ import annotations

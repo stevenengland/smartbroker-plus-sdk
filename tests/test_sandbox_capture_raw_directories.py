@@ -21,7 +21,7 @@ import httpx
 import pytest
 from mockito import mock, verify, when
 
-from tests.sandbox import capture_responses
+from tests.sandbox import _descriptor_driver, _readonly_capture, capture_responses
 from tests.sandbox._response_recorder import record_response
 
 _CAPTURE_DIR_ENV = "SB_SANDBOX_CAPTURE_DIR"
@@ -92,7 +92,7 @@ _TURBO_ISIN = "DE000GQ749P5"
 _READONLY_SURFACES = [
     pytest.param(
         _ReadonlySurface(
-            capture_responses.capture_readonly_v2_list,
+            _readonly_capture.capture_readonly_v2_list,
             "GET",
             "/b2b/api/v2/portfolios/P-RO/orders/open",
             {"items": [], "size": 0, "total": 0},
@@ -102,7 +102,7 @@ _READONLY_SURFACES = [
     ),
     pytest.param(
         _ReadonlySurface(
-            capture_responses.capture_readonly_tradeability_turbo,
+            _readonly_capture.capture_readonly_tradeability_turbo,
             "GET",
             f"/b2b/api/v2/portfolios/P-RO/tradeability/{_TURBO_ISIN}",
             {"tradeable": True},
@@ -112,7 +112,7 @@ _READONLY_SURFACES = [
     ),
     pytest.param(
         _ReadonlySurface(
-            capture_responses.capture_readonly_stop_market_calculate,
+            _readonly_capture.capture_readonly_stop_market_calculate,
             "POST",
             "/b2b/api/v1/portfolios/P-RO/orders/calculate/basic",
             {"orderData": {"isin": "DE0007100000"}},
@@ -122,7 +122,7 @@ _READONLY_SURFACES = [
     ),
     pytest.param(
         _ReadonlySurface(
-            capture_responses.capture_error_mininvamount,
+            _readonly_capture.capture_error_mininvamount,
             "POST",
             "/b2b/api/v1/portfolios/P-RO/orders/calculate/basic",
             {"status": 400, "properties": {"messageKey": "MININVAMOUNT_EXCEEDS_BP"}},
@@ -145,10 +145,10 @@ class TestReadonlyCaptureRawDirectory:
             orders=SimpleNamespace(list=call, calculate=call),
             tradeability=SimpleNamespace(check_tradeability=call),
         )
-        when(capture_responses)._corpus_writing_context(...).thenReturn(
+        when(_readonly_capture).corpus_writing_context(...).thenReturn(
             (corpus_root, {}, [])
         )
-        when(capture_responses).build_mutating_client(...).thenReturn((client, mock()))
+        when(_readonly_capture).build_mutating_client(...).thenReturn((client, mock()))
         return corpus_root
 
     def test_writes_the_corpus_then_removes_the_raw_directory(
@@ -201,7 +201,7 @@ class TestReadonlyCaptureRawDirectory:
             surface.capture(_READONLY_ENV)
 
         # then — no client was left open
-        verify(capture_responses, times=0).build_mutating_client(...)
+        verify(_readonly_capture, times=0).build_mutating_client(...)
 
     @_POSIX_ONLY
     def test_the_raw_directory_is_private_to_the_operator(
@@ -258,15 +258,15 @@ class TestMutatingCaptureRawDirectories:
             if raises is not None and len(seen) == len(_MUTATING_KEYS):
                 raise raises
 
-        when(capture_responses)._corpus_writing_context(...).thenReturn(
+        when(capture_responses).corpus_writing_context(...).thenReturn(
             (corpus_root, {}, [])
         )
-        when(capture_responses)._capture_readonly_surfaces(...).thenReturn([])
+        when(capture_responses).capture_readonly_surfaces(...).thenReturn([])
         when(capture_responses).build_mutating_client(...).thenReturn((mock(), mock()))
         when(capture_responses).run_stamped_descriptors(...).thenReturn(
             [(model, direction, mock()) for model, direction in _MUTATING_KEYS]
         )
-        when(capture_responses)._dispatch_descriptor(...).thenAnswer(_dispatch)
+        when(_descriptor_driver)._dispatch_descriptor(...).thenAnswer(_dispatch)
 
         def _teardown(*_args: object, **_kwargs: object) -> None:
             # Records the raw root directories present while the teardown runs.

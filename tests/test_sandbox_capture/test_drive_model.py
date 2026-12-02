@@ -1,4 +1,4 @@
-"""Behaviour tests for ``capture_responses._drive_model`` + entry point.
+"""Behaviour tests for ``_descriptor_driver._drive_model`` + entry point.
 
 Covers PRD #320 / slice #323:
 
@@ -26,7 +26,7 @@ from smartbroker_plus_sdk.exceptions import (
     InvalidLimitStepError,
     StopLimitTooLowError,
 )
-from tests.sandbox import capture_responses
+from tests.sandbox import _capture_session, _descriptor_driver, capture_responses
 from tests.sandbox._capture_manifest import (
     run_stamped_descriptors,
 )
@@ -84,9 +84,9 @@ def _limit_descriptor(name: str = "limit_buy_basic") -> LimitDescriptor:
     )
 
 
-def _stub_spot_resolver(session: capture_responses.CaptureSession) -> None:
+def _stub_spot_resolver(session: _capture_session.CaptureSession) -> None:
     """Stub ``resolve_spot`` to memoise a flat 100 spot into the session cache."""
-    when(capture_responses).resolve_spot(
+    when(_descriptor_driver).resolve_spot(
         ANY,
         isin=MERCEDES_BENZ_GETTEX.isin,
         exchange=MERCEDES_BENZ_GETTEX.exchange,
@@ -112,7 +112,7 @@ class TestDescriptorFailureModel:
     def test_descriptor_failure_is_frozen_dataclass_with_required_fields(self) -> None:
         from dataclasses import fields, is_dataclass
 
-        failure_cls = capture_responses.DescriptorFailure
+        failure_cls = _capture_session.DescriptorFailure
         assert is_dataclass(failure_cls)
         field_names = {field.name for field in fields(failure_cls)}
         assert field_names == {
@@ -134,7 +134,7 @@ class TestDescriptorFailureModel:
             failure.detail = "mutated"  # type: ignore[misc]
 
     def test_capture_session_starts_with_empty_failures_list(self) -> None:
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
         assert session.failures == []
 
 
@@ -196,9 +196,9 @@ class TestDriveModelRetry:
         client = _client_stub()
         descriptor = _limit_descriptor()
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
 
-        when(capture_responses).resolve_spot(
+        when(_descriptor_driver).resolve_spot(
             ANY,
             isin=MERCEDES_BENZ_GETTEX.isin,
             exchange=MERCEDES_BENZ_GETTEX.exchange,
@@ -223,7 +223,7 @@ class TestDriveModelRetry:
             mock(),
         )
 
-        capture_responses._drive_model(
+        _descriptor_driver._drive_model(
             cast(SmartbrokerClient, client),
             "P-MUT",
             descriptor,
@@ -240,9 +240,9 @@ class TestDriveModelRetry:
         client = _client_stub()
         descriptor = _limit_descriptor()
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
 
-        when(capture_responses).resolve_spot(
+        when(_descriptor_driver).resolve_spot(
             ANY,
             isin=MERCEDES_BENZ_GETTEX.isin,
             exchange=MERCEDES_BENZ_GETTEX.exchange,
@@ -267,7 +267,7 @@ class TestDriveModelRetry:
             mock(),
         )
 
-        capture_responses._drive_model(
+        _descriptor_driver._drive_model(
             cast(SmartbrokerClient, client),
             "P-MUT",
             descriptor,
@@ -283,7 +283,7 @@ class TestDriveModelRetry:
         client = _client_stub()
         descriptor = _limit_descriptor()
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
 
         observed_cache_misses: list[bool] = []
 
@@ -294,7 +294,7 @@ class TestDriveModelRetry:
             cache[key] = Decimal("100")
             return Decimal("100")
 
-        when(capture_responses).resolve_spot(
+        when(_descriptor_driver).resolve_spot(
             ANY,
             isin=MERCEDES_BENZ_GETTEX.isin,
             exchange=MERCEDES_BENZ_GETTEX.exchange,
@@ -314,7 +314,7 @@ class TestDriveModelRetry:
             mock(),
         )
 
-        capture_responses._drive_model(
+        _descriptor_driver._drive_model(
             cast(SmartbrokerClient, client),
             "P-MUT",
             descriptor,
@@ -332,9 +332,9 @@ class TestDriveModelRetry:
         client = _client_stub()
         descriptor = _limit_descriptor(name="limit_buy_basic")
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
 
-        when(capture_responses).resolve_spot(
+        when(_descriptor_driver).resolve_spot(
             ANY,
             isin=MERCEDES_BENZ_GETTEX.isin,
             exchange=MERCEDES_BENZ_GETTEX.exchange,
@@ -352,7 +352,7 @@ class TestDriveModelRetry:
             _stop_limit_low(),
         )
 
-        capture_responses._drive_model(
+        _descriptor_driver._drive_model(
             cast(SmartbrokerClient, client),
             "P-MUT",
             descriptor,
@@ -384,7 +384,7 @@ class TestFailureLogging:
         client = _client_stub()
         descriptor = _market_descriptor(name="market_buy_equity")
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
 
         when(client.orders).calculate(...).thenRaise(
             StopLimitTooLowError(
@@ -399,7 +399,7 @@ class TestFailureLogging:
         )
 
         with caplog.at_level(logging.ERROR, logger="sandbox.capture"):
-            capture_responses._drive_model(
+            _descriptor_driver._drive_model(
                 cast(SmartbrokerClient, client),
                 "P-MUT",
                 descriptor,
@@ -423,9 +423,9 @@ class TestFailureLogging:
         client = _client_stub()
         descriptor = _limit_descriptor(name="limit_buy_basic")
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
 
-        when(capture_responses).resolve_spot(
+        when(_descriptor_driver).resolve_spot(
             ANY,
             isin=MERCEDES_BENZ_GETTEX.isin,
             exchange=MERCEDES_BENZ_GETTEX.exchange,
@@ -443,7 +443,7 @@ class TestFailureLogging:
         )
 
         with caplog.at_level(logging.ERROR, logger="sandbox.capture"):
-            capture_responses._drive_model(
+            _descriptor_driver._drive_model(
                 cast(SmartbrokerClient, client),
                 "P-MUT",
                 descriptor,
@@ -474,7 +474,7 @@ class TestModifyStageFailure:
         client = _client_stub()
         descriptor = _limit_descriptor(name="limit_buy_basic")
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
         _stub_spot_resolver(session)
 
         calculated = SimpleNamespace(order_data=mock())
@@ -487,7 +487,7 @@ class TestModifyStageFailure:
         )
 
         with caplog.at_level(logging.ERROR, logger="sandbox.capture"):
-            capture_responses._drive_model(
+            _descriptor_driver._drive_model(
                 cast(SmartbrokerClient, client),
                 "P-MUT",
                 descriptor,
@@ -520,7 +520,7 @@ class TestFillingModelSettlement:
         client = _client_stub()
         descriptor = _market_descriptor(name="market_buy_equity")
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
 
         calculated = SimpleNamespace(order_data=mock())
         when(client.orders).calculate(...).thenReturn(calculated)
@@ -529,7 +529,7 @@ class TestFillingModelSettlement:
         )
         when(client.orders).get("P-MUT", "n-1").thenReturn(_settled_order("EXECUTED"))
 
-        capture_responses._drive_model(
+        _descriptor_driver._drive_model(
             cast(SmartbrokerClient, client),
             "P-MUT",
             descriptor,
@@ -548,7 +548,7 @@ class TestFillingModelSettlement:
         client = _client_stub()
         descriptor = _market_descriptor(name="market_buy_equity")
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
 
         calculated = SimpleNamespace(order_data=mock())
         when(client.orders).calculate(...).thenReturn(calculated)
@@ -558,7 +558,7 @@ class TestFillingModelSettlement:
         when(client.orders).get("P-MUT", "n-1").thenReturn(_settled_order("OPEN"))
         when(time).sleep(...).thenReturn(None)
 
-        capture_responses._drive_model(
+        _descriptor_driver._drive_model(
             cast(SmartbrokerClient, client),
             "P-MUT",
             descriptor,
@@ -583,7 +583,7 @@ class TestDriveModelIdentifierRouting:
         client = _client_stub()
         descriptor = _limit_descriptor(name="limit_buy_basic")
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
         _stub_spot_resolver(session)
 
         calculated = SimpleNamespace(order_data=mock())
@@ -596,7 +596,7 @@ class TestDriveModelIdentifierRouting:
             mock(),
         )
 
-        capture_responses._drive_model(
+        _descriptor_driver._drive_model(
             cast(SmartbrokerClient, client),
             "P-MUT",
             descriptor,
@@ -621,7 +621,7 @@ class TestRunContinuesAfterFailure:
     def test_drive_descriptors_attempts_every_entry_when_first_fails(self) -> None:
         client = _client_stub()
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
 
         attempted: list[str] = []
 
@@ -631,12 +631,12 @@ class TestRunContinuesAfterFailure:
             descriptor: object,
             model: str,
             _registry: object,
-            sess: capture_responses.CaptureSession,
+            sess: _capture_session.CaptureSession,
         ) -> None:
             attempted.append(model)
             if model == "first":
                 sess.failures.append(
-                    capture_responses.DescriptorFailure(
+                    _capture_session.DescriptorFailure(
                         descriptor=cast(MarketDescriptor, descriptor).name,
                         stage="calculate",
                         message_key="STOPLIMIT_LOW",
@@ -644,14 +644,14 @@ class TestRunContinuesAfterFailure:
                     ),
                 )
 
-        when(capture_responses)._drive_model(...).thenAnswer(_fake_drive_model)
+        when(_descriptor_driver)._drive_model(...).thenAnswer(_fake_drive_model)
 
         descriptors = [
             ("first", "buy", _market_descriptor(name="d1")),
             ("second", "buy", _market_descriptor(name="d2")),
             ("third", "buy", _market_descriptor(name="d3")),
         ]
-        capture_responses._drive_descriptors(
+        _descriptor_driver.drive_descriptors(
             cast(SmartbrokerClient, client),
             "P-MUT",
             descriptors,
@@ -792,7 +792,7 @@ class TestDispatchRoutesRestingSellToBracket:
     def test_resting_sell_descriptor_invokes_bracket_helper(self) -> None:
         client = _client_stub()
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
 
         descriptor = next(
             entry[2]
@@ -806,7 +806,7 @@ class TestDispatchRoutesRestingSellToBracket:
             seen = kwargs.get("descriptor", _args[2])
             captured.append(cast(LimitDescriptor, seen).name)
 
-        when(capture_responses).bracket_resting_sell(
+        when(_descriptor_driver).bracket_resting_sell(
             ANY, ANY, ANY, ANY, spot_resolver=ANY, account_lookup=ANY
         ).thenAnswer(_fake_bracket)
         # Stub _drive_model to assert it is NOT invoked for the resting SELL.
@@ -815,9 +815,9 @@ class TestDispatchRoutesRestingSellToBracket:
         def _record_drive(*args: object, **_kw: object) -> None:
             drive_calls.append(cast(str, args[3]))
 
-        when(capture_responses)._drive_model(...).thenAnswer(_record_drive)
+        when(_descriptor_driver)._drive_model(...).thenAnswer(_record_drive)
 
-        capture_responses._drive_descriptors(
+        _descriptor_driver.drive_descriptors(
             cast(SmartbrokerClient, client),
             "P-MUT",
             [("limit", "sell", descriptor)],
@@ -838,7 +838,7 @@ class TestDispatchRoutesRestingSellToBracket:
 
         client = _client_stub()
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
 
         descriptor = next(
             entry[2]
@@ -847,12 +847,12 @@ class TestDispatchRoutesRestingSellToBracket:
         )
 
         rejection = RuntimeError("SELL place rejected")
-        when(capture_responses).bracket_resting_sell(
+        when(_descriptor_driver).bracket_resting_sell(
             ANY, ANY, ANY, ANY, spot_resolver=ANY, account_lookup=ANY
         ).thenReturn(BracketFailure(stage="place", exc=rejection))
 
         with caplog.at_level(logging.ERROR, logger="sandbox.capture"):
-            capture_responses._drive_descriptors(
+            _descriptor_driver.drive_descriptors(
                 cast(SmartbrokerClient, client),
                 "P-MUT",
                 [("limit", "sell", descriptor)],
@@ -869,7 +869,7 @@ class TestDispatchRoutesRestingSellToBracket:
     def test_filling_descriptor_still_takes_drive_model_path(self) -> None:
         client = _client_stub()
         registry = CleanupRegistry(portfolio_id="P-MUT")
-        session = capture_responses.CaptureSession()
+        session = _capture_session.CaptureSession()
         descriptor = _market_descriptor()
 
         drive_calls: list[str] = []
@@ -877,17 +877,17 @@ class TestDispatchRoutesRestingSellToBracket:
         def _record_drive(*args: object, **_kw: object) -> None:
             drive_calls.append(cast(str, args[3]))
 
-        when(capture_responses)._drive_model(...).thenAnswer(_record_drive)
+        when(_descriptor_driver)._drive_model(...).thenAnswer(_record_drive)
         bracket_calls: list[object] = []
 
         def _record_bracket(*args: object, **_kw: object) -> None:
             bracket_calls.append(args)
 
-        when(capture_responses).bracket_resting_sell(
+        when(_descriptor_driver).bracket_resting_sell(
             ANY, ANY, ANY, ANY, spot_resolver=ANY, account_lookup=ANY
         ).thenAnswer(_record_bracket)
 
-        capture_responses._drive_descriptors(
+        _descriptor_driver.drive_descriptors(
             cast(SmartbrokerClient, client),
             "P-MUT",
             [("market", "buy", descriptor)],

@@ -20,7 +20,12 @@ import pytest
 from mockito import mock, verify, when
 
 from smartbroker_plus_sdk import SmartbrokerClient
-from tests.sandbox import capture_responses
+from tests.sandbox import (
+    _capture_session,
+    _descriptor_driver,
+    _readonly_capture,
+    capture_responses,
+)
 from tests.sandbox._stop_request import StopRequest
 from tests.sandbox.mutating._assets import MERCEDES_BENZ_GETTEX
 from tests.sandbox.mutating._cleanup_registry import CleanupRegistry
@@ -47,7 +52,7 @@ def stop_request() -> Generator[StopRequest, None, None]:
     previous = {signum: signal.getsignal(signum) for signum in signums}
     for signum in signums:
         signal.signal(signum, signal.SIG_DFL)
-    request = capture_responses._STOP_REQUEST
+    request = _capture_session._STOP_REQUEST
     request.signum = None
     yield request
     request.signum = None
@@ -167,13 +172,13 @@ class TestStopBetweenOrderFlows:
             dispatched.append(descriptor.name)
             during(descriptor.name)
 
-        when(capture_responses)._dispatch_descriptor(...).thenAnswer(_dispatch)
-        capture_responses._drive_descriptors(
+        when(_descriptor_driver)._dispatch_descriptor(...).thenAnswer(_dispatch)
+        _descriptor_driver.drive_descriptors(
             cast(SmartbrokerClient, mock()),
             "P-MUT",
             [("bucket", "direction", d) for d in descriptors],
             cast(CleanupRegistry, mock()),
-            capture_responses.CaptureSession(),
+            _capture_session.CaptureSession(),
         )
 
     @pytest.mark.parametrize("filling", [MarketDescriptor, QuoteDescriptor])
@@ -228,19 +233,19 @@ class TestStopBetweenOrderFlows:
     ) -> None:
         # given
         stop_request.arm()
-        when(capture_responses).capture_readonly_v2_list(...).thenAnswer(
+        when(_readonly_capture).capture_readonly_v2_list(...).thenAnswer(
             lambda *_a, **_kw: _deliver(signal.SIGTERM)
         )
-        when(capture_responses).capture_readonly_tradeability_turbo(...).thenReturn(
+        when(_readonly_capture).capture_readonly_tradeability_turbo(...).thenReturn(
             None
         )
 
         # when
         with pytest.raises(SystemExit):
-            capture_responses._capture_readonly_surfaces({})
+            _readonly_capture.capture_readonly_surfaces({})
 
         # then
-        verify(capture_responses, times=0).capture_readonly_tradeability_turbo(...)
+        verify(_readonly_capture, times=0).capture_readonly_tradeability_turbo(...)
 
 
 def test_a_signal_during_the_teardown_lets_every_step_finish(
@@ -267,7 +272,7 @@ def test_a_signal_during_the_teardown_lets_every_step_finish(
 
     # when
     capture_responses._teardown_capture_run(
-        capture_responses.CaptureSession(),
+        _capture_session.CaptureSession(),
         cast(CleanupRegistry, registry),
         cast(SmartbrokerClient, mock()),
         httpx_client,

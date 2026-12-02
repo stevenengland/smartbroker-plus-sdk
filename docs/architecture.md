@@ -92,6 +92,11 @@ is the one structural exemption; see
 |---|---|
 | `tests/sandbox/_sandbox_client.py` | Shared mutating-tier client assembly: builds an SDK client wired for sandbox order capture. |
 | `tests/sandbox/capture_responses.py` | Sandbox-guarded operator script: drives the SDK against the sandbox and writes the redacted response corpus. Raw responses exist only in a private temporary directory that the script removes when the run ends. |
+| `tests/sandbox/_capture_session.py` | Per-run capture state: the session that collects descriptor failures and memoises spot prices, the stop request, and the raw-directory contract. |
+| `tests/sandbox/_descriptor_driver.py` | Drives each capture-manifest order descriptor through resolve, calculate and place, then settles, cancels or self-brackets it, recording failures without aborting the run. |
+| `tests/sandbox/_readonly_capture.py` | Readonly and error-provoking capture surfaces: one SDK call each into a private raw directory, redacted into its corpus family. |
+| `tests/sandbox/_corpus_writer.py` | Redacts raw capture responses (fields, then URLs) and writes them into the corpus by order model and direction or by surface family. |
+| `tests/sandbox/_url_spec.py` | Resolves the `[url_redaction]` vendor swagger specs: required ones fail closed when absent, optional ones are skipped with a warning. |
 | `tests/sandbox/_stop_request.py` | Records the capture script's SIGTERM or SIGHUP instead of raising it, so the run stops only between complete order flows and its teardown always finishes. |
 | `tests/sandbox/_response_recorder.py` | httpx response hook: while `SB_SANDBOX_CAPTURE_DIR` names an existing directory, writes each raw, unredacted response body to `<METHOD>_<path>.json` in it. It skips responses from the authorization server's OpenID Connect token and logout endpoints before reading their bodies, and it never creates the directory. The capture script creates it, redacts the corpus from there and removes it. |
 | `tests/sandbox/_response_redactor.py` | Pure, config-driven redactor: scrubs identifier fields to stable placeholders. |
