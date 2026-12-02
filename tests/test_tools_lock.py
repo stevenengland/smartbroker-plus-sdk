@@ -18,16 +18,12 @@ import pytest
 import yaml
 from mockito import ANY, when
 
+from tests._workflows import WORKFLOWS
 from tools import lock
 
 REPAIR_COMMAND = "python tools/lock.py"
 REQUIRED_JOB = "check_and_coverage"
-CODE_TESTING_WORKFLOW = (
-    Path(__file__).resolve().parent.parent
-    / ".github"
-    / "workflows"
-    / "code_testing.yml"
-)
+CODE_TESTING_WORKFLOW = WORKFLOWS / "code_testing.yml"
 
 
 def _workflow_jobs() -> Dict[str, Any]:

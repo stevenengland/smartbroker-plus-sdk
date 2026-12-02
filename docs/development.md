@@ -411,6 +411,20 @@ changes generated output — so it is manual by design. To complete a
 pins the compiler Renovate runs when it regenerates the lock. It stays until
 a Renovate migration offers a replacement.
 
+### Upgrading the development Python
+
+The Python minor of the devcontainer image (`.devcontainer/Dockerfile`) is
+the development Python. Everything that depends on it moves together with
+the image bump, which Renovate opens for manual review:
+
+- Every single-version workflow job sets up that minor as a literal
+  `python-version`; `tests/test_workflow_python_versions.py` fails while one
+  still names the old minor.
+- `constraints.python` in `.github/renovate.json5` names the same minor, so
+  Renovate regenerates the lock under it. No test guards this copy.
+- The compiled lock is regenerated under the new image with
+  `python tools/lock.py`, which refuses to run under any other minor.
+
 ### Dashboard and validation
 
 The **dependency dashboard** issue lists pending, rate-limited and blocked

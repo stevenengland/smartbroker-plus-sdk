@@ -22,13 +22,15 @@ from typing import Any, Dict, List
 import pytest
 import yaml
 
+from tests._workflows import WORKFLOWS
+
 Finding = Dict[str, Any]
 Results = Dict[str, List[Finding]]
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 BASELINE = REPO_ROOT / ".secrets.baseline"
 HOOK_CONFIG_PATH = REPO_ROOT / ".pre-commit-config.yaml"
-SECURITY_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "code_security.yml"
+SECURITY_WORKFLOW = WORKFLOWS / "code_security.yml"
 HOOK_REPO_URL = "https://github.com/Yelp/detect-secrets"
 
 CANDIDATE_DIGEST = "0" * 40

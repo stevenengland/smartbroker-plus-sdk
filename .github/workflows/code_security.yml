@@ -24,6 +24,14 @@ jobs:
 
       - name: Set up Python
         uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Check third-party actions are pinned
+        shell: bash
+        # Standard library only, so it runs before the install and no
+        # install or scanner failure can skip it.
+        run: "python tools/pin_guard.py"
 
       - name: Install dependencies
         shell: bash
@@ -60,8 +68,3 @@ jobs:
         uses: pypa/gh-action-pip-audit@1220774d901786e6f652ae159f7b6bc8fea6d266  # v1.1.0
         with:
           inputs: ./requirements/constraints.txt
-
-      - name: Check third-party actions are pinned
-        shell: bash
-        # Standard library only, so it needs no dependencies of its own.
-        run: "python tools/pin_guard.py"

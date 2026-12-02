@@ -7,9 +7,11 @@ from urllib.parse import unquote
 
 import yaml
 
+from tests._workflows import WORKFLOWS
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PYPROJECT = REPO_ROOT / "pyproject.toml"
-CODE_TESTING_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "code_testing.yml"
+CODE_TESTING_WORKFLOW = WORKFLOWS / "code_testing.yml"
 README = REPO_ROOT / "README.md"
 SUPPORTED = ["3.11", "3.12", "3.13", "3.14"]
 _PYTHON_CLASSIFIER = re.compile(r"^Programming Language :: Python :: (3\.\d+)$")

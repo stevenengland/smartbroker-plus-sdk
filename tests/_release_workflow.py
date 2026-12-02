@@ -7,12 +7,10 @@ hand-off. Both read the workflow through this module, so renaming a job or
 changing how a publisher is recognised is one edit.
 """
 
-from pathlib import Path
 from typing import Any, Dict
 
-import yaml
+from tests._workflows import WORKFLOWS, load_workflow
 
-WORKFLOWS = Path(__file__).resolve().parent.parent / ".github" / "workflows"
 RELEASE = "release_publishing.yml"
 DETECT = "detect-and-tag-new-version"
 BUILD = "build-and-upload-artifacts"
@@ -22,12 +20,6 @@ PYPI = "pypi_publish"
 PUBLISH_ACTION = "pypa/gh-action-pypi-publish@"
 
 Job = Dict[str, Any]
-
-
-def load_workflow(path: Path) -> Dict[str, Any]:
-    """Parse the workflow file at ``path``."""
-    loaded: Dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
-    return loaded
 
 
 def jobs(workflow: str) -> Dict[str, Job]:

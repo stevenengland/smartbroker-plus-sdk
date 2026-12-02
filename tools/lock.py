@@ -54,7 +54,7 @@ def _named(path: Path) -> str:
     return path.relative_to(ROOT).as_posix()
 
 
-def _devcontainer_python_minor() -> str:
+def devcontainer_python_minor() -> str:
     """Read the Python minor version pinned by the devcontainer image."""
     match = re.search(
         r"FROM\s+\S*python:(\d+\.\d+)", DOCKERFILE.read_text(encoding="utf-8")
@@ -66,7 +66,7 @@ def _devcontainer_python_minor() -> str:
 
 def _guard_python_minor() -> None:
     running = f"{sys.version_info.major}.{sys.version_info.minor}"
-    required = _devcontainer_python_minor()
+    required = devcontainer_python_minor()
     if running != required:
         sys.exit(
             f"tools/lock.py must run under Python {required} "

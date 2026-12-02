@@ -38,7 +38,8 @@ import re
 from typing import Any, Dict, Iterator, List
 
 from tests._release_workflow import BUILD, DETECT, PYPI, RELEASE, SMOKE, TEST_PYPI
-from tests._release_workflow import WORKFLOWS, load_workflow, publishers
+from tests._release_workflow import publishers
+from tests._workflows import WORKFLOWS, all_workflows, load_workflow
 
 PUSH = "github.event_name == 'push'"
 NOT_CANCELLED = "!cancelled()"
@@ -155,10 +156,10 @@ def test_a_commit_message_is_found_in_a_condition_and_in_an_interpolation():
 
 def test_no_workflow_reads_a_commit_message():
     # given
-    workflows = sorted(WORKFLOWS.glob("*.y*ml"))
+    workflows = dict(all_workflows())
 
     # when
-    found = {path.name: _reads_commit_text(load_workflow(path)) for path in workflows}
+    found = {name: _reads_commit_text(workflow) for name, workflow in workflows.items()}
 
     # then
     assert workflows
@@ -219,9 +220,7 @@ def test_every_publish_job_names_its_environment():
 
 def test_only_publish_jobs_can_mint_an_oidc_token():
     # given
-    workflows = {
-        path.name: load_workflow(path) for path in sorted(WORKFLOWS.glob("*.y*ml"))
-    }
+    workflows = dict(all_workflows())
 
     # when
     minting = {
