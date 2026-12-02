@@ -6,6 +6,14 @@ name: Release Publishing
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      min_dev_number:
+        description: >-
+          Lowest .devN number for this test release, to step past a release
+          deleted from Test PyPI (whole number, 1 to 999999)
+        required: false
+        default: "1"
+        type: string
 
 permissions:
   contents: read
@@ -58,11 +66,14 @@ jobs:
       - name: Create test release version in the current version file
         if: github.event_name == 'workflow_dispatch'
         shell: bash
+        env:
+          MIN_DEV_NUMBER: ${{ inputs.min_dev_number }}
         run: |
           index="$RUNNER_TEMP/test-pypi.json"
           url="https://test.pypi.org/pypi/smartbroker-plus-sdk/json"
           status=$(curl -sS -o "$index" -w '%{http_code}' "$url")
-          new_version=$(python tools/next_dev_version.py --http-status "$status" "$index" version.txt)
+          new_version=$(python tools/next_dev_version.py --http-status "$status" \
+            --min-dev-number="$MIN_DEV_NUMBER" "$index" version.txt)
           echo "New version: $new_version"
           echo "$new_version" > version.txt
 

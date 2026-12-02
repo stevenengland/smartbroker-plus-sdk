@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
 import pytest
 
@@ -47,9 +47,10 @@ def _run(
     capsys: pytest.CaptureFixture[str],
     index: Dict[str, Any],
     version_txt: str = "1.0.0\n",
+    extra: Sequence[str] = (),
 ) -> Tuple[int, str, str]:
     body = json.dumps(index, sort_keys=True).encode()
-    return _run_raw(tmp_path, capsys, body, version_txt)
+    return _run_raw(tmp_path, capsys, body, version_txt, extra=extra)
 
 
 def _run_raw(
@@ -58,6 +59,7 @@ def _run_raw(
     index_body: bytes,
     version_txt: str,
     status: int = OK,
+    extra: Sequence[str] = (),
 ) -> Tuple[int, str, str]:
     index_path = tmp_path / "index.json"
     index_path.write_bytes(index_body)
@@ -65,11 +67,20 @@ def _run_raw(
     version_path.write_text(version_txt, encoding="utf-8")
 
     exit_code = next_dev_version.main(
-        ["--http-status", str(status), str(index_path), str(version_path)]
+        ["--http-status", str(status), *extra, str(index_path), str(version_path)]
     )
 
     captured = capsys.readouterr()
     return exit_code, captured.out.strip(), captured.err
+
+
+def _minimum(value: str) -> List[str]:
+    """Pass a minimum the way the workflow does, bound to the option by ``=``.
+
+    The ``=`` binds any value to the option, one starting with ``-`` included,
+    so the option's own check refuses it rather than the argument parser.
+    """
+    return [f"--min-dev-number={value}"]
 
 
 def _dev_line(base: str, last: int) -> List[str]:
@@ -217,7 +228,7 @@ def test_a_successful_answer_without_releases_is_refused(
     assert error.startswith(REFUSAL)
 
 
-@pytest.mark.parametrize("version_txt", ["2.3\n", "2.3.4.dev1\n", "\n"])
+@pytest.mark.parametrize("version_txt", ["2.3\n", "2.3.4.dev1\n", "\n", "٢.٣.٤\n"])
 def test_a_version_file_that_is_not_a_final_version_is_refused(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], version_txt: str
 ) -> None:
@@ -268,18 +279,23 @@ def test_the_highest_dev_number_on_the_newest_base_is_incremented(
     assert (exit_code, printed) == (0, expected)
 
 
+@pytest.mark.parametrize(
+    "newest",
+    ["1.1.0rc1", "1.1.0\n", "1.1.0.dev2\n", "١.١.٠"],
+    ids=["pre-release", "trailing-newline", "dev-trailing-newline", "non-ascii-digits"],
+)
 def test_a_newest_release_outside_the_version_scheme_is_refused(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], newest: str
 ) -> None:
     # given
-    index = _index("1.0.0", "1.1.0rc1")
+    index = _index("1.0.0", newest)
 
     # when
     exit_code, printed, error = _run(tmp_path, capsys, index)
 
     # then
     assert (exit_code, printed) == (1, "")
-    assert "1.1.0rc1" in error
+    assert repr(newest) in error
 
 
 @pytest.mark.parametrize(
@@ -340,3 +356,83 @@ def test_malformed_index_data_is_refused_without_a_traceback(
     assert (exit_code, printed) == (1, "")
     assert error.startswith(REFUSAL)
     assert "Traceback" not in error
+
+
+@pytest.mark.parametrize(
+    ("index", "version_txt", "minimum", "expected"),
+    [
+        # 1.0.0.dev5 was deleted as a whole release: the index no longer
+        # lists it, but its file names stay reserved.
+        (_index(*_dev_line("1.0.0", 4)), "1.0.0\n", "6", "1.0.0.dev6"),
+        (_index(*_dev_line("1.0.0", 4)), "1.0.0\n", "2", "1.0.0.dev5"),
+        ({"releases": {}}, "1.0.0\n", "3", "1.0.0.dev3"),
+        (_index(*_dev_line("1.0.0", 4)), "2.0.0\n", "6", "1.0.0.dev6"),
+        (_index("1.0.0", "1.0.0.dev1"), "2.0.0\n", "6", "1.0.0.dev6"),
+    ],
+    ids=[
+        "above-the-listed",
+        "below-the-listed",
+        "no-release",
+        "uploaded-base-over-version-file",
+        "final-base-over-version-file",
+    ],
+)
+def test_a_minimum_dev_number_lifts_the_next_version_on_the_chosen_base(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    index: Dict[str, Any],
+    version_txt: str,
+    minimum: str,
+    expected: str,
+) -> None:
+    # when
+    exit_code, printed, _ = _run(
+        tmp_path, capsys, index, version_txt, extra=_minimum(minimum)
+    )
+
+    # then
+    assert (exit_code, printed) == (0, expected)
+
+
+def test_the_highest_minimum_dev_number_the_workflow_admits_is_accepted(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # when
+    exit_code, printed, _ = _run(
+        tmp_path, capsys, _index("1.0.0.dev1"), extra=_minimum("999999")
+    )
+
+    # then
+    assert (exit_code, printed) == (0, "1.0.0.dev999999")
+
+
+@pytest.mark.parametrize(
+    "minimum",
+    [
+        "0",
+        "-1",
+        "06",
+        "+6",
+        " 6",
+        "6\n",
+        "1000000",
+        pytest.param("1" * 5000, id="beyond-int-parsing"),
+        "six",
+        "",
+        "--help",
+        "-h",
+        "--",
+    ],
+)
+def test_a_minimum_dev_number_outside_1_to_999999_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], minimum: str
+) -> None:
+    # when
+    with pytest.raises(SystemExit) as refused:
+        _run(tmp_path, capsys, _index("1.0.0.dev1"), extra=_minimum(minimum))
+
+    # then
+    captured = capsys.readouterr()
+    assert refused.value.code != 0
+    assert captured.out == ""
+    assert "not a whole number from 1 to 999999" in captured.err

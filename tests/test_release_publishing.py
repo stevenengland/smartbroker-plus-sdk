@@ -58,6 +58,11 @@ PYPI_CONDITION = f"{PUSH} && {NEW_TAG}"
 NEXT_DEV_VERSION = "python tools/next_dev_version.py"
 HTTP_STATUS_CAPTURE = re.compile(r"\bstatus=\$\(curl\b.*%\{http_code\}")
 KEY_SELECTION = re.compile(r"\b(jq|keys|keys_unsorted|last)\b")
+MIN_DEV_NUMBER_INPUT = "min_dev_number"
+MIN_DEV_NUMBER_ENV = "MIN_DEV_NUMBER"
+CAPTURE = f"new_version=$({NEXT_DEV_VERSION} "
+VERSION_WRITE = '"$new_version" > version.txt'
+BUILD_SCRIPT = "python tools/build.py"
 INTERPOLATION = re.compile(r"\$\{\{(.*?)\}\}", re.DOTALL)
 COMMIT_TEXT = re.compile(r"\b(head_commit|commits)\b", re.IGNORECASE)
 
@@ -203,6 +208,45 @@ def test_a_test_release_hands_the_index_status_to_the_script():
     assert HTTP_STATUS_CAPTURE.search(script)
     assert f'{NEXT_DEV_VERSION} --http-status "$status"' in script
     assert INTERPOLATION.findall(script) == []
+
+
+def test_a_test_release_takes_an_optional_minimum_dev_number():
+    # given
+    workflow = _release()
+
+    # when
+    inputs = workflow["on"]["workflow_dispatch"]["inputs"]
+
+    # then
+    assert set(inputs) == {MIN_DEV_NUMBER_INPUT}
+    declared = inputs[MIN_DEV_NUMBER_INPUT]
+    assert (declared["type"], declared["required"], declared["default"]) == (
+        "string",
+        False,
+        "1",
+    )
+
+
+def test_a_refused_version_fails_the_step_before_anything_is_written_or_built():
+    # given
+    steps = _release()["jobs"][BUILD]["steps"]
+    rewrite = _version_rewrite(_release())
+
+    # when
+    script = str(rewrite["run"])
+    lines = script.splitlines()
+    capture = next(i for i, line in enumerate(lines) if line.startswith(CAPTURE))
+    write = next(i for i, line in enumerate(lines) if VERSION_WRITE in line)
+    build = next(i for i, step in enumerate(steps) if BUILD_SCRIPT in str(step))
+
+    # then
+    assert rewrite.get("env", {}) == {
+        MIN_DEV_NUMBER_ENV: f"${{{{ inputs.{MIN_DEV_NUMBER_INPUT} }}}}"
+    }
+    assert f'--min-dev-number="${MIN_DEV_NUMBER_ENV}"' in script
+    assert rewrite["shell"] == "bash"
+    assert capture < write
+    assert steps.index(rewrite) < build
 
 
 def test_every_publish_job_names_its_environment():

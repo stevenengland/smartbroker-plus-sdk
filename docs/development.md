@@ -709,6 +709,16 @@ The build job finds the most recently uploaded release on Test PyPI (by the uplo
 
 No `.devN` tag is created; the canonical `version.txt` is unchanged.
 
+To withdraw a test release, **yank** it on Test PyPI (the release's Options → Yank). A yanked release stays on the index with its files, so the numbering above keeps stepping past it. Do not delete a whole release: the index then stops listing it while Test PyPI keeps its file names reserved, so a deleted number above every listed one on that base is picked again and the upload is rejected on every retry. Deleting only some files is fine, since the release stays listed.
+
+If a release was deleted anyway, start the next run with a minimum `.devN` number one above the highest deleted one. On GitHub, fill in the **Lowest .devN number for this test release …** field on the Run workflow form (the `min_dev_number` input); from a terminal:
+
+```bash
+gh workflow run release_publishing.yml --ref main -f min_dev_number=6
+```
+
+The next version is then `X.Y.Z.devN` on the base chosen as above, with `N` at least the number given; a lower number changes nothing. The build job refuses a value that is not a whole number from 1 to 999999 before it runs anything with it. Leave the field at its default `1` for a regular test release.
+
 ### Release environments (one-time setup)
 
 The publish jobs authenticate by trusted publishing: each mints a short-lived OIDC token, which PyPI exchanges for an upload credential. Two settings outside this repository decide whose token that can be. The workflow names them but cannot check them.

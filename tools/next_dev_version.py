@@ -14,12 +14,18 @@ read; a 404 means the project is not on the index yet, so ``.dev1`` on
 ``version.txt`` comes next; any other status, and any index data this script cannot
 read, is refused with exit code 1.
 
+Deleting a whole release drops it from the index while its file names stay
+reserved, so its number can come back and fail the upload. ``--min-dev-number``
+recovers from that: the next number is at least the one given, on the base the
+rules above chose.
+
 Standard library only, so it runs in the release build job, which installs
 nothing but the build tooling.
 
 Usage::
 
-    python tools/next_dev_version.py --http-status <code> <index.json> <version.txt>
+    python tools/next_dev_version.py --http-status <code>
+        [--min-dev-number <n>] <index.json> <version.txt>
 """
 
 from __future__ import annotations
@@ -32,8 +38,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Sequence
 
-_FINAL = re.compile(r"^\d+\.\d+\.\d+$")
-_DEV = re.compile(r"^(?P<base>\d+\.\d+\.\d+)\.dev(?P<number>\d+)$")
+_FINAL = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+_DEV = re.compile(r"(?P<base>[0-9]+\.[0-9]+\.[0-9]+)\.dev(?P<number>[0-9]+)")
+_MIN_DEV_NUMBER = re.compile(r"[1-9][0-9]{0,5}")
 _HTTP_OK = 200
 _HTTP_NOT_FOUND = 404
 _UPLOAD_TIME = "upload_time_iso_8601"
@@ -49,39 +56,46 @@ def _newest_upload(releases: Releases) -> Optional[str]:
 
 
 def _version_file_base(base_version: str) -> str:
-    if not _FINAL.match(base_version):
-        raise ValueError(f"version.txt does not hold an X.Y.Z version: {base_version}")
+    if not _FINAL.fullmatch(base_version):
+        raise ValueError(
+            f"version.txt does not hold an X.Y.Z version: {base_version!r}"
+        )
     return base_version
 
 
 def _base_of(version: str) -> str:
-    if _FINAL.match(version):
+    if _FINAL.fullmatch(version):
         return version
-    dev = _DEV.match(version)
+    dev = _DEV.fullmatch(version)
     if dev is None:
-        raise ValueError(f"unexpected version on the index: {version}")
+        raise ValueError(f"unexpected version on the index: {version!r}")
     return dev.group("base")
 
 
 def _dev_number(version: str, base: str) -> int:
-    dev = _DEV.match(version)
+    dev = _DEV.fullmatch(version)
     if dev is None or dev.group("base") != base:
         return 0
     return int(dev.group("number"))
 
 
-def next_dev_version(releases: Releases, base_version: str) -> str:
+def next_dev_version(
+    releases: Releases, base_version: str, minimum_dev_number: int
+) -> str:
     """Return the version a test release publishes next.
 
     Args:
         releases: Each version on the index with the upload times of its
             files; a deleted release has none.
         base_version: The contents of ``version.txt``.
+        minimum_dev_number: The lowest ``.devN`` number to return, for a
+            number whose release was deleted from the index.
 
     Returns:
-        The next ``.devN`` version: one above the highest ``.devN`` on the
-        base of the most recently uploaded release, or ``.dev1`` on
-        ``version.txt`` when nothing was uploaded.
+        The next ``.devN`` version on the base of the most recently
+        uploaded release, or on ``version.txt`` when nothing was uploaded:
+        one above the highest ``.devN`` the index lists on that base, or
+        ``minimum_dev_number`` when that is higher.
 
     Raises:
         ValueError: When the newest release or ``version.txt`` is outside the
@@ -93,7 +107,7 @@ def next_dev_version(releases: Releases, base_version: str) -> str:
     else:
         base = _base_of(newest)
     highest = max((_dev_number(version, base) for version in releases), default=0)
-    return f"{base}.dev{highest + 1}"
+    return f"{base}.dev{max(highest + 1, minimum_dev_number)}"
 
 
 def _upload_time(version: str, upload: object) -> datetime:
@@ -144,8 +158,19 @@ def _answered_releases(status: int, index_path: Path) -> Dict[str, List[datetime
     return _releases(index_path.read_bytes())
 
 
-def _version_for(status: int, index_path: Path, base_version: str) -> str:
-    return next_dev_version(_answered_releases(status, index_path), base_version)
+def _version_for(
+    status: int, index_path: Path, base_version: str, minimum_dev_number: int
+) -> str:
+    releases = _answered_releases(status, index_path)
+    return next_dev_version(releases, base_version, minimum_dev_number)
+
+
+def _min_dev_number(text: str) -> int:
+    if not _MIN_DEV_NUMBER.fullmatch(text):
+        raise argparse.ArgumentTypeError(
+            f"not a whole number from 1 to 999999: {text!r}"
+        )
+    return int(text)
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -159,13 +184,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         required=True,
         help="the HTTP status the index answered with",
     )
+    parser.add_argument(
+        "--min-dev-number",
+        type=_min_dev_number,
+        default=1,
+        help="the lowest .devN number the next version may take",
+    )
     parser.add_argument("index", type=Path, help="the index's answer for the project")
     parser.add_argument("version_file", type=Path, help="the project's version.txt")
     args = parser.parse_args(argv)
 
     base_version = args.version_file.read_text(encoding="utf-8").strip()
     try:
-        version = _version_for(args.http_status, args.index, base_version)
+        version = _version_for(
+            args.http_status, args.index, base_version, args.min_dev_number
+        )
     except ValueError as refusal:
         print(f"no test release version: {refusal}", file=sys.stderr)
         return 1
