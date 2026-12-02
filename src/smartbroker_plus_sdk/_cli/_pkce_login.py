@@ -14,13 +14,10 @@ from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
 from smartbroker_plus_sdk._cli import _client_factory as factory_mod
 from smartbroker_plus_sdk._cli import _prompts as prompts_mod
 from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._credential import Credential, key_for
-from smartbroker_plus_sdk._cli._environments import (
-    AuthEndpoints,
-    resolve_redirect_uri,
-)
+from smartbroker_plus_sdk._cli._environments import resolve_redirect_uri
+from smartbroker_plus_sdk._cli._login_destination import LoginDestination
 from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
-from smartbroker_plus_sdk._cli._token_commit import TokenCommit
+from smartbroker_plus_sdk._cli._token_commit import login_commit
 
 _err = Console(stderr=True)
 
@@ -32,30 +29,29 @@ def _can_prompt(cli_ctx: CliContext) -> bool:
 
 def run_pkce(
     cli_ctx: CliContext,
-    credential: Credential,
-    endpoints: AuthEndpoints,
+    destination: LoginDestination,
     cache: FileTokenCache,
     *,
     manual: bool,
-    commit: TokenCommit,
 ) -> ReplaceOutcome:
     """Execute the PKCE authorization code flow and persist the resulting token.
 
+    The token is written over the row ``destination`` read, as the commit
+    derived from it allows (see ``TokenCommit``).
+
     Args:
-        cli_ctx: The CLI context, carrying the secret to exchange with.
-        credential: The credential being logged in.
-        endpoints: Its authorization server.
+        cli_ctx: The CLI context, carrying the timeout and redirect URI.
+        destination: The credential being logged in, its authorization
+            server and the secret to exchange with and save.
         cache: The token cache the new token is persisted into.
         manual: Whether ``login --manual`` asked for the paste prompt at once.
-        commit: Which row the new token may be written over.
 
     Returns:
         Whether the token was saved, and if not, whether the row had
         changed or was gone.
     """
-    client = factory_mod.make_client_no_auth(
-        credential, endpoints, cli_ctx.client_secret, cli_ctx.timeout
-    )
+    client = factory_mod.make_login_client(destination, timeout=cli_ctx.timeout)
+    credential, endpoints = destination.credential, destination.endpoints
 
     verifier = generate_code_verifier()
     challenge = generate_code_challenge(verifier)
@@ -87,6 +83,6 @@ def run_pkce(
 
     cached_token = CachedToken.from_token_response(
         token_response,
-        client_secret=cli_ctx.client_secret or None,
+        client_secret=destination.secret or None,
     )
-    return commit.write(cache, key_for(credential), cached_token)
+    return login_commit(destination).write(cache, cached_token)

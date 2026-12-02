@@ -223,17 +223,17 @@ def _reauth_oauth() -> None:
     session = _factory.get_active_session()
     if session is None:
         return
-    client, cli_ctx, credential = session.client, session.ctx, session.credential
+    client, cli_ctx, target = session.client, session.ctx, session.prepared.target
 
     verifier = generate_code_verifier()
     challenge = generate_code_challenge(verifier)
     state = generate_code_verifier()
 
-    endpoints = session.target.require_issuer()
+    endpoints = target.require_issuer()
     redirect_uri = resolve_redirect_uri(cli_ctx.redirect_uri, endpoints)
     auth_url = build_authorize_url(
         endpoints,
-        client_id=credential.client_id,
+        client_id=target.entry.client_id,
         redirect_uri=redirect_uri,
         code_challenge=challenge,
         state=state,

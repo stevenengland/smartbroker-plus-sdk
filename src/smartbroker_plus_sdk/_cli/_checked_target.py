@@ -6,6 +6,8 @@ credential on to code that acts on it, and :func:`check_target` and
 selector (``--env``, ``--auth-base-url``, ``SMARTBROKER_ENV``,
 ``SMARTBROKER_AUTH_BASE_URL``) that resolves to another server than the one
 stored for the credential, so a value of this type has passed that check.
+Each is checked together with the one read of its token row, which it
+carries: whatever acts on the target uses that row and no other.
 The type enforces that at run time as well: constructing one takes a proof
 private to this module, so ``dataclasses.replace``, a local alias of the class
 or ``type(target)(...)`` cannot produce one for an entry the check never saw.
@@ -27,6 +29,8 @@ from smartbroker_plus_sdk._cli._environments import (
     resolve_environment,
 )
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
+from smartbroker_plus_sdk._cli._seal import Seal
+from smartbroker_plus_sdk._cli._token_snapshot import TokenSnapshot
 
 _NO_STORED_ISSUER = (
     "No authorization server is stored for this credential."
@@ -40,7 +44,8 @@ _SELECTOR_CONFLICT = (
     " or switch credentials with 'sbplus auth use <alias>'."
 )
 _ONLY_CHECKED = "CheckedTarget is built only by check_target / check_targets."
-_PROOF = object()
+_ANOTHER_ROW = "The token snapshot was read for another credential than the entry."
+_SEAL = Seal(_ONLY_CHECKED)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -51,15 +56,17 @@ class CheckedTarget:
         entry: The cached credential.
         issuer: The authorization server stored for it, or ``None`` when no
             server is stored.
+        snapshot: The one read of the credential's own token row, the one
+            it was checked with.
     """
 
     entry: CredentialEntry
     issuer: Optional[AuthEndpoints]
+    snapshot: TokenSnapshot
     proof: dataclasses.InitVar[object]
 
     def __post_init__(self, proof: object) -> None:
-        if proof is not _PROOF:
-            raise TypeError(_ONLY_CHECKED)
+        _SEAL.check(proof)
 
     def require_issuer(self) -> AuthEndpoints:
         """Return the stored server; a credential without one cannot reach any.
@@ -75,7 +82,9 @@ class CheckedTarget:
         return self.issuer
 
 
-def check_target(ctx: CliContext, entry: CredentialEntry) -> CheckedTarget:
+def check_target(
+    ctx: CliContext, entry: CredentialEntry, snapshot: TokenSnapshot
+) -> CheckedTarget:
     """Pair ``entry`` with its stored server unless a selector names another.
 
     The selectors choose a server for ``auth login``. A command acting on a
@@ -85,29 +94,38 @@ def check_target(ctx: CliContext, entry: CredentialEntry) -> CheckedTarget:
     whoever set it believes the command acts there. With no stored server
     there is nothing to compare, so nothing is refused here.
 
+    The command reads the credential's token row before the check, and the
+    target carries that read, so everything after the check uses one row.
+
     Args:
         ctx: The CLI context, carrying the selectors.
         entry: The cached credential the command acts on.
+        snapshot: The command's one read of ``entry``'s token row.
 
     Returns:
         The checked target.
 
     Raises:
         CliConfigurationError: If a selector names another server.
+        ValueError: If ``snapshot`` was read under another key than
+            ``entry``'s, which would pair one credential with another's row.
     """
-    issuer = _issuer_of(entry)
+    if snapshot.cache_key != entry.cache_key:
+        raise ValueError(_ANOTHER_ROW)
+    issuer = _issuer_of(entry, snapshot)
     _reject_selector_conflict(ctx, entry, issuer)
-    return CheckedTarget(entry=entry, issuer=issuer, proof=_PROOF)
+    return CheckedTarget(entry=entry, issuer=issuer, snapshot=snapshot, proof=_SEAL)
 
 
 def check_targets(
-    ctx: CliContext, entries: Iterable[CredentialEntry]
+    ctx: CliContext, checks: Iterable[tuple[CredentialEntry, TokenSnapshot]]
 ) -> list[CheckedTarget]:
     """Check every entry before returning any, as :func:`check_target` does.
 
     Args:
         ctx: The CLI context, carrying the selectors.
-        entries: The cached credentials the command acts on.
+        checks: The cached credentials the command acts on, each with the
+            one read of its token row.
 
     Returns:
         The checked targets, in the order given.
@@ -115,8 +133,10 @@ def check_targets(
     Raises:
         CliConfigurationError: If a selector names another server than any
             one entry's own.
+        ValueError: If any snapshot was read under another key than its
+            entry's.
     """
-    return [check_target(ctx, entry) for entry in entries]
+    return [check_target(ctx, entry, snapshot) for entry, snapshot in checks]
 
 
 def _reject_selector_conflict(
@@ -134,7 +154,15 @@ def _reject_selector_conflict(
     )
 
 
-def _issuer_of(entry: CredentialEntry) -> Optional[AuthEndpoints]:
+def _issuer_of(
+    entry: CredentialEntry, snapshot: TokenSnapshot
+) -> Optional[AuthEndpoints]:
+    """The server that issued the credential: the one place it is derived.
+
+    It still comes from the preferences row alone. ``snapshot`` is not read
+    yet: it is the seam a later slice fills, which takes the issuer from the
+    token row the target is checked with by changing this function only.
+    """
     if entry.environment:
         return resolve_environment(Environment(entry.environment))
     if entry.auth_base_override:

@@ -1,0 +1,268 @@
+# A Cached Credential Is Bound to Its Issuer and Its Secret
+
+**PRD:** #890  
+**Status:** accepted
+
+---
+
+## Context
+
+A cached credential is a token pair, the client secret it was issued with and,
+in its preferences row, the authorization server that issued it. Two failures
+reached that material from a command the operator did not mean it for. They
+are separate failures, each breaking a different operator expectation, so two
+rules guard against them.
+
+**#886: a selector the command ignored.** The selectors `--env`,
+`--auth-base-url`, `SMARTBROKER_ENV` and `SMARTBROKER_AUTH_BASE_URL` choose an
+authorization server for `auth login`. `auth logout`, `auth refresh` and
+`auth status` ignored them and acted on the active or named credential at its
+own server. With a production credential active,
+`sbplus --env sand auth logout` revoked the production session and deleted the
+production credential, and `auth refresh` and `auth status` reported on
+production while the operator believed they were looking at the sandbox.
+Nothing was sent to the wrong server: the cached-client builder already sends
+a credential's material only to its stored issuer (#833). The harm was acting
+against the operator's stated intent. The expectation broken: *a command runs
+where I told it to, or not at all*.
+
+**#880: a supplied secret applied to a credential it did not belong to.** A
+secret given with `--client-secret` or `SMARTBROKER_CLIENT_SECRET` was used by
+every data command for whichever credential it ran as, and saved over that
+credential's cached secret. After `sbplus auth use <alias>` with another
+client's secret still exported, the next data command sent that secret to the
+new credential's server and stored it there. The expectation broken: *a
+credential keeps the secret it was given, and never receives another client's*.
+
+Both rules existed as shared helpers after #878, #880 and #886, but each
+caller had to call them in the right order and pass the right values on. The
+functions that send or save a credential's material took its target, token and
+secret as separate arguments, so a caller could hand them material from three
+different credentials and still type-check.
+
+## Decision
+
+### 1. A selector that names another server stops the command
+
+A command acting on a cached credential refuses a selector that resolves to
+another authorization server than the one stored for the credential: exit 2,
+before any request and before any store change. Ignoring it would act where
+the operator does not believe the command acts, which is #886. Following it
+would send the credential's refresh token and secret to a server that did not
+issue them, which the #833 rule forbids. Refusing is the only answer that
+neither surprises the operator nor leaks material, and the message names the
+way out: unset the selector, or switch credentials with
+`sbplus auth use <alias>`.
+
+`auth logout --all` checks every credential it would remove, including ones
+with preferences but no token, before it revokes any, so one conflict removes
+nothing. `auth status --all`, `auth use` and `auth list` send nothing and are
+not checked: refusing them would block the operator from seeing or switching
+away from the mismatch. `auth login` honours the selectors by design, since
+choosing its server is what they are for.
+
+### 2. Matching compares the resolved realm URL
+
+The selectors and the stored preferences are each resolved to the
+authorization server's realm URL, and those are compared. `--env sand` and
+`--auth-base-url` naming the sandbox realm are the same server and agree; a
+spelling difference in how the server was selected never decides. With both
+selectors given, `--auth-base-url` wins over `--env`, as it does for login.
+The realm URL is the issuer: it is what the token and logout endpoints are
+derived from, so it is exactly what would receive the credential's material.
+
+### 3. Only two commands may bind a secret
+
+`auth login` and `auth refresh --rotate-client-secret` may bind a supplied
+secret to a credential. Every other command authenticates with the cached
+secret, and a supplied one may only repeat it: one that differs, or one for a
+credential with no cached secret, is refused rather than ignored, because
+whoever exported it believes it is used. The refusal never shows a secret.
+
+- `auth login --env` binds a supplied secret to the credential it names,
+  before trying the cached one, because a rotated secret is one reason a
+  refresh fails.
+- A credential picked from the login list refreshes with its own cached
+  secret only: an exported secret may belong to another client.
+- `auth refresh --rotate-client-secret` saves the new secret only once the
+  authorization server has accepted it.
+
+### 4. A credential with no stored issuer recovers by logging in again
+
+A credential whose preferences row is missing has no stored server. There is
+nothing to compare a selector with, so the selector check does not refuse it,
+and the selectors never stand in for the missing server either. Every command
+that would send its material reports that no authorization server is stored
+and names the recovery: log in to it again with `sbplus auth login`, or with
+`sbplus --auth-base-url <url> auth login` for a custom server. `auth logout`
+still removes it locally and warns that the server session could not be ended.
+
+### 5. The rules are values only their rule can produce
+
+Each rule produces a value, and the code that sends or saves a cached
+credential's material takes one of those values or builds one first.
+
+- `CheckedTarget` (`_cli/_checked_target.py`) is a credential that passed the
+  issuer rule, with its stored server and the token snapshot it was checked
+  with. `check_target` and `check_targets` take that snapshot, so every
+  command reads the row once, before the check, and everything after the
+  check uses that row. The issuer is still derived from the preferences row
+  alone, in one private function that is also handed the snapshot: making
+  the token row the source of the issuer changes that function only.
+- `SecretPolicy` (`_cli/_secret_policy.py`) names how a command chooses its
+  secret: `REUSE_BOUND`, `ROTATE`, `LOGIN_TARGETED`, `LOGIN_PICKED` or
+  `LOGIN_NEW`. Its one function, `choose_secret`, is the only code that reads
+  a supplied or cached secret, and it reads the cached one only from the row
+  its checked target carries. It returns the secret together with whether
+  the command binds it: a secret the operator supplied, or will type at
+  login's prompt, binds; one reused from the cached row does not.
+- `TokenSnapshot` (`_cli/_token_snapshot.py`) is the one read of a credential's
+  token row, kept with its cache key. A command decides whether to proceed,
+  what to send and which error to report from that one read, even if another
+  process changes the row meanwhile. `auth status` and `auth logout` read it
+  before their check as the other commands do; reading raises nothing, so
+  which error a command reports first is unchanged.
+- `PreparedCredential` (`_cli/_prepared_credential.py`) binds a checked target,
+  the token its snapshot read and the secret its policy chose. It takes the
+  row only through the target. Only
+  `prepare_credential` builds one, and it applies the policy before any
+  request, so `logout --all` refuses a secret before its first revocation.
+  `make_client` builds one from the context, and the `ClientSession` it
+  starts carries it as its only credential material: session persistence and
+  automatic re-login read the row, client id, issuer and secret from it.
+  `make_cached_client`, `refresh_bearer` and logout's revocation take one.
+  The status block view takes a `CheckedTarget` and prints its snapshot.
+- `LoginDestination` (`_cli/_login_destination.py`) is where login's browser
+  exchange goes: a new credential at the server the selectors name, or an
+  existing credential at its stored server, with the supplied, cached or
+  prompted secret. `make_login_client` and login's code exchange take one.
+- `TokenCommit` (`_cli/_token_commit.py`) is how a command writes the token
+  it obtained: create the row, replace whatever row is there but never a
+  removed one, or replace only the row it started from (#881). It is derived
+  from the value the command sends, never assembled beside it:
+  `refresh_commit` takes only a `PreparedCredential` and `login_commit` only
+  a `LoginDestination`. The row it starts from, and writes under, is the one
+  that value's token and secret were read from, and whether it binds a
+  secret is what the value's policy chose. `refresh_bearer` and login's code
+  exchange derive it themselves, so no caller passes one.
+
+What the type checker enforces:
+
+- Every sink above takes the bound value, never a target, a token and a
+  secret as separate arguments, or a secret as a bare `str`.
+- A token commit's producers take only the prepared value or the login
+  destination, and the functions that write a token take no commit, so a
+  commit cannot start from another row than the one its credential was read
+  from, or bind a secret its policy reused.
+- The issuer check cannot run without the row: `check_target` takes a
+  `TokenSnapshot`, and `prepare_credential`, `fallback_destination` and
+  `choose_secret` take no row of their own, neither a snapshot nor a cached
+  token, only the one the target carries.
+- A policy that does not fit the call site is a type error.
+  `prepare_credential` takes only the four policies for a credential the cache
+  holds, `fallback_destination` only `LOGIN_TARGETED` and `LOGIN_PICKED`, and
+  `choose_secret` pairs `LOGIN_NEW` with no target and every other policy with
+  a checked one.
+
+What is checked only at run time:
+
+- That a snapshot was read for the entry it is checked with. Both are typed
+  values, so handing `check_target` another row's snapshot type-checks; it
+  raises `ValueError` before the selector check. That is the only place a
+  snapshot is paired with a credential, so the preparation steps no longer
+  compare keys themselves.
+- A policy that reaches a function past the type checker, for example through
+  `Any`. It raises `ValueError` before any secret is read. Each of the three
+  refusals covers a case the others do not reach: `choose_secret` refuses a
+  policy that does not fit its target; `prepare_credential` refuses
+  `LOGIN_NEW` for an empty row too, which never reaches `choose_secret`; and
+  `fallback_destination` refuses `REUSE_BOUND` and `ROTATE`, which
+  `choose_secret` accepts, before its issuer check.
+- Construction. Each value raises on any construction its producer did not
+  make, including `dataclasses.replace`, `copy.replace` and
+  `type(value)(...)`: its producers pass their module's private `Seal`
+  (`_cli/_seal.py`) as the proof, and no other object passes.
+
+What a syntax walk checks:
+`tests/architecture/test_cli_credential_seam_invariants.py` asserts the
+following.
+
+- No module but its own builds one of these values.
+- Only the client factory builds a `ClientSession` or an SDK client.
+- Only the CLI app builds a `CliContext`.
+- No `client_secret` attribute is read outside the secret policy.
+- No CLI module reads the SDK client's private secret.
+- No `dataclasses.replace` or `copy.replace` call sets `client_secret`, or
+  sets fields through a `**` keyword the walk cannot name.
+
+The same test reads the signatures: the token commit's producers take only
+a `PreparedCredential` or a `LoginDestination`, the issuer check takes the
+snapshot, and the consumers of a checked target, `choose_secret` among them,
+take no snapshot or cached token of their own.
+
+A read is seen in every form that names the attribute literally:
+
+- a dotted read;
+- a string, as `getattr`, `operator.attrgetter` or a `**{...}` keyword take
+  it;
+- a keyword in a class pattern.
+
+## Rejected alternatives
+
+- **One shared resolver plus a test that each command calls it.** A syntax
+  test can see that a call happens, not that the values reaching a sink came
+  from it, or from the same credential. Its per-command messages and error
+  orders would also make its interface about as large as its implementation.
+- **A chosen-secret value passed next to the target and the token.** Three
+  loose arguments type-check even when they belong to three credentials; one
+  value built by one function binds them.
+- **Choosing the secret inside the client builder.** Logout's refusal would
+  move into the revoke loop, after earlier revocations, where failures become
+  warnings.
+
+## Consequences
+
+- A command acts on its token row as it was when it read it. If another
+  process refreshes or rotates the credential while the command runs, the
+  command still sends the pair and secret it read, and the server may reject
+  that pair as already used. Re-reading would let a row the command never
+  checked decide what it sends. When it writes its token, the commit rule
+  decides under the cache lock whether the row it read may still be
+  replaced: a row another command changed or removed meanwhile is left
+  alone, and the command reports that instead of success. Session
+  persistence follows the same rule for the row it last saw.
+- The commit and the secret choice can no longer drift apart. The price is
+  that `choose_secret` answers two questions, which secret and whether it
+  binds, and a new credential's login reads its row inside
+  `new_credential_destination`, after the secret prompt, which is where
+  login has always read it.
+- Login applies its policy twice for an existing credential: once to prepare
+  the refresh, and again for the browser fallback after a failed refresh.
+  Both uses read the same snapshot, and the `LOGIN_*` policies never refuse,
+  so the second use cannot change the outcome, nor the commit derived from
+  it: both bind exactly when the secret is supplied or typed.
+- A command can still name a policy that type-checks but is wrong for it, for
+  example `LOGIN_TARGETED` in a data command. Nothing but review and the
+  command's own secret-rule tests stops that; the types only stop a policy
+  that makes no sense at the call site.
+- Some ways of reaching a secret are beyond a syntax walk:
+  - an attribute name computed at run time;
+  - a class reached through `type(value)` and called;
+  - a value forged with `object.__setattr__` or `__new__`.
+
+  These are deliberate subversion, not a slip a review would miss. The
+  construction refusal still stops a class reached through `type(value)`.
+- The one-read contract is pinned through the CLI. The tests change a row
+  right after the command's first read, and check that the data command,
+  `auth refresh`, login (its fresh-token shortcut, refresh and browser
+  fallback), `auth logout` (single and `--all`) and `auth status` (active and
+  named) still send, prompt for or report what that read found. Where the
+  row was removed meanwhile, a refresh or login still sends what it read,
+  then reports that the credential was logged out meanwhile rather than
+  recreating the row.
+- Every command that checks a target now reads its row first, `auth status`
+  and `auth logout` included, so a row is read even where the check then
+  refuses the command. The read changes nothing on disk, and the order of
+  the reported errors is the one the refusal-precedence tests pin.
+- A later change that takes a credential's issuer from its token row has one
+  function to change and no call site: the row is already in the check.
