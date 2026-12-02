@@ -9,18 +9,17 @@ import typer
 from rich.console import Console
 from rich.markup import escape
 
-from smartbroker_plus_sdk._auth._oauth import (
-    build_authorize_url,
-    generate_code_challenge,
-    generate_code_verifier,
+from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
+    ReplaceOutcome,
 )
 from smartbroker_plus_sdk._cli import _client_factory as _factory
 from smartbroker_plus_sdk._cli import _prompts
+from smartbroker_plus_sdk._cli._browser_exchange import exchange_in_browser
+from smartbroker_plus_sdk._cli._client_session import ClientSession
+from smartbroker_plus_sdk._cli._commit_report import logged_out_meanwhile
 from smartbroker_plus_sdk._cli._session_end import RECOVERY_STEPS
 from smartbroker_plus_sdk._cli._exceptions import CliConfigurationError
-from smartbroker_plus_sdk._cli._environments import resolve_redirect_uri
 from smartbroker_plus_sdk._cli._not_configured_error import NotConfiguredError
-from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._exceptions import AuthenticationError, AuthorizationError
 from smartbroker_plus_sdk._exceptions import AuthorizationCodeRejectedError
 from smartbroker_plus_sdk._cli._credential_session_ended_error import (
@@ -70,6 +69,7 @@ _LABELS: dict[type, str] = {
 }
 
 _SESSION_EXPIRED_MESSAGE = f"Your session has ended. {RECOVERY_STEPS}"
+_REAUTH_ANNOUNCEMENT = "[dim]Session expired — re-authenticating...[/dim]"
 _CODE_REJECTED_MESSAGE = (
     "The authorization server refused the authorization code,"
     " so the login did not complete."
@@ -218,41 +218,34 @@ def _persist_session_if_active() -> None:
         _factory.persist_tokens(session)
 
 
-def _reauth_oauth() -> None:
-    """Re-run the browser login flow and persist fresh tokens into the active session."""
-    session = _factory.get_active_session()
-    if session is None:
-        return
-    client, cli_ctx, target = session.client, session.ctx, session.prepared.target
+def _reauth_oauth(session: ClientSession) -> None:
+    """Log *session*'s credential in again in the browser.
 
-    verifier = generate_code_verifier()
-    challenge = generate_code_challenge(verifier)
-    state = generate_code_verifier()
+    The new pair lands on the session's client and is written once over the
+    row the session last saw; the command acts on what that write did. A
+    row another login replaced meanwhile is left as written, and the retry
+    still runs as this session. A row a logout removed meanwhile stays
+    removed, and the command stops here rather than act for a credential
+    just logged out.
 
+    Raises:
+        AuthenticationError: When the row was removed meanwhile.
+    """
+    target = session.prepared.target
     endpoints = target.require_issuer()
-    redirect_uri = resolve_redirect_uri(cli_ctx.redirect_uri, endpoints)
-    auth_url = build_authorize_url(
-        endpoints,
-        client_id=target.entry.client_id,
-        redirect_uri=redirect_uri,
-        code_challenge=challenge,
-        state=state,
-    )
-
     logger.info("auto-relogin: refresh token expired, re-running browser flow")
-    _err.print("[dim]Session expired — re-authenticating...[/dim]")
-    code = wait_for_authorization_code(
-        redirect_uri=redirect_uri,
-        state=state,
-        auth_url=auth_url,
-        interactive=not cli_ctx.non_interactive and _prompts.stdin_is_tty(),
+    outcome = _factory.log_in_again(
+        session,
+        functools.partial(
+            exchange_in_browser,
+            session.ctx,
+            client_id=target.entry.client_id,
+            endpoints=endpoints,
+            announcement=_REAUTH_ANNOUNCEMENT,
+        ),
     )
-    client.exchange_authorization_code(
-        code=code,
-        redirect_uri=redirect_uri,
-        code_verifier=verifier,
-    )
-    _factory.persist_tokens(session)
+    if outcome is ReplaceOutcome.ROW_GONE:
+        raise logged_out_meanwhile(target.entry)
 
 
 def _run_with_retry(
@@ -266,17 +259,21 @@ def _run_with_retry(
 
     Re-authenticating opens a browser, so only an interactive run does it:
     without a terminal on stdin, or under ``--non-interactive``, an ended
-    session maps straight through to its exit code.
+    session maps straight through to its exit code. So does one ended in a
+    command that opened no session of its own, which has nothing to log in
+    again for. The retry runs as the session just re-authenticated.
 
     """
     try:
         return func(*args, **kwargs)
     except SessionInvalidError:
-        if non_interactive or not _prompts.stdin_is_tty():
+        session = _factory.get_active_session()
+        if non_interactive or not _prompts.stdin_is_tty() or session is None:
             raise
-        _reauth_oauth()
+        _reauth_oauth(session)
 
-    return func(*args, **kwargs)
+    with _factory.resume_session():
+        return func(*args, **kwargs)
 
 
 def cli_error_handler(func: _CommandFunc) -> _CommandFunc:

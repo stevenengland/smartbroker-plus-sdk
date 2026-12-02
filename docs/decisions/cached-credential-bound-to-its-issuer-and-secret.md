@@ -264,5 +264,34 @@ A read is seen in every form that names the attribute literally:
   and `auth logout` included, so a row is read even where the check then
   refuses the command. The read changes nothing on disk, and the order of
   the reported errors is the one the refusal-precedence tests pin.
+- A command retried after an automatic re-login runs as its re-authenticated
+  `ClientSession` (#896): inside `resume_session`, `make_client` returns that
+  session's client without resolving the active credential or reading the
+  row again, so neither a switched active credential nor a pair a concurrent
+  login wrote under the same key reaches the retry, and session persistence
+  still leaves that row alone. A row a logout removed while the browser was
+  open stops the command before its retry with the "logged out meanwhile"
+  error and exit 2, as for `auth login` and `auth refresh`: the re-login
+  acts on the outcome of the one write that stored its pair. Its exchange
+  runs on a client with no rotation hook, and `log_in_again` seeds the
+  session's client and writes the pair once, so no second write can find
+  a row a login recreated after the first found it gone; an unwritable
+  cache fails the command.
+  The retry prints the near-end notice only when the re-login reported
+  another end than the first attempt announced. A command with no session
+  of its own, `auth refresh`, re-raises the ended session instead of running
+  again. `tests/architecture/test_cli_resumed_session_invariants.py` checks
+  that `make_client` opens with handing the resumed client back, that the
+  path doing so calls only an allow-listed few steps, and that the
+  resumption ends however the retry exits;
+  `tests/architecture/test_cli_relogin_write_invariants.py` checks the one
+  write.
+- Automatic re-login and `auth login` share the browser step,
+  `exchange_in_browser` (`_cli/_browser_exchange.py`), but not the
+  destination or the commit. A re-login neither creates a row nor binds a
+  secret: it keeps the command's `PreparedCredential`, never prompts for a
+  secret, exchanges on a fresh client built from it and leaves the write
+  to session persistence. `tests/architecture/test_cli_browser_exchange_invariants.py`
+  checks that no other CLI module takes one of the browser steps.
 - A later change that takes a credential's issuer from its token row has one
   function to change and no call site: the row is already in the check.

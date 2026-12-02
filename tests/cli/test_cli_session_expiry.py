@@ -219,6 +219,59 @@ class TestPersistAndReseed:
         )
 
 
+class TestNearExpiryNoticeAfterRelogin:
+    """The command retried after a re-login prints the notice for the new end.
+
+    A login alone keeps the old end, so the re-login can report one inside
+    the window.
+    """
+
+    def test_an_end_first_reported_by_the_relogin_is_announced(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        session_end_warning: SessionEndWarning,
+    ) -> None:
+        credential = seed.credential(token=EXPIRED)
+        broker.oauth.reject_refresh("Token is not active")
+        broker.on("GET", _PORTFOLIOS_PATH, json=[])
+        broker.oauth.refresh_expires_in = 3 * _DAY + 3600
+
+        with session_end_warning():
+            result = run_interactive(
+                sbplus, "--redirect-uri", browser.redirect_uri, *_LIST
+            )
+
+        end_date = _end_date(seed, credential)
+        assert result.exit_code == 0, result.output
+        assert result.stdout == "[]\n"
+        assert result.stderr.count(_NOTICE_FRAGMENT) == 1
+        assert f"{_NOTICE_FRAGMENT} {end_date} (UTC), 3 days left." in result.stderr
+
+    def test_an_end_the_first_attempt_announced_is_not_repeated(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        browser: FakeBrowser,
+        session_end_warning: SessionEndWarning,
+    ) -> None:
+        seed.credential(token=session_ending_in(3 + 1 / 24, expires_in=-3600))
+        broker.oauth.reject_refresh("Token is not active")
+        broker.on("GET", _PORTFOLIOS_PATH, json=[])
+        broker.oauth.refresh_expires_in = 3 * _DAY + 3600
+
+        with session_end_warning():
+            result = run_interactive(
+                sbplus, "--redirect-uri", browser.redirect_uri, *_LIST
+            )
+
+        assert result.exit_code == 0, result.output
+        assert result.stderr.count(_NOTICE_FRAGMENT) == 1
+
+
 class TestAuthStatusShowsTheSessionEnd:
     def _status(self, sbplus: Sbplus, *extra: str) -> str:
         result = sbplus("-o", "table", "auth", "status", *extra)

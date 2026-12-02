@@ -1,4 +1,4 @@
-"""How a failing command reports itself: exit code, error block, re-login.
+"""How a failing command reports itself: exit code and error block.
 
 Every failure here is provoked on the wire — an HTTP status, a problem
 document, a broken body, a refused token grant — and read back the way an
@@ -8,13 +8,10 @@ exit codes are the table documented in ``skills/sbplus/reference.md``.
 
 from __future__ import annotations
 
-import base64
-import hashlib
 import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
 
 import httpx
 import pytest
@@ -22,10 +19,6 @@ import pytest
 from tests._fake_broker import (
     B2B,
     FakeBroker,
-)
-from tests._fake_browser import (
-    FakeBrowser,
-    require_free_port,
 )
 from tests._seeding import (
     SeededCredential,
@@ -38,9 +31,6 @@ from tests.cli._harness import (
     CliResult,
     Sbplus,
 )
-from tests.cli._interactive_run import (
-    run_interactive,
-)
 
 _TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._http_transport"
 _CANCEL_PATH = f"{B2B}/portfolios/P1/orders/ord-1"
@@ -52,12 +42,6 @@ _SUCCESS_EXIT_CODE = 0
 _REFERENCE = Path(__file__).parents[2] / "skills" / "sbplus" / "reference.md"
 _EXIT_CODES_HEADING = "## Exit codes"
 _EXHAUSTED_HEADLINE = "Retry Exhausted: All 3 retries exhausted"
-_SAND_AUTH_HOST = "auth.sand.paas.winning.wocio.de"
-_CUSTOM_AUTH_BASE = "https://sso.example.test/realms/custom"
-_CUSTOM_API = "https://api.example.test"
-_PROD_AUTH_BASE = "https://secure.smartbrokerplus.de/realms/smartbroker"
-_PROD_LOOPBACK = "http://127.0.0.1:9442/reachme"
-_CUSTOM_LOOPBACK = "http://127.0.0.1:8765/callback"
 _CACHED_SECRET = "cached-secret"  # pragma: allowlist secret
 _ROTATED_SECRET = "rotated-secret"  # pragma: allowlist secret
 _SESSION_ENDED = (
@@ -93,21 +77,9 @@ def _documented_exit_codes() -> dict[int, str]:
     return documented
 
 
-def _require_registered_loopback(redirect_uri: str) -> None:
-    """Fail under CI, skip elsewhere, unless the registered port can be bound."""
-    port = urlparse(redirect_uri).port
-    assert port is not None
-    require_free_port(port)
-
-
 def _headline(stderr: str) -> str:
     """The first line the error block printed."""
     return next(line for line in _lines(stderr) if line)
-
-
-def _s256(verifier: str) -> str:
-    digest = hashlib.sha256(verifier.encode("ascii")).digest()
-    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
 
 @dataclass(frozen=True)
@@ -644,181 +616,6 @@ class TestSessionEndedRendering:
 
         assert result.exit_code == 11
         assert "re-authenticating" not in result.stderr
-
-
-class TestAutomaticRelogin:
-    """An ended session on an interactive terminal logs in again, then retries."""
-
-    def test_the_browser_login_completes_and_the_command_is_retried(
-        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
-    ) -> None:
-        credential = _end_session(seed, broker)
-        listed = broker.on("GET", _PORTFOLIOS_PATH, json=[])
-
-        result = run_interactive(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
-
-        assert result.exit_code == 0, result.output
-        assert "Session expired — re-authenticating..." in result.stderr
-        assert listed.hits == 1
-        assert listed.requests[0].headers["Authorization"] == (
-            f"Bearer {broker.oauth.latest.access_token}"
-        )
-        stored = seed.token(credential)
-        assert stored is not None
-        assert stored.access_token == broker.oauth.latest.access_token
-
-    def test_the_browser_is_sent_to_the_credentials_authorization_server(
-        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
-    ) -> None:
-        _end_session(seed, broker)
-        broker.on("GET", _PORTFOLIOS_PATH, json=[])
-
-        run_interactive(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
-
-        opened = urlparse(browser.opened[0])
-        params = browser.authorize_params()
-        assert opened.hostname == _SAND_AUTH_HOST
-        assert params["client_id"] == "test-client"
-        assert params["redirect_uri"] == browser.redirect_uri
-        assert params["code_challenge_method"] == "S256"
-
-    def test_the_code_is_exchanged_with_the_advertised_verifier(
-        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
-    ) -> None:
-        _end_session(seed, broker)
-        broker.on("GET", _PORTFOLIOS_PATH, json=[])
-
-        run_interactive(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
-
-        exchange = broker.oauth.forms()[-1]
-        assert exchange["grant_type"] == "authorization_code"
-        assert exchange["code"] == browser.code
-        assert exchange["redirect_uri"] == browser.redirect_uri
-        assert _s256(exchange["code_verifier"]) == (
-            browser.authorize_params()["code_challenge"]
-        )
-
-    def test_without_an_explicit_redirect_uri_the_environments_own_is_used(
-        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
-    ) -> None:
-        _require_registered_loopback(_PROD_LOOPBACK)
-        seed.credential("prod", token=EXPIRED)
-        broker.oauth.reject_refresh()
-        broker.on("GET", _PORTFOLIOS_PATH, json=[])
-
-        result = run_interactive(sbplus, *_LIST)
-
-        assert result.exit_code == 0, result.output
-        assert browser.authorize_params()["redirect_uri"] == _PROD_LOOPBACK
-
-    def test_a_custom_server_credential_logs_in_again_there_on_its_loopback(
-        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
-    ) -> None:
-        _require_registered_loopback(_CUSTOM_LOOPBACK)
-        seed.custom_server(_CUSTOM_AUTH_BASE, base_url=_CUSTOM_API, token=EXPIRED)
-        broker.oauth.reject_refresh()
-        broker.on("GET", _PORTFOLIOS_PATH, json=[])
-
-        result = run_interactive(sbplus, *_LIST)
-
-        assert result.exit_code == 0, result.output
-        assert browser.opened[0].startswith(_CUSTOM_AUTH_BASE)
-        assert browser.authorize_params()["redirect_uri"] == _CUSTOM_LOOPBACK
-
-    def test_a_matching_selector_does_not_move_the_login_loopback(
-        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
-    ) -> None:
-        _require_registered_loopback(_PROD_LOOPBACK)
-        seed.credential("prod", token=EXPIRED)
-        broker.oauth.reject_refresh()
-        broker.on("GET", _PORTFOLIOS_PATH, json=[])
-
-        result = run_interactive(
-            sbplus, "--env", "prod", "--auth-base-url", _PROD_AUTH_BASE, *_LIST
-        )
-
-        assert result.exit_code == 0, result.output
-        assert browser.opened[0].startswith(_PROD_AUTH_BASE)
-        assert browser.authorize_params()["redirect_uri"] == _PROD_LOOPBACK
-
-    def test_a_conflicting_selector_ends_before_a_token_request_or_browser(
-        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
-    ) -> None:
-        """An ended session on a terminal never reaches re-login past the refusal.
-
-        The client factory refuses the selector first, so neither the refresh
-        that would fail nor the browser login after it is ever attempted.
-        """
-        _end_session(seed, broker)
-
-        result = run_interactive(sbplus, "--env", "prod", *_LIST)
-
-        assert result.exit_code == 2
-        assert "re-authenticating" not in result.stderr
-        assert broker.requests == []
-
-    def test_a_session_still_ended_after_relogin_exits_eleven_without_usage(
-        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
-    ) -> None:
-        # Regression for #435: the retry must resolve the credential's own
-        # environment instead of falling through to a usage error.
-        _end_session(seed, broker, "Session not active")
-        broker.oauth.expires_in = 0
-        broker.on("GET", _PORTFOLIOS_PATH, json=[])
-
-        result = run_interactive(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
-
-        assert result.exit_code == 11
-        assert "Session Expired:" in result.stderr
-        assert "Usage:" not in result.output
-        assert "No authorization server is stored" not in result.output
-
-    def test_a_command_without_a_session_of_its_own_exits_eleven(
-        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
-    ) -> None:
-        # 'auth refresh' builds no command session, so there is nothing to
-        # log in again for: no browser opens (the fixture would refuse it).
-        _end_session(seed, broker)
-
-        result = run_interactive(sbplus, "auth", "refresh")
-
-        assert result.exit_code == 11
-        assert "re-authenticating" not in result.stderr
-
-
-class TestRefusedCodeRendering:
-    """A code refused during re-login is reported as such, in the server's words."""
-
-    @pytest.mark.parametrize(
-        "description",
-        [
-            "Incorrect redirect_uri",
-            "Incorrect redirect_uri [expected /callback]",
-            "redirect_uri [/callback",
-        ],
-        ids=["plain", "bracketed", "unbalanced"],
-    )
-    def test_the_refusal_is_named_with_the_servers_pair(
-        self,
-        sbplus: Sbplus,
-        seed: Seeder,
-        broker: FakeBroker,
-        browser: FakeBrowser,
-        description: str,
-    ) -> None:
-        _end_session(seed, broker)
-        broker.oauth.reject_code(description)
-
-        result = run_interactive(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
-
-        stderr = result.flat_stderr
-        assert result.exit_code == 2
-        assert (
-            "Authorization Code Rejected: The authorization server refused the"
-            " authorization code, so the login did not complete."
-            f" (invalid_grant: {description})"
-        ) in stderr
-        assert "session has ended" not in stderr
 
 
 class TestTokensPersistedAfterTheCommand:

@@ -47,9 +47,24 @@ def report_commit(
             err=True,
         )
     else:
-        lost = "the new secret was not saved" if new_secret else "nothing was saved"
-        login = login_command(entry, with_new_secret=new_secret)
-        raise AuthenticationError(
-            f"{label} was logged out meanwhile, so {lost}."
-            f" Run {login} to log in again."
-        )
+        raise logged_out_meanwhile(entry, new_secret=new_secret)
+
+
+def logged_out_meanwhile(
+    entry: CredentialEntry, *, new_secret: bool = False
+) -> AuthenticationError:
+    """The error for a token whose row a logout removed while it was obtained.
+
+    Args:
+        entry: The credential the command refreshed or logged in.
+        new_secret: Whether the command was binding a new client secret.
+
+    Returns:
+        The error naming the credential and the login that recovers it.
+    """
+    lost = "the new secret was not saved" if new_secret else "nothing was saved"
+    login = login_command(entry, with_new_secret=new_secret)
+    return AuthenticationError(
+        f"{display_long(entry)} was logged out meanwhile, so {lost}."
+        f" Run {login} to log in again."
+    )

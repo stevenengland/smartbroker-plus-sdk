@@ -1,30 +1,16 @@
 """The browser login: the OAuth authorization-code grant with PKCE."""
 
-from rich.console import Console
-
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
-from smartbroker_plus_sdk._auth._oauth import (
-    build_authorize_url,
-    generate_code_challenge,
-    generate_code_verifier,
-)
 from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
     ReplaceOutcome,
 )
 from smartbroker_plus_sdk._cli import _client_factory as factory_mod
-from smartbroker_plus_sdk._cli import _prompts as prompts_mod
+from smartbroker_plus_sdk._cli._browser_exchange import exchange_in_browser
 from smartbroker_plus_sdk._cli._context import CliContext
-from smartbroker_plus_sdk._cli._environments import resolve_redirect_uri
 from smartbroker_plus_sdk._cli._login_destination import LoginDestination
-from smartbroker_plus_sdk._cli._oauth_browser import wait_for_authorization_code
 from smartbroker_plus_sdk._cli._token_commit import login_commit
 
-_err = Console(stderr=True)
-
-
-def _can_prompt(cli_ctx: CliContext) -> bool:
-    """Whether this run may offer the user a prompt at all."""
-    return not cli_ctx.non_interactive and prompts_mod.stdin_is_tty()
+_ANNOUNCEMENT = "[dim]Opening browser for authentication...[/dim]"
 
 
 def run_pkce(
@@ -51,34 +37,13 @@ def run_pkce(
         changed or was gone.
     """
     client = factory_mod.make_login_client(destination, timeout=cli_ctx.timeout)
-    credential, endpoints = destination.credential, destination.endpoints
-
-    verifier = generate_code_verifier()
-    challenge = generate_code_challenge(verifier)
-    state = generate_code_verifier()
-    redirect_uri = resolve_redirect_uri(cli_ctx.redirect_uri, endpoints)
-
-    auth_url = build_authorize_url(
-        endpoints,
-        client_id=credential.client_id,
-        redirect_uri=redirect_uri,
-        code_challenge=challenge,
-        state=state,
-    )
-
-    _err.print("[dim]Opening browser for authentication...[/dim]")
-    code = wait_for_authorization_code(
-        redirect_uri=redirect_uri,
-        state=state,
-        auth_url=auth_url,
+    token_response = exchange_in_browser(
+        cli_ctx,
+        client,
+        client_id=destination.credential.client_id,
+        endpoints=destination.endpoints,
+        announcement=_ANNOUNCEMENT,
         manual=manual,
-        interactive=_can_prompt(cli_ctx),
-    )
-
-    token_response = client.exchange_authorization_code(
-        code=code,
-        redirect_uri=redirect_uri,
-        code_verifier=verifier,
     )
 
     cached_token = CachedToken.from_token_response(

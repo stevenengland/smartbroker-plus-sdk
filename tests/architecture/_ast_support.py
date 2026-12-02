@@ -10,8 +10,19 @@ file name, because a ``SyntaxError`` from ``ast.parse`` otherwise reports
 
 import ast
 import pathlib
+from typing import Optional
 
 
 def parse_module(path: pathlib.Path) -> ast.Module:
     """Parse ``path`` as UTF-8, naming it so a syntax error points at the file."""
     return ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+
+
+def called_name(node: ast.Call) -> Optional[str]:
+    """The name a call goes by: ``f`` for ``f(...)``, ``m`` for ``x.m(...)``."""
+    callee = node.func
+    if isinstance(callee, ast.Name):
+        return callee.id
+    if isinstance(callee, ast.Attribute):
+        return callee.attr
+    return None

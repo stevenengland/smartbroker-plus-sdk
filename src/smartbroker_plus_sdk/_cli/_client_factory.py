@@ -1,9 +1,10 @@
 """Client factory — the only place the CLI builds a SmartbrokerClient."""
 
 import time
+from contextlib import contextmanager
 from contextvars import ContextVar, Token
 from functools import partial
-from typing import NoReturn, Optional
+from typing import Callable, Iterator, NoReturn, Optional
 
 import httpx
 import typer
@@ -39,6 +40,7 @@ from smartbroker_plus_sdk._cli._credential_resolver import (
 from smartbroker_plus_sdk._cli._environments import AuthEndpoints
 from smartbroker_plus_sdk._client import SmartbrokerClient
 from smartbroker_plus_sdk._exceptions import AuthenticationError
+from smartbroker_plus_sdk._models._auth import TokenResponse
 from smartbroker_plus_sdk._transport._logging_transport import LoggingTransport
 
 
@@ -65,6 +67,7 @@ _ActiveSession = Optional[ClientSession]
 _active_session: ContextVar[_ActiveSession] = ContextVar(
     "_active_session", default=None
 )
+_resuming: ContextVar[bool] = ContextVar("_resuming", default=False)
 
 
 def _entry_of(ctx: CliContext, credential: Credential) -> CredentialEntry:
@@ -99,8 +102,37 @@ def close_session_scope(scope: Token[_ActiveSession]) -> None:
     _active_session.reset(scope)
 
 
+@contextmanager
+def resume_session() -> Iterator[None]:
+    """Run the block as the command's session, whose client make_client returns.
+
+    A command retried after an automatic re-login acts as the credential
+    that was just logged in again, with the pair that login returned.
+    Resolving it afresh could pick another credential the active selection
+    moved to, or a pair a concurrent login wrote under the same key, while
+    the browser was open. Later commands resolve the active credential as
+    usual.
+
+    Yields:
+        Nothing; the block runs the retry.
+    """
+    token = _resuming.set(True)
+    try:
+        yield
+    finally:
+        _resuming.reset(token)
+
+
+def _resumed_session() -> _ActiveSession:
+    """The command's session while :func:`resume_session` runs, else ``None``."""
+    return _active_session.get() if _resuming.get() else None
+
+
 def make_client(ctx: CliContext) -> SmartbrokerClient:
     """Build an authenticated SmartbrokerClient from cached tokens.
+
+    Inside :func:`resume_session` it resolves nothing and reads no token
+    row: it returns that session's client.
 
     Args:
         ctx: The CLI context.
@@ -113,6 +145,10 @@ def make_client(ctx: CliContext) -> SmartbrokerClient:
         CliConfigurationError: If a selector names another authorization
             server, or a supplied client secret is not the bound one.
     """
+    resumed = _resumed_session()
+    if resumed is not None:
+        return _resumed_client(resumed)
+
     cache = require_active_credential(ctx)
     credential = resolve_credential(ctx)
     if credential is None:
@@ -150,10 +186,33 @@ def _no_cached_token() -> NoReturn:
     raise AuthenticationError(_NO_CACHED_TOKEN)
 
 
-def _announce_near_end(expires_at: Optional[float], now: float) -> None:
-    """Print the near-end notice to stderr; stdout stays the command's own."""
+def _resumed_client(session: ClientSession) -> SmartbrokerClient:
+    """The session's client, announcing an end its re-login first reported.
+
+    The first attempt announced the end of the token it was prepared with.
+    A login inside a still-open browser session keeps that end, so the
+    notice is printed again only when it says something else.
+    """
+    client = session.client
+    now = time.time()
+    _announce_near_end(
+        client.refresh_expires_at,
+        now,
+        announced=near_end_notice(session.prepared.token.refresh_expires_at, now),
+    )
+    return client
+
+
+def _announce_near_end(
+    expires_at: Optional[float], now: float, *, announced: Optional[str] = None
+) -> None:
+    """Print the near-end notice to stderr; stdout stays the command's own.
+
+    A notice equal to ``announced``, one this command already printed, is
+    not printed again.
+    """
     notice = near_end_notice(expires_at, now)
-    if notice is not None:
+    if notice is not None and notice != announced:
         typer.echo(notice, err=True)
 
 
@@ -241,7 +300,41 @@ def _build_client(
     )
 
 
-def persist_tokens(session: ClientSession) -> None:
+def log_in_again(
+    session: ClientSession,
+    exchange: Callable[[SmartbrokerClient], TokenResponse],
+) -> Optional[ReplaceOutcome]:
+    """Log the session's credential in again and write the new pair once.
+
+    ``exchange`` runs on a fresh client at the credential's stored server,
+    one with no rotation hook, so the exchange itself writes nothing. The
+    pair it returns is then seeded into the session's client, which seeding
+    does not report to the hook, and persisted with one compare-and-replace
+    over the row the session last saw. What that one write did is what the
+    caller acts on: a row a logout removed during the exchange is never
+    recreated, and a cache that cannot be written raises.
+
+    Args:
+        session: The session whose credential logs in again.
+        exchange: Takes the client to exchange the code on and returns the
+            token response.
+
+    Returns:
+        What the cache did with the new pair, as :func:`persist_tokens`
+        reports it.
+    """
+    client = _client_for(session.prepared, session.ctx.timeout)
+    token = exchange(client)
+    session.client.set_credentials(
+        access_token=token.access_token,
+        refresh_token=token.refresh_token,
+        expires_in=token.expires_in,
+        refresh_expires_at=client.refresh_expires_at,
+    )
+    return persist_tokens(session)
+
+
+def persist_tokens(session: ClientSession) -> Optional[ReplaceOutcome]:
     """Write the session's current tokens back to its cache row.
 
     Only a pair the session itself received is written, and only over the
@@ -253,17 +346,23 @@ def persist_tokens(session: ClientSession) -> None:
     reported success, and writing over it would undo that; a row a logout
     removed stays removed. The check and the write are one locked step, so
     no writer can slip in between. A skipped write does not fail the
-    command: its request has already completed.
+    command: its request has already completed, and the caller decides
+    from the outcome what a skipped write means for it.
 
     Args:
         session: The session whose tokens to persist.
+
+    Returns:
+        What the cache did with the session's pair, or ``None`` when there
+        was nothing to write: no pair, or the one the row was last seen to
+        hold.
     """
     client = session.client
     access_token, refresh_token, expires_at = client._oauth.snapshot_tokens()
     if not access_token or not refresh_token:
-        return
+        return None
     if access_token == session.seen_access_token:
-        return
+        return None
 
     remaining_secs = (expires_at or 0) - time.monotonic()
     outcome = build_file_cache(session.ctx)._replace_if(
@@ -279,6 +378,7 @@ def persist_tokens(session: ClientSession) -> None:
     )
     if outcome is ReplaceOutcome.SAVED:
         session.seen_access_token = access_token
+    return outcome
 
 
 def _persist_rotation(

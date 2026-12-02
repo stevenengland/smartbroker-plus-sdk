@@ -102,7 +102,15 @@ recovery itself.
 
 `sbplus` maps it to exit code **11** ("Session Expired"):
 
-- On an interactive terminal it offers the browser re-login, as before.
+- On an interactive terminal it offers the browser re-login, as before,
+  then runs the command once more as the credential just logged in again,
+  even if another terminal switched the active credential or logged in
+  under the same key meanwhile; the next command uses the active one, and a
+  row another login wrote meanwhile is kept as written. If a logout removed
+  the credential while the browser was open, the command is not run again:
+  it reports that the credential was logged out meanwhile and exits 2. A
+  command that opened no session of its own, such as `sbplus auth refresh`,
+  has nothing to log in again for and exits 11 at once.
 - With `--non-interactive`, or without a terminal on stdin, it never opens
   a browser. It prints the recovery path and exits 11, so a scheduler can
   tell "a human must log in" apart from every other failure.
