@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.1 - 2026-11-26
+
+### 1.0.1
+
+#### Features
+
+- feat!: cut 1.0 — retire the 2FA and transaction-service surface, track the session lifetime (#<!---->833) @stevenengland (old#845)
+
+#### Bug Fixes
+
+- fix(e2e): expect exit 11 on an expired session and release 1.0.1 @stevenengland (old#846)
+- fix(cli): resolve the client secret on the pkce fallback after logout (#<!---->828) @stevenengland (old#829)
+
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.16.0...1.0.1
+
 ## 0.16.0 - 2026-10-30
 
 ### 0.16.0
@@ -107,7 +122,6 @@
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.7.0...0.8.0
 ## 0.7.0 - 2026-06-19
 ### 0.7.0
-
 #### Features
 
 - feat(2fa): add on_pending callback and injectable clock seams @stevenengland (old#563)
