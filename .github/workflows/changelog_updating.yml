@@ -4,6 +4,15 @@ name: Changelog Updating
 "on":
   release:
     types: [released]
+  # Adds the entry of a release whose run on publication failed. Run it for
+  # one release at a time, oldest first, and merge each pull request before
+  # the next run: every run opens its pull request from the same branch.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of a published release to add to the changelog, e.g. 1.0.1"
+        required: true
+        type: string
 
 jobs:
   update_changelog:
@@ -15,13 +24,34 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.release.target_commitish }}
+          ref: ${{ github.event.release.target_commitish || github.event.repository.default_branch }}
+
+      # Both triggers read the release back from GitHub, so a backfilled
+      # entry carries the release's own notes and publication date, not
+      # today's.
+      - name: Read the release
+        id: release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.event.release.tag_name }}
+        run: |
+          release="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,body,publishedAt)"
+          delimiter="release_notes_$(openssl rand -hex 16)"
+          {
+            echo "tag=$(jq -r '.tagName' <<<"$release")"
+            echo "date=$(jq -r '.publishedAt[0:10]' <<<"$release")"
+            echo "notes<<$delimiter"
+            jq -r '.body' <<<"$release"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Update Changelog
-        uses: stefanzweifel/changelog-updater-action@a938690fad7edf25368f37e43a1ed1b34303eb36  # v1
+        uses: stefanzweifel/changelog-updater-action@f7c43fed0c8760b25199be6eae5c28fc22830ec6  # v1.13.3
         with:
-          latest-version: ${{ github.event.release.tag_name }}
-          release-notes: ${{ github.event.release.body }}
+          latest-version: ${{ steps.release.outputs.tag }}
+          release-notes: ${{ steps.release.outputs.notes }}
+          release-date: ${{ steps.release.outputs.date }}
 
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1  # v8
