@@ -114,7 +114,9 @@ class Seeder:
     :meth:`credential` (a named environment, as ``sbplus auth login``
     leaves it), :meth:`custom_server` (a custom authorization server) and
     :meth:`without_prefs` (a cached pair whose authorization server is
-    unknown, because no preferences row exists).
+    unknown, because no preferences row exists). The first two cache the
+    pair bound to its issuer unless ``legacy`` asks for the shape an
+    earlier release left, whose issuer only the preferences row names.
 
     Args:
         cache_dir: The directory ``SMARTBROKER_CACHE_DIR`` points at.
@@ -135,6 +137,7 @@ class Seeder:
         client_secret: Optional[str] = CLIENT_SECRET,
         access_token: Optional[str] = None,
         refresh_token: Optional[str] = None,
+        legacy: bool = False,
     ) -> SeededCredential:
         """Seed a named-environment credential, as ``sbplus auth login`` leaves it.
 
@@ -149,6 +152,8 @@ class Seeder:
             client_secret: Secret to cache with the pair; ``None`` caches none.
             access_token: Defaults to ``"access-<alias>"``.
             refresh_token: Defaults to ``"refresh-<alias>"``.
+            legacy: Cache the pair as an earlier release did, without the
+                issuer that minted it; only the preferences row names it.
 
         Returns:
             What was written.
@@ -170,6 +175,7 @@ class Seeder:
             ),
             token,
             active,
+            bound=not legacy,
         )
         self.prefs_row(seeded.key, env, None, chosen_alias)
         return seeded
@@ -186,6 +192,7 @@ class Seeder:
         client_secret: Optional[str] = CLIENT_SECRET,
         access_token: Optional[str] = None,
         refresh_token: Optional[str] = None,
+        legacy: bool = False,
     ) -> SeededCredential:
         """Seed a credential against a custom authorization server.
 
@@ -200,6 +207,8 @@ class Seeder:
             client_secret: Secret to cache with the pair; ``None`` caches none.
             access_token: Defaults to ``"access-<alias>"``.
             refresh_token: Defaults to ``"refresh-<alias>"``.
+            legacy: Cache the pair without its issuer, as for
+                :meth:`credential`.
 
         Returns:
             What was written.
@@ -220,6 +229,7 @@ class Seeder:
             ),
             token,
             active,
+            bound=not legacy,
         )
         self.prefs_row(seeded.key, None, auth_base_url, chosen_alias)
         return seeded
@@ -323,10 +333,16 @@ class Seeder:
         return FileTokenCache(self.cache_dir).keys()
 
     def _seed(
-        self, seeded: SeededCredential, state: TokenState, active: bool
+        self,
+        seeded: SeededCredential,
+        state: TokenState,
+        active: bool,
+        *,
+        bound: bool = False,
     ) -> SeededCredential:
         now = time.time()
         session_end = state.session_ends_in
+        issuer = seeded.endpoints.auth_url if seeded.endpoints and bound else None
         FileTokenCache(self.cache_dir).save(
             seeded.key,
             CachedToken(
@@ -335,6 +351,9 @@ class Seeder:
                 expires_at=now + state.expires_in,
                 refresh_expires_at=None if session_end is None else now + session_end,
                 client_secret=seeded.client_secret,
+                issuer=issuer,
+                environment=seeded.environment if issuer else None,
+                alias=seeded.alias if issuer else None,
             ),
         )
         if active:

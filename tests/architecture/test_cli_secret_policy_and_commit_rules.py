@@ -28,9 +28,6 @@ from smartbroker_plus_sdk._cli._credential import (  # private-import-allow: pin
 from smartbroker_plus_sdk._cli._credential_cache import (  # private-import-allow: pins the internal producers' decisions
     CredentialCache,
 )
-from smartbroker_plus_sdk._cli._credential_read import (  # private-import-allow: pins the internal producers' decisions
-    read_credential,
-)
 from smartbroker_plus_sdk._cli._login_destination import (  # private-import-allow: pins the internal producers' decisions
     fallback_destination,
     new_credential_destination,
@@ -53,6 +50,7 @@ from tests.architecture._cli_credential_values import (
     checked,
     entry,
     prepared,
+    read_of,
     snapshot,
 )
 
@@ -72,7 +70,7 @@ def test_the_prepared_value_binds_the_target_its_token_and_the_chosen_secret(
 def test_a_credential_is_read_with_its_own_row_only(tmp_path: pathlib.Path) -> None:
     snapshot(tmp_path, entry("prod"))
 
-    read = read_credential(FileTokenCache(tmp_path), entry("sand"))
+    read = read_of(FileTokenCache(tmp_path), entry("sand"))
 
     assert read.snapshot.cache_key == entry("sand").cache_key
     assert not read.snapshot.has_row
@@ -147,7 +145,7 @@ def test_a_cached_credential_is_never_prepared_under_the_new_credential_policy(
     read = (
         cached_read(tmp_path, sand)
         if cached
-        else read_credential(FileTokenCache(tmp_path), sand)
+        else read_of(FileTokenCache(tmp_path), sand)
     )
     prepare: Any = prepare_credential
 
@@ -257,7 +255,7 @@ def test_a_fallback_commit_starts_from_the_row_the_login_read(
     binds: bool,
 ) -> None:
     when(prompts_mod).prompt_if_missing(...).thenAnswer(
-        lambda value, *_, **__: value or _TYPED
+        lambda value, *args, **kwargs: value or _TYPED
     )
     read = cached_read(tmp_path, entry("sand"), cached)
     destination = fallback_destination(
@@ -281,8 +279,9 @@ def test_a_new_credential_commit_creates_or_binds_the_supplied_secret(
     destination = new_credential_destination(
         CliContext(client_secret=SUPPLIED),
         Credential(base_url=sand.base_url, client_id=sand.client_id),
-        checked(tmp_path).require_issuer(),
+        checked(tmp_path).require_login_server(),
         CredentialCache(tmp_path).read(),
+        environment=None,
     )
 
     commit = login_commit(destination)

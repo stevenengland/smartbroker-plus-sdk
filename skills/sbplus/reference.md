@@ -38,7 +38,7 @@ Per-command options with an environment fallback: `--portfolio`
 | `auth status` | Show authentication state (no token values). Prints text: filter it with `redact.py --text`. |
 | `auth list` | List cached credentials. Prints text: filter it with `redact.py --text`. |
 | `auth use <alias>` | Switch the active credential. |
-| `auth refresh [<alias>] [--rotate-client-secret]` | Refresh the bearer token. `--rotate-client-secret` (no environment variable) refreshes with the secret `--client-secret` or `SMARTBROKER_CLIENT_SECRET` gives and binds it once the server accepts it; the operator's step after rotating the secret. When another command updated the credential meanwhile, a refresh without `--rotate-client-secret` exits 0 and says on stderr that the newer tokens were kept, while a rotation replaces them. When a logout ran meanwhile, it exits 2 and names the login to run (with the new secret, after a rotation, which then was not saved). `auth login` reusing the cached secret behaves like a refresh without the flag; one given the secret or prompted for it behaves like a rotation. |
+| `auth refresh [<alias>] [--rotate-client-secret]` | Refresh the bearer token. `--rotate-client-secret` (no environment variable) refreshes with the secret `--client-secret` or `SMARTBROKER_CLIENT_SECRET` gives and binds it once the server accepts it; the operator's step after rotating the secret. When another command updated the credential meanwhile, a refresh without `--rotate-client-secret` exits 0 and says on stderr that the newer tokens were kept, while a rotation replaces them if they are at the same authorization server and otherwise exits 1, saying the new secret was not saved. When a logout ran meanwhile, it exits 2 and names the login to run (with the new secret, after a rotation, which then was not saved). `auth login` reusing the cached secret behaves like a refresh without the flag, but exits 1 and leaves the credential inactive when the newer login is at another authorization server; one given the secret or prompted for it replaces whatever row is there. |
 | `health check` | Probe API reachability. |
 | `profile account-numbers` | Account numbers for the authenticated profile. |
 | `portfolios list` | All portfolios. |
@@ -120,6 +120,7 @@ move.
 | Symptom | Cause | Fix |
 |---|---|---|
 | Exit 11, `Session Expired` | The login session reached its end, or the server ended it | Ask the operator to run `sbplus auth logout`, then `sbplus auth login` |
+| Exit 2 after an SDK upgrade, and `sbplus auth status` shows `LOGIN REQUIRED` | The credential was logged in with a release that did not store its authorization server, so its cached login is not used | Ask the operator to log in once more with `sbplus auth login` |
 | Exit 0, but the stderr file is not empty | Often a notice naming the date the session ends, within seven days | Ask the operator to read the file; the same logout-then-login renews it |
 | Browser hangs on `127.0.0.1:8765/callback` (sand) or `127.0.0.1:9442/reachme` (prod), then `Authorization timed out` | Login opened a browser; the callback port is not reaching the listener | Hand this back to the operator — it is a port-forwarding problem on their machine |
 

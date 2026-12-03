@@ -14,7 +14,9 @@ from smartbroker_plus_sdk._auth._legacy_filename import LegacyFilename
 
 logger = logging.getLogger(__name__)
 
-_FILE = LegacyFilename(current="active_credential.json", legacy="active_account.json")
+_FILENAMES = LegacyFilename(
+    current="active_credential.json", legacy="active_account.json"
+)
 _DIR_MODE = 0o700
 
 
@@ -31,11 +33,11 @@ class ActiveCredentialFile:
 
     def __init__(self, cache_dir: Path) -> None:
         self._cache_dir = cache_dir
-        self._path = cache_dir / _FILE.current
+        self._path = cache_dir / _FILENAMES.current
 
     def load(self) -> Optional[ActiveCredential]:
         """Load the active credential, or None if missing/corrupt."""
-        path = _FILE.read_path(self._cache_dir)
+        path = _FILENAMES.read_path(self._cache_dir)
         if not path.exists():
             return None
         try:
@@ -71,11 +73,11 @@ class ActiveCredentialFile:
         cleared pointer would otherwise come back from it.
         """
         self._path.unlink(missing_ok=True)
-        (self._cache_dir / _FILE.legacy).unlink(missing_ok=True)
+        (self._cache_dir / _FILENAMES.legacy).unlink(missing_ok=True)
 
     def rename_legacy_file(self) -> None:
         """Move a pre-PRD-#397 ``active_account.json`` into place, best effort."""
-        _FILE.rename(self._cache_dir)
+        _FILENAMES.rename(self._cache_dir)
 
     @property
     def path(self) -> Path:

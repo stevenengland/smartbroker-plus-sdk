@@ -40,13 +40,10 @@ def _functions(tree: ast.Module) -> dict[str, ast.FunctionDef]:
 
 
 def _called(function: ast.FunctionDef) -> list[str]:
-    return [
-        name
-        for node in ast.walk(function)
-        if isinstance(node, ast.Call)
-        for name in [called_name(node)]
-        if name is not None
-    ]
+    names = (
+        called_name(node) for node in ast.walk(function) if isinstance(node, ast.Call)
+    )
+    return [name for name in names if name is not None]
 
 
 def _without_docstring(function: ast.FunctionDef) -> list[ast.stmt]:
@@ -72,17 +69,19 @@ def _steps_outside_allowed(tree: ast.Module, roots: tuple[str, ...]) -> list[str
     functions = _functions(tree)
     pending = list(roots)
     walked: set[str] = set()
-    outside = []
+    outside: list[str] = []
     while pending:
         name = pending.pop()
         if name in walked:
             continue
         walked.add(name)
-        for called in _called(functions[name]):
-            if called in functions:
-                pending.append(called)
-            elif called not in _ALLOWED:
-                outside.append(called)
+        calls = _called(functions[name])
+        pending.extend(called for called in calls if called in functions)
+        outside.extend(
+            called
+            for called in calls
+            if called not in functions and called not in _ALLOWED
+        )
     return sorted(outside)
 
 

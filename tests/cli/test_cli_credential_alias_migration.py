@@ -26,7 +26,6 @@ import pytest
 from mockito import when
 
 from tests._fake_broker import (
-    B2B,
     FakeBroker,
 )
 from tests._seeding import (
@@ -37,9 +36,6 @@ from tests._seeding import (
     SeededCredential,
     Seeder,
     api_base_of,
-)
-from tests._wire_shapes import (
-    portfolio_json,
 )
 from tests.cli._cache_race import (
     after_first_row_read,
@@ -142,19 +138,21 @@ class TestSingleLegacyRow:
         assert result.exit_code == 0, result.output
         assert _notices(result.stderr) == []
 
-    def test_an_api_command_resolves_the_server_from_the_migrated_row(
+    def test_an_api_command_refuses_the_row_before_any_request(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
+        """Its token row binds no issuer, so the prefs row cannot vouch for one."""
         cred = _legacy(seed, "sand")
         seed.activate(cred)
-        route = broker.on("GET", f"{B2B}/portfolios", json=[portfolio_json()])
 
         result = sbplus("-o", "json", "portfolios", "list")
 
-        assert result.exit_code == 0, result.output
-        assert route.hits == 1
-        assert _notices(result.stderr) == [f"migrated: {cred.key} → alias 'sand'"]
-        assert seed.stored_prefs()[cred.key]["alias"] == "sand"
+        assert result.exit_code == 2, result.output
+        assert (
+            "No authorization server is stored with the cached login"
+            in result.flat_stderr
+        )
+        assert broker.requests == []
 
 
 class TestCollisionSuffixing:

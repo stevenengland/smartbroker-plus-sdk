@@ -47,6 +47,7 @@ _SUPPLIED_SECRET = "supplied-secret"  # pragma: allowlist secret
 _PROD_SECRET = "secret-prod"  # pragma: allowlist secret
 _FORK_SECRET = "secret-fork"  # pragma: allowlist secret
 _NOT_REVOKED = "could not end the server session"
+_REMOVED_LOCALLY = "is removed locally without a request to end its server session"
 _UNSET_HINT = "Drop --client-secret or unset SMARTBROKER_CLIENT_SECRET"
 _URL_USER = "made-up-user"
 _URL_PASSWORD = "made-up-password"  # pragma: allowlist secret
@@ -397,8 +398,8 @@ class TestNothingToRevokeWith:
 
         assert result.exit_code == 0, result.output
         assert list(_sent(broker.requests)) == [_SAND_LOGOUT]
-        assert _NOT_REVOKED in result.stderr
-        assert ".. The local credential" not in result.flat_stderr
+        assert _NOT_REVOKED not in result.stderr
+        assert _REMOVED_LOCALLY in result.flat_stderr
         assert "secret-prod" not in result.output
         assert "refresh-prod" not in result.output
         assert seed.cached_keys() == []
@@ -418,7 +419,8 @@ class TestNothingToRevokeWith:
 
         assert result.exit_code == 0, result.output
         assert broker.requests == []
-        assert _NOT_REVOKED in result.stderr
+        assert _NOT_REVOKED not in result.stderr
+        assert _REMOVED_LOCALLY in result.flat_stderr
         assert "secret-sand" not in result.output
         assert "refresh-sand" not in result.output
         assert seed.token(sand) is None
@@ -524,6 +526,6 @@ class TestSameAnswerOnEveryPath:
 
         assert result.exit_code == 0, result.output
         assert broker.requests == []
-        assert _NOT_REVOKED in result.stderr
-        assert "No authorization server is stored" in result.flat_stderr
+        assert _NOT_REVOKED not in result.stderr
+        assert _REMOVED_LOCALLY in result.flat_stderr
         assert seed.token(sand) is None

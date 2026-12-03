@@ -18,7 +18,13 @@ from urllib.parse import urlparse, urlsplit, urlunsplit
 from smartbroker_plus_sdk._auth._credential_prefs import (
     CredentialPreferences,
 )
-from smartbroker_plus_sdk._auth._environments import Environment, resolve_environment
+from smartbroker_plus_sdk._auth._environments import (
+    AuthEndpoints,
+    Environment,
+    resolve_custom_environment,
+    resolve_environment,
+)
+from smartbroker_plus_sdk._auth._token_cache._cached_token import CachedToken
 
 
 @dataclass(frozen=True)
@@ -68,6 +74,8 @@ RESERVED_BASE_URLS: Mapping[ReservedCredential, str] = MappingProxyType(
     }
 )
 
+_ENVIRONMENTS = frozenset(environment.value for environment in Environment)
+
 ALIAS_MAX_LENGTH = 32
 _ALIAS_PATTERN = re.compile(rf"^[a-z0-9._\-]{{1,{ALIAS_MAX_LENGTH}}}$")
 _INVALID_URL = "an invalid URL"
@@ -112,6 +120,81 @@ def entry_for(
         auth_base_override=None if prefs is None else prefs.auth_base_override,
         is_active=cache_key == active_key,
     )
+
+
+def issuer_preferences(token: CachedToken) -> Optional[CredentialPreferences]:
+    """Return the preferences the login that cached ``token`` wrote with it.
+
+    The issuer, environment and alias in a token row were written in the
+    same record as the pair, so unlike the preferences file they cannot
+    describe another login. A row without an issuer, or whose named
+    environment no longer resolves to the issuer it stored, binds nothing.
+
+    Args:
+        token: A cached token row.
+
+    Returns:
+        The preferences bound to the pair, or ``None`` when the row does not
+        bind its issuer.
+    """
+    if token.issuer is None:
+        return None
+    if token.environment is not None and not _declares(token.environment, token.issuer):
+        return None
+    return CredentialPreferences(
+        schema_version=1,
+        environment=token.environment,
+        auth_base_override=None if token.environment else token.issuer,
+        alias=token.alias,
+    )
+
+
+def server_named(
+    environment: Optional[str], auth_base_override: Optional[str]
+) -> Optional[AuthEndpoints]:
+    """The server a credential description names.
+
+    Args:
+        environment: The named environment it gives, if any.
+        auth_base_override: The custom authorization server it gives, if any.
+
+    Returns:
+        The server's endpoints, or ``None`` when it names none, or names an
+        environment this version lacks.
+    """
+    if environment:
+        try:
+            named = Environment(environment)
+        except ValueError:
+            return None
+        return resolve_environment(named)
+    if auth_base_override:
+        return resolve_custom_environment(auth_base_override)
+    return None
+
+
+def bound_server(token: CachedToken) -> Optional[AuthEndpoints]:
+    """The server ``token``'s row binds, by the rule every read applies.
+
+    Args:
+        token: A token row.
+
+    Returns:
+        The server that issued its pair, or ``None`` when the row binds none.
+    """
+    bound = issuer_preferences(token)
+    if bound is None:
+        return None
+    return server_named(bound.environment, bound.auth_base_override)
+
+
+def _declares(environment: str, issuer: str) -> bool:
+    """Whether the named ``environment`` still resolves to ``issuer``."""
+    try:
+        declared = resolve_environment(Environment(environment))
+    except ValueError:
+        return False
+    return declared.auth_url == issuer
 
 
 def validate_alias(name: str) -> None:
@@ -230,6 +313,8 @@ def redacted_url(url: str) -> str:
 def login_command(entry: CredentialEntry, *, with_new_secret: bool = False) -> str:
     """Return the quoted login that recreates ``entry`` at its own server.
 
+    URLs are shown without userinfo, query or fragment.
+
     Args:
         entry: The credential to log in again.
         with_new_secret: Whether the login must carry a new client secret,
@@ -238,12 +323,18 @@ def login_command(entry: CredentialEntry, *, with_new_secret: bool = False) -> s
     Returns:
         The command in single quotes, as recovery messages show it.
     """
-    if entry.environment:
+    if entry.environment in _ENVIRONMENTS:
         command = f"sbplus auth login --env {entry.environment}"
     elif entry.auth_base_override:
-        command = f"sbplus --auth-base-url {entry.auth_base_override} auth login"
+        server = redacted_url(entry.auth_base_override)
+        command = f"sbplus --auth-base-url {server} auth login"
     else:
-        command = "sbplus auth login"
+        # No server this version knows: the login names the key and asks
+        # for the environment.
+        base_url = redacted_url(entry.base_url)
+        command = (
+            f"sbplus --base-url {base_url} --client-id {entry.client_id} auth login"
+        )
     if with_new_secret:
         return f"'{command}' with the new secret"
     return f"'{command}'"

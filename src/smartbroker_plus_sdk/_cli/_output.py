@@ -2,15 +2,14 @@
 
 import json
 from dataclasses import dataclass, field
+from collections.abc import Callable, Sequence
 from typing import (
     TYPE_CHECKING,
     Any,
-    Callable,
     Generic,
     NamedTuple,
     NoReturn,
     Optional,
-    Sequence,
     TypeVar,
 )
 

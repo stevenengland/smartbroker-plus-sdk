@@ -66,7 +66,7 @@ else:
     import fcntl
 
     _UNSUPPORTED = frozenset(
-        {errno.ENOLCK, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS}
+        (errno.ENOLCK, errno.ENOTSUP, errno.EOPNOTSUPP, errno.ENOSYS)
     )
 
     def _acquire(fd: int) -> bool:
@@ -102,15 +102,26 @@ def cache_file_lock(lock_path: Path) -> Iterator[None]:
     Yields:
         Nothing; the lock is held while the block runs.
     """
+    with _opened(lock_path) as fd, _held(fd):
+        yield
+
+
+@contextmanager
+def _opened(lock_path: Path) -> Iterator[int]:
     fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, _LOCK_MODE)
     try:
-        locked = _acquire(fd)
-        if not locked:
-            _warn_once()
-        try:
-            yield
-        finally:
-            if locked:
-                _release(fd)
+        yield fd
     finally:
         os.close(fd)
+
+
+@contextmanager
+def _held(fd: int) -> Iterator[None]:
+    if not _acquire(fd):
+        _warn_once()
+        yield
+        return
+    try:
+        yield
+    finally:
+        _release(fd)

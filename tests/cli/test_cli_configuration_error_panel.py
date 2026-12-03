@@ -46,7 +46,10 @@ class TestConfigurationErrorPanel:
         assert "No authorization server is stored for this credential" in (
             result.output
         )
-        assert "sbplus auth login" in result.output
+        assert (
+            "Log in to it again with 'sbplus --base-url http://api.example.com"
+            " --client-id test-client auth login'" in result.flat
+        )
         assert broker.requests == []
 
     def test_missing_env_has_no_usage_block(self, sbplus: Sbplus, seed: Seeder) -> None:

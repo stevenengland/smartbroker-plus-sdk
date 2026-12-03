@@ -9,7 +9,12 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from smartbroker_plus_sdk import CachedToken, FileTokenCache
+from smartbroker_plus_sdk import (
+    CachedToken,
+    Environment,
+    FileTokenCache,
+    resolve_environment,
+)
 from tests.sandbox._token_source import (
     REFRESH_SKEW_SECONDS,
     SandboxTokenSource,
@@ -20,6 +25,25 @@ from tests.sandbox._token_source import (
 _BASE_URL = "https://api.sand.example.com"
 _CLIENT_ID = "sandbox-client"
 _CACHE_KEY = f"{_BASE_URL}|{_CLIENT_ID}"
+_SAND_ISSUER = resolve_environment(Environment.SAND).auth_url
+_PROD_ISSUER = resolve_environment(Environment.PROD).auth_url
+
+
+def _sandbox_login(
+    access_token: str = "from_cache",
+    *,
+    issuer: str | None = _SAND_ISSUER,
+    environment: str | None = "sand",
+) -> CachedToken:
+    """A token row as the sandbox login leaves it, bound to its issuer."""
+    return CachedToken(
+        access_token=access_token,
+        refresh_token="r_cache",
+        expires_at=time.time() + 3600,
+        issuer=issuer,
+        environment=environment,
+        alias="sand",
+    )
 
 
 class TestLoadSandboxTokens:
@@ -52,14 +76,7 @@ class TestLoadSandboxTokens:
 
     def test_falls_back_to_file_cache_when_env_absent(self, tmp_path: Path) -> None:
         cache = FileTokenCache(tmp_path)
-        cache.save(
-            _CACHE_KEY,
-            CachedToken(
-                access_token="from_cache",
-                refresh_token="r_cache",
-                expires_at=time.time() + 3600,
-            ),
-        )
+        cache.save(_CACHE_KEY, _sandbox_login())
 
         source = load_sandbox_tokens(
             _BASE_URL,
@@ -76,13 +93,8 @@ class TestLoadSandboxTokens:
     def test_defaults_to_the_sandbox_cache_not_the_operator_cache(
         self, tmp_path: Path
     ) -> None:
-        def token(access: str) -> CachedToken:
-            return CachedToken(
-                access_token=access, refresh_token="r", expires_at=time.time() + 3600
-            )
-
-        FileTokenCache(tmp_path).save(_CACHE_KEY, token("operator"))
-        FileTokenCache(tmp_path / "sandbox").save(_CACHE_KEY, token("sandbox"))
+        FileTokenCache(tmp_path).save(_CACHE_KEY, _sandbox_login("operator"))
+        FileTokenCache(tmp_path / "sandbox").save(_CACHE_KEY, _sandbox_login("sandbox"))
 
         source = load_sandbox_tokens(
             _BASE_URL, _CLIENT_ID, env={"SMARTBROKER_CACHE_DIR": str(tmp_path)}
@@ -132,6 +144,45 @@ class TestLoadSandboxTokens:
         )
 
         assert source is None
+
+
+class TestTheCachedRowMustBindTheConfiguredIssuer:
+    """A file-backed row is only used at the issuer it is bound to."""
+
+    def test_a_row_without_an_issuer_is_a_miss(self, tmp_path: Path) -> None:
+        FileTokenCache(tmp_path).save(
+            _CACHE_KEY, _sandbox_login(issuer=None, environment=None)
+        )
+
+        source = load_sandbox_tokens(_BASE_URL, _CLIENT_ID, env={}, cache_dir=tmp_path)
+
+        assert source is None
+
+    def test_a_row_bound_to_another_issuer_is_a_miss(self, tmp_path: Path) -> None:
+        FileTokenCache(tmp_path).save(
+            _CACHE_KEY, _sandbox_login(issuer=_PROD_ISSUER, environment="prod")
+        )
+
+        source = load_sandbox_tokens(_BASE_URL, _CLIENT_ID, env={}, cache_dir=tmp_path)
+
+        assert source is None
+
+    def test_a_row_bound_to_the_configured_override_is_used(
+        self, tmp_path: Path
+    ) -> None:
+        FileTokenCache(tmp_path).save(
+            _CACHE_KEY, _sandbox_login(issuer=_SAND_ISSUER, environment=None)
+        )
+
+        source = load_sandbox_tokens(
+            _BASE_URL,
+            _CLIENT_ID,
+            env={"SB_SANDBOX_AUTH_BASE_URL": _SAND_ISSUER},
+            cache_dir=tmp_path,
+        )
+
+        assert source is not None
+        assert source.cached.access_token == "from_cache"
 
 
 class TestRefreshSkew:

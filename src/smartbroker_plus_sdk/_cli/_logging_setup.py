@@ -45,7 +45,7 @@ def configure_cli_logging(verbose: int) -> None:
 def _show_cache_lock_warning() -> None:
     """Route the unlocked-write warning to stderr; a tier prints it itself."""
     if not any(
-        isinstance(handler, StderrWarningHandler)
-        for handler in cache_lock_logger.handlers
+        isinstance(installed, StderrWarningHandler)
+        for installed in cache_lock_logger.handlers
     ):
         cache_lock_logger.addHandler(StderrWarningHandler())

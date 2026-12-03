@@ -1,14 +1,15 @@
-"""The issuer rule: a cached credential paired with its stored authorization server.
+"""The issuer rule: a cached credential paired with the server its token row binds.
 
 :class:`CheckedTarget` is the only form in which a command hands a cached
 credential on to code that acts on it, and :func:`check_target` and
 :func:`check_targets` are the only places that build one. Both refuse a
 selector (``--env``, ``--auth-base-url``, ``SMARTBROKER_ENV``,
 ``SMARTBROKER_AUTH_BASE_URL``) that resolves to another server than the one
-stored for the credential, so a value of this type has passed that check.
-Each takes a ``CredentialRead``, the entry paired with the one read of its
-token row, and the target carries that read: whatever acts on the target
-uses that row and no other.
+the credential's token row binds, so a value of this type has passed that
+check. Each takes a ``CredentialRead``, the entry paired with the one read of
+its token row, and the target carries that read: whatever acts on the target
+uses that row and no other, and the row is also the only source of the
+server its material may reach.
 The type enforces that at run time as well: constructing one takes a proof
 private to this module, so ``dataclasses.replace``, a local alias of the class
 or ``type(target)(...)`` cannot produce one for an entry the check never saw.
@@ -21,7 +22,9 @@ from smartbroker_plus_sdk._cli._context import CliContext
 from smartbroker_plus_sdk._cli._credential import (
     CredentialEntry,
     display_redacted,
+    login_command,
     redacted_url,
+    server_named,
 )
 from smartbroker_plus_sdk._cli._credential_read import CredentialRead
 from smartbroker_plus_sdk._cli._environments import (
@@ -35,9 +38,14 @@ from smartbroker_plus_sdk._cli._seal import Seal
 from smartbroker_plus_sdk._cli._token_snapshot import TokenSnapshot
 
 _NO_STORED_ISSUER = (
-    "No authorization server is stored for this credential."
-    " Log in to it again with 'sbplus auth login', or with"
-    " 'sbplus --auth-base-url <url> auth login' for a custom server."
+    "No authorization server is stored for this credential. Neither the"
+    " cached login of {credential} nor its preferences name one, so its"
+    " tokens and client secret are not used. Log in to it again with {login}."
+)
+_NO_BOUND_ISSUER = (
+    "No authorization server is stored with the cached login of {credential},"
+    " as with a login an earlier release cached, so its tokens and client"
+    " secret are not used. Log in to it again with {login}."
 )
 _SELECTOR_CONFLICT = (
     "{credential} was issued by {stored}, but --env / --auth-base-url"
@@ -51,12 +59,17 @@ _SEAL = Seal(_ONLY_CHECKED)
 
 @dataclasses.dataclass(frozen=True)
 class CheckedTarget:
-    """A cached credential no selector contradicts, with its stored server.
+    """A cached credential no selector contradicts, with the server its row binds.
 
     Attributes:
-        entry: The cached credential.
-        issuer: The authorization server stored for it, or ``None`` when no
-            server is stored.
+        entry: The cached credential, as its read describes it: by its token
+            row where the row binds it.
+        issuer: The authorization server the token row binds, the only one
+            its pair and secret may reach, as the read resolved it. ``None``
+            without a row, or for a row that binds no server, such as one an
+            earlier release cached. The server the entry's preferences name
+            is consulted only to judge the selectors and to send a browser
+            login (:meth:`require_login_server`).
         snapshot: The one read of the credential's own token row, the one
             it was checked with.
     """
@@ -69,29 +82,59 @@ class CheckedTarget:
     def __post_init__(self, proof: object) -> None:
         _SEAL.check(proof)
 
+    @property
+    def binds_issuer(self) -> bool:
+        """Whether a cached row binds the server that issued its pair."""
+        return self.snapshot.token is not None and self.issuer is not None
+
     def require_issuer(self) -> AuthEndpoints:
-        """Return the stored server; a credential without one cannot reach any.
+        """Return the server the row binds; a row that binds none reaches none.
 
         Returns:
-            The endpoints of the server that issued the credential.
+            The endpoints of the server that issued the cached pair.
 
         Raises:
-            CliConfigurationError: If no server is stored for it.
+            CliConfigurationError: If no server is bound, naming the
+                credential and the login that binds one.
         """
-        if self.issuer is None:
-            raise CliConfigurationError(_NO_STORED_ISSUER)
-        return self.issuer
+        if self.issuer is not None:
+            return self.issuer
+        template = (
+            _NO_STORED_ISSUER if _named_server(self.entry) is None else _NO_BOUND_ISSUER
+        )
+        raise CliConfigurationError(
+            template.format(
+                credential=display_redacted(self.entry),
+                login=login_command(self.entry),
+            )
+        )
+
+    def require_login_server(self) -> AuthEndpoints:
+        """Return the server a browser login of the credential goes to.
+
+        That is the server the row binds or, for a row that binds none, the
+        one its preferences name: a login replaces such a row.
+
+        Returns:
+            The endpoints of that server.
+
+        Raises:
+            CliConfigurationError: If neither names a server.
+        """
+        return _compared_server(self) or self.require_issuer()
 
 
 def check_target(ctx: CliContext, read: CredentialRead) -> CheckedTarget:
-    """Pair a credential with its stored server unless a selector names another.
+    """Pair a credential with its row's server unless a selector names another.
 
     The selectors choose a server for ``auth login``. A command acting on a
-    cached credential may only be given ones that agree with the stored
-    server, compared as resolved servers: one naming another server is
-    refused before any request or store change rather than ignored, because
-    whoever set it believes the command acts there. With no stored server
-    there is nothing to compare, so nothing is refused here.
+    cached credential may only be given ones that agree with the server its
+    token row binds, compared as resolved servers: one naming another server
+    is refused before any request or store change rather than ignored,
+    because whoever set it believes the command acts there. A row that binds
+    no server is compared with the server its preferences name, the one
+    ``auth status`` describes it by; with none at all, nothing is refused
+    here.
 
     The command resolves the credential together with the read of its token
     row, and the target carries that read, so everything after the check
@@ -108,12 +151,14 @@ def check_target(ctx: CliContext, read: CredentialRead) -> CheckedTarget:
     Raises:
         CliConfigurationError: If a selector names another server.
     """
-    entry = read.entry
-    issuer = _issuer_of(entry, read.snapshot)
-    _reject_selector_conflict(ctx, entry, issuer)
-    return CheckedTarget(
-        entry=entry, issuer=issuer, snapshot=read.snapshot, proof=_SEAL
+    target = CheckedTarget(
+        entry=read.entry,
+        issuer=read.issuer,
+        snapshot=read.snapshot,
+        proof=_SEAL,
     )
+    _reject_selector_conflict(ctx, target)
+    return target
 
 
 def check_targets(
@@ -136,35 +181,27 @@ def check_targets(
     return [check_target(ctx, read) for read in reads]
 
 
-def _reject_selector_conflict(
-    ctx: CliContext, entry: CredentialEntry, issuer: Optional[AuthEndpoints]
-) -> None:
+def _reject_selector_conflict(ctx: CliContext, target: CheckedTarget) -> None:
+    compared = _compared_server(target)
     selected = _selected_endpoints(ctx)
-    if issuer is None or selected is None or selected.auth_url == issuer.auth_url:
+    if compared is None or selected is None or selected.auth_url == compared.auth_url:
         return
     raise CliConfigurationError(
         _SELECTOR_CONFLICT.format(
-            credential=display_redacted(entry),
-            stored=redacted_url(issuer.auth_url),
+            credential=display_redacted(target.entry),
+            stored=redacted_url(compared.auth_url),
             selected=redacted_url(selected.auth_url),
         )
     )
 
 
-def _issuer_of(
-    entry: CredentialEntry, snapshot: TokenSnapshot
-) -> Optional[AuthEndpoints]:
-    """The server that issued the credential: the one place it is derived.
+def _compared_server(target: CheckedTarget) -> Optional[AuthEndpoints]:
+    """The row's server, or for a row that binds none the one its entry names."""
+    return target.issuer or _named_server(target.entry)
 
-    It still comes from the preferences row alone. ``snapshot`` is not read
-    yet: it is the seam a later slice fills, which takes the issuer from the
-    token row the target is checked with by changing this function only.
-    """
-    if entry.environment:
-        return resolve_environment(Environment(entry.environment))
-    if entry.auth_base_override:
-        return resolve_custom_environment(entry.auth_base_override)
-    return None
+
+def _named_server(entry: CredentialEntry) -> Optional[AuthEndpoints]:
+    return server_named(entry.environment, entry.auth_base_override)
 
 
 def _selected_endpoints(ctx: CliContext) -> Optional[AuthEndpoints]:

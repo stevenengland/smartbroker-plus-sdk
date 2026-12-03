@@ -33,8 +33,8 @@ class PreparedCredential:
     """A cached credential ready for a request to its authorization server.
 
     Attributes:
-        target: The credential, checked against the selectors, with its
-            stored server.
+        target: The credential, checked against the selectors, with the
+            server its token row binds.
         token: The token its target's snapshot read.
         secret: The secret its policy chose; empty when none is known.
         binds_secret: Whether the policy took the secret from the operator
@@ -87,7 +87,7 @@ def prepare_credential(
     return PreparedCredential(
         target=target,
         token=token,
-        secret=chosen.value,
+        secret=chosen.secret,
         binds_secret=chosen.binds,
         proof=_SEAL,
     )

@@ -30,6 +30,16 @@ except AuthenticationError:
 
 ---
 
+## "No authorization server is stored with the cached login of …"
+
+**Symptom:** after an upgrade, `sbplus auth refresh` or a data command exits with code 2 and this configuration error before sending any request (for a credential without preferences: "No authorization server is stored for this credential. Neither the cached login of … nor its preferences name one …"). `sbplus auth status` shows the credential as `LOGIN REQUIRED`.
+
+**Cause:** the cached login was written by a release that kept the issuing authorization server only in the preferences file, which a failed or interrupted re-login could leave describing another server. The CLI now sends a cached token and client secret only to the server its own token row records, and such a row records none. Every CLI login cached before this change is in that state, so each one needs one fresh `sbplus auth login` after upgrading, even while its token is still valid.
+
+**Fix:** run the login command the message names, for example `sbplus auth login --env sand` (or `prod`) or `sbplus --auth-base-url <url> auth login`. A credential whose preferences are missing as well is not offered by the `sbplus auth login` picker; the message then names its base URL and client ID, as in `sbplus --base-url <url> --client-id <id> auth login`, which asks for its environment. The login starts a fresh browser flow and asks for the client secret (or takes `--client-secret`) rather than reusing the cached one. `sbplus auth logout` removes such a credential locally without contacting a server, and says so.
+
+---
+
 ## Clock Skew (JWT `exp` / `nbf` Validation Failures)
 
 **Symptom:** `AuthenticationError` with a message referencing `Token is not yet valid` or `Token has expired`, immediately after a fresh token exchange.

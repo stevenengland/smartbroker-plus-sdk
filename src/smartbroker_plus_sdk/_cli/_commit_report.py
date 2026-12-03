@@ -7,7 +7,7 @@ from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
 )
 from smartbroker_plus_sdk._cli._credential import (
     CredentialEntry,
-    display_long,
+    display_redacted,
     login_command,
 )
 from smartbroker_plus_sdk._cli._output import print_success
@@ -25,8 +25,10 @@ def report_commit(
 
     A row another command replaced meanwhile holds a newer, working
     credential, so the command still succeeds but says that it kept those
-    tokens rather than claiming its own were saved. A row a logout removed
-    meanwhile leaves nothing cached, so the command fails.
+    tokens rather than claiming its own were saved; a rotation fails there
+    instead, since the secret it was asked to bind was not saved. A row a
+    logout removed meanwhile leaves nothing cached, so the command fails.
+    Every note names the credential without URL userinfo.
 
     Args:
         entry: The credential the command refreshed or logged in.
@@ -37,15 +39,17 @@ def report_commit(
 
     Raises:
         AuthenticationError: When the row was removed meanwhile.
+        typer.Exit: When a rotation found the row replaced meanwhile.
     """
-    label = display_long(entry)
+    label = display_redacted(entry)
     if outcome is ReplaceOutcome.SAVED:
         print_success(success)
     elif outcome is ReplaceOutcome.ROW_CHANGED:
-        typer.echo(
-            f"Another command updated {label} meanwhile; its tokens were kept.",
-            err=True,
-        )
+        kept = f"Another command updated {label} meanwhile; its tokens were kept"
+        if new_secret:
+            typer.echo(f"{kept}, so the new secret was not saved.", err=True)
+            raise typer.Exit(1)
+        typer.echo(f"{kept}.", err=True)
     else:
         raise logged_out_meanwhile(entry, new_secret=new_secret)
 
@@ -65,6 +69,6 @@ def logged_out_meanwhile(
     lost = "the new secret was not saved" if new_secret else "nothing was saved"
     login = login_command(entry, with_new_secret=new_secret)
     return AuthenticationError(
-        f"{display_long(entry)} was logged out meanwhile, so {lost}."
+        f"{display_redacted(entry)} was logged out meanwhile, so {lost}."
         f" Run {login} to log in again."
     )

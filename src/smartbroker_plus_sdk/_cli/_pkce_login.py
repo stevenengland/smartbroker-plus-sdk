@@ -1,5 +1,7 @@
 """The browser login: the OAuth authorization-code grant with PKCE."""
 
+import dataclasses
+
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
 from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
     ReplaceOutcome,
@@ -7,6 +9,7 @@ from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
 from smartbroker_plus_sdk._cli import _client_factory as factory_mod
 from smartbroker_plus_sdk._cli._browser_exchange import exchange_in_browser
 from smartbroker_plus_sdk._cli._context import CliContext
+from smartbroker_plus_sdk._cli._environment_claim import require_still_free
 from smartbroker_plus_sdk._cli._login_destination import LoginDestination
 from smartbroker_plus_sdk._cli._token_commit import login_commit
 
@@ -22,13 +25,20 @@ def run_pkce(
 ) -> ReplaceOutcome:
     """Execute the PKCE authorization code flow and persist the resulting token.
 
-    The token is written over the row ``destination`` read, as the commit
-    derived from it allows (see ``TokenCommit``).
+    The token row is the login's commit: one replacement writes the new
+    pair, the secret, the authorization server that issued the pair, and
+    the environment and alias the login chose, so whatever fails after it,
+    the row never pairs the new tokens with another login's server. It is
+    written over the row ``destination`` read, as the commit derived from it
+    allows (see ``TokenCommit``). A row that claims a named environment is
+    written only once the one-credential-per-environment rule, judged again
+    on the cache as it is then, still admits it.
 
     Args:
         cli_ctx: The CLI context, carrying the timeout and redirect URI.
         destination: The credential being logged in, its authorization
-            server and the secret to exchange with and save.
+            server, the secret to exchange with and save, and the
+            environment and alias to save with them.
         cache: The token cache the new token is persisted into.
         manual: Whether ``login --manual`` asked for the paste prompt at once.
 
@@ -46,8 +56,13 @@ def run_pkce(
         manual=manual,
     )
 
-    cached_token = CachedToken.from_token_response(
-        token_response,
-        client_secret=destination.secret or None,
+    cached_token = dataclasses.replace(
+        CachedToken.from_token_response(
+            token_response, client_secret=destination.secret or None
+        ),
+        issuer=destination.endpoints.auth_url,
+        environment=destination.environment,
+        alias=destination.alias,
     )
+    require_still_free(cli_ctx, destination)
     return login_commit(destination).write(cache, cached_token)

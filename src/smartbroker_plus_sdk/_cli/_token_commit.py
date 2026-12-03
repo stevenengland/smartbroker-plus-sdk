@@ -25,7 +25,9 @@ class TokenCommit:
     * No row when the command started: the token creates it.
     * A row, and the command binds a secret it was given or prompted for:
       the token replaces whatever row is there by then, but never recreates
-      one a logout removed meanwhile.
+      one a logout removed meanwhile. A refresh that renews the row also
+      requires it to still bind the issuer it was sent to, so a rotation never
+      undoes a login another command made at another server meanwhile.
     * A row, and the command reuses the cached secret: the token replaces
       only the row it started from, so it never undoes a newer one another
       command saved meanwhile, such as a finished rotation.
@@ -41,10 +43,13 @@ class TokenCommit:
         snapshot: The command's one read of the row, before its request.
         binds_secret: Whether the command binds the secret it was given or
             prompted for, rather than reusing the cached one.
+        renews: Whether the token renews the row it started from, keeping
+            its binding, rather than establishing a new one as a login does.
     """
 
     snapshot: TokenSnapshot
     binds_secret: bool
+    renews: bool
     proof: dataclasses.InitVar[object]
 
     def __post_init__(self, proof: object) -> None:
@@ -71,7 +76,12 @@ class TokenCommit:
             cache.save(key, token)
             return ReplaceOutcome.SAVED
         expected = None if self.binds_secret else self.started_from.access_token
-        return cache._replace_if(key, token, expected_access_token=expected)
+        return cache._replace_if(
+            key,
+            token,
+            expected_access_token=expected,
+            expected_binding=self.started_from if self.renews else None,
+        )
 
 
 def refresh_commit(prepared: PreparedCredential) -> TokenCommit:
@@ -87,6 +97,7 @@ def refresh_commit(prepared: PreparedCredential) -> TokenCommit:
     return TokenCommit(
         snapshot=prepared.target.snapshot,
         binds_secret=prepared.binds_secret,
+        renews=True,
         proof=_SEAL,
     )
 
@@ -104,5 +115,6 @@ def login_commit(destination: LoginDestination) -> TokenCommit:
     return TokenCommit(
         snapshot=destination.snapshot,
         binds_secret=destination.binds_secret,
+        renews=False,
         proof=_SEAL,
     )

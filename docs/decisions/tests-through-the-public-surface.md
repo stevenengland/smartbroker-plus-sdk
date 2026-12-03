@@ -52,7 +52,9 @@ Locked choices:
    guarded sandbox launcher starts the CLI, that the sandbox token cache
    stores the issuer `.env.sandbox` describes, and the CLI's preferences file
    has no public reader. The allowance names that module only and fails once
-   it is no longer used. It replaces the allowance
+   it is no longer used. *Update (#898):* the issuer now lives in the public
+   token row, so the preflight reads it through `CachedToken` and the
+   allowance is gone; the mechanism stays for a future operator tool. It replaces the allowance
    `tests/sandbox/bootstrap_token.py` held for `_cli._oauth_browser`: that
    script was retired, and `python -m tools.sandbox_login`, which runs
    `sbplus auth login` itself, took its place.

@@ -7,8 +7,10 @@
 
 ## Context
 
-A cached credential is a token pair, the client secret it was issued with and,
-in its preferences row, the authorization server that issued it. Two failures
+A cached credential is a token pair, the client secret it was issued with and
+the authorization server that issued it. Until #898 that server was stored
+only in the credential's preferences row; it is now stored in the token row
+beside the pair (see "The token row is the source of the issuer" below). Two failures
 reached that material from a command the operator did not mean it for. They
 are separate failures, each breaking a different operator expectation, so two
 rules guard against them.
@@ -63,8 +65,9 @@ choosing its server is what they are for.
 
 ### 2. Matching compares the resolved realm URL
 
-The selectors and the stored preferences are each resolved to the
-authorization server's realm URL, and those are compared. `--env sand` and
+The selectors and the server stored for the credential (in its token row
+since #898) are each resolved to the authorization server's realm URL, and
+those are compared. `--env sand` and
 `--auth-base-url` naming the sandbox realm are the same server and agree; a
 spelling difference in how the server was selected never decides. With both
 selectors given, `--auth-base-url` wins over `--env`, as it does for login.
@@ -89,13 +92,72 @@ whoever exported it believes it is used. The refusal never shows a secret.
 
 ### 4. A credential with no stored issuer recovers by logging in again
 
-A credential whose preferences row is missing has no stored server. There is
-nothing to compare a selector with, so the selector check does not refuse it,
-and the selectors never stand in for the missing server either. Every command
-that would send its material reports that no authorization server is stored
-and names the recovery: log in to it again with `sbplus auth login`, or with
-`sbplus --auth-base-url <url> auth login` for a custom server. `auth logout`
-still removes it locally and warns that the server session could not be ended.
+A credential whose token row records no authorization server has no server
+its material may reach: a row an earlier release cached, or one whose named
+environment no longer declares the server it stored. Its preferences can
+name a server, but they cannot show that it issued the cached pair, so the
+cached pair and secret are not used anywhere. Every command that would send
+them stops before any request, and before it migrates anything, with a
+message that names the credential and the exact login that binds one:
+`sbplus auth login --env <env>`, `sbplus --auth-base-url <url> auth login`,
+or, for a credential whose preferences name no server this version knows,
+`sbplus --base-url <url> --client-id <id> auth login`. `auth status` shows
+it as `LOGIN REQUIRED`; `auth list` lists it; `auth logout` removes it
+locally without contacting a server and prints a note rather than a
+failed-revocation warning. `auth login` replaces it with a browser login at
+the server its preferences name (found by `--env` or in the picker, whose
+note names that server before it asks for the secret), with a supplied or
+prompted secret, never the cached one.
+
+### The token row is the source of the issuer (#898)
+
+A login writes the pair, its secret, the authorization server that issued
+it and the login's environment and alias in one replacement of the token
+row, through the commit derived from its `LoginDestination`. That row is
+the login's commit point: before it, the old row is usable at its old
+server; after it, the new row at the new one, whatever fails next. The
+preferences row and the active pointer follow as separate steps. A row
+with binding data is written as schema v4; one without, as library
+callers that set no issuer write it, is written exactly as the release
+before this binding wrote a v3 row, so that release still reads it.
+
+The issuer a cached credential's material may reach is read from that row
+and from nowhere else: never from the preferences file, which a failed or
+interrupted re-login can leave describing another login, and never from a
+selector. `read_credential` resolves it once, from the same binding it
+describes the credential by, and the target carries it; without a row, or
+for a row that binds none, there is no issuer. The selector check compares
+against it, and a row that binds no server is compared with the server its
+preferences name instead, which is how `auth status` describes it; that
+server is also where a browser login of such a credential goes.
+
+The preferences file remains for what a token row cannot hold: a credential
+that is configured but holds no token, because it was logged out or never
+logged in, and a legacy row whose token row names no server, which its
+preferences still describe until a fresh login binds it. Releases before
+the binding read only that file, too. Where a bound row and its
+preferences row disagree, the row wins, and a single logout, which keeps
+the configuration, first rewrites the preferences row as the bound row
+described the credential, so removing the row does not bring an older
+description back. Both happen only while the row still reads as the
+logout read it, the whole token compared, binding included, or a row that
+did not parse still not parsing, checked under the token cache's lock
+with the removal: a login another process completed after that read keeps
+its row and its preferences, and the logout reports it as kept. The
+active pointer is cleared only when it names a credential the logout
+removed, so `logout --all` leaves a kept login active and says how many
+it kept.
+
+The same row describes its credential. `read_credential`, where the cache
+view pairs an entry with the one read of its row, builds the entry from the
+row's server, environment and alias wherever the row binds them, and from
+the preferences row only otherwise; a bound row makes its credential a
+configured one even without a preferences row. So alias resolution (which
+searches credentials whose rows bind them first for an alias they carry,
+while a reserved alias, which names a credential by its environment's API
+URL, keeps the order of the preferences rows and then the token cache),
+the login picker, `auth list`, `auth status` and login's alias prompt all
+describe a credential as its row does, without a second read of any row.
 
 ### 5. The rules are values only their rule can produce
 
@@ -103,14 +165,18 @@ Each rule produces a value, and the code that sends or saves a cached
 credential's material takes one of those values or builds one first.
 
 - `CheckedTarget` (`_cli/_checked_target.py`) is a credential that passed the
-  issuer rule, with its stored server and the token snapshot it was checked
-  with. `check_target` and `check_targets` take a `CredentialRead`
+  issuer rule, with the server its token row binds and the token snapshot it
+  was checked with. `check_target` and `check_targets` take a `CredentialRead`
   (`_cli/_credential_read.py`), the entry paired with that snapshot, whole;
   only the command's `CacheView` builds one, so every command reads the row
   once, before the check, the entry and the row always belong together, and
-  everything after the check uses that row. The issuer is still derived from the preferences row
-  alone, in one private function that is also handed the snapshot: making
-  the token row the source of the issuer changes that function only.
+  everything after the check uses that row. The issuer is the server that
+  read resolved from the row's binding, and only `read_credential` reads a
+  row's binding. The entry is the one the read built, so
+  the target holds one description of its credential: the row's, where the
+  row binds it. `binds_issuer` says whether a cached row binds a server, and
+  `require_login_server` names where a browser login of the credential goes:
+  that server, or for a row that binds none, the one its preferences name.
 - `SecretPolicy` (`_cli/_secret_policy.py`) names how a command chooses its
   secret, as one of `REUSE_BOUND`, `ROTATE`, `LOGIN_TARGETED`,
   `LOGIN_PICKED` or `LOGIN_NEW`. Its one function, `choose_secret`, is the only code that reads
@@ -140,11 +206,17 @@ credential's material takes one of those values or builds one first.
   The status block view takes a `CheckedTarget` and prints its snapshot.
 - `LoginDestination` (`_cli/_login_destination.py`) is where login's browser
   exchange goes: a new credential at the server the selectors name, or an
-  existing credential at its stored server, with the supplied, cached or
-  prompted secret. `make_login_client` and login's code exchange take one.
+  existing credential at its own server, with the supplied, cached or
+  prompted secret, and the environment and alias the login saves with the
+  pair. The cached secret is reused only from a row that binds its server.
+  `named_destination` adds the alias a new credential's login asks for
+  after its secret. `make_login_client` and login's code exchange take one.
 - `TokenCommit` (`_cli/_token_commit.py`) is how a command writes the token
   it obtained: create the row, replace whatever row is there but never a
-  removed one, or replace only the row it started from (#881). It is derived
+  removed one, or replace only the row it started from (#881). A refresh
+  renews its row, so even a rotation, which binds a secret, writes only
+  while the row still binds the server, environment and alias it started
+  from, judged under the cache lock with the write. It is derived
   from the value the command sends, never assembled beside it:
   `refresh_commit` takes only a `PreparedCredential` and `login_commit` only
   a `LoginDestination`. The row it starts from, and writes under, is the one
@@ -160,10 +232,11 @@ What the type checker enforces:
   destination, and the functions that write a token take no commit, so a
   commit cannot start from another row than the one its credential was read
   from, or bind a secret its policy reused.
-- The issuer check cannot run without the row: `check_target` takes a
-  `TokenSnapshot`, and `prepare_credential`, `fallback_destination` and
-  `choose_secret` take no row of their own, neither a snapshot nor a cached
-  token, only the one the target carries.
+- The issuer check cannot run without the row: `check_target` takes the
+  sealed `CredentialRead`, the entry and the one read of its own row, and
+  `prepare_credential`, `fallback_destination` and `choose_secret` take no
+  row of their own, neither a snapshot nor a cached token, only the one the
+  target carries.
 - A policy that does not fit the call site is a type error.
   `prepare_credential` takes only the four policies for a credential the cache
   holds, `fallback_destination` only `LOGIN_TARGETED` and `LOGIN_PICKED`, and
@@ -172,11 +245,10 @@ What the type checker enforces:
 
 What is checked only at run time:
 
-- That a snapshot was read for the entry it is checked with. Both are typed
-  values, so handing `check_target` another row's snapshot type-checks; it
-  raises `ValueError` before the selector check. That is the only place a
-  snapshot is paired with a credential, so the preparation steps no longer
-  compare keys themselves.
+- That a read pairs an entry with its own row. `read_credential` reads the
+  row under the entry's key and is the only producer of a `CredentialRead`,
+  so `check_target` has no second pairing to compare, and the preparation
+  steps compare no keys themselves.
 - A policy that reaches a function past the type checker, for example through
   `Any`. It raises `ValueError` before any secret is read. Each of the three
   refusals covers a case the others do not reach: `choose_secret` refuses a
@@ -203,7 +275,7 @@ following.
 
 The same test reads the signatures: the token commit's producers take only
 a `PreparedCredential` or a `LoginDestination`, the issuer check takes the
-snapshot, and the consumers of a checked target, `choose_secret` among them,
+read, and the consumers of a checked target, `choose_secret` among them,
 take no snapshot or cached token of their own.
 
 A read is seen in every form that names the attribute literally:
@@ -300,8 +372,58 @@ A read is seen in every form that names the attribute literally:
   secret, exchanges on a fresh client built from it and leaves the write
   to session persistence. `tests/architecture/test_cli_browser_exchange_invariants.py`
   checks that no other CLI module takes one of the browser steps.
-- A later change that takes a credential's issuer from its token row has one
-  function to change and no call site: the row is already in the check.
+- The token row is the source of the issuer (#898). Every CLI login cached
+  by an earlier release has no issuer in its row, so each one needs one
+  fresh `auth login` after upgrading, even one whose token is still valid.
+  Rows the CLI rewrites keep their binding without any writer naming it:
+  a refresh derives its row with `CachedToken.renewed` from the row it
+  started from, session persistence (an automatic re-login's write
+  included) with `dataclasses.replace` of the row the session was prepared
+  from, and only the browser login builds a row from a token response,
+  with its destination's server, environment and alias.
+  `tests/architecture/test_cli_issuer_binding_invariants.py` checks that
+  no other CLI module resolves a stored credential's server or builds a
+  token row. A row without an issuer never reaches a `ClientSession`, so
+  automatic re-login never sees one.
+- A login acts on its one read of the row, like every command. Another
+  login that binds the row elsewhere after that read is not seen: what the
+  login sends is the material it read, to the server that row binds, and
+  its write follows the commit rules. A refresh, or a browser login that
+  reused the cached secret, keeps a newer row it lost its write to. It
+  then activates the credential only while that row still binds the server
+  the login was sent to, verified by the binding rule every read applies
+  and judged with the activation under the token cache's lock; a row bound
+  to another server, to none, or unreadable is left inactive, and the login
+  exits 1 naming the command that logs in to it again, while a row a logout
+  removed meanwhile fails the login as logged out meanwhile. A browser login that binds a
+  supplied or typed secret replaces whatever row is there, as every
+  binding commit of a login does. A valid-token activation sends and writes
+  nothing, so it activates the credential the login read without looking
+  at the row again. A secret rotation that finds its row bound elsewhere
+  by then writes nothing and fails, saying that the new secret was not
+  saved, even though the server it read has already accepted that secret.
+- The one-credential-per-environment rule exists once:
+  `CacheView.environment_holder` judges each credential's environment as
+  its read describes it (the row's where the row binds it) and still
+  counts a preferences row that does not parse. The preferences store no
+  longer checks it on save. A new credential's login judges it on its own
+  view before the browser opens. Every browser login whose row would claim
+  a named environment, a configured credential's included, judges it again
+  in `run_pkce` (`_cli/_environment_claim.py`) on a fresh view of the cache
+  right before its token row is written, so a credential that claims the
+  environment while the browser is open is refused before this login
+  commits, including one the login replaced and that was logged in to
+  again meanwhile. That fresh view is read only for what other credentials
+  claim: only the key the login writes under is left out unread, so the
+  login still acts on its one read of its own row. Nothing is locked between the second check and
+  the token write, so two logins of different credentials for one
+  environment that both pass it in that instant can both succeed, leaving
+  two credentials claiming that environment. Holding the cache lock across
+  both is left open, as is refusing URL userinfo in `--base-url` at input.
+- A preferences write or an activation that fails after a login's row is
+  written is reported as itself, saying the login was saved; activation
+  is attempted after a failed preferences write, and a failed activation
+  names a command that activates that credential. The command exits 1.
 - Every command reaches the cached credentials through one
   `CredentialCache` (`_cli/_credential_cache.py`): `auth logout`, `auth
   refresh` and `auth status`, single and `--all`, `auth list`, `auth use`,
@@ -323,22 +445,21 @@ A read is seen in every form that names the attribute literally:
   for `auth use` right after its no-credential check, before it looks the
   alias up, an order kept as it was rather than one the interface requires.
   Login reads and migrates once. Every refusal of a command that checks a
-  selector (a conflicting selector, a secret that is not the bound one, a
-  missing server, a missing token, an unknown alias, a raw cache key, no
-  active credential) therefore leaves a cache an older `sbplus` wrote
+  selector (a conflicting selector, judged against the server the row binds,
+  a secret that is not the bound one, a missing server, a row that binds no
+  server, a missing token, an unknown alias, a raw cache key, no active
+  credential) therefore leaves a cache an older `sbplus` wrote
   exactly as it was, legacy file names included, and prints neither a cache
   key nor URL userinfo, for the auth commands and the data commands alike.
   The announcement of a migrated alias names the key without its URL
   userinfo.
-- Because every query reads through `CacheView.read`, a later rule that
-  lets a row bound to its credential decide that credential's alias or
-  environment changes what that method pairs, and alias resolution, the
-  login picker, `auth list` and login's one-per-environment check see it
-  without a second read. The issuer is still derived in `_issuer_of` from the
-  entry. Two places stay outside the view: the preferences store's own
-  one-per-environment check on save, which reads the raw preferences file,
-  and the sandbox credential tool, which reads a credential's issuer from
-  its preferences row.
+- Because every query reads through `CacheView.read`, the rule that lets a
+  bound row decide its credential's alias and environment lives in what
+  that method pairs, and alias resolution, the login picker, `auth list`
+  and login's one-per-environment check see it without a second read. The
+  sandbox credential tool and the file-backed sandbox token source, which
+  build no `CacheView`, compare the configuration with the binding of the
+  token row they load, through the public `CachedToken`.
 - The stores in `_auth` hold no migration policy and import nothing from
   `_cli`. One rule, `LegacyFilename`, says which file a store reads while
   only the file an older `sbplus` wrote exists, and both stores use it.

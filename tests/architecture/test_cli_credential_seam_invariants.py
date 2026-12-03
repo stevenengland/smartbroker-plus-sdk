@@ -132,8 +132,9 @@ def _login_destination(tmp_path: pathlib.Path) -> LoginDestination:
     return new_credential_destination(
         CliContext(client_secret=SECRET),
         Credential(base_url="https://api.example", client_id="new"),
-        checked(tmp_path).require_issuer(),
+        checked(tmp_path).require_login_server(),
         CredentialCache(tmp_path).read(),
+        environment=None,
     )
 
 
@@ -162,6 +163,7 @@ _GUARDED = [
         "LoginDestination",
         "new_credential_destination",
         "fallback_destination",
+        "named_destination",
     ),
     _guarded(
         "_token_commit",
@@ -551,7 +553,8 @@ def test_the_producers_still_build_one(tmp_path: pathlib.Path) -> None:
     target = checked(tmp_path)
 
     assert target.entry == entry("sand")
-    assert target.issuer is not None
+    assert target.issuer is None
+    assert target.require_login_server() is not None
 
 
 @_EACH_GUARDED

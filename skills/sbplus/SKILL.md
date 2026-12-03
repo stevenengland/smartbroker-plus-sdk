@@ -107,10 +107,17 @@ reports state, never token values, and shows when the login session
 ends. Tokens live in a cache directory, not in the environment — you
 never handle one directly. An `auth refresh` or `auth login` that overlaps
 another command exits 0 with a stderr note when that command's newer
-tokens were kept, and exits 2 when a logout ran meanwhile: hand that one
-to the operator, who logs in again. A stderr warning that the token cache's
+tokens were kept. It exits 1 when the newer login is at another
+authorization server, or when a secret rotation could not save its new
+secret, and 2 when a logout ran meanwhile: hand those to the operator,
+who logs in again. A stderr warning that the token cache's
 filesystem does not support file locks is the operator's too: concurrent
-commands may then drop one another's tokens.
+commands may then drop one another's tokens. After an SDK upgrade, a
+credential logged in with a release that did not store its authorization
+server makes every command that authenticates exit 2, and
+`sbplus auth status` shows it as `LOGIN REQUIRED`: ask the operator to log
+it in once more with `sbplus auth login` — a browser flow, so not yours to
+run.
 
 **Session end.** A login session ends at a fixed date that refreshing
 does not move. In its last seven days every command prints one notice

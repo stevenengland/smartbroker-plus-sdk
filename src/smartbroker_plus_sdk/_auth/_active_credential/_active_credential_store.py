@@ -24,22 +24,22 @@ class ActiveCredentialStore:
     """
 
     def __init__(self, cache_dir: Path) -> None:
-        self._file = ActiveCredentialFile(cache_dir)
-        self._file.rename_legacy_file()
+        self._pointer = ActiveCredentialFile(cache_dir)
+        self._pointer.rename_legacy_file()
 
     def load(self) -> Optional[ActiveCredential]:
         """Load the active credential, or None if missing/corrupt."""
-        return self._file.load()
+        return self._pointer.load()
 
     def save(self, credential: ActiveCredential) -> None:
         """Persist the active credential pointer."""
-        self._file.save(credential)
+        self._pointer.save(credential)
 
     def clear(self) -> None:
         """Remove the active credential pointer. Idempotent."""
-        self._file.clear()
+        self._pointer.clear()
 
     @property
     def path(self) -> Path:
         """The path to the active credential file."""
-        return self._file.path
+        return self._pointer.path

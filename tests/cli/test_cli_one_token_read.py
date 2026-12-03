@@ -8,6 +8,7 @@ check that the command still sends, or still reports, what that read found.
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 from typing import Callable
 
@@ -54,15 +55,22 @@ _Change = Callable[[FileTokenCache, str], None]
 
 
 def _replace(cache: FileTokenCache, key: str) -> None:
-    cache.save(
-        key,
-        CachedToken(
-            access_token=_OTHER_ACCESS,
-            refresh_token=_OTHER_REFRESH,
-            expires_at=0.0,
-            client_secret=_OTHER_SECRET,
-        ),
+    """Log the credential in again, at the server its row binds if it has one."""
+    replacement = CachedToken(
+        access_token=_OTHER_ACCESS,
+        refresh_token=_OTHER_REFRESH,
+        expires_at=0,
+        client_secret=_OTHER_SECRET,
     )
+    current = cache.load(key)
+    if current is not None:
+        replacement = dataclasses.replace(
+            replacement,
+            issuer=current.issuer,
+            environment=current.environment,
+            alias=current.alias,
+        )
+    cache.save(key, replacement)
 
 
 def _remove(cache: FileTokenCache, key: str) -> None:
@@ -245,7 +253,7 @@ class TestLogin:
         sand = _sand(seed, expired=True)
         broker.oauth.reject_refresh()
         after_first_read(sand.key, change)
-        chooser = ["--env", "sand"] if not picked else []
+        chooser = [] if picked else ["--env", "sand"]
 
         result = sbplus(
             "--redirect-uri",
@@ -274,7 +282,7 @@ class TestLogin:
         sand = seed.credential("sand", token=EXPIRED, client_secret=None)
         broker.oauth.reject_refresh()
         after_first_read(sand.key, _replace)
-        chooser = ["--env", "sand"] if not picked else []
+        chooser = [] if picked else ["--env", "sand"]
         pick = "1\n" if picked else ""
 
         result = sbplus(

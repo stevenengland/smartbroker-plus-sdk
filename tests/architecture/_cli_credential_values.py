@@ -3,7 +3,15 @@
 import pathlib
 from typing import Optional
 
-from smartbroker_plus_sdk import CachedToken, FileTokenCache
+from smartbroker_plus_sdk import (
+    CachedToken,
+    Environment,
+    FileTokenCache,
+    resolve_environment,
+)
+from smartbroker_plus_sdk._auth._credential_prefs import (  # private-import-allow: builds values via their internal producers
+    CredentialPreferences,
+)
 from smartbroker_plus_sdk._cli._checked_target import (  # private-import-allow: builds values via their internal producers
     CheckedTarget,
     check_target,
@@ -59,25 +67,44 @@ def cached_read(
     of: CredentialEntry,
     secret: Optional[str] = SECRET,
 ) -> CredentialRead:
-    """Cache a token for ``of``, with ``secret`` or none, and read ``of`` once."""
+    """Cache a token for ``of``, with ``secret`` or none, and read ``of`` once.
+
+    The row binds the server of ``of``'s environment, as a login writes it.
+    """
     cache = FileTokenCache(tmp_path)
+    environment = of.environment or ""
     cache.save(
         of.cache_key,
         CachedToken(
             access_token="access",
             refresh_token="refresh",
-            expires_at=0.0,
+            expires_at=0,
             client_secret=secret,
+            issuer=resolve_environment(Environment(environment)).auth_url,
+            environment=environment,
+            alias=of.alias,
         ),
     )
-    return read_credential(cache, of)
+    return read_of(cache, of)
+
+
+def read_of(cache: FileTokenCache, of: CredentialEntry) -> CredentialRead:
+    """Read ``of``'s row once, ``of`` standing in for its preferences row."""
+    stored = CredentialPreferences(
+        schema_version=1,
+        environment=of.environment,
+        auth_base_override=of.auth_base_override,
+        alias=of.alias,
+    )
+    active = of.cache_key if of.is_active else None
+    return read_credential(cache, of.cache_key, stored, active)
 
 
 def checked(
     tmp_path: pathlib.Path, read: Optional[CredentialRead] = None
 ) -> CheckedTarget:
     """The sandbox credential, checked with ``read`` or an empty row."""
-    row = read or read_credential(FileTokenCache(tmp_path), entry("sand"))
+    row = read or read_of(FileTokenCache(tmp_path), entry("sand"))
     return check_target(CliContext(), row)
 
 

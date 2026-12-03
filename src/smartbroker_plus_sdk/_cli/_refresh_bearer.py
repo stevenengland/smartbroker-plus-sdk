@@ -2,7 +2,7 @@
 
 import logging
 
-from smartbroker_plus_sdk import CachedToken, FileTokenCache
+from smartbroker_plus_sdk import FileTokenCache
 from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
     ReplaceOutcome,
 )
@@ -22,10 +22,12 @@ def refresh_bearer(
     """Refresh an expired bearer and persist the renewed token.
 
     Performs the OAuth refresh-token exchange for the prepared credential at
-    the authorization server stored for it and writes the renewed token back
-    under the entry's cache key. The token is saved with the prepared
-    secret, the one the server just accepted, and only once it has: a
-    rejected exchange leaves the cached row as it was.
+    the authorization server its token row binds and writes the renewed
+    token back under the entry's cache key. The token is saved with the
+    prepared secret, the one the server just accepted, and only once it has:
+    a rejected exchange leaves the cached row as it was. It is derived from
+    the row the refresh started from, so it keeps that row's server,
+    environment and alias.
 
     The commit is derived from ``prepared``: the renewed token is written
     over the row ``prepared`` was read from, and binds its secret only when
@@ -45,15 +47,13 @@ def refresh_bearer(
     Raises:
         SessionInvalidError: When the OAuth server rejects the
             refresh token with ``invalid_grant``.
-        CliConfigurationError: When no authorization server or no client
-            secret is known for the credential.
+        CliConfigurationError: When the token row binds no authorization
+            server, or no client secret is known for the credential.
     """
     client = make_cached_client(prepared, timeout=cli_ctx.timeout)
     token_response = client.refresh_access_token()
 
-    refreshed = CachedToken.from_token_response(
-        token_response, client_secret=prepared.secret
-    )
+    refreshed = prepared.token.renewed(token_response, client_secret=prepared.secret)
     outcome = refresh_commit(prepared).write(cache, refreshed)
     _logger.debug("refreshed bearer for %s", prepared.target.entry.cache_key)
     return outcome

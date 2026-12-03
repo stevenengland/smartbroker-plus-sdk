@@ -5,7 +5,7 @@ import logging
 import os
 import stat
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional, Union
@@ -70,7 +70,7 @@ class FileTokenCache(TokenCache):
             The token the row holds, ``UnparsableRow.ROW`` when the row is
             there but holds no token, or ``None`` when there is no row.
         """
-        return _row_in(self._read_store(), key)
+        return _row_in(_read_store(self._path), key)
 
     def save(self, key: str, token: CachedToken) -> None:
         """Save a token atomically, keeping rows other writers save meanwhile.
@@ -80,9 +80,33 @@ class FileTokenCache(TokenCache):
             token: Token to persist.
         """
         with self._locked():
-            store = self._read_store()
+            store = _read_store(self._path)
             store[key] = token.to_dict()
             self._write_store(store)
+
+    def delete(self, key: str) -> None:
+        """Remove a key from the cache file. Missing keys are ignored.
+
+        Args:
+            key: Logical cache key.
+        """
+        if not self._path.exists():
+            # A row saved after this check was not this call's to delete.
+            return
+        with self._locked():
+            store = _read_store(self._path)
+            if key not in store:
+                return
+            store.pop(key)
+            self._write_store(store)
+
+    def keys(self) -> list[str]:
+        """Return all keys in the cache.
+
+        Returns:
+            List of stored key names.
+        """
+        return list(_read_store(self._path).keys())
 
     def _replace_if(
         self,
@@ -90,6 +114,7 @@ class FileTokenCache(TokenCache):
         token: CachedToken,
         *,
         expected_access_token: Optional[str],
+        expected_binding: Optional[CachedToken] = None,
     ) -> ReplaceOutcome:
         """Save ``token`` only over a row that is still there, and as expected.
 
@@ -103,13 +128,15 @@ class FileTokenCache(TokenCache):
             token: Token to persist.
             expected_access_token: The access token the row must still hold,
                 or ``None`` to write over whatever the row holds.
+            expected_binding: A token whose issuer, environment and alias the
+                row must still carry, or ``None`` to accept any binding.
 
         Returns:
             Whether ``token`` was saved, and if not, whether the row changed
             or is gone.
         """
         with self._locked():
-            store = self._read_store()
+            store = _read_store(self._path)
             current = store.get(key)
             if current is None:
                 return ReplaceOutcome.ROW_GONE
@@ -117,33 +144,50 @@ class FileTokenCache(TokenCache):
                 current.get("access_token") != expected_access_token
             ):
                 return ReplaceOutcome.ROW_CHANGED
+            if expected_binding is not None and not _binds_like(
+                current, expected_binding
+            ):
+                return ReplaceOutcome.ROW_CHANGED
             store[key] = token.to_dict()
             self._write_store(store)
             return ReplaceOutcome.SAVED
 
-    def delete(self, key: str) -> None:
-        """Remove a key from the cache file. Missing keys are ignored.
+    def _remove_if(
+        self,
+        key: str,
+        *,
+        expected: Union[CachedToken, UnparsableRow],
+        before_removal: Callable[[], None],
+    ) -> ReplaceOutcome:
+        """Remove the row only while it still reads as ``expected``.
+
+        The check, ``before_removal`` and the removal happen under one lock,
+        so no other writer can commit between them. Internal: the CLI's
+        logout removes the row it read this way, so it never removes a newer
+        login another process saved after that read.
 
         Args:
             key: Logical cache key.
-        """
-        if not self._path.exists():
-            # A row saved after this check was not this call's to delete.
-            return
-        with self._locked():
-            store = self._read_store()
-            if key not in store:
-                return
-            store.pop(key)
-            self._write_store(store)
-
-    def keys(self) -> list[str]:
-        """Return all keys in the cache.
+            expected: The row as the caller read it, parsed: a token, compared
+                whole, binding included, or ``UnparsableRow.ROW``.
+            before_removal: Runs once the row is found as expected, right
+                before it is removed; it raises to keep the row.
 
         Returns:
-            List of stored key names.
+            ``SAVED`` when the row was removed, otherwise whether it had
+            changed or was gone already.
         """
-        return list(self._read_store().keys())
+        with self._locked():
+            store = _read_store(self._path)
+            current = _row_in(store, key)
+            if current is None:
+                return ReplaceOutcome.ROW_GONE
+            if current != expected:
+                return ReplaceOutcome.ROW_CHANGED
+            before_removal()
+            store.pop(key)
+            self._write_store(store)
+            return ReplaceOutcome.SAVED
 
     # ------------------------------------------------------------------
     # Internal helpers
@@ -151,62 +195,64 @@ class FileTokenCache(TokenCache):
 
     @contextmanager
     def _locked(self) -> Iterator[None]:
-        self._prepare_dir()
+        _prepare_dir(self._cache_dir)
         with cache_file_lock(self._lock_path):
             yield
 
-    def _prepare_dir(self) -> None:
-        self._cache_dir.mkdir(parents=True, exist_ok=True, mode=_DIR_MODE)
-        os.chmod(self._cache_dir, _DIR_MODE)
-
-    def _read_store(self) -> dict[str, dict[str, object]]:
-        if not self._path.exists():
-            return {}
-        try:
-            raw = self._path.read_text(encoding="utf-8")
-        except OSError:
-            logger.warning(
-                "Unreadable token cache at %s; treating as empty",
-                self._path,
-            )
-            return {}
-        return self._parse_json(raw)
-
-    def _parse_json(self, raw: str) -> dict[str, dict[str, object]]:
-        try:
-            loaded = json.loads(raw)
-        except json.JSONDecodeError:
-            logger.warning(
-                "Corrupt token cache at %s; treating as empty",
-                self._path,
-            )
-            return {}
-        if not isinstance(loaded, dict):
-            return {}
-        return dict(loaded)
-
-    def _write_store(
-        self,
-        store: dict[str, dict[str, object]],
-    ) -> None:
+    def _write_store(self, store: dict[str, dict[str, object]]) -> None:
         encoded = json.dumps(store, indent=2).encode("utf-8")
         fd, tmp_path = tempfile.mkstemp(
             dir=str(self._cache_dir),
             suffix=".tmp",
         )
         try:
-            try:
-                os.write(fd, encoded)
-            finally:
-                # Closed exactly once: probing the number later could hit a
-                # descriptor another thread has opened since, such as its lock.
-                os.close(fd)
-            os.chmod(tmp_path, _FILE_MODE)
-            os.replace(tmp_path, str(self._path))
+            _commit_temp(fd, tmp_path, encoded, self._path)
         except BaseException:
             if os.path.exists(tmp_path):
                 os.unlink(tmp_path)
             raise
+
+
+def _read_store(path: Path) -> dict[str, dict[str, object]]:
+    if not path.exists():
+        return {}
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except OSError:
+        logger.warning(
+            "Unreadable token cache at %s; treating as empty",
+            path,
+        )
+        return {}
+    return _parse_json(raw, path)
+
+
+def _prepare_dir(cache_dir: Path) -> None:
+    cache_dir.mkdir(parents=True, exist_ok=True, mode=_DIR_MODE)
+    os.chmod(cache_dir, _DIR_MODE)
+
+
+def _parse_json(raw: str, path: Path) -> dict[str, dict[str, object]]:
+    try:
+        loaded = json.loads(raw)
+    except json.JSONDecodeError:
+        logger.warning(
+            "Corrupt token cache at %s; treating as empty",
+            path,
+        )
+        return {}
+    if not isinstance(loaded, dict):
+        return {}
+    return dict(loaded)
+
+
+def _commit_temp(fd: int, tmp_path: str, encoded: bytes, path: Path) -> None:
+    # The stream closes the descriptor exactly once: probing the number later
+    # could hit a descriptor another thread has opened since, such as its lock.
+    with os.fdopen(fd, "wb") as stream:
+        stream.write(encoded)
+    os.chmod(tmp_path, _FILE_MODE)
+    os.replace(tmp_path, str(path))
 
 
 def _row_in(store: dict[str, dict[str, object]], key: str) -> Row:
@@ -218,3 +264,15 @@ def _row_in(store: dict[str, dict[str, object]], key: str) -> Row:
         return CachedToken.from_dict(entry)
     except (ValueError, TypeError, KeyError):
         return UnparsableRow.ROW
+
+
+def _binds_like(entry: dict[str, object], expected: CachedToken) -> bool:
+    """Whether ``entry`` still names the issuer, environment and alias ``expected`` does."""
+    held = _row_in({"row": entry}, "row")
+    if not isinstance(held, CachedToken):
+        return False
+    return (held.issuer, held.environment, held.alias) == (
+        expected.issuer,
+        expected.environment,
+        expected.alias,
+    )

@@ -70,16 +70,8 @@ class ToolAllowance(NamedTuple):
     reason: str
 
 
-TOOL_ALLOWANCES = {
-    "tools/sandbox_credential.py": ToolAllowance(
-        modules=frozenset({"smartbroker_plus_sdk._auth._credential_prefs"}),
-        reason=(
-            "sandbox cache preflight; it reads the issuer 'sbplus auth login' "
-            "stored for the sandbox credential, which has no public reader, "
-            "and publishing one would version the CLI's on-disk format"
-        ),
-    ),
-}
+TOOL_ALLOWANCES: dict[str, ToolAllowance] = {}
+"""Operator tools allowed named internal modules for good; none is today."""
 
 
 def is_private(component: str) -> bool:
@@ -436,9 +428,9 @@ def package_of(path: str) -> str:
     return ".".join(pathlib.PurePosixPath(path).parent.parts)
 
 
-def _tolerated(path: str) -> frozenset[str]:
+def _tolerated(path: str, allowances: dict[str, ToolAllowance]) -> frozenset[str]:
     """Internal modules the tool allowance of ``path`` names, if it has one."""
-    allowance = TOOL_ALLOWANCES.get(path)
+    allowance = allowances.get(path)
     return allowance.modules if allowance else frozenset()
 
 
@@ -452,13 +444,20 @@ def references_by_file() -> dict[str, list[Reference]]:
     return found
 
 
-def violations_of(found: dict[str, list[Reference]]) -> list[str]:
-    """``path:line module`` for every reference no tool allowance names."""
+def violations_of(
+    found: dict[str, list[Reference]],
+    allowances: Optional[dict[str, ToolAllowance]] = None,
+) -> list[str]:
+    """``path:line module`` for every reference no tool allowance names.
+
+    ``allowances`` defaults to :data:`TOOL_ALLOWANCES`.
+    """
+    allowed = TOOL_ALLOWANCES if allowances is None else allowances
     return [
         f"{path}:{ref.line} {ref.module}"
         for path, references in found.items()
         for ref in references
-        if ref.module not in _tolerated(path)
+        if ref.module not in _tolerated(path, allowed)
     ]
 
 

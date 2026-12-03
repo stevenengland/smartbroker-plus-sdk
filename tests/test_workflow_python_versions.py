@@ -26,10 +26,14 @@ def _python_version(step: Step) -> str:
 
 
 def _setup_python_versions(workflows: Iterable[Tuple[str, Workflow]]) -> Versions:
-    return [
-        (f"{name}:{job_id}", _python_version(step))
+    jobs = (
+        (f"{name}:{job_id}", job)
         for name, workflow in workflows
         for job_id, job in workflow["jobs"].items()
+    )
+    return [
+        (label, _python_version(step))
+        for label, job in jobs
         for step in job.get("steps", [])
         if str(step.get("uses", "")).startswith(SETUP_PYTHON)
     ]

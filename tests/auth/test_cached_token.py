@@ -177,3 +177,31 @@ class TestFromTokenResponse:
         )
         produced = CachedToken.from_token_response(resp, now=lambda: 1_000_000_000.0)
         assert produced == inline
+
+
+class TestRenewed:
+    def test_the_renewed_pair_keeps_the_issuer_binding(self) -> None:
+        bound = CachedToken(
+            access_token="old",
+            refresh_token="old-refresh",
+            expires_at=1.0,
+            client_secret="old-secret",  # pragma: allowlist secret
+            issuer="https://auth.example.test/realms/r",
+            environment=None,
+            alias="custom",
+        )
+
+        renewed = bound.renewed(
+            _token_response(expires_in=3600),
+            client_secret="new-secret",  # pragma: allowlist secret
+            now=lambda: 1_000_000_000.0,
+        )
+
+        assert renewed.access_token == _token_response().access_token
+        assert renewed.expires_at == 1_000_000_000.0 + 3600
+        assert renewed.client_secret == "new-secret"  # pragma: allowlist secret
+        assert (renewed.issuer, renewed.environment, renewed.alias) == (
+            bound.issuer,
+            None,
+            "custom",
+        )

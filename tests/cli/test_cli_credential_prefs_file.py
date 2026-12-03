@@ -255,7 +255,7 @@ class TestWrittenByLogin:
 
 
 class TestOneCredentialPerEnvironment:
-    """The store refuses a second row for a named environment, even one it cannot read."""
+    """A login refuses a second credential for a named environment, even one whose row cannot be read."""
 
     @pytest.mark.parametrize("env", ["sand", "prod"])
     def test_a_hidden_row_for_the_environment_refuses_a_new_one(
@@ -324,7 +324,7 @@ class TestOneCredentialPerEnvironment:
         )
         assert seed.stored_prefs() == prefs_before
 
-    def test_a_row_written_during_the_browser_round_trip_is_refused_by_save(
+    def test_a_row_written_during_the_browser_round_trip_is_refused_before_the_commit(
         self,
         sbplus: Sbplus,
         seed: Seeder,
@@ -349,15 +349,14 @@ class TestOneCredentialPerEnvironment:
                 sbplus, browser, "auth", "login", "--env", "sand", answers="y\n\n"
             )
 
-        # Then save refuses it, and no row or active pointer is written for
-        # it; the token the exchange cached stays, as #857 accepts by
-        # refusing before the browser flow rather than deleting on refusal
+        # Then the login is refused before its token row is written, so no
+        # token, preferences row or active pointer claims sand beside it
         assert result.exit_code == 1
         assert "Only one credential per environment is allowed." in result.flat_stderr
         assert len(browser.opened) == 1
         assert list(seed.stored_prefs()) == [hidden_key]
         assert seed.active() is None
-        assert seed.cached_keys() == [f"{_SAND_URL}|{CLIENT_ID}"]
+        assert seed.cached_keys() == []
 
     def test_a_hidden_row_at_the_same_key_is_repaired_by_the_login(
         self,

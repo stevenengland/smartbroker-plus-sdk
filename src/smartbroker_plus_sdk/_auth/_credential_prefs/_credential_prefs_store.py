@@ -16,31 +16,21 @@ from smartbroker_plus_sdk._auth._legacy_filename import LegacyFilename
 
 logger = logging.getLogger(__name__)
 
-_FILE = LegacyFilename(current="credential_prefs.json", legacy="account_prefs.json")
+_FILENAMES = LegacyFilename(
+    current="credential_prefs.json", legacy="account_prefs.json"
+)
 _DIR_MODE = 0o700
 _FILE_MODE = stat.S_IRUSR | stat.S_IWUSR  # 0o600
 
 
-def _assert_singleton(
-    key: str,
-    prefs: CredentialPreferences,
-    store: dict[str, object],
-) -> None:
-    """Refuse a new named-environment row while another row claims that environment.
-
-    Reads the raw rows, so a malformed row the parsed view drops still counts.
-    """
-    if prefs.environment is None or key in store:
-        return
-    for existing_key, existing_raw in store.items():
-        if not isinstance(existing_raw, dict):
-            continue
-        if existing_raw.get("environment") == prefs.environment:
-            raise ValueError(
-                f"A {prefs.environment!r} credential already exists "
-                f"(key {existing_key!r}). Only one credential per "
-                "environment is allowed."
-            )
+def _environment_claims(raw_store: dict[str, object]) -> dict[str, str]:
+    """The named environment each raw row gives, a malformed row's included."""
+    claims: dict[str, str] = {}
+    for key, entry in raw_store.items():
+        environment = entry.get("environment") if isinstance(entry, dict) else None
+        if isinstance(environment, str):
+            claims[key] = environment
+    return claims
 
 
 def _parse_rows(raw_store: dict[str, object]) -> dict[str, CredentialPreferences]:
@@ -90,7 +80,7 @@ class CredentialPreferencesStore:
 
     def __init__(self, cache_dir: Path) -> None:
         self._cache_dir = cache_dir
-        self._path = cache_dir / _FILE.current
+        self._path = cache_dir / _FILENAMES.current
 
     def load(self, key: str) -> Optional[CredentialPreferences]:
         """Load preferences for the given credential key.
@@ -114,41 +104,36 @@ class CredentialPreferencesStore:
         """
         return _parse_rows(self._read_store())
 
+    def load_rows(self) -> tuple[dict[str, CredentialPreferences], dict[str, str]]:
+        """Load every row and the environment every row names, from one read.
+
+        A malformed row is dropped from the parsed rows but still names the
+        environment it gives: the CLI's one-credential-per-environment rule
+        counts it, so a row a newer or damaged writer left cannot be
+        joined by a second credential for that environment.
+
+        Returns:
+            The parsed rows, as :meth:`load_all` returns them, and the
+            environment each raw row names, by cache key.
+        """
+        raw_store = self._read_store()
+        return _parse_rows(raw_store), _environment_claims(raw_store)
+
     def save(self, key: str, prefs: CredentialPreferences) -> None:
         """Persist preferences for the given credential key.
 
         Writes atomically via a temp file.  Directory is created with mode
-        ``0700``; file is written with mode ``0600``.
+        ``0700``; file is written with mode ``0600``. Whether a credential
+        may claim a named environment is the CLI's rule, judged before its
+        login commits; the store writes what it is given.
 
         Args:
             key: Cache key (``base_url|client_id``).
             prefs: Preferences to store.
-
-        Raises:
-            ValueError: When adding a new named-environment key (sand or prod)
-                while a different key for the same environment already exists.
         """
         store = self._read_store()
-        _assert_singleton(key, prefs, store)
         store[key] = prefs.to_dict()
-        self._write_store(store)
-
-    def check_admission(self, key: str, prefs: CredentialPreferences) -> None:
-        """Refuse exactly what ``save`` would refuse, writing nothing.
-
-        Lets a caller turn a login away before it spends the user's browser
-        round trip on a row the store will not take. The check reads the
-        file once and reserves nothing: a row another process writes before
-        ``save`` can still make ``save`` refuse, after the token is cached.
-
-        Args:
-            key: Cache key (``base_url|client_id``).
-            prefs: Preferences the caller means to save.
-
-        Raises:
-            ValueError: When ``save(key, prefs)`` would raise it.
-        """
-        _assert_singleton(key, prefs, self._read_store())
+        _write_store(self._cache_dir, self._path, store)
 
     def delete(self, key: str) -> None:
         """Remove preferences for the given credential key, if present.
@@ -160,7 +145,7 @@ class CredentialPreferencesStore:
         if key not in store:
             return
         store.pop(key)
-        self._write_store(store)
+        _write_store(self._cache_dir, self._path, store)
 
     @property
     def path(self) -> Path:
@@ -169,7 +154,7 @@ class CredentialPreferencesStore:
 
     def rename_legacy_file(self) -> None:
         """Move a pre-PRD-#397 ``account_prefs.json`` into place, best effort."""
-        _FILE.rename(self._cache_dir)
+        _FILENAMES.rename(self._cache_dir)
 
     def write_aliases(self, aliases: Mapping[str, str]) -> dict[str, str]:
         """Give each row ``aliases`` names its alias, if it still has none.
@@ -199,10 +184,11 @@ class CredentialPreferencesStore:
         if not pending:
             return pending
         for key, row in rows.items():
-            if key in pending:
-                row = dataclasses.replace(row, alias=pending[key])
+            alias = pending.get(key)
+            if alias is not None:
+                row = dataclasses.replace(row, alias=alias)
             raw_store[key] = row.to_dict()
-        self._write_store(raw_store)
+        _write_store(self._cache_dir, self._path, raw_store)
         return pending
 
     # ------------------------------------------------------------------
@@ -210,33 +196,35 @@ class CredentialPreferencesStore:
     # ------------------------------------------------------------------
 
     def _read_store(self) -> dict[str, object]:
-        return _read_json_object(_FILE.read_path(self._cache_dir))
+        return _read_json_object(_FILENAMES.read_path(self._cache_dir))
 
-    def _write_store(self, store: dict[str, object]) -> None:
-        self._cache_dir.mkdir(parents=True, exist_ok=True, mode=_DIR_MODE)
-        os.chmod(self._cache_dir, _DIR_MODE)
 
-        fd, tmp_path = tempfile.mkstemp(
-            dir=str(self._cache_dir),
-            suffix=".tmp",
-        )
-        try:
-            self._flush_and_replace(fd, tmp_path, store)
-        except BaseException:
-            _cleanup_temp(fd, tmp_path)
-            raise
+def _write_store(cache_dir: Path, path: Path, store: dict[str, object]) -> None:
+    cache_dir.mkdir(parents=True, exist_ok=True, mode=_DIR_MODE)
+    os.chmod(cache_dir, _DIR_MODE)
 
-    def _flush_and_replace(
-        self,
-        fd: int,
-        tmp_path: str,
-        store: dict[str, object],
-    ) -> None:
-        encoded = json.dumps(store, indent=2).encode("utf-8")
-        os.write(fd, encoded)
-        os.close(fd)
-        os.chmod(tmp_path, _FILE_MODE)
-        os.replace(tmp_path, str(self._path))
+    fd, tmp_path = tempfile.mkstemp(
+        dir=str(cache_dir),
+        suffix=".tmp",
+    )
+    try:
+        _flush_and_replace(fd, tmp_path, store, path)
+    except BaseException:
+        _cleanup_temp(fd, tmp_path)
+        raise
+
+
+def _flush_and_replace(
+    fd: int,
+    tmp_path: str,
+    store: dict[str, object],
+    path: Path,
+) -> None:
+    encoded = json.dumps(store, indent=2).encode("utf-8")
+    os.write(fd, encoded)
+    os.close(fd)
+    os.chmod(tmp_path, _FILE_MODE)
+    os.replace(tmp_path, str(path))
 
 
 def _cleanup_temp(fd: int, tmp_path: str) -> None:

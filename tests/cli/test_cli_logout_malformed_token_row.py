@@ -13,6 +13,7 @@ from tests._seeding import (
     Seeder,
 )
 from tests.cli._cache_race import (
+    after_first_row_read,
     before_row_read,
 )
 from tests.cli._harness import (
@@ -165,3 +166,29 @@ def test_a_row_another_process_removes_as_logout_reads_it_is_not_unreadable(
     assert _notes(result) == [], result.stderr
     assert broker.requests == []
     assert seed.active() is None
+
+
+def test_an_unparsable_row_a_login_replaced_meanwhile_is_kept(
+    sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+) -> None:
+    # Given an unparsable row that a login replaces right after the read
+    fork = seed.credential("sand", alias="fork")
+    _break_token_row(seed, fork)
+    after_first_row_read(
+        seed.cache_dir,
+        lambda _: _relogin(seed),
+        fork.key,
+    )
+
+    # When it is logged out
+    result = sbplus("auth", "logout", "fork")
+
+    # Then the valid row is kept, and not reported as an unreadable removal
+    assert result.exit_code == 0, result.output
+    assert seed.token(fork) is not None
+    assert _notes(result) == []
+    assert "its tokens were kept" in result.flat_stderr
+
+
+def _relogin(seed: Seeder) -> None:
+    seed.credential("sand", alias="fork")

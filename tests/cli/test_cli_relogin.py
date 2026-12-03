@@ -106,6 +106,30 @@ class TestAutomaticRelogin:
         assert params["redirect_uri"] == browser.redirect_uri
         assert params["code_challenge_method"] == "S256"
 
+    def test_the_browser_goes_to_the_issuer_the_token_row_binds(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a custom-server login whose preferences row still names sand
+        credential = seed.custom_server(
+            "https://auth.example.com/realms/myapp",
+            base_url="http://api.example.com",
+            token=EXPIRED,
+        )
+        seed.prefs_row(credential.key, "sand", None, "sand")
+        broker.oauth.reject_refresh()
+        broker.on("GET", _PORTFOLIOS_PATH, json=[])
+
+        # When the ended session is logged in to again
+        result = run_interactive(sbplus, "--redirect-uri", browser.redirect_uri, *_LIST)
+
+        # Then the browser and the rewritten row both name the bound issuer
+        assert result.exit_code == 0, result.output
+        assert urlparse(browser.opened[0]).hostname == "auth.example.com"
+        stored = seed.token(credential)
+        assert stored is not None
+        assert stored.access_token == broker.oauth.latest.access_token
+        assert stored.issuer == "https://auth.example.com/realms/myapp"
+
     def test_the_code_is_exchanged_with_the_advertised_verifier(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
     ) -> None:

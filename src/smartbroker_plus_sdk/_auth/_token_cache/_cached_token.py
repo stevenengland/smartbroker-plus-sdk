@@ -3,26 +3,58 @@
 from __future__ import annotations
 
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Callable, Optional
 
 from smartbroker_plus_sdk._auth._session_expiry import session_expiry_from
 from smartbroker_plus_sdk._models._auth import TokenResponse
 
-_CURRENT_SCHEMA_VERSION = 3
-_MIGRATABLE_VERSIONS = (2, 3)
+_UNBOUND_SCHEMA_VERSION = 3
+_BOUND_SCHEMA_VERSION = 4
+_UNBOUND_VERSIONS = (2, _UNBOUND_SCHEMA_VERSION)
+_MIGRATABLE_VERSIONS = (*_UNBOUND_VERSIONS, _BOUND_SCHEMA_VERSION)
+_BINDING_FIELDS = ("issuer", "environment", "alias")
 
 
 @dataclass(frozen=True)
 class CachedToken:
-    """Frozen snapshot of an OAuth token pair with expiry metadata."""
+    """Frozen snapshot of an OAuth token pair with expiry metadata.
+
+    The pair can carry the authorization server that issued it, written in
+    the same record so the two never disagree. ``issuer`` is ``None`` for a
+    pair whose issuer is unknown, such as one an earlier release cached.
+    A pair that carries any binding data (issuer, environment or alias) is
+    written as schema v4; one that carries none is written as v3, exactly
+    as releases before the binding wrote it, so they keep reading it.
+
+    Attributes:
+        access_token: The bearer.
+        refresh_token: The refresh token.
+        expires_at: Wall-clock expiry of the bearer.
+        refresh_expires_at: Wall-clock end of the session, if known.
+        client_secret: The client secret the pair was obtained with.
+        schema_version: The on-disk record format the pair is written as:
+            4 whenever it carries binding data, otherwise the version
+            given (3 by default). A 4 given without binding data reads 3.
+        issuer: The authorization server base URL (ending in the realm path)
+            that issued the pair, or ``None`` when unknown.
+        environment: The named environment (``"sand"``/``"prod"``) the
+            issuer was selected as, or ``None`` for a custom issuer.
+        alias: The credential alias the login that issued the pair chose.
+    """
 
     access_token: str
     refresh_token: str
     expires_at: float
     refresh_expires_at: Optional[float] = None
     client_secret: Optional[str] = None
-    schema_version: int = _CURRENT_SCHEMA_VERSION
+    schema_version: int = _UNBOUND_SCHEMA_VERSION
+    issuer: Optional[str] = None
+    environment: Optional[str] = None
+    alias: Optional[str] = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "schema_version", self._written_version())
 
     def is_expired(
         self,
@@ -47,10 +79,17 @@ class CachedToken:
     def to_dict(self) -> dict[str, object]:
         """Serialise to a plain dict suitable for JSON encoding.
 
+        A pair without binding data leaves the binding keys out, so the
+        record is the v3 record earlier releases wrote.
+
         Returns:
-            A dictionary with all fields.
+            A dictionary with all fields the record's schema version holds.
         """
-        return asdict(self)
+        record = asdict(self)
+        if not self._carries_binding():
+            for name in _BINDING_FIELDS:
+                record.pop(name)
+        return record
 
     @classmethod
     def from_token_response(
@@ -66,7 +105,7 @@ class CachedToken:
         ``refresh_expires_at = now() + refresh_expires_in`` arithmetic so
         callers never reimplement it. The session expiry stays ``None``
         when the response omits ``refresh_expires_in`` or sends ``0``.
-        ``schema_version`` falls through to the dataclass default.
+        The pair carries no binding; ``dataclasses.replace`` adds one.
 
         Args:
             resp: Token endpoint response to convert.
@@ -89,13 +128,41 @@ class CachedToken:
             client_secret=client_secret,
         )
 
+    def renewed(
+        self,
+        resp: TokenResponse,
+        *,
+        client_secret: Optional[str],
+        now: Callable[[], float] = time.time,
+    ) -> CachedToken:
+        """Return the pair ``resp`` renews this one with, keeping its issuer.
+
+        Args:
+            resp: The token endpoint's answer to a refresh of this pair.
+            client_secret: The client secret the server just accepted.
+            now: Wall-clock source for the expiry baseline.
+
+        Returns:
+            A new ``CachedToken`` bound to the same issuer, environment
+            and alias.
+        """
+        return replace(
+            CachedToken.from_token_response(resp, now=now, client_secret=client_secret),
+            issuer=self.issuer,
+            environment=self.environment,
+            alias=self.alias,
+        )
+
     @classmethod
     def from_dict(cls, payload: dict[str, object]) -> CachedToken:
         """Deserialise from a plain dict, migrating older schemas.
 
-        Reads schema versions 2 and 3; either serialises as v3 on the
-        next ``to_dict()`` call. A ``two_factor`` record left by an
-        earlier release is ignored, so the next save drops it.
+        Reads schema versions 2, 3 and 4. A v2 or v3 record predates the
+        issuer binding, so it loads with ``issuer`` ``None`` whatever it
+        holds and serialises as v3 on the next ``to_dict()`` call; a v4
+        record serialises as v4 again while it carries binding data.
+        A ``two_factor`` record left by an earlier release is ignored, so
+        the next save drops it.
 
         Args:
             payload: Dictionary previously produced by ``to_dict()``.
@@ -128,12 +195,35 @@ class CachedToken:
                 client_secret=_parse_optional_str(
                     payload.get("client_secret"),
                 ),
-                schema_version=_CURRENT_SCHEMA_VERSION,
+                schema_version=(
+                    _UNBOUND_SCHEMA_VERSION
+                    if version in _UNBOUND_VERSIONS
+                    else _BOUND_SCHEMA_VERSION
+                ),
+                **_binding_of(payload, version),
             )
         except KeyError as exc:
             raise ValueError(
                 "Missing field: {0}".format(exc),
             ) from exc
+
+    def _carries_binding(self) -> bool:
+        return any(getattr(self, name) is not None for name in _BINDING_FIELDS)
+
+    def _written_version(self) -> int:
+        if self._carries_binding():
+            return _BOUND_SCHEMA_VERSION
+        if self.schema_version == _BOUND_SCHEMA_VERSION:
+            return _UNBOUND_SCHEMA_VERSION
+        return self.schema_version
+
+
+def _binding_of(
+    payload: dict[str, object], version: object
+) -> dict[str, Optional[str]]:
+    if version in _UNBOUND_VERSIONS:
+        return {}
+    return {name: _parse_optional_str(payload.get(name)) for name in _BINDING_FIELDS}
 
 
 def _parse_optional_float(raw: object) -> Optional[float]:

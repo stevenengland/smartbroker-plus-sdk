@@ -9,24 +9,27 @@ so before the CLI starts this module requires that:
 
 * the active pointer names ``SB_SANDBOX_BASE_URL|SB_SANDBOX_CLIENT_ID``;
 * the token cache holds that one key and no other;
-* the issuer stored for it is the one the configuration describes: the
-  sandbox environment, or the configured ``SB_SANDBOX_AUTH_BASE_URL``, and
-  in either case an approved sandbox origin.
+* the issuer its token row binds is the one the configuration describes:
+  the sandbox environment, or the configured ``SB_SANDBOX_AUTH_BASE_URL``,
+  and in either case an approved sandbox origin.
 
-The stored issuer is read through the SDK's internal preferences store: the
-CLI's on-disk format has no public reader, and publishing one would make that
-format part of the library's versioned surface for one development tool.
-The public-surface sweep's allowance, in
-``tests/architecture/_public_surface_detector.py``, names this module and
-that store as its one allowance.
+The issuer is read from the token row, through the public ``CachedToken``,
+because that is what the CLI sends the cached pair to. The preferences file
+beside it can be left over from another login of the same credential.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Optional
 
-from smartbroker_plus_sdk import ActiveCredentialStore, FileTokenCache
-from smartbroker_plus_sdk._auth._credential_prefs import CredentialPreferencesStore
+from smartbroker_plus_sdk import (
+    ActiveCredentialStore,
+    CachedToken,
+    Environment,
+    FileTokenCache,
+    resolve_environment,
+)
 from tools.sandbox_target import SANDBOX, is_sandbox_url
 
 ONBOARDING_HINT = "the operator logs in with 'python -m tools.sandbox_login'"
@@ -34,6 +37,30 @@ ONBOARDING_HINT = "the operator logs in with 'python -m tools.sandbox_login'"
 
 class SandboxCredentialError(Exception):
     """The sandbox token cache cannot be used safely."""
+
+
+def issued_as_configured(token: CachedToken, auth_base_url: str) -> bool:
+    """Report whether ``token`` is bound to the issuer the configuration names.
+
+    Args:
+        token: A cached sandbox token row.
+        auth_base_url: The configured auth override, or an empty string for
+            the sandbox environment.
+
+    Returns:
+        ``True`` when the row binds the sandbox environment's issuer, or the
+        configured override as a custom issuer, at an approved sandbox
+        origin. ``False`` for a row that binds no issuer at all.
+    """
+    if token.issuer is None:
+        return False
+    configured: tuple[Optional[str], str] = (
+        (None, auth_base_url)
+        if auth_base_url
+        else (SANDBOX, resolve_environment(Environment.SAND).auth_url)
+    )
+    bound = (token.environment, token.issuer)
+    return bound == configured and is_sandbox_url(token.issuer)
 
 
 def check_sandbox_cache(
@@ -52,8 +79,8 @@ def check_sandbox_cache(
 
     Raises:
         SandboxCredentialError: The directory has no sandbox login, holds
-            another credential, or stores an issuer the configuration does
-            not describe.
+            another credential, or its token row binds no issuer or one the
+            configuration does not describe.
     """
     key = f"{base_url}|{client_id}"
     active = ActiveCredentialStore(cache_dir).load()
@@ -66,17 +93,12 @@ def check_sandbox_cache(
             "the sandbox cache holds a credential other than the configured one; "
             f"clear it and {ONBOARDING_HINT}"
         )
-    prefs = CredentialPreferencesStore(cache_dir).load(key)
-    if prefs is None:
+    token = FileTokenCache(cache_dir).load(key)
+    if token is None or token.issuer is None:
         raise SandboxCredentialError(
-            f"no issuer is stored for the sandbox login; {ONBOARDING_HINT}"
+            f"no issuer is stored with the sandbox login; {ONBOARDING_HINT}"
         )
-    if auth_base_url:
-        issued_as_configured = prefs.auth_base_override == auth_base_url
-    else:
-        issued_as_configured = prefs.environment == SANDBOX
-    override = prefs.auth_base_override
-    if not issued_as_configured or (override and not is_sandbox_url(override)):
+    if not issued_as_configured(token, auth_base_url):
         raise SandboxCredentialError(
             "the sandbox login is stored against another authorization server "
             f"than .env.sandbox describes; {ONBOARDING_HINT}"

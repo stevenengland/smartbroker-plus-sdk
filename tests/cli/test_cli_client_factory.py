@@ -45,8 +45,10 @@ _URL_PASSWORD = "made-up-password"  # pragma: allowlist secret
 _USERINFO = f"{_URL_USER}:{_URL_PASSWORD}@"
 _NO_STORED_SERVER = (
     "Configuration Error: No authorization server is stored for this credential."
-    " Log in to it again with 'sbplus auth login', or with"
-    " 'sbplus --auth-base-url <url> auth login' for a custom server."
+    f" Neither the cached login of api.example.com (test-client @ {_BASE}) nor"
+    " its preferences name one, so its tokens and client secret are not used."
+    " Log in to it again with"
+    f" 'sbplus --base-url {_BASE} --client-id test-client auth login'."
 )
 _CACHED_SECRET = "cached-secret"  # pragma: allowlist secret
 _SUPPLIED_SECRET = "from-env"  # pragma: allowlist secret
@@ -62,7 +64,7 @@ _NONE_CACHED = "No client secret is cached for"
 _PROD_API = "https://api.smartbrokerplus.de"
 _OTHER_CLIENT = "other-client"
 _TOKENS_FILE = "tokens.json"
-_SCHEMA_VERSION = 3
+_SCHEMA_VERSION = 4
 _DEFAULT_TIMEOUT = 30
 
 

@@ -57,6 +57,9 @@ class SecretPolicy(enum.Enum):
             the login list: a supplied secret may belong to another client.
         LOGIN_NEW: The supplied secret, for a credential ``auth login``
             creates.
+
+    Both login policies reuse the cached secret only from a row that binds
+    the server that issued its pair; otherwise login asks for one.
     """
 
     REUSE_BOUND = "reuse-bound"
@@ -71,7 +74,7 @@ class ChosenSecret:
     """The secret a policy chose, and whether the command binds it.
 
     Attributes:
-        value: The secret; empty when none is known.
+        secret: The secret; empty when none is known.
         binds: Whether the secret came from the operator (supplied to this
             command, or to be typed at login's prompt) rather than from the
             cached row. Only such a secret is bound to the credential when
@@ -79,7 +82,7 @@ class ChosenSecret:
             rotation that finished meanwhile.
     """
 
-    value: str
+    secret: str
     binds: bool
 
 
@@ -153,7 +156,7 @@ def choose_secret(
     if policy is SecretPolicy.LOGIN_NEW:
         if target is not None:
             raise ValueError(_NEW_TAKES_NO_TARGET)
-        return ChosenSecret(value=ctx.client_secret, binds=True)
+        return ChosenSecret(secret=ctx.client_secret, binds=True)
     if target is None:
         raise ValueError(_CACHED_NEEDS_A_TARGET.format(policy=policy.name))
     supplied = ctx.client_secret
@@ -161,15 +164,18 @@ def choose_secret(
     cached = token.client_secret if token else None
     if policy is SecretPolicy.REUSE_BOUND:
         bound = _bound_secret(target, supplied, cached, offer_rotation=offer_rotation)
-        return ChosenSecret(value=bound, binds=False)
+        return ChosenSecret(secret=bound, binds=False)
     if policy is SecretPolicy.ROTATE:
         if not supplied:
             raise CliConfigurationError(_ROTATION_NEEDS_A_SECRET)
-        return ChosenSecret(value=supplied, binds=True)
+        return ChosenSecret(secret=supplied, binds=True)
     if policy is SecretPolicy.LOGIN_TARGETED and supplied:
-        return ChosenSecret(value=supplied, binds=True)
-    # With none cached, login prompts, and a typed secret binds.
-    return ChosenSecret(value=cached or "", binds=not cached)
+        return ChosenSecret(secret=supplied, binds=True)
+    # A login reuses only a secret cached beside a pair its row binds to the
+    # server that issued it. With none to reuse, login prompts, and a typed
+    # secret binds.
+    reusable = cached if target.binds_issuer else None
+    return ChosenSecret(secret=reusable or "", binds=not reusable)
 
 
 def _bound_secret(

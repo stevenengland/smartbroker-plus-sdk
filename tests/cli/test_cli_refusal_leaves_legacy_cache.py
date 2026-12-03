@@ -56,6 +56,15 @@ def _no_stored_server(seed: Seeder) -> None:
     )
 
 
+def _no_bound_issuer(seed: Seeder) -> None:
+    seed.credential("sand", token=EXPIRED, client_secret=_BOUND_SECRET, legacy=True)
+
+
+def _bound_elsewhere(seed: Seeder) -> None:
+    prod = seed.credential("prod", client_secret=_BOUND_SECRET)
+    seed.prefs_row(prod.key, "sand", None, "prod")
+
+
 def _no_token(seed: Seeder) -> None:
     sand = seed.credential("sand", client_secret=_BOUND_SECRET)
     FileTokenCache(seed.cache_dir).delete(sand.key)
@@ -98,6 +107,18 @@ _REFUSALS = [
     _case("secret-data-command", _bound_secret, (*_SECRET, *_DATA), 2),
     _case("no-server-refresh", _no_stored_server, ("auth", "refresh"), 2),
     _case("no-server-data-command", _no_stored_server, _DATA, 2),
+    _case("no-bound-issuer-refresh", _no_bound_issuer, ("auth", "refresh"), 2),
+    _case("no-bound-issuer-data-command", _no_bound_issuer, _DATA, 2),
+    _case(
+        "bound-elsewhere-logout", _bound_elsewhere, (*_SELECTOR, "auth", "logout"), 2
+    ),
+    _case(
+        "bound-elsewhere-refresh",
+        _bound_elsewhere,
+        (*_SELECTOR, "auth", "refresh"),
+        2,
+    ),
+    _case("bound-elsewhere-data-command", _bound_elsewhere, (*_SELECTOR, *_DATA), 2),
     _case("no-token-refresh", _no_token, ("auth", "refresh"), 1),
     _case("no-token-data-command", _no_token, _DATA, 2),
     _case("unknown-alias-logout", _bound_secret, ("auth", "logout", "nosuch"), 1),

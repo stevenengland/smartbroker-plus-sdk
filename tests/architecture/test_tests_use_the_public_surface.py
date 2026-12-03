@@ -51,12 +51,12 @@ other test module may import from it either, or an exempt helper would carry
 internals out to the rest of the suite.
 
 The sweep also covers ``tools/``, whose sandbox modules the suite imports.
-One file there is allowed named internal modules for good: the sandbox cache
-preflight ``tools/sandbox_credential.py``, which reads the stored issuer
-through the CLI's preferences store. The allowance lists the exact modules,
-so any other internal reference in that file fails like one anywhere else,
-and it fails as soon as the allowed reference is gone. Issue #702 migrated
-the rest of the suite; there is no backlog and no other tier.
+An operator tool there may be allowed named internal modules for good; none
+is today, since the sandbox cache preflight ``tools/sandbox_credential.py``
+reads the issuer from the public token row (#898). An allowance lists the
+exact modules, so any other internal reference in that file fails like one
+anywhere else, and it fails as soon as the allowed reference is gone. Issue
+#702 migrated the rest of the suite; there is no backlog and no other tier.
 
 It covers ``examples/`` as well, with no allowance: a reader copies an
 example, so an internal reference there would be taught.

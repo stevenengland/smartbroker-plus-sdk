@@ -237,6 +237,19 @@ anything is revoked or removed. If the server refuses, or a credential
 cannot be revoked, the command says so on stderr and removes the credential
 locally anyway.
 
+After upgrading from a release that did not yet store the authorization server
+with each cached login, every existing CLI login needs one fresh
+`sbplus auth login`, even one whose token is still valid. Such a login's
+cached token and client secret could otherwise be sent to a server other than
+the one that issued them, so they are no longer used: `sbplus auth status`
+shows the credential as `LOGIN REQUIRED`, with the login command to run when
+it shows one credential (`sbplus auth status --all` shows the state only), API
+commands and `sbplus auth refresh` exit `2` with the same command before
+sending anything, and `sbplus auth logout` removes it locally without a
+request. The fresh login asks for the client secret (or takes
+`--client-secret`) rather than reusing the cached one. See
+[Troubleshooting](docs/troubleshooting.md).
+
 A client secret belongs to the credential it was logged in with.
 `sbplus auth login` binds a supplied secret only when it authenticates for the
 credential it names (with `--env`, or a new one): after a browser login, or

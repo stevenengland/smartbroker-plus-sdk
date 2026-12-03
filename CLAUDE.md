@@ -74,9 +74,10 @@ Full module map: `docs/architecture.md` (read on demand).
 
 - Public surface: `smartbroker_plus_sdk`, `.trading`, `.market`, `.account`, `.exceptions`.
   Underscore modules are internal: tests, examples and docs import only the public
-  surface. `tests/architecture/` is exempt (it asserts on the module graph itself), as
-  is one listed sandbox operator tool; `tests/architecture/test_tests_use_the_public_surface.py`
-  enforces it. When a behaviour cannot be tested through the public surface, either the
+  surface. `tests/architecture/` is exempt (it asserts on the module graph itself); an
+  operator tool in `tools/` may be listed with the exact internal modules it is allowed, and
+  none is today; `tests/architecture/test_tests_use_the_public_surface.py` enforces it.
+  When a behaviour cannot be tested through the public surface, either the
   symbol belongs in the public surface or the test belongs at a public seam (the client,
   a resource, the CLI). Ask the user which.
 - Sync/async parity: the async `_X_async.py` is the source of truth; the sync `_X.py` twin is generated

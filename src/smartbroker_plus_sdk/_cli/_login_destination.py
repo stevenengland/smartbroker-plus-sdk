@@ -1,14 +1,15 @@
 """Where ``auth login``'s browser exchange goes, and with which secret.
 
 :class:`LoginDestination` pairs a credential with the authorization server
-the exchange talks to and the secret it authenticates with and saves. Only
-its two producers build one, and each prompts for a missing secret exactly
-as login always has. Like ``CheckedTarget``, building one takes a proof
-private to this module.
+the exchange talks to, the secret it authenticates with and saves, and the
+environment and alias the login saves with the pair. Only its producers
+build one, and each prompts for a missing secret exactly as login always
+has. Like ``CheckedTarget``, building one takes a proof private to this
+module.
 """
 
 import dataclasses
-from typing import get_args
+from typing import Optional, get_args
 
 from smartbroker_plus_sdk._cli import _prompts as prompts_mod
 from smartbroker_plus_sdk._cli._cache_view import CacheView
@@ -26,7 +27,7 @@ from smartbroker_plus_sdk._cli._token_snapshot import TokenSnapshot
 
 _ONLY_PRODUCED = (
     "LoginDestination is built only by new_credential_destination"
-    " / fallback_destination."
+    " / fallback_destination / named_destination."
 )
 _NOT_A_FALLBACK_POLICY = "{policy} does not choose the secret of a login fallback."
 _FALLBACK_POLICIES = frozenset(get_args(LoginFallbackPolicy))
@@ -47,6 +48,9 @@ class LoginDestination:
             creates it.
         binds_secret: Whether the secret was supplied to this login or typed
             at its prompt rather than reused from the cached row.
+        environment: The named environment ``endpoints`` was chosen as, or
+            ``None`` for a custom server.
+        alias: The alias the login saves the credential under.
     """
 
     credential: Credential
@@ -54,6 +58,8 @@ class LoginDestination:
     secret: str
     snapshot: TokenSnapshot
     binds_secret: bool
+    environment: Optional[str]
+    alias: Optional[str]
     proof: dataclasses.InitVar[object]
 
     def __post_init__(self, proof: object) -> None:
@@ -65,18 +71,23 @@ def new_credential_destination(
     credential: Credential,
     endpoints: AuthEndpoints,
     view: CacheView,
+    *,
+    environment: Optional[str],
 ) -> LoginDestination:
     """Send a new credential to the server the selectors name.
 
     The credential's row is read through the login's cache view once the
     secret is known, as login always has, and that read is the row the
-    exchanged token is written over.
+    exchanged token is written over. The alias, which login asks for after
+    this, is added by :func:`named_destination`.
 
     Args:
         ctx: The CLI context, carrying any supplied secret.
         credential: The credential being created.
         endpoints: The server the selectors resolve to.
         view: The login's cache view, through which the row is read.
+        environment: The named environment ``endpoints`` resolve from, or
+            ``None`` for a custom server.
 
     Returns:
         The destination, with the supplied secret or the one typed at the
@@ -87,7 +98,7 @@ def new_credential_destination(
     """
     chosen = choose_secret(ctx, SecretPolicy.LOGIN_NEW, None)
     secret = prompts_mod.prompt_if_missing(
-        chosen.value or None, _SECRET_LABEL, secret=True
+        chosen.secret or None, _SECRET_LABEL, secret=True
     )
     return LoginDestination(
         credential=credential,
@@ -95,6 +106,30 @@ def new_credential_destination(
         secret=secret,
         snapshot=view.read(key_for(credential)).snapshot,
         binds_secret=chosen.binds,
+        environment=environment,
+        alias=None,
+        proof=_SEAL,
+    )
+
+
+def named_destination(destination: LoginDestination, alias: str) -> LoginDestination:
+    """Return ``destination`` with the alias the login saves the credential under.
+
+    Args:
+        destination: Where the login goes, as a producer built it.
+        alias: The alias the operator chose.
+
+    Returns:
+        The same destination, its server, secret and row unchanged.
+    """
+    return LoginDestination(
+        credential=destination.credential,
+        endpoints=destination.endpoints,
+        secret=destination.secret,
+        snapshot=destination.snapshot,
+        binds_secret=destination.binds_secret,
+        environment=destination.environment,
+        alias=alias,
         proof=_SEAL,
     )
 
@@ -104,7 +139,12 @@ def fallback_destination(
     target: CheckedTarget,
     policy: LoginFallbackPolicy,
 ) -> LoginDestination:
-    """Send an existing credential back to its own stored server.
+    """Send an existing credential back to its own server.
+
+    That is the server its row binds or, for a row that binds none, the one
+    its preferences name; the cached secret is reused only from a row that
+    binds its server (see ``choose_secret``). The token is written over the
+    row the target read, with the credential's environment and alias.
 
     Args:
         ctx: The CLI context, carrying any supplied secret.
@@ -119,16 +159,16 @@ def fallback_destination(
         none, the one typed at the prompt, which login binds.
 
     Raises:
-        CliConfigurationError: If no server is stored for the credential.
+        CliConfigurationError: If the credential names no server.
         typer.BadParameter: If no secret is known and none may be asked.
         ValueError: If ``policy`` is not a fallback policy.
     """
     if policy not in _FALLBACK_POLICIES:
         raise ValueError(_NOT_A_FALLBACK_POLICY.format(policy=policy.name))
-    endpoints = target.require_issuer()
+    endpoints = target.require_login_server()
     chosen = choose_secret(ctx, policy, target)
     secret = prompts_mod.prompt_if_missing(
-        chosen.value or None,
+        chosen.secret or None,
         _SECRET_LABEL,
         secret=True,
         interactive=not ctx.non_interactive,
@@ -140,5 +180,7 @@ def fallback_destination(
         secret=secret,
         snapshot=target.snapshot,
         binds_secret=chosen.binds,
+        environment=entry.environment,
+        alias=entry.alias,
         proof=_SEAL,
     )

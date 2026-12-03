@@ -106,6 +106,8 @@ class TestCacheKey:
                 access_token="access",
                 refresh_token="refresh",
                 expires_at=time.time() + 3600,
+                issuer=_CUSTOM_AUTH,
+                alias="dev",
             ),
         )
         seed.prefs_row(key, None, _CUSTOM_AUTH, "dev")

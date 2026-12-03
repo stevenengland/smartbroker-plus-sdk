@@ -288,6 +288,8 @@ writes the new pair back to the same cache file.
 
    A login made with plain `sbplus auth login` lands in your own token cache
    and is not seen by either.
+   A sandbox login cached by a release before the issuer binding (a token
+   row without an issuer) is refused by both; run the login again.
 
 ### Operator scripts
 

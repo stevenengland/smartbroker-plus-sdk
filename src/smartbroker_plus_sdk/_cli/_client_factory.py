@@ -1,5 +1,6 @@
 """Client factory — the only place the CLI builds a SmartbrokerClient."""
 
+import dataclasses
 import time
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
@@ -9,7 +10,6 @@ from typing import Callable, Iterator, NoReturn, Optional
 import httpx
 import typer
 
-from smartbroker_plus_sdk import CachedToken
 from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
     ReplaceOutcome,
 )
@@ -225,7 +225,7 @@ def make_cached_client(
     """Build a client for a cached credential, seeded with its cached pair.
 
     The one rule for where a cached credential's refresh token and secret
-    may go: only to the authorization server stored for it. The selector
+    may go: only to the authorization server its token row binds. The selector
     globals (``--env``, ``--auth-base-url``) describe the command, not the
     credential, so they never stand in for a missing one.
 
@@ -244,7 +244,7 @@ def make_cached_client(
 
     Raises:
         CliConfigurationError: If no client secret is known for the
-            credential, or no authorization server is stored for it.
+            credential, or its token row binds no authorization server.
     """
     if not prepared.secret:
         raise CliConfigurationError(_NO_CLIENT_SECRET)
@@ -258,7 +258,7 @@ def make_cached_client(
 
 
 def _client_for(prepared: PreparedCredential, timeout: float) -> SmartbrokerClient:
-    """Build an unseeded client for ``prepared`` at its stored server only."""
+    """Build an unseeded client for ``prepared`` at the server its row binds only."""
     target = prepared.target
     entry = target.entry
     return _build_client(
@@ -292,8 +292,8 @@ def log_in_again(
 ) -> Optional[ReplaceOutcome]:
     """Log the session's credential in again and write the new pair once.
 
-    ``exchange`` runs on a fresh client at the credential's stored server,
-    one with no rotation hook, so the exchange itself writes nothing. The
+    ``exchange`` runs on a fresh client at the server the credential's row
+    binds, one with no rotation hook, so the exchange itself writes nothing. The
     pair it returns is then seeded into the session's client, which seeding
     does not report to the hook, and persisted with one compare-and-replace
     over the row the session last saw. What that one write did is what the
@@ -333,7 +333,9 @@ def persist_tokens(session: ClientSession) -> Optional[ReplaceOutcome]:
     removed stays removed. The check and the write are one locked step, so
     no writer can slip in between. A skipped write does not fail the
     command: its request has already completed, and the caller decides
-    from the outcome what a skipped write means for it.
+    from the outcome what a skipped write means for it. The written row is
+    derived from the one the session was prepared from, so it keeps that
+    row's secret, server, environment and alias, a re-login's row included.
 
     Args:
         session: The session whose tokens to persist.
@@ -351,14 +353,15 @@ def persist_tokens(session: ClientSession) -> Optional[ReplaceOutcome]:
         return None
 
     remaining_secs = (expires_at or 0) - time.monotonic()
+    prepared = session.prepared
     outcome = session.tokens._replace_if(
-        session.prepared.target.entry.cache_key,
-        CachedToken(
+        prepared.target.entry.cache_key,
+        dataclasses.replace(
+            prepared.token,
             access_token=access_token,
             refresh_token=refresh_token,
             expires_at=time.time() + max(remaining_secs, 0),
             refresh_expires_at=client.refresh_expires_at,
-            client_secret=session.prepared.secret or None,
         ),
         expected_access_token=session.seen_access_token,
     )

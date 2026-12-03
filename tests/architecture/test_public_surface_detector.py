@@ -13,6 +13,7 @@ import pytest
 from tests.architecture._public_surface_detector import (
     PACKAGE,
     Reference,
+    ToolAllowance,
     architecture_imports,
     internal_references,
     package_of,
@@ -494,15 +495,22 @@ def test_a_module_s_package_follows_its_path() -> None:
 
 def test_an_allowance_tolerates_its_modules_and_nothing_else() -> None:
     """An allowance names modules, never a whole file."""
-    path = "tools/sandbox_credential.py"
+    path = "tools/operator_tool.py"
+    allowances = {
+        path: ToolAllowance(
+            modules=frozenset({"smartbroker_plus_sdk._allowed"}), reason="example"
+        ),
+    }
     found = {
         path: [
-            Reference(1, "smartbroker_plus_sdk._auth._credential_prefs"),
+            Reference(1, "smartbroker_plus_sdk._allowed"),
             Reference(2, "smartbroker_plus_sdk._never_allowed"),
         ],
     }
 
-    assert violations_of(found) == [f"{path}:2 smartbroker_plus_sdk._never_allowed"]
+    assert violations_of(found, allowances) == [
+        f"{path}:2 smartbroker_plus_sdk._never_allowed"
+    ]
 
 
 def test_an_allowed_reference_that_is_gone_is_stale() -> None:

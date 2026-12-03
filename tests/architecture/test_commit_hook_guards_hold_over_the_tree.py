@@ -56,27 +56,22 @@ _FROM_IMPORT = re.compile(r"^\s*from\s+([a-zA-Z_]\w*(?:\.\w+)*)\s+import\b")
 _BARE_IMPORT = re.compile(r"^\s*import\s+([a-zA-Z_]\w*(?:\.\w+)*)")
 _PRIVATE_IMPORT_ALLOW = re.compile(r"#\s*private-import-allow:\s*\S")
 
+_DOUBLE_QUOTED = r'"(?:\\.|[^"\\])*"?'
+_SINGLE_QUOTED = r"'(?:\\.|[^'\\])*'?"
+_STRING_OR_COMMENT = re.compile("|".join((_DOUBLE_QUOTED, _SINGLE_QUOTED, "#")))
+_GLOB_TOKEN = re.compile(r"\*\*/?|\*|\?|[^*?]+")
+_GLOB_WILDCARDS = {"*": "[^/]*", "?": "[^/]"}
+
 Scan = Callable[[str], list[tuple[int, str]]]
+TestAllowances = tuple[tuple[str, str], ...]
 PathScan = Callable[[str, str], list[tuple[int, str]]]
 
 
 def _strip_comment(line: str) -> str:
     """``line`` without its trailing comment; a ``#`` inside quotes stays."""
-    quote = ""
-    index = 0
-    while index < len(line):
-        char = line[index]
-        if quote:
-            if char == "\\":
-                index += 2
-                continue
-            if char == quote:
-                quote = ""
-        elif char in {"'", '"'}:
-            quote = char
-        elif char == "#":
-            return line[:index]
-        index += 1
+    for match in _STRING_OR_COMMENT.finditer(line):
+        if match.group() == "#":
+            return line[: match.start()]
     return line
 
 
@@ -132,25 +127,12 @@ def _scan_private_imports(text: str, allowed: tuple[str, ...]) -> list[tuple[int
 @functools.cache
 def _glob_regex(glob: str) -> re.Pattern[str]:
     """The hook's path glob: ``**`` spans segments, ``*`` and ``?`` stay in one."""
-    parts = ["^"]
-    index = 0
-    while index < len(glob):
-        if glob.startswith("**", index):
-            parts.append(".*")
-            index += 2
-            if glob.startswith("/", index):
-                index += 1
-        elif glob[index] == "*":
-            parts.append("[^/]*")
-            index += 1
-        elif glob[index] == "?":
-            parts.append("[^/]")
-            index += 1
-        else:
-            parts.append(re.escape(glob[index]))
-            index += 1
-    parts.append("$")
-    return re.compile("".join(parts))
+    tokens: list[str] = _GLOB_TOKEN.findall(glob)
+    parts = [
+        ".*" if token.startswith("**") else _GLOB_WILDCARDS.get(token, re.escape(token))
+        for token in tokens
+    ]
+    return re.compile("^{0}$".format("".join(parts)))
 
 
 def _sten_hooks() -> tuple[str, dict[str, Any]]:
@@ -160,7 +142,7 @@ def _sten_hooks() -> tuple[str, dict[str, Any]]:
 
 
 @functools.cache
-def _private_import_allowances() -> tuple[tuple[str, ...], tuple[tuple[str, str], ...]]:
+def _private_import_allowances() -> tuple[tuple[str, ...], TestAllowances]:
     """The ``--allow`` prefixes for ``src/`` and the test globs, as configured."""
     args = [str(arg) for arg in _sten_hooks()[1]["check-no-private-import"]["args"]]
     in_src = tuple(arg.partition("=")[2] for arg in args if arg.startswith("--allow="))

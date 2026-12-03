@@ -28,23 +28,17 @@ _STEPS = frozenset(
 
 
 def _steps_called(tree: ast.AST) -> list[str]:
-    return [
-        name
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call)
-        for name in [called_name(node)]
-        if name in _STEPS
-    ]
+    names = (called_name(node) for node in ast.walk(tree) if isinstance(node, ast.Call))
+    return [name for name in names if name in _STEPS]
 
 
 def test_no_other_cli_module_takes_a_browser_login_step() -> None:
-    outside = {
-        path.name: steps
+    found = {
+        path.name: _steps_called(parse_module(path))
         for path in sorted(_CLI.rglob("*.py"))
         if path != _OWNER
-        for steps in [_steps_called(parse_module(path))]
-        if steps
     }
+    outside = {name: steps for name, steps in found.items() if steps}
 
     assert outside == {}
 

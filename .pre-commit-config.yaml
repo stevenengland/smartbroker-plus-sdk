@@ -67,8 +67,8 @@ repos:
           # and its other internal imports carry a pragma naming why.
           # tests/architecture/test_tests_use_the_public_surface.py enforces
           # the same rule on attribute and patch-string references, and over
-          # tools/ too, where tools/sandbox_credential.py holds its one
-          # operator-tool allowance.
+          # tools/ too, where an operator tool may be listed with the internal
+          # modules it is allowed; none is today.
           # The suite's own underscore-named helpers (tests._fake_broker,
           # tests.cli._harness, ...) are not SDK internals, so one allowance
           # covers them instead of a pragma on every import.

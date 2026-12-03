@@ -90,8 +90,9 @@ class CredentialCache:
                 Credential(base_url=active.base_url, client_id=active.client_id)
             )
         )
-        prefs, derived = _with_derived_aliases(stores.prefs.load_all())
-        return CacheView(stores.tokens, cached_keys, active_key, prefs, derived)
+        rows, claims = stores.prefs.load_rows()
+        prefs, derived = _with_derived_aliases(rows)
+        return CacheView(stores.tokens, cached_keys, active_key, prefs, derived, claims)
 
     def migrate(
         self,

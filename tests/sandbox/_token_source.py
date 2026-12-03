@@ -4,7 +4,10 @@ Sandbox tests read the sandbox token cache that ``python -m
 tools.sandbox_login`` writes and the guarded launcher reads; this module owns
 the cascade: ``SB_SANDBOX_ACCESS_TOKEN`` / ``SB_SANDBOX_REFRESH_TOKEN`` env
 vars first (CI-friendly), then that ``FileTokenCache`` directory, then a miss
-signal.
+signal. A cached row counts only when it binds the issuer the configuration
+names, the same check the guarded launcher's preflight makes: these clients
+are built from the configured endpoints, so a row bound to another issuer,
+or to none, would hand its pair to a server that did not issue it.
 """
 
 from __future__ import annotations
@@ -17,7 +20,8 @@ from pathlib import Path
 from typing import Mapping, Optional
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache
-from tools.sandbox_target import sandbox_cache_dir
+from tools.sandbox_credential import issued_as_configured
+from tools.sandbox_target import AUTH_BASE_URL_VAR, sandbox_cache_dir
 
 REFRESH_SKEW_SECONDS = 30
 _ENV_ACCESS_TOKEN = "SB_SANDBOX_ACCESS_TOKEN"
@@ -60,7 +64,8 @@ def load_sandbox_tokens(
 
     Returns:
         A ``SandboxTokenSource`` when tokens are available, else
-        ``None``.
+        ``None``, as for a cached row that does not bind the configured
+        issuer.
     """
     env_map = os.environ if env is None else env
     access = env_map.get(_ENV_ACCESS_TOKEN, "")
@@ -77,7 +82,9 @@ def load_sandbox_tokens(
     cache = FileTokenCache(target_dir)
     cache_key = f"{base_url}|{client_id}"
     file_cached = cache.load(cache_key)
-    if file_cached is None:
+    if file_cached is None or not issued_as_configured(
+        file_cached, env_map.get(AUTH_BASE_URL_VAR, "")
+    ):
         return None
     return SandboxTokenSource(cached=file_cached, cache=cache, cache_key=cache_key)
 

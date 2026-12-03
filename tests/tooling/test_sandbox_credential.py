@@ -1,8 +1,8 @@
 """Tests for tools/sandbox_credential.py — the sandbox cache preflight.
 
-The cache is written through the SDK's public stores where they exist, and
-the preferences file as the CLI stores it on disk, so the preflight reads
-exactly what ``sbplus auth login`` leaves behind.
+The cache is written through the SDK's public stores, with the issuer in the
+token row and a preferences file beside it, as ``sbplus auth login`` leaves
+them, so the preflight reads exactly what a login leaves behind.
 """
 
 from __future__ import annotations
@@ -35,10 +35,27 @@ def _login(
     key: str = KEY,
     environment: Optional[str] = "sand",
     auth_base_override: Optional[str] = None,
+    *,
+    issuer_in_token: bool = True,
 ) -> None:
-    """Leave the cache as ``sbplus auth login`` does for ``key``."""
+    """Leave the cache as ``sbplus auth login`` does for ``key``.
+
+    ``issuer_in_token=False`` leaves the token row an earlier release wrote,
+    whose issuer only the preferences file names.
+    """
     base_url, _, client_id = key.partition("|")
-    token = CachedToken(access_token="a", refresh_token="r", expires_at=1)
+    issuer = (
+        auth_base_override
+        or resolve_environment(Environment(environment or "sand")).auth_url
+    )
+    token = CachedToken(
+        access_token="a",
+        refresh_token="r",
+        expires_at=1,
+        issuer=issuer if issuer_in_token else None,
+        environment=environment if issuer_in_token else None,
+        alias="sand" if issuer_in_token else None,
+    )
     FileTokenCache(cache_dir).save(key, token)
     ActiveCredentialStore(cache_dir).save(
         ActiveCredential(base_url=base_url, client_id=client_id)
@@ -99,12 +116,29 @@ class TestRefuses:
         with pytest.raises(SandboxCredentialError, match="other than the configured"):
             _check(tmp_path)
 
-    def test_a_login_without_a_stored_issuer(self, tmp_path: Path) -> None:
-        # given what a token-only bootstrap leaves behind
-        _login(tmp_path)
-        (tmp_path / "credential_prefs.json").unlink()
+    def test_a_login_without_an_issuer_in_its_token_row(self, tmp_path: Path) -> None:
+        # given a row an earlier release cached, its preferences still sand
+        _login(tmp_path, issuer_in_token=False)
         # when / then
         with pytest.raises(SandboxCredentialError, match="no issuer is stored"):
+            _check(tmp_path)
+
+    def test_preferences_left_over_from_another_login(self, tmp_path: Path) -> None:
+        # given a production login whose preferences write never happened
+        _login(tmp_path)
+        FileTokenCache(tmp_path).save(
+            KEY,
+            CachedToken(
+                access_token="a",
+                refresh_token="r",
+                expires_at=1,
+                issuer=resolve_environment(Environment.PROD).auth_url,
+                environment="prod",
+                alias="sand",
+            ),
+        )
+        # when / then
+        with pytest.raises(SandboxCredentialError, match="another authorization"):
             _check(tmp_path)
 
     @pytest.mark.parametrize(

@@ -35,13 +35,10 @@ def _functions(tree: ast.Module) -> dict[str, ast.FunctionDef]:
 
 
 def _called(function: ast.FunctionDef) -> list[str]:
-    return [
-        name
-        for node in ast.walk(function)
-        if isinstance(node, ast.Call)
-        for name in [called_name(node)]
-        if name is not None
-    ]
+    names = (
+        called_name(node) for node in ast.walk(function) if isinstance(node, ast.Call)
+    )
+    return [name for name in names if name is not None]
 
 
 def _callers_of(tree: ast.Module, name: str) -> list[str]:
