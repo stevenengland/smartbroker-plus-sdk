@@ -1,5 +1,40 @@
 # Changelog
 
+## 1.1.0 - 2026-12-03
+
+### 1.1.0
+
+#### Features
+
+- test: reach the SDK through its public surface only (#<!---->702) @stevenengland (old#855)
+
+#### Bug Fixes
+
+- fix(cli): bind each cached token pair to the issuer that minted it @stevenengland (old#903)
+- fix(cli): refuse a conflicting selector before an auth command touches the cache @stevenengland (old#901)
+- fix(cli): retry after re-login as the credential just logged in again @stevenengland (old#899)
+- fix(cli): keep a rotated client secret through ended sessions and overlapping refreshes @stevenengland (old#905)
+- fix(skill): make the redaction filter fail closed on input, kept strings, keys and the properties bag @stevenengland (old#873)
+- fix(cli): write plain JSON when stdout is not a terminal @stevenengland (old#874)
+- fix(cli): judge OAuth callbacks by state first and ignore ones without it @stevenengland (old#876)
+- fix(cli): refresh a cached credential only at its stored issuer @stevenengland (old#878)
+
+#### Maintenance
+
+<details>
+<summary>8 changes</summary>
+- test: make main pass its own commit hooks again @stevenengland (old#908)
+- refactor(cli): bind each cached credential's target, token and secret @stevenengland (old#906)
+- refactor(cli): carry the issuer check as a CheckedTarget @stevenengland (old#902)
+- ci(release): let a test release step past a deleted .devN number @stevenengland (old#900)
+- ci(security): pin the scan job to Python 3.12 @stevenengland (old#907)
+- refactor(tests): split the Python files over 1000 lines @stevenengland (old#904)
+- test(sandbox): remove raw capture responses when the capture ends @stevenengland (old#877)
+- ci(release): isolate the build job, dispatch test releases, publish through environments @stevenengland (old#879)
+
+</details>
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/1.0.1...1.1.0
+
 ## 1.0.1 - 2026-11-26
 
 ### 1.0.1
@@ -123,7 +158,6 @@
 ## 0.7.0 - 2026-06-19
 ### 0.7.0
 #### Features
-
 - feat(2fa): add on_pending callback and injectable clock seams @stevenengland (old#563)
 
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.6.0...0.7.0
