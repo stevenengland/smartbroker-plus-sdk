@@ -375,6 +375,17 @@ closure produced by `pip-compile` from three **source inputs** —
 transitive pins). Never hand-edit it; regenerate it with `python
 tools/lock.py`.
 
+A plain regeneration keeps every pin the lock already records, so it never
+clears a `pip-audit` finding on its own. To move only the affected pins, name
+each flagged package: `python tools/lock.py --upgrade-package anyio
+--upgrade-package urllib3`. The generated header stays unchanged, and
+`--check` refuses the option. pip-compile keeps every other pin, so it may
+settle on an older release of a named package rather than move a pin that
+holds it back: rerun `pip-audit`, and name the blocking dependencies too until
+it is clean. If the fixed version is out of reach — a runtime range in
+`pyproject.toml` or another package's cap blocks it — widen or pin
+deliberately in the source inputs instead of editing the lock.
+
 ### Who owns what
 
 Renovate's native `pip-compile` manager is the **sole owner** of that graph.

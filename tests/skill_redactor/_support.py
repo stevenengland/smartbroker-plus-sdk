@@ -73,17 +73,29 @@ def run_filter(
         for name, setting in os.environ.items()
         if name not in OPERATOR_IDENTIFIERS
     }
-    return subprocess.run(
+    # The payload goes in as bytes: a text-mode stdin would end its lines
+    # with CRLF on Windows, and the filter counts and judges what it reads.
+    finished = subprocess.run(
         [sys.executable, str(_SCRIPT), *args],
-        input=payload,
+        input=payload.encode("utf-8"),
         capture_output=True,
-        text=True,
         timeout=30,
         check=False,
         env={**inherited, **(env or {})},
-        encoding="utf-8",
-        errors="replace",
     )
+    # stdout stays byte-exact: the filter writes it as raw bytes, so a CRLF
+    # there would be its own. Its stderr hint goes through a text stream,
+    # which ends lines in CRLF on Windows.
+    return subprocess.CompletedProcess(
+        finished.args,
+        finished.returncode,
+        _decoded(finished.stdout),
+        _decoded(finished.stderr).replace("\r\n", "\n"),
+    )
+
+
+def _decoded(captured: bytes) -> str:
+    return captured.decode("utf-8", errors="replace")
 
 
 def redact_json(payload: Any, *args: str) -> Any:

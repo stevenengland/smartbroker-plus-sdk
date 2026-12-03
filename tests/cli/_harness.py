@@ -27,6 +27,7 @@ import typer.testing as typer_testing
 from typer.testing import CliRunner
 
 import smartbroker_plus_sdk.__main__ as module_entry
+from tests._colour_forcing import COLOUR_FORCING_ENV
 from tests._logging_state import (
     LoggingState,
 )
@@ -35,7 +36,7 @@ _PROG = "sbplus"
 CACHE_ENV = "SMARTBROKER_CACHE_DIR"
 _COLUMNS = "300"
 _OPERATOR_ENV_PREFIXES = ("SMARTBROKER_", "SBP_")
-_COLOUR_ENV = ("FORCE_COLOR", "NO_COLOR", "CLICOLOR_FORCE")
+_COLOUR_ENV = (*COLOUR_FORCING_ENV, "NO_COLOR", "CLICOLOR_FORCE")
 SESSION_EXPIRY_LOGGER = "smartbroker_plus_sdk._auth._session_expiry"
 _ORIGINAL_TEXT_STREAM = typer.get_text_stream
 _ORIGINAL_INPUT_STREAM = typer_testing.make_input_stream
@@ -83,6 +84,16 @@ def _exit_code(exc: SystemExit, stderr: Any) -> int:
         return code
     stderr.write(f"{code}\n")
     return 1
+
+
+def _read(captured: bytes) -> str:
+    """Captured bytes as the text a test compares, every line ending in LF.
+
+    The runner's text streams end lines with ``os.linesep``, so a Windows
+    run writes CRLF; Click's own result reads them back as LF too.
+    """
+    text = captured.decode("utf-8", errors="replace").replace("\r\n", "\n")
+    return click.unstyle(text)
 
 
 def _cleared_operator_env() -> dict[str, Optional[str]]:
@@ -172,12 +183,7 @@ class Sbplus:
                 stdout, stderr, output = (s.getvalue() for s in streams)
         finally:
             self._restore(saved_argv, saved_hook)
-        return CliResult(
-            exit_code,
-            click.unstyle(output.decode("utf-8", errors="replace")),
-            click.unstyle(stderr.decode("utf-8", errors="replace")),
-            click.unstyle(stdout.decode("utf-8", errors="replace")),
-        )
+        return CliResult(exit_code, _read(output), _read(stderr), _read(stdout))
 
     def _restore(self, saved_argv: list[str], saved_hook: Any) -> None:
         sys.argv = saved_argv

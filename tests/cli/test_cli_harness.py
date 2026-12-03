@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib
 import io
 import json
 import logging
@@ -10,16 +11,19 @@ import sys
 import tempfile
 import webbrowser
 from pathlib import Path
-from typing import Callable, ContextManager
+from typing import Any, BinaryIO, Callable, ContextManager, TextIO
 
 import httpx
 import pytest
+import typer.testing as typer_testing
 from mockito import when
 from rich import box
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+import smartbroker_plus_sdk.__main__ as module_entry
+from tests._colour_forcing import COLOUR_FORCING_ENV
 from tests._fake_broker import (
     B2B,
     REQUEST_CAP,
@@ -61,6 +65,7 @@ from tests.cli._help_tree import (
 _PORTFOLIOS = f"{B2B}/portfolios"
 _HEALTH = f"{B2B}/health"
 _TRANSPORT_LOGGER = "smartbroker_plus_sdk._transport._http_transport"
+_RUNNER_STREAM = typer_testing._NamedTextIOWrapper
 _LOUD_STDERR_THEN_STDOUT = (
     "import sys; sys.stderr.write('e' * 200_000); sys.stdout.write('x' * 1_000_000)"
 )
@@ -97,6 +102,67 @@ def _orders_table() -> Table:
     table.add_column("Status")
     table.add_row("ORD1", "OPEN")
     return table
+
+
+def _windows_text_stream(
+    buffer: BinaryIO, name: str, mode: str, **kwargs: Any
+) -> TextIO:
+    """The runner's stream, ending each written line as Windows text mode does."""
+    if "w" in mode:
+        kwargs["newline"] = "\r\n"
+    return _RUNNER_STREAM(buffer, name, mode, **kwargs)
+
+
+class TestLineEndings:
+    """A run reads back with LF line ends whatever the platform writes.
+
+    On Windows the runner's text streams write CRLF, as a console would
+    show; tests compare lines, so the harness reads them back the way
+    Click's own result does.
+    """
+
+    def test_crlf_written_by_a_run_reads_back_as_lf(self, sbplus: Sbplus) -> None:
+        when(typer_testing)._NamedTextIOWrapper(...).thenAnswer(_windows_text_stream)
+
+        printed = sbplus("--version")
+        refused = sbplus("no-such-command")
+
+        assert printed.stdout.endswith("\n")
+        assert refused.exit_code != 0
+        assert refused.stderr.endswith("\n")
+        for result in (printed, refused):
+            assert "\r" not in result.output + result.stdout + result.stderr
+
+
+class TestUnforcedColour:
+    """In-process runs never see the CI runner's colour forcing.
+
+    Typer decides once, as it is imported, whether to force a terminal; the
+    harness imports it from inside a run, so that run's environment decides.
+    """
+
+    def test_typer_forces_no_terminal(self) -> None:
+        rich_utils = importlib.import_module("typer.rich_utils")
+
+        assert rich_utils.FORCE_TERMINAL is not True
+
+    def test_a_run_sees_no_variable_that_forces_a_terminal(
+        self, sbplus: Sbplus, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        for name in COLOUR_FORCING_ENV:
+            monkeypatch.setenv(name, "1")
+        seen: dict[str, str | None] = {}
+        enter = module_entry.main
+
+        def record_then_enter() -> None:
+            seen.update({name: os.environ.get(name) for name in COLOUR_FORCING_ENV})
+            enter()
+
+        when(module_entry).main().thenAnswer(record_then_enter)
+
+        sbplus("--version")
+
+        assert seen == dict.fromkeys(COLOUR_FORCING_ENV)
 
 
 class TestFailClosed:

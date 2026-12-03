@@ -50,6 +50,17 @@ class FakeClock:
         with self._changed:
             return self._now - self.start
 
+    def has_passed(self, seconds: float) -> bool:
+        """Whether ``seconds`` have passed since the start, judged as a deadline is.
+
+        Code under test sets a deadline as ``monotonic() + seconds`` and waits
+        until the reading reaches it, so the readings are compared the same
+        way. :attr:`elapsed` subtracts instead, and where ``start + seconds``
+        rounds down it reads a few ulps short of a deadline that was met.
+        """
+        with self._changed:
+            return self._now >= self.start + seconds
+
     def monotonic(self) -> float:
         """The ``time.monotonic`` stand-in: the current virtual reading."""
         with self._changed:

@@ -171,8 +171,9 @@ sudo_asks_for_password() {
 
 read_password() {
   local prompt=$1
-  local -n answer=$2
-  IFS= read -rs -p "${prompt}" answer
+  # read assigns the caller's variable by name: a nameref (local -n) needs
+  # bash 4.3, and macOS ships 3.2.
+  IFS= read -rs -p "${prompt}" "$2"
   echo
 }
 

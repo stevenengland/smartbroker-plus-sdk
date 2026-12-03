@@ -7,10 +7,12 @@ state answers the login, and the deadline holds regardless.
 
 from __future__ import annotations
 
+import socket
 from typing import Callable
 from urllib.parse import urlparse
 
 import pytest
+from mockito import when
 
 from tests._fake_broker import (
     FakeBroker,
@@ -346,7 +348,15 @@ class TestSilentConnections:
     a short read, and never later than the login's deadline, so these tests
     put the login one second from its deadline: that second is all a silent
     connection costs them.
+
+    Each test also runs where shutting a socket down wakes no read blocked
+    on it, as on Windows, so the listener cannot rely on that to let go.
     """
+
+    @pytest.fixture(autouse=True, params=["shutdown-wakes", "shutdown-wakes-nothing"])
+    def shutdown(self, request: pytest.FixtureRequest) -> None:
+        if request.param == "shutdown-wakes-nothing":
+            when(socket.socket).shutdown(...).thenReturn(None)
 
     def test_a_silent_connection_does_not_keep_the_login_past_its_deadline(
         self,

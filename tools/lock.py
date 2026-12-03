@@ -1,8 +1,10 @@
 """Regenerate ``requirements/constraints.txt`` via pip-compile.
 
-Default mode overwrites the committed lock in place. ``--check`` compiles
-to a scratch location and exits non-zero if the result differs from the
-committed lock, without writing anything.
+Default mode overwrites the committed lock in place, keeping every pin it
+already records. ``--upgrade-package NAME`` (repeatable) re-resolves just
+the named packages, which is how a single pin is moved to clear an advisory.
+``--check`` compiles to a scratch location and exits non-zero if the result
+differs from the committed lock, without writing anything.
 
 Inputs: ``pyproject.toml`` (direct runtime dependencies), the committed
 ``requirements/dev-compile.in`` (unpinned dev tool names) and
@@ -33,6 +35,7 @@ import subprocess
 import sys
 import tempfile
 from collections.abc import Sequence
+from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -74,7 +77,7 @@ def _guard_python_minor() -> None:
         )
 
 
-def _compile(output_file: Path) -> None:
+def _compile(output_file: Path, upgrade_packages: Sequence[str] = ()) -> None:
     subprocess.run(
         [
             sys.executable,
@@ -85,6 +88,7 @@ def _compile(output_file: Path) -> None:
             "--all-extras",
             "--strip-extras",
             f"--output-file={output_file.as_posix()}",
+            *(f"--upgrade-package={name}" for name in upgrade_packages),
             _named(PYPROJECT),
             _named(DEV_COMPILE_INPUT),
             _named(OVERRIDES),
@@ -94,9 +98,9 @@ def _compile(output_file: Path) -> None:
     )
 
 
-def regenerate() -> int:
+def regenerate(upgrade_packages: Sequence[str] = ()) -> int:
     _guard_python_minor()
-    _compile(CONSTRAINTS.relative_to(ROOT))
+    _compile(CONSTRAINTS.relative_to(ROOT), upgrade_packages)
     return 0
 
 
@@ -152,8 +156,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="verify the lock is up to date without writing",
     )
+    parser.add_argument(
+        "--upgrade-package",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="re-resolve NAME instead of keeping its pin (repeatable)",
+    )
     args = parser.parse_args(argv)
-    run = check if args.check else regenerate
+    if args.check and args.upgrade_package:
+        parser.error(
+            "--upgrade-package moves pins, so it cannot be combined with --check"
+        )
+    run = check if args.check else partial(regenerate, args.upgrade_package)
     try:
         return run()
     except subprocess.CalledProcessError as failure:

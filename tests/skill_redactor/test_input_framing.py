@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from tests.skill_redactor._support import (
     BOM,
     COLOURED_ERROR,
@@ -12,6 +14,15 @@ from tests.skill_redactor._support import (
     coloured_json,
     run_filter,
 )
+
+
+def _nested(depth: int, shape: str) -> str:
+    """JSON ``depth`` containers deep: objects around a number, or bare lists."""
+    if shape == "list":
+        return f"{'[' * depth}{']' * depth}"
+    opening = '{"a":' * depth
+    closing = "}" * depth
+    return f"{opening}1{closing}"
 
 
 class TestInputThatIsNotJson:
@@ -77,8 +88,47 @@ class TestInputThatIsNotJson:
 
         result = run_filter(payload)
 
-        assert result.returncode in {0, EX_DATAERR}
+        assert result.returncode == EX_DATAERR
         assert "Traceback" not in result.stderr
+
+    # How deep the json module parses depends on the interpreter and its
+    # stack, so the limit is the filter's own: every Python parses 65
+    # levels, and every one must refuse them.
+    @pytest.mark.parametrize(
+        ("shape", "prefix", "args"),
+        [
+            ("object", "", ()),
+            ("object", "", ("--text",)),
+            ("object", "note ", ("--text",)),
+            ("list", "", ()),
+            ("list", "", ("--text",)),
+        ],
+        ids=["object", "object-text", "object-in-text", "list", "list-text"],
+    )
+    def test_json_nested_past_the_limit_is_refused(
+        self, shape: str, prefix: str, args: tuple[str, ...]
+    ) -> None:
+        payload = f"{prefix}{_nested(65, shape)}"
+
+        result = run_filter(payload, *args)
+
+        assert result.returncode == EX_DATAERR
+        assert result.stdout == f"<UNPARSEABLE {len(payload)} bytes>\n"
+        assert "nested too deeply" in result.stderr
+
+    def test_json_nested_to_the_limit_is_read(self) -> None:
+        result = run_filter(_nested(64, "object"))
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert json.loads(result.stdout) == {"a": "<REDACTED>"}
+
+    def test_a_list_nested_to_the_limit_is_read(self) -> None:
+        payload = _nested(64, "list")
+
+        result = run_filter(payload)
+
+        assert result.returncode == 0, f"stderr={result.stderr!r}"
+        assert json.loads(result.stdout) == json.loads(payload)
 
     def test_an_unknown_flag_exits_with_the_usage_code(self) -> None:
         result = run_filter("{}", "--no-such-flag")

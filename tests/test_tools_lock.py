@@ -59,7 +59,7 @@ def _write_committed_lock_under_the_scratch_path(output_file: Path) -> None:
 
 
 def _compiler_fails() -> None:
-    when(lock)._compile(ANY).thenRaise(
+    when(lock)._compile(...).thenRaise(
         subprocess.CalledProcessError(returncode=2, cmd=["pip-compile"]),
     )
 
@@ -113,7 +113,7 @@ def test_expected_compiler_failure_under_check_does_not_raise(
 
 def test_unexpected_programming_errors_stay_visible() -> None:
     # given a fault that is not an expected compiler failure
-    when(lock)._compile(ANY).thenRaise(TypeError("bad call"))
+    when(lock)._compile(...).thenRaise(TypeError("bad call"))
     # when the lock is regenerated
     # then the error is not swallowed by the compiler-failure diagnostic
     with pytest.raises(TypeError):
@@ -142,6 +142,55 @@ def test_an_up_to_date_lock_passes_the_check(
     # then the scratch path is normalised away and no drift is reported
     assert exit_code == 0
     assert capsys.readouterr().err == ""
+
+
+def _record_compiler_commands() -> List[List[str]]:
+    commands: List[List[str]] = []
+
+    def record(command: List[str], **_: Any) -> None:
+        commands.append(command)
+
+    when(subprocess).run(...).thenAnswer(record)
+    return commands
+
+
+def test_named_packages_are_re_resolved_on_regeneration() -> None:
+    # given the compiler invocation is recorded instead of run
+    commands = _record_compiler_commands()
+    # when the lock is regenerated with two packages named for upgrade
+    exit_code = lock.main(
+        ["--upgrade-package", "anyio", "--upgrade-package", "black"],
+    )
+    # then each is handed to pip-compile, which re-resolves only those
+    assert exit_code == 0
+    assert len(commands) == 1
+    command = commands[0]
+    assert "--upgrade-package=anyio" in command
+    assert "--upgrade-package=black" in command
+
+
+def test_a_plain_regeneration_upgrades_nothing() -> None:
+    # given the compiler invocation is recorded instead of run
+    commands = _record_compiler_commands()
+    # when the lock is regenerated without naming a package
+    lock.main([])
+    # then every seeded pin is kept
+    assert len(commands) == 1
+    assert not any(arg.startswith("--upgrade-package") for arg in commands[0])
+
+
+def test_upgrading_a_package_is_refused_under_check(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # given the compiler invocation is recorded instead of run
+    commands = _record_compiler_commands()
+    # when a check is asked to upgrade a package
+    with pytest.raises(SystemExit) as refused:
+        lock.main(["--check", "--upgrade-package", "anyio"])
+    # then it is a usage error: a check that moves a pin always reports drift
+    assert refused.value.code != 0
+    assert "--upgrade-package" in capsys.readouterr().err
+    assert commands == []
 
 
 def test_the_required_job_checks_the_lock_before_the_constrained_install() -> None:

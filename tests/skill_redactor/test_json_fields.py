@@ -640,10 +640,28 @@ class TestFreeFormErrorText:
             assert leak not in printed
         assert "ORDER_REJECTED" in printed
 
-    def test_a_standard_reason_phrase_title_survives(self) -> None:
-        redacted = redact_json({"title": "Unprocessable Entity", "status": 422})
+    # RFC 9110 renamed these four; a server may send either wording, and
+    # the filter must keep both whichever Python runs it.
+    @pytest.mark.parametrize(
+        ("status", "title"),
+        [
+            (404, "Not Found"),
+            (413, "Request Entity Too Large"),
+            (413, "Content Too Large"),
+            (414, "Request-URI Too Long"),
+            (414, "URI Too Long"),
+            (416, "Requested Range Not Satisfiable"),
+            (416, "Range Not Satisfiable"),
+            (422, "Unprocessable Entity"),
+            (422, "Unprocessable Content"),
+        ],
+    )
+    def test_a_standard_reason_phrase_title_survives(
+        self, status: int, title: str
+    ) -> None:
+        redacted = redact_json({"title": title, "status": status})
 
-        assert redacted == {"title": "Unprocessable Entity", "status": 422}
+        assert redacted == {"title": title, "status": status}
 
     def test_any_other_title_is_masked(self) -> None:
         redacted = redact_json({"title": "Rejected for Erika", "status": 400})

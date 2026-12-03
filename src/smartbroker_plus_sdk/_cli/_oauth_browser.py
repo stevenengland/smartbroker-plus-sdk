@@ -1,8 +1,8 @@
 """OAuth browser flow — spins a local HTTP server to receive the callback."""
 
 import errno
+import io
 import secrets
-import socket
 import threading
 import time
 import webbrowser
@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlparse
 import typer
 from rich.console import Console
 
+from smartbroker_plus_sdk._cli._cuttable_reader import CuttableReader
 from smartbroker_plus_sdk._cli._oauth_callback_server import OAuthCallbackServer
 from smartbroker_plus_sdk._exceptions import AuthenticationError
 
@@ -224,20 +225,19 @@ def _build_callback_handler(
         def setup(self) -> None:
             super().setup()
             self._cut_off = threading.Event()
-            self._watchdog = threading.Timer(_request_budget(deadline), self._cut)
+            self.rfile.close()
+            self.rfile = io.BufferedReader(
+                CuttableReader(self.connection, self._cut_off, _SERVE_SLICE)
+            )
+            self._watchdog = threading.Timer(
+                _request_budget(deadline), self._cut_off.set
+            )
             self._watchdog.daemon = True
             self._watchdog.start()
 
         def finish(self) -> None:
             self._watchdog.cancel()
             super().finish()
-
-        def _cut(self) -> None:
-            self._cut_off.set()
-            try:
-                self.connection.shutdown(socket.SHUT_RDWR)
-            except OSError:
-                return
 
         def do_GET(self) -> None:  # noqa: N802
             if self._cut_off.is_set():

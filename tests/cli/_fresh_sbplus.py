@@ -33,8 +33,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Literal, Optional
 
+from tests._colour_forcing import COLOUR_FORCING_ENV
+
 _OPERATOR_ENV_PREFIXES = ("SMARTBROKER_", "SBP_")
-_COLOUR_ENV = ("FORCE_COLOR", "CLICOLOR_FORCE", "TTY_COMPATIBLE", "TTY_INTERACTIVE")
+_COLOUR_ENV = (*COLOUR_FORCING_ENV, "CLICOLOR_FORCE", "TTY_INTERACTIVE")
 _CHILD_TIMEOUT_S = 60
 _POLL_S = 0.1
 _READ_SIZE = 4096

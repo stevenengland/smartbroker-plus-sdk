@@ -294,7 +294,7 @@ class TestManualCallbackEntry:
         # Then the prompt is offered after the delay and the pasted code wins
         assert result.exit_code == 0, result.output
         assert _PASTE_PROMPT in result.output
-        assert clock.elapsed >= _OFFER_DELAY
+        assert clock.has_passed(_OFFER_DELAY)
         assert browser.statuses == []
         assert exchanged_code(broker) == browser.code
 

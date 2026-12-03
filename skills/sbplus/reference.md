@@ -104,7 +104,7 @@ variants, and `--trailing-stop` with `--trailing-stop-type`
 The filter has exit codes of its own. `redact.py` exits 0 when it printed
 a redacted copy, 64 (`EX_USAGE`) when its own arguments were wrong, and 65
 (`EX_DATAERR`) when its input was not JSON and it printed only
-`<UNPARSEABLE n bytes>`, including input nested too deeply to read. Pass
+`<UNPARSEABLE n bytes>`, including JSON nested more than 64 levels deep. Pass
 `--text` only if that input was `auth status` or `auth list` output;
 otherwise report the notice. The codes sit outside the
 table above on purpose: a pipeline reports the filter's status, not

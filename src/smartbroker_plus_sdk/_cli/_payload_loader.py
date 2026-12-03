@@ -48,7 +48,11 @@ def load_payload(
         raw = _read_raw(path)
     except FileNotFoundError:
         _reject(f"File not found: {path}")
-    except (OSError, UnicodeDecodeError) as exc:
+    except OSError as exc:
+        # str(exc) quotes the file name through repr(), which doubles every
+        # backslash of a Windows path; name it as the operator typed it.
+        _reject(f"Cannot read: {path}: {exc.strerror or exc}")
+    except UnicodeDecodeError as exc:
         _reject(f"Cannot read: {exc}")
     try:
         parsed = json.loads(raw)

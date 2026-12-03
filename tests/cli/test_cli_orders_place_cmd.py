@@ -278,7 +278,9 @@ class TestOrderPayloadFile:
         tmp_path: Path,
         command: tuple[str, ...],
     ) -> None:
-        directory = tmp_path / "orders[/bold]"
+        # A backslash, which every Windows path holds, must not come back
+        # doubled, as an OSError's repr of the file name would show it.
+        directory = tmp_path / r"orders\[/bold]"
         directory.mkdir(parents=True)
 
         result = self._load(sbplus, command, directory)

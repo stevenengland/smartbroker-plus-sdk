@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from mockito import unstub as mockito_unstub
 
+from tests._colour_forcing import COLOUR_FORCING_ENV
 from tests._strict_log_guard import (
     install as _install_strict_log_guard,
 )
@@ -45,6 +46,19 @@ def unstub() -> Generator[None, None, None]:
     """Auto-clear mockito stubs after every test."""
     yield
     mockito_unstub()
+
+
+@pytest.fixture(autouse=True)
+def unforced_colour(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Run every test without the CI runner's colour forcing.
+
+    CI exports ``FORCE_COLOR`` and Actions sets ``GITHUB_ACTIONS``, and a
+    Rich console or a child ``sbplus`` built under either styles its output
+    even on a pipe. A test that expects plain text would then pass locally
+    and fail only in CI. Tests about colour set what they need themselves.
+    """
+    for name in COLOUR_FORCING_ENV:
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(scope="session")

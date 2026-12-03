@@ -29,7 +29,6 @@ import json
 import os
 import re
 import sys
-from http import HTTPStatus
 from functools import partial
 from types import MappingProxyType
 from typing import Callable, Mapping, NoReturn, Sequence, Union
@@ -107,7 +106,30 @@ _UUID_ONLY = re.compile(
 # number no shape catches, so ``detail`` and a violation's ``message`` are
 # masked by name. These members are kept only while they hold a value
 # known to quote nothing, and masked whole otherwise.
-_REASON_PHRASES = frozenset(status.phrase for status in HTTPStatus)
+#
+# Spelled out rather than read from http.HTTPStatus, whose wording follows
+# the running Python: 3.13 moved 413, 414, 416 and 422 to the RFC 9110
+# phrases. A server may send either, so both are kept on every version.
+_REASON_PHRASES = frozenset(
+    (
+        "Continue|Switching Protocols|Processing|Early Hints|OK|Created|Accepted|"
+        "Non-Authoritative Information|No Content|Reset Content|Partial Content|"
+        "Multi-Status|Already Reported|IM Used|Multiple Choices|Moved Permanently|"
+        "Found|See Other|Not Modified|Use Proxy|Temporary Redirect|Permanent Redirect|"
+        "Bad Request|Unauthorized|Payment Required|Forbidden|Not Found|"
+        "Method Not Allowed|Not Acceptable|Proxy Authentication Required|"
+        "Request Timeout|Conflict|Gone|Length Required|Precondition Failed|"
+        "Request Entity Too Large|Content Too Large|Request-URI Too Long|URI Too Long|"
+        "Unsupported Media Type|Requested Range Not Satisfiable|Range Not Satisfiable|"
+        "Expectation Failed|I'm a Teapot|Misdirected Request|Unprocessable Entity|"
+        "Unprocessable Content|Locked|Failed Dependency|Too Early|Upgrade Required|"
+        "Precondition Required|Too Many Requests|Request Header Fields Too Large|"
+        "Unavailable For Legal Reasons|Internal Server Error|Not Implemented|"
+        "Bad Gateway|Service Unavailable|Gateway Timeout|HTTP Version Not Supported|"
+        "Variant Also Negotiates|Insufficient Storage|Loop Detected|Not Extended|"
+        "Network Authentication Required"
+    ).split("|")
+)
 _ATTRIBUTE_PATH = re.compile(
     r"[A-Za-z_][A-Za-z0-9_]*(?:\[[0-9]+\])*(?:\.[A-Za-z_][A-Za-z0-9_]*(?:\[[0-9]+\])*)*"
 )
@@ -557,12 +579,17 @@ _TEXT_HELP = (
 _EXIT_UNPARSEABLE = 65
 _EXIT_USAGE = 64
 _UNPARSEABLE_HINT = (
-    "redact.py: the input is not JSON, so none of it was printed. --text is "
-    "only for auth status or auth list output. For anything else, report "
-    "this notice to the operator; never add --text to get past it, and "
-    "never run the command without the filter.\n"
+    "redact.py: the input is not JSON, or is nested too deeply, so none of it "
+    "was printed. --text is only for auth status or auth list output. For "
+    "anything else, report this notice to the operator; never add --text to "
+    "get past it, and never run the command without the filter.\n"
 )
 _JSON_BLANK = re.compile("[ \t\r\n]*")
+# sbplus output nests a handful of levels. The limit is the filter's own
+# because the json module's depends on the interpreter: 3.11 gives up near
+# 1000 levels, while 3.14 measures the C stack and can parse 100000.
+_MAX_DEPTH = 64
+
 # CSI (colour and cursor), OSC (hyperlinks and titles) and the remaining
 # two-byte escapes: what Rich writes when FORCE_COLOR is set on a pipe.
 # CSI and OSC also have one-character C1 introducers, and OSC a C1
@@ -824,12 +851,37 @@ def _documents(text: str) -> list[JsonValue] | None:
     position = _skip_blank(text, 0)
     while position < len(text):
         try:
-            document, position = decoder.raw_decode(text, position)
+            document, position = _decode(decoder, text, position)
         except ValueError:
             return None
         documents.append(document)
         position = _skip_blank(text, position)
     return documents
+
+
+def _decode(
+    decoder: json.JSONDecoder,
+    text: str,
+    position: int,
+) -> tuple[JsonValue, int]:
+    """Decode the JSON value at ``position``, refusing one nested too deeply.
+
+    Raises:
+        ValueError: If the text there is not JSON.
+        RecursionError: If a value sits more than ``_MAX_DEPTH`` levels down,
+            or the parser gives up first, as it may past the limit.
+    """
+    document, end = decoder.raw_decode(text, position)
+    pending: list[tuple[JsonValue, int]] = [(document, 1)]
+    while pending:
+        node, depth = pending.pop()
+        if not isinstance(node, (dict, list)):
+            continue
+        if depth > _MAX_DEPTH:
+            raise RecursionError(f"nested more than {_MAX_DEPTH} levels")
+        children = node.values() if isinstance(node, dict) else node
+        pending.extend((child, depth + 1) for child in children)
+    return document, end
 
 
 def _skip_blank(text: str, position: int) -> int:
@@ -882,7 +934,7 @@ def _object_at(
 ) -> tuple[JsonValue, int] | None:
     """Decode a non-empty JSON object starting at ``position``, with where it ends."""
     try:
-        document, end = decoder.raw_decode(text, position)
+        document, end = _decode(decoder, text, position)
     except ValueError:
         return None
     if isinstance(document, dict) and document:
