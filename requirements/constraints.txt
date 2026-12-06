@@ -4,6 +4,8 @@
 #
 #    pip-compile --all-extras --output-file=requirements/constraints.txt --strip-extras pyproject.toml requirements/dev-compile.in requirements/overrides.in
 #
+actionlint-py==1.7.12.25
+    # via -r requirements/dev-compile.in
 annotated-doc==0.0.4
     # via typer
 annotated-types==0.7.0
@@ -208,6 +210,8 @@ rich==15.0.0
     #   typer
 secretstorage==3.5.0
     # via keyring
+shellcheck-py==0.11.0.1
+    # via -r requirements/dev-compile.in
 shellingham==1.5.4
     # via typer
 strip-ansi==0.1.1

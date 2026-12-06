@@ -1,6 +1,7 @@
 # Single source of truth for dev tool names. Committed so Renovate's
 # pip-compile manager and tools/lock.py compile from the same input.
 # requirements/dev.txt references this file instead of duplicating it.
+actionlint-py
 black
 build
 faker
@@ -17,6 +18,7 @@ pytest-env
 pytest-mock
 pytest-timeout
 pyyaml
+shellcheck-py
 strip-ansi
 testcontainers
 twine

@@ -144,12 +144,28 @@ pinned server-side you get an `invalid_redirect_uri` page instead of a hang.
 ## Quality Checks
 
 ```bash
-python ./tools/checks.py              # Run all: Black + Flake8 + MyPy + Pyright
+python ./tools/checks.py              # Run all: Black + Flake8 + MyPy + Pyright + actionlint + ShellCheck
 python ./tools/checks.py black        # Run a single check
 python ./tools/checks.py flake8
 python ./tools/checks.py mypy
 python ./tools/checks.py pyright
+python ./tools/checks.py actionlint
+python ./tools/checks.py shellcheck
 ```
+
+actionlint lints the tracked workflows directly under `.github/workflows/`
+and checks their `run:` blocks through shellcheck; shellcheck lints every
+tracked `*.sh`. Both take their files from `git ls-files`, so a path-narrowed
+run hands each only its own kind of file and says `no files` when there is
+none. Both run from the repository root only. actionlint refuses to run
+without shellcheck, and while a `.github/actionlint.yaml` or
+`.github/actionlint.yml` is present, tracked or not. A finding is fixed where
+it is, never suppressed: no `# shellcheck disable=`, no `.shellcheckrc`, no
+actionlint configuration file. A guard in `tests/architecture/` enforces
+that, and a finding that cannot be fixed cleanly goes to the maintainer.
+Both tools arrive with the dev requirements, so an existing dev container
+needs `python -m pip install -r requirements/dev.txt -c requirements/constraints.txt`
+once before the hooks find them.
 
 ## Tests
 
@@ -566,6 +582,11 @@ Pre-commit hooks run automatically on `git commit`. They execute:
 - **flake8** — linting (wemake-python-styleguide)
 - **mypy** — type checking
 - **pyright** — type checking (Pylance engine)
+- **actionlint** — `python3 ./tools/checks.py actionlint` on a commit that
+  touches `.github/workflows/`; lints every tracked workflow, including the
+  shell in its `run:` blocks through shellcheck
+- **shellcheck** — `python3 ./tools/checks.py shellcheck` on a commit that
+  touches a shell script; lints every tracked `*.sh`
 - **check-mockito** — rejects `unittest.mock` and `monkeypatch.setattr` in
   the test suite; mocking is mockito throughout
 - **check-no-basic-config** — rejects `logging.basicConfig` under `src/` and

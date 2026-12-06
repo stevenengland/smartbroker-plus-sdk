@@ -56,7 +56,7 @@ readonly DOCKER_INIT_PID="/tmp/vscr-docker-from-docker.pid"
 # The pieces below run as root through `sh -c`, with the arguments user, live
 # rule, staging path and shadow backup. The password reaches them on stdin
 # only, so it never shows up in argv.
-readonly ROOT_PREAMBLE='
+IFS= read -r -d '' ROOT_PREAMBLE <<'EOF' || true
 set -eu
 trap "" INT TERM HUP
 user=$1 live=$2 staged=$3 shadow_backup=$4
@@ -114,13 +114,15 @@ check_stock() {
   is_lock_marker "$locked" || exit 11
   [ "$(grants)" = "(root) NOPASSWD: ALL" ] || exit 12
 }
-'
-readonly ROOT_PREFLIGHT="${ROOT_PREAMBLE}"'
+EOF
+readonly ROOT_PREAMBLE
+IFS= read -r -d '' PREFLIGHT_STEPS <<'EOF' || true
 check_stock
-'
+EOF
+readonly ROOT_PREFLIGHT="${ROOT_PREAMBLE}${PREFLIGHT_STEPS}"
 # Exit 3-6: the gate did not come up as intended and the start state is back.
 # Exit 9: putting the start state back failed too.
-readonly ROOT_HARDEN="${ROOT_PREAMBLE}"'
+IFS= read -r -d '' HARDEN_STEPS <<'EOF' || true
 IFS= read -r pw
 check_stock
 fail() {
@@ -141,13 +143,15 @@ case $refusal in
 esac
 printf "%s\n" "$pw" | runuser -u "$user" -- sudo -k -S -p "" true >/dev/null 2>&1 || fail 5
 [ "$(grants)" = "(root) ALL" ] || fail 6
-'
+EOF
+readonly ROOT_HARDEN="${ROOT_PREAMBLE}${HARDEN_STEPS}"
 # Exit 7: the stock rule could not be put back. Exit 8: it is back, but the
 # password could not be locked and scrubbed from the shadow backup.
-readonly ROOT_UNDO="${ROOT_PREAMBLE}"'
+IFS= read -r -d '' UNDO_STEPS <<'EOF' || true
 put_rule "$stock_rule" || exit 7
 forget_password "!" || exit 8
-'
+EOF
+readonly ROOT_UNDO="${ROOT_PREAMBLE}${UNDO_STEPS}"
 
 die() {
   echo "error: $*" >&2

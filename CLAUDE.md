@@ -34,7 +34,7 @@ outside it follows the System Python section of `docs/development.md`.
 ## Commands
 
 ```bash
-python ./tools/checks.py --short         # Black+Flake8+MyPy+Pyright (terse)
+python ./tools/checks.py --short         # Black+Flake8+MyPy+Pyright+actionlint+shellcheck (terse)
 python ./tools/checks.py                 # Same, verbose
 python ./tools/tests.py --short          # Unit (filtered)
 python ./tools/tests.py --short --e2e    # E2E only

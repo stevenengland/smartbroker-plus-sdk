@@ -147,7 +147,7 @@ is the one structural exemption; see
 
 | Script | Purpose |
 |---|---|
-| `checks.py` | Black + Flake8 + MyPy + Pyright. `--short` for terse output. Accepts a tool name (`black` / `flake8` / `mypy` / `pyright`) and/or file paths to narrow the run; narrowed `mypy` auto-adds `--follow-imports=silent`. |
+| `checks.py` | Black + Flake8 + MyPy + Pyright + actionlint + ShellCheck. `--short` for terse output. Accepts a tool name (`black` / `flake8` / `mypy` / `pyright` / `actionlint` / `shellcheck`) and/or file paths to narrow the run; narrowed `mypy` auto-adds `--follow-imports=silent`; actionlint and shellcheck lint tracked files of their own kind only. |
 | `tests.py` | Pytest wrapper. `--short` filters output; `--e2e` / `--all` pick markers. Accepts path/nodeid targets (e.g. `tests/foo.py::test_bar`); explicit targets drop the default `-m "not e2e"` marker and auto-disable coverage so single-file runs don't trip the 90% gate. |
 | `unasync.py` | Generate sync `_X.py` twins from their `_X_async.py` sources (runner + inline config). `--check` fails if any twin is stale; wired as a pre-commit hook and CI gate. See [`docs/decisions/unasync-for-sync-async-parity.md`](decisions/unasync-for-sync-async-parity.md). |
 | `build.py` | Build sdist + wheel and run twine check. |

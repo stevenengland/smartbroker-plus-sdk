@@ -13,7 +13,7 @@ Pre-commit hooks, linters, and tests are pre-configured.
 ### Quality checks
 
 ```bash
-python ./tools/checks.py           # Black + Flake8 + MyPy + Pyright
+python ./tools/checks.py           # Black + Flake8 + MyPy + Pyright + actionlint + ShellCheck
 ```
 
 ### Tests
@@ -30,9 +30,9 @@ The unit tier also runs every file in `examples/` offline
 ### Pre-commit hooks
 
 Hooks run automatically on `git commit`: `detect-secrets`, `black`,
-`unasync-check`, `flake8`, `mypy`, `pyright`, `check-mockito`,
-`check-no-basic-config` and `check-no-private-import`. See the
-[Pre-commit Hooks](docs/development.md#pre-commit-hooks) section of the
+`unasync-check`, `flake8`, `mypy`, `pyright`, `actionlint`, `shellcheck`,
+`check-mockito`, `check-no-basic-config` and `check-no-private-import`. See
+the [Pre-commit Hooks](docs/development.md#pre-commit-hooks) section of the
 development guide for what each one enforces.
 
 When committing via tooling, use a timeout of at least **120 seconds** —

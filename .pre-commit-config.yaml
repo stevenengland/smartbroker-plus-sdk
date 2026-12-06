@@ -51,6 +51,22 @@ repos:
         types: [python]
         pass_filenames: false
 
+      - id: actionlint
+        name: actionlint
+        entry: |
+          python3 ./tools/checks.py actionlint
+        language: system
+        files: ^\.github/workflows/
+        pass_filenames: false
+
+      - id: shellcheck
+        name: shellcheck
+        entry: |
+          python3 ./tools/checks.py shellcheck
+        language: system
+        types: [shell]
+        pass_filenames: false
+
   - repo: https://github.com/stevenengland/sten-precommit-hooks
     rev: v0.3.0
     hooks:
