@@ -61,7 +61,8 @@ class FileTokenCache(TokenCache):
 
         One read of the cache file decides the answer, so a row another
         process removes meanwhile reads as missing, never as unparsable.
-        Like :meth:`load` it takes no lock.
+        Like :meth:`load` it takes no lock. It is not part of the
+        ``TokenCache`` interface, and :meth:`load` delegates to it.
 
         Args:
             key: Logical cache key.
@@ -102,6 +103,8 @@ class FileTokenCache(TokenCache):
 
     def keys(self) -> list[str]:
         """Return all keys in the cache.
+
+        Like :meth:`load` it takes no lock.
 
         Returns:
             List of stored key names.

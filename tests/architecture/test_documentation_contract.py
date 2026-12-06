@@ -4,6 +4,8 @@ import ast
 import importlib
 import os
 import pathlib
+from typing import Iterable
+from urllib.parse import unquote
 
 import httpx
 import pytest
@@ -19,11 +21,13 @@ from smartbroker_plus_sdk._cli._entrypoint import (  # private-import-allow: the
 from tests.architecture import (
     _doc_sources,
 )
+from tests.architecture._heading_anchors import anchors_of
 
 _VENDOR_MIRROR = pathlib.Path("docs/api_official/_vendor")
 _UNREACHABLE = "https://example.invalid"
 _SDK_MODULES = ("smartbroker_plus_sdk", "smartbroker_plus_sdk.exceptions")
 _ENCODING = "utf-8"
+_MARKDOWN = ".md"
 _README = pathlib.Path("README.md")
 _SDK_INSTALL = "pip install smartbroker-plus-sdk"
 _WRONG_CACHE_PATH = "smartbroker-plus-sdk/tokens.json"
@@ -42,6 +46,36 @@ _SENSITIVE_SUBJECTS = (
 )
 
 
+def _unresolved_fragments(
+    links: Iterable[_doc_sources.Link],
+) -> list[_doc_sources.Link]:
+    """Return the links whose fragment names no heading of their markdown target.
+
+    Only the fragment is judged here. A link whose file is missing belongs to
+    the path check, and a fragment on another kind of file, such as a GitHub
+    line anchor on a source file, is left alone.
+    """
+    anchors: dict[pathlib.Path, frozenset[str]] = {}
+    unresolved = []
+    for link in filter(_has_checkable_fragment, links):
+        destination = link.destination()
+        if destination not in anchors:
+            anchors[destination] = anchors_of(_doc_sources.read_lines(destination))
+        if unquote(link.fragment) not in anchors[destination]:
+            unresolved.append(link)
+    return unresolved
+
+
+def _has_checkable_fragment(link: _doc_sources.Link) -> bool:
+    """True if a link carries a fragment into a markdown file that exists."""
+    destination = link.destination()
+    return (
+        bool(link.fragment)
+        and destination.suffix == _MARKDOWN
+        and destination.is_file()
+    )
+
+
 class TestLinkContract:
     """Every local link in governed markdown points at something real."""
 
@@ -54,7 +88,7 @@ class TestLinkContract:
         broken = [
             f"{link.path}:{link.line} -> {link.target}"
             for link in links
-            if not (link.path.parent / link.target.split("#")[0]).resolve().exists()
+            if not link.destination().exists()
         ]
 
         # then
@@ -77,6 +111,134 @@ class TestLinkContract:
         assert [(page.parent / link.target).resolve() for link in links] == [
             pathlib.Path("examples/sync_quickstart.py").resolve()
         ]
+
+    def test_every_link_fragment_names_a_heading(self) -> None:
+        # given
+        links = [link for link in _doc_sources.local_links() if link.fragment]
+        assert links, "no fragment links harvested — check links_in()"
+
+        # when
+        unresolved = [
+            f"{link.path}:{link.line} -> {link.target}#{link.fragment}"
+            for link in _unresolved_fragments(links)
+        ]
+
+        # then
+        assert unresolved == [], f"these fragments name no heading: {unresolved}"
+
+    def test_a_fragment_naming_no_heading_in_another_file_is_rejected(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        # given
+        (tmp_path / "guide.md").write_text("# Guide\n\n## Setup\n", encoding=_ENCODING)
+        page = tmp_path / "page.md"
+        page.write_text(
+            "[ok](guide.md#setup)\n[bad](guide.md#missing)\n", encoding=_ENCODING
+        )
+
+        # when
+        unresolved = _unresolved_fragments(_doc_sources.links_in(page))
+
+        # then
+        assert [(link.line, link.fragment) for link in unresolved] == [(2, "missing")]
+
+    def test_a_fragment_naming_no_heading_in_the_same_file_is_rejected(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        # given
+        page = tmp_path / "page.md"
+        page.write_text(
+            "## Setup\n\n[ok](#setup)\n[bad](#nowhere)\n", encoding=_ENCODING
+        )
+
+        # when
+        links = list(_doc_sources.links_in(page))
+
+        # then — same-file links are harvested, and only the bad one is reported
+        assert [(link.target, link.fragment) for link in links] == [
+            ("", "setup"),
+            ("", "nowhere"),
+        ]
+        assert [
+            (link.line, link.fragment) for link in _unresolved_fragments(links)
+        ] == [(4, "nowhere")]
+
+    def test_a_fragment_on_a_link_to_this_repository_on_github_is_checked(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        # given — absolute links, as the README writes them for PyPI
+        guide = f"{_doc_sources.OWN_BLOB}docs/development.md"
+        page = tmp_path / "page.md"
+        page.write_text(
+            f"[ok]({guide}#scanning-the-whole-history)\n"
+            f"[bad]({guide}#no-such-heading)\n",
+            encoding=_ENCODING,
+        )
+
+        # when
+        unresolved = _unresolved_fragments(_doc_sources.links_in(page))
+
+        # then
+        assert [(link.line, link.fragment) for link in unresolved] == [
+            (2, "no-such-heading")
+        ]
+
+    def test_a_github_link_splits_into_its_file_and_its_fragment(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        # given
+        page = tmp_path / "page.md"
+        page.write_text(
+            f"[x]({_doc_sources.OWN_BLOB}docs/development.md#scanning-the-whole-history)\n",
+            encoding=_ENCODING,
+        )
+
+        # when
+        links = list(_doc_sources.links_in(page))
+
+        # then — the path resolves on its own, and the fragment is kept apart
+        assert [(link.destination(), link.fragment) for link in links] == [
+            (
+                pathlib.Path("docs/development.md").resolve(),
+                "scanning-the-whole-history",
+            )
+        ]
+
+    def test_a_missing_file_is_left_to_the_path_check(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        # given
+        page = tmp_path / "page.md"
+        page.write_text("[x](absent.md#setup)\n", encoding=_ENCODING)
+
+        # when
+        links = list(_doc_sources.links_in(page))
+
+        # then
+        assert [link.destination().exists() for link in links] == [False]
+        assert _unresolved_fragments(links) == []
+
+    def test_a_fragment_on_a_file_that_is_not_markdown_is_not_checked(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        # given — a GitHub line anchor on a source file
+        (tmp_path / "module.py").write_text("x = 1\n", encoding=_ENCODING)
+        page = tmp_path / "page.md"
+        page.write_text("[x](module.py#L1)\n", encoding=_ENCODING)
+
+        # when / then
+        assert _unresolved_fragments(_doc_sources.links_in(page)) == []
+
+    def test_a_percent_encoded_fragment_matches_its_heading(
+        self, tmp_path: pathlib.Path
+    ) -> None:
+        # given
+        (tmp_path / "guide.md").write_text("## Über uns\n", encoding=_ENCODING)
+        page = tmp_path / "page.md"
+        page.write_text("[x](guide.md#%C3%BCber-uns)\n", encoding=_ENCODING)
+
+        # when / then
+        assert _unresolved_fragments(_doc_sources.links_in(page)) == []
 
     def test_the_vendor_mirror_is_not_governed(self) -> None:
         # given / when

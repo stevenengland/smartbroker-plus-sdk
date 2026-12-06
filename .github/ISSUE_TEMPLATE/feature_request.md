@@ -6,15 +6,19 @@ labels: enhancement
 assignees: ""
 ---
 
-**Problem description**
-A clear and concise description of the problem this feature would solve.
+## Problem description
+
+Describe clearly and briefly the problem that this feature would solve.
 _Example: I'm always frustrated when […]_
 
-**Proposed solution**
-A clear and concise description of what you want to happen.
+## Proposed solution
 
-**Alternatives considered**
-A clear and concise description of any alternative solutions or features you've considered.
+Describe clearly and briefly what you want to happen.
 
-**Additional context**
-Add any other context, screenshots, or examples about the feature request here.
+## Alternatives considered
+
+Describe clearly and briefly any other solutions or features you have considered.
+
+## Additional context
+
+Add any other context, screenshots or examples about the feature request here.

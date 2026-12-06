@@ -157,6 +157,8 @@ class CacheView:
     def cached(self) -> list[CredentialRead]:
         """Every credential the token cache holds, in its order.
 
+        ``auth list`` and ``auth status --all`` show these.
+
         Returns:
             One read per cached key.
         """
@@ -193,6 +195,8 @@ class CacheView:
 
     def in_environment(self, environment: str) -> Optional[CredentialRead]:
         """The first configured credential of a named environment, or ``None``.
+
+        ``auth login --env`` finds the credential it logs in to this way.
 
         Args:
             environment: ``sand`` or ``prod``.

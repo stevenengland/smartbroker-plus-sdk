@@ -504,7 +504,8 @@ in CI — and checks four kinds of documented construct:
   `smartbroker_plus_sdk` exists;
 - every documented `client.<resource>.<method>()` resolves on the real
   classes;
-- every local link points at a file that is there.
+- every local link points at a file that is there, and a `#fragment` on a link
+  to a markdown file names a heading in that file.
 
 The rule contributors trip over: **the contract never executes anything.**
 A documented command is verified by parsing only, and a documented method by

@@ -6,14 +6,18 @@ labels: question
 assignees: ""
 ---
 
-**Your question**
-A clear and concise description of what you'd like to know.
+## Your question
 
-**What you've tried**
-Describe what you've already tried or researched before asking.
+Describe clearly and briefly what you would like to know.
 
-**Relevant documentation**
-Link to any docs, issues, or resources you've already checked.
+## What you have tried
 
-**Additional context**
+Describe what you have already tried or researched before asking.
+
+## Relevant documentation
+
+Link to any docs, issues or resources that you have already checked.
+
+## Additional context
+
 Add any other context that might help answer your question.

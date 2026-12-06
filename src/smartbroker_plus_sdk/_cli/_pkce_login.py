@@ -1,4 +1,7 @@
-"""The browser login: the OAuth authorization-code grant with PKCE."""
+"""The browser login: the OAuth authorization-code grant with PKCE.
+
+This is the only CLI code that builds a token row from a token response.
+"""
 
 from smartbroker_plus_sdk import CachedToken, FileTokenCache, IssuerBinding
 from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (

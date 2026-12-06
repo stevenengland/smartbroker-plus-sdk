@@ -24,7 +24,7 @@ from smartbroker_plus_sdk._cli._app import (  # private-import-allow: parses doc
 )
 
 _LINK = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
-_EXTERNAL = ("http://", "https://", "mailto:", "#")
+_EXTERNAL = ("http://", "https://", "mailto:")
 _ROOT = pathlib.Path(__file__).resolve().parents[2]
 OWN_BLOB = "https://github.com/stevenengland/smartbroker-plus-sdk/blob/main/"
 
@@ -68,11 +68,23 @@ _PLACEHOLDERS = {
 
 
 class Link(NamedTuple):
-    """A local markdown link, with where it was written."""
+    """A local markdown link, with where it was written.
+
+    ``target`` is the path part as written, relative to ``path``, and empty for
+    a link into the same file. ``fragment`` is the part after ``#``, empty when
+    the link has none.
+    """
 
     path: pathlib.Path
     line: int
     target: str
+    fragment: str
+
+    def destination(self) -> pathlib.Path:
+        """Return the file or directory the link points at, resolved."""
+        if not self.target:
+            return self.path.resolve()
+        return (self.path.parent / self.target).resolve()
 
 
 def governed_files() -> list[pathlib.Path]:
@@ -139,7 +151,7 @@ def read_lines(path: pathlib.Path) -> list[str]:
 
 
 def local_links() -> Iterator[Link]:
-    """Yield every link to a path inside the repository."""
+    """Yield every link to a path inside the repository, same-file links included."""
     for path in governed_files():
         yield from links_in(path)
 
@@ -149,19 +161,28 @@ def links_in(path: pathlib.Path) -> Iterator[Link]:
 
     A link to this repository's own files on GitHub counts as local, rewritten
     relative to ``path``: the README spells its links that way because PyPI
-    renders it outside the repository, and they must not rot unchecked.
+    renders it outside the repository, and they must not rot unchecked. A
+    link to a heading in the same file counts as local too. The fragment is
+    kept apart from the path, so the path resolves on its own.
+
+    Only inline ``[text](target)`` links written on one line are harvested.
+    A reference-style link is not harvested, and a link title, an
+    angle-bracket destination or parentheses inside the destination are not
+    parsed, so such a link fails the path or fragment check instead of
+    passing.
 
     Args:
         path: The markdown file to read.
 
     Yields:
-        Each link to a path inside the repository.
+        Each link to a path or heading inside the repository.
     """
     for number, line in enumerate(read_lines(path), 1):
         for match in _LINK.finditer(line):
-            target = _from_own_blob(match.group(1), path)
-            if _is_local(target):
-                yield Link(path, number, target)
+            written, _, fragment = match.group(1).partition("#")
+            target = _from_own_blob(written, path)
+            if _is_local(target, fragment):
+                yield Link(path, number, target, fragment)
 
 
 def _from_own_blob(target: str, path: pathlib.Path) -> str:
@@ -171,11 +192,11 @@ def _from_own_blob(target: str, path: pathlib.Path) -> str:
     return os.path.relpath(in_repository, path.resolve().parent)
 
 
-def _is_local(target: str) -> bool:
-    """True if a link target names a path in this repository."""
+def _is_local(target: str, fragment: str) -> bool:
+    """True if a link names a path or a same-file heading in this repository."""
     if target.startswith(_EXTERNAL):
         return False
-    return bool(target.split("#")[0])
+    return bool(target or fragment)
 
 
 class Invocation(NamedTuple):

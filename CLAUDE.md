@@ -101,6 +101,7 @@ Full module map: `docs/architecture.md` (read on demand).
 - Skills when relevant: **tdd** (features + fixes), **clean-code**
   (production code).
 - Never edit `CHANGELOG.md` — `changelog_updating.yml` writes it on release.
+- User-facing docs follow `docs/writing_style.md`.
 
 ## Testing
 

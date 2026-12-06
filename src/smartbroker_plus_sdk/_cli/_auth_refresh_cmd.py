@@ -110,7 +110,8 @@ def refresh(
         SecretPolicy.ROTATE if rotate_client_secret else SecretPolicy.REUSE_BOUND
     )
     prepared = prepare_credential(cli_ctx, target, policy) or _no_cached_token(entry)
-    # A differing secret is reported before a missing server.
+    # A differing secret is reported before a missing server, and both
+    # before the cache migrates.
     target.require_issuer()
     stores = credentials.migrate(view, [prepared])
     try:

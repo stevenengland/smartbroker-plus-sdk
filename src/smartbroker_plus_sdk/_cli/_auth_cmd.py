@@ -348,6 +348,8 @@ def login(  # noqa: WPS231
     if destination.snapshot.token is None:
         _confirm_credentials_persistence(cli_ctx)
 
+    # Login reads and migrates once, so the aliases its row may not take come
+    # from that one view, less the row a replacement removed.
     replaced = {key} if existing is None else {key, existing.entry.cache_key}
     aliases_taken = [read.entry.alias for read in view.configured(replaced)]
     current = view.read(key).entry.alias
@@ -557,6 +559,8 @@ def use_credential(
     credentials = open_credential_cache(cli_ctx)
     view = credentials.read()
     require_any_credential(view)
+    # Migrating before the alias lookup keeps the order this command had
+    # before the credential cache existed. The cache does not require it.
     stores = credentials.migrate_unchecked(view)
     entry = alias_target_mod.named_in(view, alias).entry
 

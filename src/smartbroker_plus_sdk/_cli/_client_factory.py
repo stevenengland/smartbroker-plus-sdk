@@ -97,7 +97,7 @@ def resume_session() -> Iterator[None]:
     Resolving it afresh could pick another credential the active selection
     moved to, or a pair a concurrent login wrote under the same key, while
     the browser was open. Later commands resolve the active credential as
-    usual.
+    usual. The error handler opens it for the command it retries.
 
     Yields:
         Nothing; the block runs the retry.

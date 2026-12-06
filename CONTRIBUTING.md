@@ -1,14 +1,14 @@
 # Contributing
 
-Thank you for your interest in contributing! This guide covers everything you
+Thank you for your interest in contributing. This guide covers everything you
 need to get started.
 
-## Development Setup
+## Development setup
 
-For the full setup walkthrough, see **[docs/development.md](docs/development.md)**.
+The full setup walkthrough is in **[docs/development.md](docs/development.md)**.
 
-Quick reference: open the project in VS Code and choose *Reopen in Container*.
-Pre-commit hooks, linters, and tests are pre-configured.
+In short: open the project in VS Code and choose *Reopen in Container*. The
+pre-commit hooks, linters and tests come configured.
 
 ### Quality checks
 
@@ -31,14 +31,14 @@ The unit tier also runs every file in `examples/` offline
 
 Hooks run automatically on `git commit`: `detect-secrets`, `black`,
 `unasync-check`, `flake8`, `mypy`, `pyright`, `actionlint`, `shellcheck`,
-`check-mockito`, `check-no-basic-config` and `check-no-private-import`. See
-the [Pre-commit Hooks](docs/development.md#pre-commit-hooks) section of the
-development guide for what each one enforces.
+`check-mockito`, `check-no-basic-config` and `check-no-private-import`. The
+[pre-commit hooks](docs/development.md#pre-commit-hooks) section of the
+development guide says what each one enforces.
 
-When committing via tooling, use a timeout of at least **120 seconds** —
-pyright in particular can be slow.
+When you commit through tooling, use a timeout of at least **120 seconds**.
+Pyright in particular can be slow.
 
-## Commit & Branch Conventions
+## Commit and branch conventions
 
 This project follows [Conventional Commits](https://www.conventionalcommits.org/):
 
@@ -48,7 +48,7 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 
 Common types: `feat`, `fix`, `refactor`, `docs`, `chore`, `ci`, `test`.
 
-**Branch naming:**
+Name branches like this:
 
 | Context | Pattern | Example |
 |---|---|---|
@@ -56,20 +56,21 @@ Common types: `feat`, `fix`, `refactor`, `docs`, `chore`, `ci`, `test`.
 | Feature (no issue) | `feat/<slug>` | `feat/order-pagination` |
 | Bug fix (no issue) | `fix/<slug>` | `fix/token-refresh` |
 
-## Pull Requests
+## Pull requests
 
-Before opening a PR, make sure:
+Before you open a PR, make sure of these points:
 
-- **All pre-commit hooks pass** — `pre-commit run --all-files`
-- **Coverage is ≥ 90%** — enforced via `--cov-fail-under=90`
-- **Behaviour changes are tested** — unit tests use
+- All pre-commit hooks pass. Check with `pre-commit run --all-files`.
+- Coverage is 90% or more. `--cov-fail-under=90` enforces it.
+- Behaviour changes are tested. Unit tests use
   [mockito](https://pypi.org/project/mockito/) and E2E tests use
-  [testcontainers](https://pypi.org/project/testcontainers/); tests outside
+  [testcontainers](https://pypi.org/project/testcontainers/). Tests outside
   `tests/architecture/` reach the SDK through its public surface only
-  ([why](docs/decisions/tests-through-the-public-surface.md))
-- The PR title follows the Conventional Commits format (used to auto-generate
-  release notes)
+  ([why](docs/decisions/tests-through-the-public-surface.md)).
+- The PR title follows the Conventional Commits format. It is used to generate
+  the release notes.
+- Documentation follows the [writing style](docs/writing_style.md).
 
-## Reporting Security Issues
+## Reporting security issues
 
-See [SECURITY.md](SECURITY.md) for the vulnerability-reporting process.
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability.

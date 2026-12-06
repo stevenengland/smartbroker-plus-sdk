@@ -17,11 +17,13 @@ has migrated.
 
 There are two ways to migrate. :meth:`CredentialCache.migrate` takes, beside
 the view, the targets the command's selector and secret checks produced, so
-a command that checks a selector can reach its stores only once those checks
-have passed and nothing is persisted before them.
-:meth:`CredentialCache.migrate_unchecked` is for the commands that check no
-selector (``auth list``, ``auth status --all``, ``auth login``, ``auth use``)
-and migrate before their first write.
+a command that checks a selector (``auth logout``, ``auth refresh``,
+``auth status`` and the data commands, through ``make_client``) can reach its
+stores only once those checks have passed and nothing is persisted before
+them. :meth:`CredentialCache.migrate_unchecked` is for the commands that
+check no selector (``auth list``, ``auth status --all``, ``auth login``,
+``auth use``) and migrate before their first write. The first three migrate
+right after reading, even with an empty token cache.
 """
 
 import dataclasses
