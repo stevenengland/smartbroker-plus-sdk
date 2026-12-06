@@ -1,8 +1,6 @@
 """The browser login: the OAuth authorization-code grant with PKCE."""
 
-import dataclasses
-
-from smartbroker_plus_sdk import CachedToken, FileTokenCache
+from smartbroker_plus_sdk import CachedToken, FileTokenCache, IssuerBinding
 from smartbroker_plus_sdk._auth._token_cache._replace_outcome import (
     ReplaceOutcome,
 )
@@ -56,13 +54,14 @@ def run_pkce(
         manual=manual,
     )
 
-    cached_token = dataclasses.replace(
-        CachedToken.from_token_response(
-            token_response, client_secret=destination.secret or None
+    cached_token = CachedToken.from_token_response(
+        token_response,
+        client_secret=destination.secret or None,
+        binding=IssuerBinding(
+            issuer=destination.endpoints.auth_url,
+            environment=destination.environment,
+            alias=destination.alias,
         ),
-        issuer=destination.endpoints.auth_url,
-        environment=destination.environment,
-        alias=destination.alias,
     )
     require_still_free(cli_ctx, destination)
     return login_commit(destination).write(cache, cached_token)

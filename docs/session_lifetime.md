@@ -33,7 +33,9 @@ after the login that opened the browser session.
   start a new 30 days either: the authorization server reuses the open
   browser session and keeps its original end.
 - Logging out first does. `sbplus auth logout` ends the session on the
-  server, so the next login opens a new one with a new end.
+  server, so the next login opens a new one with a new end. That holds for a
+  login that records its authorization server; for one that does not, see
+  [Recovering](#recovering).
 
 The token endpoint reports the time left with every exchange and refresh.
 The SDK turns that into the session expiry and keeps it in the token cache.
@@ -125,9 +127,10 @@ sbplus auth login
 ```
 
 Logging in without logging out first can hand back the old end date, because
-the open browser session survives. Logout revokes the credential on the
-server, ends that session, and removes the credential locally — even when
-the server refuses, in which case it says so on stderr. `sbplus auth logout
+the open browser session survives. Logout revokes a credential whose cached
+login records its authorization server, ending that session, and removes the
+credential locally, even when the server refuses, in which case it says so on
+stderr. A login that records none is the exception described below. `sbplus auth logout
 <alias>` and `sbplus auth logout --all` revoke every credential they remove
 in the same way, each at the authorization server it logged in to and with
 its own cached client secret; an `--env`, `--auth-base-url` or supplied
@@ -135,6 +138,18 @@ secret that does not match one of them makes the command exit 2 before
 anything is revoked or removed. A credential, the active one included, that
 has no stored environment or no cached secret is not revoked — the command
 says so on stderr — and is removed locally.
+
+A login that records no authorization server, such as one cached before
+1.1.0, is removed locally without a request, so its server session may still
+be open; the note on stderr says so. Ending it takes three steps: run the
+login the note names in the browser session the old login opened, so that it
+joins that session, then `sbplus auth logout`, which now reaches the server,
+then log in again for a new session with a new end. A login in another
+browser profile, or as another customer, joins a different session, and the
+old one runs on until its end. The login the note names reaches the server the
+credential's preferences name, which may not be the one the old login used:
+nothing cached records that server, and at another one these steps cannot
+confirm the old session ended.
 
 Plan the monthly login ahead of an unattended job's next run: the stderr
 notice and `sbplus auth status` give you a week's warning.

@@ -11,7 +11,14 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-from smartbroker_plus_sdk import FileTokenCache
+from smartbroker_plus_sdk import (
+    CachedToken,
+    Environment,
+    FileTokenCache,
+    IssuerBinding,
+    TokenResponse,
+    resolve_environment,
+)
 from tests._fake_broker import (
     FakeBroker,
 )
@@ -47,7 +54,10 @@ _SUPPLIED_SECRET = "supplied-secret"  # pragma: allowlist secret
 _PROD_SECRET = "secret-prod"  # pragma: allowlist secret
 _FORK_SECRET = "secret-fork"  # pragma: allowlist secret
 _NOT_REVOKED = "could not end the server session"
-_REMOVED_LOCALLY = "is removed locally without a request to end its server session"
+_REMOVED_LOCALLY = (
+    "is removed locally. No request was sent to end its server session;"
+    " it may still be open."
+)
 _UNSET_HINT = "Drop --client-secret or unset SMARTBROKER_CLIENT_SECRET"
 _URL_USER = "made-up-user"
 _URL_PASSWORD = "made-up-password"  # pragma: allowlist secret
@@ -529,3 +539,51 @@ class TestSameAnswerOnEveryPath:
         assert _NOT_REVOKED not in result.stderr
         assert _REMOVED_LOCALLY in result.flat_stderr
         assert seed.token(sand) is None
+
+
+class TestRowAnApplicationBuilt:
+    """A row an application builds with its binding is ended where it was issued."""
+
+    @pytest.mark.parametrize(
+        ("environment", "issuer"),
+        [
+            ("sand", resolve_environment(Environment.SAND).auth_url),
+            (None, resolve_environment(Environment.SAND).auth_url),
+            (None, _FOREIGN_AUTH_BASE),
+        ],
+        ids=["named-environment", "named-realm-only", "custom-server"],
+    )
+    def test_logout_ends_its_session_at_its_own_server(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        environment: Optional[str],
+        issuer: str,
+    ) -> None:
+        # Given a row an application wrote with the token-response factory,
+        # bound to the server that issued it, and no preferences row
+        FileTokenCache(seed.cache_dir).save(
+            f"{_SAND_URL}|{_CLIENT_ID}",
+            CachedToken.from_token_response(
+                TokenResponse(
+                    access_token="access-app",
+                    refresh_token="refresh-app",
+                    expires_in=300,
+                    token_type="Bearer",
+                ),
+                client_secret="secret-app",  # pragma: allowlist secret
+                binding=IssuerBinding(issuer, environment=environment, alias="app"),
+            ),
+        )
+
+        # When sbplus logs it out by the alias it was written with
+        result = _logout(sbplus, "auth", "logout", "app")
+
+        # Then its session is ended at that server, with its own pair
+        assert result.exit_code == 0, result.output
+        sent = _sent(broker.requests)
+        logout_url = f"{issuer}/protocol/openid-connect/logout"
+        assert list(sent) == [logout_url]
+        _assert_form(sent[logout_url], "app")
+        assert seed.cached_keys() == []

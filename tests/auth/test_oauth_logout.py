@@ -25,6 +25,21 @@ LOGOUT_URL = "https://auth.example.com/realms/test/protocol/openid-connect/logou
 _UNREACHABLE_LOGOUT = (
     "POST /realms/{id}/protocol/openid-connect/logout failed: connect failed"
 )
+_OBSERVED_REFUSALS = [
+    pytest.param(
+        400,
+        {"error": "invalid_grant", "error_description": "Invalid refresh token"},
+        id="invalid-refresh-token",
+    ),
+    pytest.param(
+        401,
+        {
+            "error": "unauthorized_client",
+            "error_description": "Invalid client or Invalid client credentials",
+        },
+        id="wrong-client-secret",
+    ),
+]
 
 
 class TestOAuthLogout:
@@ -112,16 +127,24 @@ class TestOAuthLogout:
 
         assert "Logout attempted without tokens" in caplog.text
 
-    def test_logout_raises_on_server_error(self) -> None:
+    @pytest.mark.parametrize(("status", "body"), _OBSERVED_REFUSALS)
+    def test_an_observed_refusal_raises_the_plain_error_and_keeps_the_tokens(
+        self, status: int, body: dict[str, str]
+    ) -> None:
         raw_client = cast(httpx.Client, mock(httpx.Client))
         oauth = authenticated_sync_client(raw_client)
+        when(raw_client).post(...).thenReturn(httpx.Response(status, json=body))
 
-        when(raw_client).post(...).thenReturn(
-            httpx.Response(400, json={"error": "invalid_token"}),
-        )
-
-        with pytest.raises(AuthenticationError, match="invalid_token"):
+        with pytest.raises(AuthenticationError) as exc_info:
             oauth.logout()
+
+        assert exc_info.value.__class__ is AuthenticationError
+        assert exc_info.value.status_code == status
+        assert body["error_description"] in str(exc_info.value)
+        assert (oauth.access_token, oauth.refresh_token) == (
+            "new_access",
+            "new_refresh",
+        )
 
     def test_an_unreachable_logout_endpoint_names_its_redacted_shape(self) -> None:
         raw_client = cast(httpx.Client, mock(httpx.Client))
@@ -255,19 +278,24 @@ class TestAsyncOAuthLogout:
         assert "Logout attempted without tokens" in caplog.text
 
     @pytest.mark.asyncio()
-    async def test_logout_raises_on_server_error(self) -> None:
+    @pytest.mark.parametrize(("status", "body"), _OBSERVED_REFUSALS)
+    async def test_an_observed_refusal_raises_the_plain_error_and_keeps_the_tokens(
+        self, status: int, body: dict[str, str]
+    ) -> None:
         raw_client = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
         oauth = await authenticated_async_client(raw_client)
+        when(raw_client).post(...).thenReturn(httpx.Response(status, json=body))
 
-        when(raw_client).post(...).thenReturn(
-            httpx.Response(
-                400,
-                json={"error": "invalid_token"},
-            ),
-        )
-
-        with pytest.raises(AuthenticationError, match="invalid_token"):
+        with pytest.raises(AuthenticationError) as exc_info:
             await oauth.logout()
+
+        assert exc_info.value.__class__ is AuthenticationError
+        assert exc_info.value.status_code == status
+        assert body["error_description"] in str(exc_info.value)
+        assert (oauth.access_token, oauth.refresh_token) == (
+            "new_access",
+            "new_refresh",
+        )
 
     @pytest.mark.asyncio()
     async def test_an_unreachable_logout_endpoint_names_its_redacted_shape(

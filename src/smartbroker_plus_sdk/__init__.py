@@ -13,6 +13,7 @@ from ._auth._oauth import generate_code_verifier as generate_code_verifier
 from ._auth._oauth import build_authorize_url as build_authorize_url
 from ._auth._oauth import OAuthClient as OAuthClient
 from ._auth._token_cache._cached_token import CachedToken as CachedToken
+from ._auth._token_cache._issuer_binding import IssuerBinding as IssuerBinding
 from ._auth._token_cache._file_token_cache import FileTokenCache as FileTokenCache
 from ._auth._token_cache._path_resolver import resolve_cache_dir as resolve_cache_dir
 from ._auth._token_cache._unparsable_row import UnparsableRow as UnparsableRow
@@ -170,6 +171,7 @@ __all__ = [
     "DEFAULT_TIMEOUT_SECONDS",
     # Auth helpers
     "CachedToken",
+    "IssuerBinding",
     "FileTokenCache",
     "UnparsableRow",
     "ActiveCredential",

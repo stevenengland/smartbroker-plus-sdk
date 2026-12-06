@@ -63,6 +63,58 @@ Leaving a `with` or `async with` block closes the HTTP client the SDK
 created. Code that cannot use one calls `close()` or `aclose()` instead; a
 client you inject with `httpx_client=` stays yours to close.
 
+### Sharing the token cache with `sbplus`
+
+An application that writes its session into the token cache `sbplus` reads
+supplies an `IssuerBinding` when it creates the row: the authorization server
+that issued the pair and the alias `sbplus` shows it by. It
+keeps the binding through refreshes by building each new row with `renewed()`
+from the row it replaces. `sbplus` refreshes a row, and ends its session at
+logout, only at the authorization server the row records. A row written
+without the binding is treated as a login that records no authorization server: every
+command refuses to use it, and `sbplus auth logout` removes it locally without
+ending its server session. Such rows keep appearing for as long as an
+application writes them without the binding.
+
+```python
+from smartbroker_plus_sdk import (
+    CachedToken,
+    Environment,
+    FileTokenCache,
+    IssuerBinding,
+    resolve_cache_dir,
+    resolve_environment,
+)
+
+endpoints = resolve_environment(Environment.SAND)
+cache = FileTokenCache(resolve_cache_dir())
+key = f"{endpoints.api_base_url}|{client_id}"
+
+# After the authorization code exchange
+row = CachedToken.from_token_response(
+    client.exchange_authorization_code(code, redirect_uri, code_verifier),
+    client_secret=client_secret,
+    binding=IssuerBinding(endpoints.auth_url, alias="my-app"),
+)
+cache.save(key, row)
+
+# After each refresh
+row = row.renewed(client.refresh_access_token(), client_secret=client_secret)
+cache.save(key, row)
+```
+
+The binding's `environment` claims the one credential `sbplus` allows per
+named environment, so pass it only for the row the CLI's own `sbplus auth login
+--env` writes, under the same key. An application row beside that login that
+named the environment too would hold it: the operator's next `sbplus auth
+login --env sand` would fail after the browser flow, or offer to replace the
+application's row. Without it, as above, the row reads as a login at a custom
+authorization server, its realm URL, and `sbplus` refreshes it and ends its
+session at that realm all the same. For a custom authorization server, pass its
+realm URL as the `issuer` in the same way. The binding is stored as given: a
+row whose environment does not resolve to its `issuer` is treated as one that
+records no authorization server.
+
 ## Error Handling
 
 All SDK errors extend `SmartbrokerApiError`:
@@ -219,7 +271,7 @@ sbplus auth status
 sbplus portfolios list
 sbplus orders list --portfolio <portfolioId>
 
-# 4. Log out — ends the session on the server, then removes the cached tokens
+# 4. Log out — ends the session at the server the login records, then removes the cached tokens
 sbplus auth logout
 ```
 
@@ -228,7 +280,8 @@ type your credentials and approve the login in the app.
 
 `sbplus auth logout` ends the server-side session of every credential it
 removes — the active one, `sbplus auth logout <alias>`, or all of them with
-`--all` — so the next `sbplus auth login` starts a fresh session. Each is
+`--all` — whose cached login records its authorization server, so the next
+`sbplus auth login` starts a fresh session. Each is
 revoked at the authorization server it logged in to, with its own cached
 client secret. An `--env` or `--auth-base-url` (or their variables) naming
 another server than one of them, or a `--client-secret` or
@@ -246,7 +299,13 @@ shows the credential as `LOGIN REQUIRED`, with the login command to run when
 it shows one credential (`sbplus auth status --all` shows the state only), API
 commands and `sbplus auth refresh` exit `2` with the same command before
 sending anything, and `sbplus auth logout` removes it locally without a
-request. The fresh login asks for the client secret (or takes
+request, so its server session may still be open. To end that session, run
+the login the logout note names in the browser session the old login opened,
+so that it joins that session, then `sbplus auth logout`, then log in again
+for a new session; a login in another browser profile, or as another
+customer, joins a different session. The login the note names reaches the
+server the credential's preferences name, which may not be the one the old
+login used; only at that server do these steps end the old session. The fresh login asks for the client secret (or takes
 `--client-secret`) rather than reusing the cached one. See
 [Troubleshooting](docs/troubleshooting.md).
 

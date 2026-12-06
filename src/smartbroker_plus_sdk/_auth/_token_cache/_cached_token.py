@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass, replace
 from typing import Callable, Optional
 
 from smartbroker_plus_sdk._auth._session_expiry import session_expiry_from
+from smartbroker_plus_sdk._auth._token_cache._issuer_binding import IssuerBinding
 from smartbroker_plus_sdk._models._auth import TokenResponse
 
 _UNBOUND_SCHEMA_VERSION = 3
@@ -98,6 +99,7 @@ class CachedToken:
         *,
         now: Callable[[], float] = time.time,
         client_secret: Optional[str] = None,
+        binding: Optional[IssuerBinding] = None,
     ) -> CachedToken:
         """Materialise a ``CachedToken`` from a ``TokenResponse``.
 
@@ -105,7 +107,12 @@ class CachedToken:
         ``refresh_expires_at = now() + refresh_expires_in`` arithmetic so
         callers never reimplement it. The session expiry stays ``None``
         when the response omits ``refresh_expires_in`` or sends ``0``.
-        The pair carries no binding; ``dataclasses.replace`` adds one.
+
+        An application that shares the token cache with ``sbplus`` passes
+        the ``binding`` when it creates the row, and keeps it through
+        refreshes with :meth:`renewed`. The binding is stored as given,
+        like the constructor stores it. A row built without one is written
+        as earlier releases wrote it.
 
         Args:
             resp: Token endpoint response to convert.
@@ -113,6 +120,8 @@ class CachedToken:
                 ``time.time``; inject a fixed callable for deterministic
                 expiry assertions.
             client_secret: OAuth client secret to persist, or ``None``.
+            binding: The authorization server that issued the pair, with
+                the CLI login's environment and alias, or ``None``.
 
         Returns:
             A new ``CachedToken``.
@@ -126,6 +135,9 @@ class CachedToken:
                 resp.refresh_expires_in, received_at
             ),
             client_secret=client_secret,
+            issuer=None if binding is None else binding.issuer,
+            environment=None if binding is None else binding.environment,
+            alias=None if binding is None else binding.alias,
         )
 
     def renewed(

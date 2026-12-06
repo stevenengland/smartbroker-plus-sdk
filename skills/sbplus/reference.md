@@ -34,7 +34,7 @@ Per-command options with an environment fallback: `--portfolio`
 | Command | What it does |
 |---|---|
 | `auth login` | OAuth2 PKCE browser flow; caches the token. |
-| `auth logout [<alias>] [--all]` | End the session on the server with each credential's cached secret, then remove the cached tokens; warns on stderr if the server refuses. |
+| `auth logout [<alias>] [--all]` | End the session on the server with each credential's cached secret, then remove the cached tokens; warns on stderr if the server refuses. A login that records no authorization server is removed locally without a request, and a note on stderr says its server session may still be open. Ending it is the operator's: the login the note names, run in the browser session the old login opened, then `sbplus auth logout`, then a login again. That holds only if the named login reaches the server the old login used, which nothing cached records. |
 | `auth status` | Show authentication state (no token values). Prints text: filter it with `redact.py --text`. |
 | `auth list` | List cached credentials. Prints text: filter it with `redact.py --text`. |
 | `auth use <alias>` | Switch the active credential. |

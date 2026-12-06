@@ -69,10 +69,27 @@ PROD_AUTH_PREFIX = (
 
 CONSENT_AND_DEFAULT_ALIAS = "y\n\n"
 NOT_REVOKED = "could not end the server session"
-REMOVED_LOCALLY = (
-    "records no authorization server, so it is removed locally without a"
-    " request to end its server session"
+REMOVED_LOCALLY = "records no authorization server, so it is removed locally."
+MAY_STILL_BE_OPEN = (
+    "No request was sent to end its server session; it may still be open."
 )
+_RECOVERY = re.compile(
+    r"To end it, run '([^']+)' in the browser session the old login opened,"
+    r" then 'sbplus auth logout', then log in again for a new session\."
+    r" That works only if the login reaches the authorization server the old"
+    r" login used, which nothing cached records; at another server, the old"
+    r" session cannot be confirmed ended\."
+)
+
+
+def recovery_login(result: CliResult) -> list[str]:
+    """The login a logout note names to end a session, split as a shell would."""
+    match = _RECOVERY.search(result.flat_stderr)
+    assert match is not None, result.output
+    argv = shlex.split(match.group(1))
+    assert argv[0] == "sbplus", argv
+    return argv
+
 
 SECRET_PROMPT = "Client secret:"  # pragma: allowlist secret
 READ_ONLY = OSError(errno.EROFS, "Read-only file system")

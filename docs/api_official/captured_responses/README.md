@@ -281,6 +281,14 @@ specification-versus-production divergence is analysed in
 [`../documentation_issues.md`](../documentation_issues.md); the vendor
 question is tracked under #733.
 
+The logout answer for a token past its absolute **Session expiry** is
+intentionally absent from [Observed logout answers](#observed-logout-answers).
+A session ends by itself 30 days after its login, so provoking that answer
+means keeping a sandbox login's refresh token for its whole lifetime and
+then sending it to the logout endpoint, which the 2026-12-05 probe did
+not do. Until it is observed, a refused logout is not read as "the
+session had already ended".
+
 ### CLI parity
 
 The `sbplus orders list` command (`_cli/_orders_cmd.py`) exposes no
@@ -539,6 +547,35 @@ a long walk — the orders drain covers that shape for the same shared
 helper. And only the portfolio-level listing was walked; the
 account-scoped path that `iter_pages` reaches through `account_number`
 was not.
+
+## Observed logout answers
+
+The vendor documents only the logout request
+(`POST …/protocol/openid-connect/logout` with `client_id`,
+`client_secret` and `refresh_token`), not its answers. These are the
+answers a hand-run sandbox probe received on 2026-12-05. They are
+recorded by hand rather than captured as fixtures: a repeatable probe
+would end the operator's session on every run, and a recorder on the
+logout endpoint would hold tokens. Only the status, `error` and
+`error_description` are kept.
+
+| Request | Status | `error` | `error_description` |
+|---|---|---|---|
+| Logout, live session | 204, empty body | | |
+| Logout, same token again (session already ended) | 204, empty body | | |
+| Refresh with the logged-out token | 400 | `invalid_grant` | Session not active |
+| Logout, token that is not a valid refresh token | 400 | `invalid_grant` | Invalid refresh token |
+| Logout, ended token, wrong client secret | 401 | `unauthorized_client` | Invalid client or Invalid client credentials |
+| Logout, token with a tampered signature | 400 | `invalid_grant` | Invalid refresh token |
+
+So repeating the logout request for a session an earlier logout ended
+succeeds exactly like the first, and the refusals seen are real ones: a
+token that fails verification and wrong client credentials. They are
+examples, not a complete list. None of them says the session had already
+ended, which is why the SDK keeps mapping a refused logout to a plain
+`AuthenticationError` and keeps the client's tokens. What the endpoint
+answers for a session that reached its absolute end by itself was not
+observed; it is listed under [Known absences](#known-absences).
 
 ## Redaction contract
 

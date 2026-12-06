@@ -1,11 +1,29 @@
 """Tests for CachedToken dataclass."""
 
 import inspect
+import json
 import time
+from pathlib import Path
 
 import pytest
 
-from smartbroker_plus_sdk import CachedToken, TokenResponse
+from smartbroker_plus_sdk import (
+    CachedToken,
+    FileTokenCache,
+    IssuerBinding,
+    TokenResponse,
+)
+
+_ISSUER = "https://auth.example.test/realms/r"
+_KEY = "https://api.example.test|my-client"
+_BOUND_VERSION = 4
+
+
+def _stored_row(cache_dir: Path) -> dict[str, object]:
+    stored: dict[str, dict[str, object]] = json.loads(
+        (cache_dir / "tokens.json").read_text(encoding="utf-8")
+    )
+    return stored[_KEY]
 
 
 def _make_token(
@@ -178,6 +196,69 @@ class TestFromTokenResponse:
         produced = CachedToken.from_token_response(resp, now=lambda: 1_000_000_000.0)
         assert produced == inline
 
+    def test_the_binding_is_a_keyword_only_parameter_defaulting_to_none(
+        self,
+    ) -> None:
+        parameters = inspect.signature(CachedToken.from_token_response).parameters
+        binding = parameters["binding"]
+        assert list(parameters)[-1] == "binding"
+        assert binding.kind is inspect.Parameter.KEYWORD_ONLY
+        assert binding.default is None
+
+    def test_a_row_built_with_its_binding_persists_it_in_the_bound_schema(
+        self, tmp_path: Path
+    ) -> None:
+        cache = FileTokenCache(tmp_path)
+        built = CachedToken.from_token_response(
+            _token_response(),
+            client_secret="secret_value",
+            binding=IssuerBinding(issuer=_ISSUER, environment="sand", alias="my-app"),
+        )
+
+        cache.save(_KEY, built)
+
+        assert cache.load(_KEY) == built
+        assert (built.issuer, built.environment, built.alias) == (
+            _ISSUER,
+            "sand",
+            "my-app",
+        )
+        assert _stored_row(tmp_path)["schema_version"] == _BOUND_VERSION
+
+    def test_a_binding_naming_only_its_issuer_leaves_the_rest_unset(self) -> None:
+        built = CachedToken.from_token_response(
+            _token_response(), binding=IssuerBinding(_ISSUER)
+        )
+
+        assert (built.issuer, built.environment, built.alias) == (_ISSUER, None, None)
+
+    def test_a_row_built_without_a_binding_is_written_as_before(
+        self, tmp_path: Path
+    ) -> None:
+        cache = FileTokenCache(tmp_path)
+
+        cache.save(_KEY, CachedToken.from_token_response(_token_response()))
+
+        row = _stored_row(tmp_path)
+        assert row["schema_version"] == _make_token().schema_version
+        assert not {"issuer", "environment", "alias"} & set(row)
+
+    def test_a_mismatched_binding_is_stored_as_given(self, tmp_path: Path) -> None:
+        cache = FileTokenCache(tmp_path)
+        built = CachedToken.from_token_response(
+            _token_response(), binding=IssuerBinding(_ISSUER, environment="prod")
+        )
+
+        cache.save(_KEY, built)
+
+        assert cache.load(_KEY) == CachedToken(
+            access_token=built.access_token,
+            refresh_token=built.refresh_token,
+            expires_at=built.expires_at,
+            issuer=_ISSUER,
+            environment="prod",
+        )
+
 
 class TestRenewed:
     def test_the_renewed_pair_keeps_the_issuer_binding(self) -> None:
@@ -204,4 +285,21 @@ class TestRenewed:
             bound.issuer,
             None,
             "custom",
+        )
+
+    def test_a_row_without_an_issuer_keeps_what_binding_it_has(self) -> None:
+        partial = CachedToken(
+            access_token="old",
+            refresh_token="old-refresh",
+            expires_at=1.0,
+            environment="sand",
+            alias="sand",
+        )
+
+        renewed = partial.renewed(_token_response(), client_secret=None)
+
+        assert (renewed.issuer, renewed.environment, renewed.alias) == (
+            None,
+            "sand",
+            "sand",
         )

@@ -109,6 +109,23 @@ the server its preferences name (found by `--env` or in the picker, whose
 note names that server before it asks for the secret), with a supplied or
 prompted secret, never the cached one.
 
+**What logout leaves open (#916).** Removing such a credential locally sends
+no request, so its server session may still be open, and a login joins the
+open browser session rather than starting a new one. The logout note says
+that no request was sent and the session may still be open, and names the
+three steps that end it: the login above, run in the browser session the old
+login opened so that it joins that session, then `sbplus auth logout`, which
+now reaches the server, then a login again for a new session. A login in
+another browser profile, or as another customer, joins a different session.
+The login is the one the preferences give, and those may describe another
+server than the one the old login used, as above; the note therefore says
+the steps end the old session only at that server, which nothing cached
+records, and that at another server it cannot be confirmed ended.
+The note builds the login with the same helper as every other recovery
+message, unchanged; after `auth logout --all` removed the credential's
+preferences, that login asks for the client ID, and for a custom server the
+API URL, which the note shows in the credential's name.
+
 ### The token row is the source of the issuer (#898)
 
 A login writes the pair, its secret, the authorization server that issued

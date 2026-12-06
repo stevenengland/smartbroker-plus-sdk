@@ -419,8 +419,20 @@ class OAuthClient:  # noqa: WPS214  -- cohesive OAuth surface: token flow + sess
         The request authenticates the client and needs only the refresh
         token, so it succeeds after the access token has expired.
 
+        What the logout endpoint answers is observed, not documented by the
+        vendor. Repeating the logout request for a session an earlier logout
+        ended answered success, as the first request did. The refusals seen,
+        an invalid refresh token (400 ``invalid_grant``) and wrong client
+        credentials (401 ``unauthorized_client``), are examples rather than
+        a complete list; each raises a plain :class:`AuthenticationError`
+        and keeps the tokens, because the session may still be open. What a
+        session past its absolute end answers was not observed. A second
+        call on the same client raises, because the first cleared the
+        refresh token it would send.
+
         Raises:
-            AuthenticationError: If no refresh token is stored or logout fails.
+            AuthenticationError: If no refresh token is stored or the
+                endpoint refuses the logout.
             ServerError: If the logout endpoint answers with a 5xx status.
             NetworkError: If the logout endpoint could not be reached.
         """

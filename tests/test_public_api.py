@@ -12,6 +12,7 @@ EXPECTED_SYMBOLS = frozenset(
         "DEFAULT_TIMEOUT_SECONDS",
         # Auth helpers
         "CachedToken",
+        "IssuerBinding",
         "FileTokenCache",
         "UnparsableRow",
         "ActiveCredential",

@@ -18,12 +18,12 @@ Domain glossary for the Smartbroker+ B2B SDK.
 | **Access token**  | Short-lived OAuth2 bearer (Authorization Code + PKCE).                                                              |
 | **Refresh token** | OAuth2 credential that mints a new access token without re-login.                                                   |
 | **Bearer token**  | OAuth2 access token from Keycloak; synonym for **Access token** in prose. Use *bearer token* where the transport's `Authorization: Bearer` header is meant. |
-| **Session**       | One login: the server-side state an Authorization Code + PKCE login opens in the browser, and the **Refresh token** that carries it. It authorises every call, orders included. It ends at its **Session expiry**, or earlier when `sbplus auth logout` ends it on the server. A second login while the browser session is still open joins that session rather than starting a new one. |
+| **Session**       | One login: the server-side state an Authorization Code + PKCE login opens in the browser, and the **Refresh token** that carries it. It authorises every call, orders included. It ends at its **Session expiry**, or earlier when a logout ends it on the server; `sbplus auth logout` sends one only for a login that carries its **Issuer binding**. A second login while the browser session is still open joins that session rather than starting a new one. |
 | **Session expiry** | The fixed instant a **Session** ends: 30 days after the login that opened it. Refreshing does not move it. The token endpoint reports the time left as `refresh_expires_in`; the SDK stores it as `refresh_expires_at` (Unix epoch seconds, `None` when unknown) and warns in the last seven days. Once passed, a refresh raises `SessionInvalidError` and the CLI exits 11. |
 | **Login approval** | The second factor inside the login: after the credentials, Smartbroker+ asks the **Customer** to approve the login in its app (bound once by SMS). Part of the OAuth flow, not a token the SDK handles. |
 | **Safety margin** | Preemptive-refresh threshold for the **Access token**: 60 s. A token within its safety margin is refreshed before the next request, for every resource. |
 | **Credential**    | A `(base_url, client_id, alias?)` triple plus its persisted OAuth tokens. The CLI's first-class auth-layer concept; never refer to it as an *account* (that term is reserved for the trading-account semantic below). |
-| **Issuer binding** | The authorization server a cached token pair was issued by, stored in the same token row as the pair (`CachedToken.issuer`, with the named `environment` and the `alias`). A row carrying it is written as schema v4; a row without it stays the v3 row earlier releases read. The CLI sends a cached pair and its client secret only there; a row without one needs a fresh login. |
+| **Issuer binding** | The authorization server a cached token pair was issued by, stored in the same token row as the pair (`CachedToken.issuer`, with the named `environment` and the `alias`; an application passes it to `CachedToken.from_token_response` as an `IssuerBinding`). A row carrying it is written as schema v4; a row without it stays the v3 row earlier releases read. The CLI sends a cached pair and its client secret only there; a row without one needs a fresh login. |
 | **Alias**         | The user-facing identifier of a **Credential**. Lowercase ASCII, `[a-z0-9._-]{1,32}`. Displayed by `sbplus auth list` and accepted as the positional argument by `auth use` / `refresh` / `status` / `logout`. |
 | **Reserved alias** | A short canonical name (`sand`, `prod`) tied to a canonical base URL via `RESERVED_BASE_URLS`. Reserved aliases cannot be claimed by custom-URL logins. New environments (`qa`, `test`, …) are added by extending `ReservedCredential` + the map. |
 
@@ -239,6 +239,17 @@ heartbeat**.
   "status" on an exception means the wire status. Both are unrelated to an
   order's `status`. The choice is recorded in
   [`exposed-wire-status-and-final-attempt-over-cause-chains.md`](decisions/exposed-wire-status-and-final-attempt-over-cause-chains.md).
+- **A refused logout does not mean the session had ended.** What the
+  logout endpoint answers is observed, not documented. Repeating the logout
+  request for a **Session** an earlier logout ended answers success (204),
+  exactly like the first request. The refusals seen are real ones, an
+  invalid refresh token (`400 invalid_grant`) and wrong client credentials
+  (`401 unauthorized_client`), and they are examples, not a complete list;
+  the SDK raises a plain `AuthenticationError` for them and keeps the
+  client's tokens, because the session may still be open. What a session
+  past its **Session expiry** answers was not observed. The answers are
+  recorded under
+  [Observed logout answers](api_official/captured_responses/README.md#observed-logout-answers).
 - **"Tradeable" is overloaded — permission is not fillability.**
   **Tradeability**'s `tradeable` / `authorized` flags answer *may this
   customer trade this instrument here*. They do not answer *would an order

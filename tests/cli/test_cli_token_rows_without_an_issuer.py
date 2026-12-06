@@ -6,11 +6,19 @@ and need one fresh login before they are used again.
 
 from __future__ import annotations
 
+import time
+from typing import Callable
 
 import pytest
 
 from smartbroker_plus_sdk import (
     ActiveCredential,
+    CachedToken,
+    Environment,
+    FileTokenCache,
+    IssuerBinding,
+    TokenResponse,
+    resolve_environment,
 )
 from tests._fake_broker import (
     FakeBroker,
@@ -175,22 +183,95 @@ class TestLegacyRowsWithoutAnIssuer:
         assert support.NO_ISSUER in result.flat_stderr
         assert broker.requests == []
 
-    def test_logout_removes_it_without_a_revocation(
-        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    @pytest.mark.parametrize(
+        "argv", [pytest.param((), id="single"), pytest.param(("--all",), id="all")]
+    )
+    def test_logout_removes_it_and_says_how_to_end_its_session(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, argv: tuple[str, ...]
     ) -> None:
         legacy = support.legacy_sand(seed, FRESH, active=True)
 
-        result = sbplus("auth", "logout")
+        result = sbplus("auth", "logout", *argv)
 
         assert result.exit_code == 0, result.output
         assert broker.requests == []
         assert support.NOT_REVOKED not in result.stderr
+        assert "Warning" not in result.stderr
         assert (
             f"{support.LEGACY_SAND_LABEL} {support.REMOVED_LOCALLY}"
-            in result.flat_stderr
+            f" {support.MAY_STILL_BE_OPEN}" in result.flat_stderr
         )
+        assert support.recovery_login(result) == [
+            "sbplus",
+            "auth",
+            "login",
+            "--env",
+            "sand",
+        ]
         assert seed.token(legacy) is None
         assert seed.active() is None
+
+    def test_logout_conditions_its_recovery_on_the_server_the_old_login_used(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        # Given a legacy sand login whose preferences an interrupted
+        # re-login left describing another authorization server
+        legacy = support.legacy_sand(seed, FRESH, active=True)
+        seed.prefs_row(legacy.key, None, support.CUSTOM_AUTH, "sand")
+
+        result = sbplus("auth", "logout")
+
+        # Then the note names the login those preferences give, and says it
+        # ends the old session only at the server the old login used
+        assert result.exit_code == 0, result.output
+        assert broker.requests == []
+        assert support.recovery_login(result) == [
+            "sbplus",
+            "--auth-base-url",
+            support.CUSTOM_AUTH,
+            "auth",
+            "login",
+        ]
+
+    def test_logout_all_still_ends_the_session_of_a_bound_login_beside_it(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        legacy = support.legacy_sand(seed, FRESH, active=True)
+        bound = support.custom(seed, active=False)
+
+        result = sbplus("auth", "logout", "--all")
+
+        assert result.exit_code == 0, result.output
+        assert support.oauth_hosts(broker) == [support.CUSTOM_AUTH_HOST]
+        assert support.MAY_STILL_BE_OPEN in result.flat_stderr
+        assert seed.token(legacy) is None
+        assert seed.token(bound) is None
+
+    def test_the_recovery_its_logout_names_ends_a_session_at_its_server(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a legacy sand login that a logout removed locally
+        support.legacy_sand(seed, FRESH, active=True)
+        named = support.recovery_login(sbplus("auth", "logout"))
+
+        # When the login it names is run through the browser, then a logout
+        login = support.run_login(
+            sbplus,
+            browser,
+            *named[1:],
+            input=f"sand-client\n{support.TYPED_SECRET}\ny\n\n",
+            tty=True,
+        )
+        logout = sbplus("auth", "logout")
+
+        # Then that logout reaches sand's authorization server
+        assert login.exit_code == 0, login.output
+        assert logout.exit_code == 0, logout.output
+        assert support.MAY_STILL_BE_OPEN not in logout.flat_stderr
+        assert [
+            (request.url.host, request.url.path)
+            for request in broker.oauth.logout_requests
+        ] == [(support.SAND_AUTH_HOST, support.SAND_LOGOUT_PATH)]
 
     def test_its_reserved_alias_names_it_beside_a_bound_login_at_its_api(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
@@ -290,8 +371,51 @@ class TestCredentialWithoutAStoredServer:
         assert result.exit_code == 0, result.output
         assert support.NOT_REVOKED not in result.stderr
         assert support.REMOVED_LOCALLY in result.flat_stderr
+        assert support.MAY_STILL_BE_OPEN in result.flat_stderr
+        assert support.recovery_login(result) == [
+            "sbplus",
+            "--base-url",
+            support.BASE_URL,
+            "--client-id",
+            CLIENT_ID,
+            "auth",
+            "login",
+        ]
         assert broker.requests == []
         assert seed.token(cred) is None
+
+    def test_the_recovery_a_logout_all_names_for_a_custom_login_ends_its_session(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
+    ) -> None:
+        # Given a custom-server login cached without its issuer, which a
+        # logout of every credential removed along with its preferences
+        seed.custom_server(
+            support.CUSTOM_AUTH,
+            base_url=support.BASE_URL,
+            client_secret=support.CACHED_SECRET,
+            legacy=True,
+        )
+        noted = sbplus("auth", "logout", "--all")
+        named = support.recovery_login(noted)
+
+        # When the login it names is run, answered with the client ID and
+        # API URL the note shows, and is followed by a logout
+        assert support.SHOWN_CUSTOM in noted.flat_stderr
+        login = support.run_login(
+            sbplus,
+            browser,
+            *named[1:],
+            input=f"{support.BASE_URL}\n{CLIENT_ID}\n{support.TYPED_SECRET}\ny\n\n",
+            tty=True,
+        )
+        logout = sbplus("auth", "logout")
+
+        # Then that logout reaches the custom authorization server
+        assert login.exit_code == 0, login.output
+        assert logout.exit_code == 0, logout.output
+        assert [request.url.host for request in broker.oauth.logout_requests] == [
+            support.CUSTOM_AUTH_HOST
+        ]
 
     @pytest.mark.parametrize(
         "command",
@@ -336,3 +460,64 @@ class TestCredentialWithoutAStoredServer:
         assert seed.active() == ActiveCredential(
             base_url=support.BASE_URL, client_id=CLIENT_ID
         )
+
+
+_PROD_ISSUER = resolve_environment(Environment.PROD).auth_url
+_APP_RESPONSE = TokenResponse(
+    access_token="access-app",
+    refresh_token="refresh-app",
+    expires_in=300,
+    token_type="Bearer",
+)
+
+
+def _mismatched_by_factory() -> CachedToken:
+    return CachedToken.from_token_response(
+        _APP_RESPONSE,
+        client_secret=CLIENT_SECRET,
+        binding=IssuerBinding(_PROD_ISSUER, environment="sand", alias="app"),
+    )
+
+
+def _mismatched_by_constructor() -> CachedToken:
+    return CachedToken(
+        access_token=_APP_RESPONSE.access_token,
+        refresh_token=_APP_RESPONSE.refresh_token or "",
+        expires_at=time.time() + _APP_RESPONSE.expires_in,
+        client_secret=CLIENT_SECRET,
+        issuer=_PROD_ISSUER,
+        environment="sand",
+        alias="app",
+    )
+
+
+class TestRowWhoseEnvironmentDoesNotDeclareItsIssuer:
+    """A row naming an environment that does not resolve to its issuer binds
+    nothing, however the application built it."""
+
+    @pytest.mark.parametrize(
+        "build",
+        [
+            pytest.param(_mismatched_by_factory, id="factory"),
+            pytest.param(_mismatched_by_constructor, id="constructor"),
+        ],
+    )
+    def test_logout_removes_it_locally_and_says_how_to_end_its_session(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        build: Callable[[], CachedToken],
+    ) -> None:
+        # Given a row an application wrote with sand's name but prod's issuer
+        FileTokenCache(seed.cache_dir).save(support.ACCOUNT_KEY, build())
+
+        # When every cached login is logged out
+        result = sbplus("auth", "logout", "--all")
+
+        # Then it is read as a login that records no authorization server
+        assert result.exit_code == 0, result.output
+        assert broker.requests == []
+        assert support.REMOVED_LOCALLY in result.flat_stderr
+        assert support.MAY_STILL_BE_OPEN in result.flat_stderr
+        assert seed.cached_keys() == []

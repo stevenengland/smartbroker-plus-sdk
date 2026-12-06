@@ -22,6 +22,7 @@ from smartbroker_plus_sdk._cli._credential import (
     CredentialEntry,
     display_long,
     display_redacted,
+    login_command,
 )
 from smartbroker_plus_sdk._cli._credential_stores import CredentialStores
 from smartbroker_plus_sdk._cli._prepared_credential import PreparedCredential
@@ -93,9 +94,9 @@ def remove_checked(
     command read either way. A row that did not parse has nothing to revoke
     with; it is removed all the same, with a note on stderr, unless a valid
     row replaced it meanwhile. A row that binds no authorization server,
-    such as one an earlier release cached, is removed without a request,
-    which is what logout means for it, so it gets a note rather than a
-    warning.
+    such as one an earlier release cached, is removed without a request, as
+    the rule for such a row has it, so it gets a note rather than a warning:
+    one that says its server session may still be open and how to end it.
 
     Args:
         cli_ctx: The CLI context, carrying the timeout.
@@ -167,9 +168,24 @@ def _note_unreadable_removed(entry: CredentialEntry) -> None:
 
 
 def _note_removed_without_a_request(entry: CredentialEntry) -> None:
+    """Say the session may outlive the row, and how to end it.
+
+    A login joins the browser session it runs in, so the session the old
+    login opened is ended only by a login in that browser session followed
+    by a logout, which then sends the request this one could not. The login
+    named is the one the preferences give, and those may describe another
+    server than the one the old login used, so the note says the steps hold
+    only at that server.
+    """
     _err.print(
         f"{display_redacted(entry)} records no authorization server, so it is"
-        " removed locally without a request to end its server session.",
+        " removed locally. No request was sent to end its server session; it"
+        f" may still be open. To end it, run {login_command(entry)} in the"
+        " browser session the old login opened, then 'sbplus auth logout',"
+        " then log in again for a new session. That works only if the login"
+        " reaches the authorization server the old login used, which nothing"
+        " cached records; at another server, the old session cannot be"
+        " confirmed ended.",
         markup=False,
     )
 
