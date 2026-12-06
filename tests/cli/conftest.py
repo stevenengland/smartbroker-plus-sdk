@@ -43,7 +43,8 @@ Fixtures, in the order a test usually needs them:
     against ``broker`` over a loopback server: a
     :class:`tests.cli._fresh_sbplus.FreshSbplus`.
 ``session_end_warning``
-    A context manager consuming the SDK's near-session-end WARNING.
+    A context manager consuming the SDK's near-session-end WARNING, if one
+    is logged.
 
 Annotate fixtures with the classes in ``tests/cli/_harness.py``,
 ``tests/cli/_browser_slot.py``, ``tests/_fake_broker.py``,
@@ -191,7 +192,12 @@ def clock(recorded_sleeps: list[float]) -> Iterator[FakeClock]:
 def session_end_warning(
     caplog: pytest.LogCaptureFixture,
 ) -> Callable[[], ContextManager[None]]:
-    """Consume the SDK's near-session-end WARNING, asserting it was logged.
+    """Consume the SDK's near-session-end WARNING without asserting it.
+
+    The SDK logs that record at most once per process per 24 hours for an
+    end date, and a run's tests share one process, so only the first test
+    to reach a given end sees it. The auth tests pin the record; a CLI test
+    asserts its own stderr notice.
 
     Usage::
 
@@ -200,14 +206,11 @@ def session_end_warning(
     """
 
     @contextmanager
-    def _expect() -> Generator[None, None, None]:
+    def _consume() -> Generator[None, None, None]:
         with caplog.at_level(logging.WARNING, logger=SESSION_EXPIRY_LOGGER):
             yield
-        assert any(
-            record.name == SESSION_EXPIRY_LOGGER for record in caplog.records
-        ), "the SDK logged no session-end warning"
 
-    return _expect
+    return _consume
 
 
 @pytest.fixture()

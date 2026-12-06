@@ -56,12 +56,26 @@ report it through the channel each audience already reads.**
     absolute, and an end that had already passed came back as unknown.
 - **Library signal.** One `WARNING` record on the `smartbroker_plus_sdk`
   logger when an exchange, a refresh or a reseed leaves the session within
-  seven days, at most once per client per 24 hours. It names the end as an
+  seven days, at most once per process per 24 hours. It names the end as an
   ISO-8601 UTC date and the recovery path, never a token or an identifier.
+  The limit deduplicates the notice and does not identify sessions: it is
+  keyed on the end date as the record prints it, so one process logs one
+  notice per rendered end date per 24 hours, and sessions ending on the same
+  date share it. An application that needs a reminder per session reads
+  `refresh_expires_at`. The 24 hours are elapsed time on the monotonic clock,
+  the limit lives in memory only, and a forked child inherits its parent's
+  history. The logger name, `smartbroker_plus_sdk._auth._session_expiry`, is
+  the supported identifier for an application that filters the record.
   - Rejected: the accessor alone, which helps only authors who already know
     the limit exists.
   - Rejected: a callback hook, a second subscriber seam beside the
     credentials hook.
+  - Rejected: a limit per client, the scope 1.0 shipped (#915). An
+    application that builds a client per call, a reasonable way to read the
+    newest pair from a token cache other processes rotate, got a fresh limit
+    with every client and logged the warning on every refresh: 700 to 1,400
+    lines a day in the last week of every session, until it muted the record
+    and lost the warning it exists for.
 - **Threshold.** Seven days, one private constant shared by the library and
   the CLI. No environment variable, flag or constructor argument changes or
   mutes it.
@@ -140,3 +154,6 @@ environment variable. That is an operator step outside this record.
 Accepted and implemented in 1.0.0. It supersedes
 [`bearer-refresh-supersedes-245-f6.md`](bearer-refresh-supersedes-245-f6.md),
 whose resolver no longer exists.
+
+Amended on 2026-12-06 (#921): the library signal's limit moved from each
+client to the process.

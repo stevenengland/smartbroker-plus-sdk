@@ -84,18 +84,29 @@ and `SBP_LOG` are both in play, the CLI flag count wins.
 
 When a token exchange, a refresh or a `set_credentials` reseed leaves the
 login session ending within seven days, the client logs one `WARNING`
-record, at most once per client instance per 24 hours:
+record, at most once per process per 24 hours:
 
 ```
-the session ends on 2026-12-24 (UTC); log out, then log in to start a new one
+the session ends on 2026-12-24 (UTC); log out, then log in to start a new session
 ```
+
+The limit counts notices, not clients or sessions: one per end date as the
+message prints it, per process, per 24 hours, however many clients the
+process builds, reseeds or refreshes, sync or async. Sessions ending on the
+same date share that notice; an application that needs a reminder per
+session reads `refresh_expires_at` and sends its own. A process is one
+interpreter: a freshly started one warns again, and a child created by
+forking inherits its parent's history.
 
 It carries the end date and the recovery path, never a token or an
 identifier. The record is emitted on the child logger
 `smartbroker_plus_sdk._auth._session_expiry` and propagates to the package
 logger, so a handler on `smartbroker_plus_sdk` receives it. Like every SDK
 record it stays silent until the application configures logging. The
-seven-day threshold is fixed; nothing configures or mutes it. The CLI
+seven-day threshold is fixed; nothing in the SDK configures or mutes it. An
+application that sends its own reminder and filters this record, or changes
+its level, does so by that logger name: the name is the supported
+identifier, the message wording is not. The CLI
 prints its own one-line stderr notice instead, so this record reaches the
 terminal only under `-v`. See [`session_lifetime.md`](session_lifetime.md).
 

@@ -151,7 +151,7 @@ The cache file stays on schema version 3. Nothing to migrate:
   exchange and refresh, persists it in the cache, and exposes it as
   `refresh_expires_at`. Within the last seven days the library logs one
   `WARNING` record on the `smartbroker_plus_sdk` logger, at most once per
-  client per 24 hours, and the CLI prints one line to stderr per command.
+  process per 24 hours, and the CLI prints one line to stderr per command.
   Stdout is never touched. See [`session_lifetime.md`](session_lifetime.md).
 - **Ended session.** A rejected refresh still raises `SessionInvalidError`
   with its `cause`; its message now names the recovery path (log out, then

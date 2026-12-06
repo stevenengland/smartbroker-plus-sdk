@@ -85,10 +85,16 @@ When the session ends within seven days:
   authenticated client, also under `--non-interactive`. Stdout is never
   touched, so JSON output stays parseable.
 - **The library** logs one `WARNING` record on the `smartbroker_plus_sdk`
-  logger, at most once per client per 24 hours, when an exchange, a refresh
-  or a reseed leaves the session inside the window. It names the end date
+  logger, at most once per process per 24 hours, when an exchange, a refresh
+  or a reseed leaves the session inside the window: one notice per end date
+  as it prints it, however many clients the process builds. Sessions ending
+  on the same date share it, so an application that needs a reminder per
+  session reads `refresh_expires_at`. A freshly started interpreter warns
+  again; a forked child inherits its parent's history. It names the end date
   and the recovery path, never a token or an identifier. It stays silent
-  until your application configures logging; see
+  until your application configures logging, and an application that
+  filters it does so by its logger name,
+  `smartbroker_plus_sdk._auth._session_expiry`; see
   [`logging.md`](logging.md).
 
 The seven days are fixed. No environment variable, flag or constructor
