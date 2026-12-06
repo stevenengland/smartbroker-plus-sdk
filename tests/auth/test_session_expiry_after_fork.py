@@ -8,7 +8,7 @@ import pytest
 # A thread is stopped inside the warning's limit and released shortly after
 # the process calls fork; the child reseeds a client whose session ends within
 # seven days, a day after the thread's. The parent exits 0 once the child
-# finishes, and 1 if the child is still blocked.
+# finishes cleanly, and otherwise says on stderr what became of it.
 _FORK_PROBE = """
 import logging
 import os
@@ -29,7 +29,9 @@ def reseed(days_left):
         base_url="https://api.example.com",
         token_url="https://auth.example.com/token",
         client_id="client-id-value",
-        httpx_client=httpx.Client(),
+        # No proxy lookup: on macOS it goes through CoreFoundation, which a
+        # forked child of a threaded process must not call.
+        httpx_client=httpx.Client(trust_env=False),
     )
     client.set_credentials(
         "access-value",
@@ -39,7 +41,15 @@ def reseed(days_left):
     )
 
 
-logging.getLogger().addHandler(logging.StreamHandler())
+class DescriptorHandler(logging.Handler):
+    # Straight to the descriptor: a fork that lands while the thread writes
+    # its notice to the buffered sys.stderr hands the child that stream's
+    # lock held, and the child would hang on the stream, not on the warning.
+    def emit(self, record):
+        os.write(2, (self.format(record) + os.linesep).encode())
+
+
+logging.getLogger().addHandler(DescriptorHandler())
 real_monotonic = time.monotonic
 inside = threading.Event()
 release = threading.Event()
@@ -67,12 +77,15 @@ if pid == 0:
 holder.join()
 deadline = real_monotonic() + 2
 while real_monotonic() < deadline:
-    if os.waitpid(pid, os.WNOHANG)[0] == pid:
+    finished, status = os.waitpid(pid, os.WNOHANG)
+    if finished == pid and status == 0:
         sys.exit(0)
+    if finished == pid:
+        sys.exit(f"the forked child ended with wait status {status}")
     time.sleep(0.01)
 os.kill(pid, 9)
 os.waitpid(pid, 0)
-sys.exit(1)
+sys.exit("the forked child blocked on the warning")
 """
 
 
@@ -90,5 +103,5 @@ def test_a_child_forked_while_the_warning_is_limited_still_warns() -> None:
     )
 
     # then — the child finished and logged the notice for its own end date
-    assert result.returncode == 0, "the forked child blocked on the warning"
+    assert result.returncode == 0, result.stderr
     assert result.stderr.count("the session ends on") == 2, result.stderr
