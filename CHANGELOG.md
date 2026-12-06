@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.2.0 - 2026-12-06
+
+### 1.2.0
+
+#### Features
+
+- feat(auth): bind application-written token rows and say what logout leaves open @stevenengland (old#920)
+
+#### Bug Fixes
+
+- fix(auth): limit the near-end session warning per process @stevenengland (old#925)
+
+#### Documentation
+
+- docs: plain-English user docs, starting with the README @stevenengland (old#932)
+
+#### Maintenance
+
+- ci: lint workflows and shell scripts with actionlint and shellcheck @stevenengland (old#926)
+- ci(changelog): fix the changelog run on PHP 8.6 and allow backfills @stevenengland (old#912)
+
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/1.1.0...1.2.0
+
 ## 1.1.0 - 2026-12-03
 
 ### 1.1.0
@@ -31,10 +54,8 @@
 - refactor(tests): split the Python files over 1000 lines @stevenengland (old#904)
 - test(sandbox): remove raw capture responses when the capture ends @stevenengland (old#877)
 - ci(release): isolate the build job, dispatch test releases, publish through environments @stevenengland (old#879)
-
 </details>
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/1.0.1...1.1.0
-
 ## 1.0.1 - 2026-11-26
 
 ### 1.0.1
@@ -159,7 +180,6 @@
 ### 0.7.0
 #### Features
 - feat(2fa): add on_pending callback and injectable clock seams @stevenengland (old#563)
-
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.6.0...0.7.0
 
 ## 0.6.0 - 2026-06-19
