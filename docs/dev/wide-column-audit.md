@@ -8,7 +8,7 @@ nested objects are excluded from `-o wide`; they belong in `-o detail`.
 
 Scalar leaves are *candidates* for `-o wide`, not automatic adds. The shipped
 `wide=` tuple per command is the curated set listed in the originating PRD
-(see PRD #177 per-command table). When the swagger evolves and surfaces a
+(see PRD old#177 per-command table). When the swagger evolves and surfaces a
 new scalar leaf, treat it as an additive candidate for the next audit run —
 weigh it against table width and audit value before adding. A field that
 carries a secret is never a candidate.

@@ -208,7 +208,7 @@ class TestAutomaticRelogin:
     def test_a_session_still_ended_after_relogin_exits_eleven_without_usage(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker, browser: FakeBrowser
     ) -> None:
-        # Regression for #435: the retry must resolve the credential's own
+        # Regression for old#435: the retry must resolve the credential's own
         # environment instead of falling through to a usage error.
         _end_session(seed, broker, "Session not active")
         broker.oauth.expires_in = 0

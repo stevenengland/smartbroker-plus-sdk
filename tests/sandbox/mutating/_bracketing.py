@@ -267,7 +267,7 @@ def _run_modify_stage(
     the vendor's ``calculate-modification`` and ``modify`` endpoints
     return 400 ``TRANSACTION_NOT_FOUND`` when given the number, while
     ``GET .../modification-properties`` and ``DELETE`` already use the
-    id/number they expect (see #432).
+    id/number they expect (see old#432).
     """
     calc_response = client.order_modifications.calculate_modification(
         portfolio_id,

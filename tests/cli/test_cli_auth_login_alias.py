@@ -1,6 +1,6 @@
 """``sbplus auth login`` always-prompt alias flow.
 
-Covers acceptance criteria AC1, AC2, AC3, AC4, AC5 of slice #400: the
+Covers acceptance criteria AC1, AC2, AC3, AC4, AC5 of slice old#400: the
 prompt default, the uniqueness gate (before the browser opens), the
 reserved-on-custom guard, the malformed re-prompt cap, and the
 ``<alias> (<client-id> @ <base-url>)`` success line. Every test is a real
@@ -206,7 +206,7 @@ _LEGACY_SAND_KEY = cache_key(_SAND_BASE, _LEGACY_CLIENT_ID)
 class TestLoginWithUnmigratedCredentialForSameEnvironment:
     """Adding a credential when a legacy row already holds the derived alias.
 
-    Regression for #494. Migration used to run at the alias prompt, after
+    Regression for old#494. Migration used to run at the alias prompt, after
     the environment-singleton guard had already passed on an unmigrated
     view — so the legacy row silently claimed the very alias the new
     credential had just defaulted to, and the flow rejected itself.
@@ -321,7 +321,7 @@ _LOGGED_IN_AS_SAND = f"Logged in as sand ({CLIENT_ID} @ {_SAND_BASE})"
 class TestActivateOrPkceCanonicalSuccessLine:
     """Re-use paths of an existing credential announce ``display_long``.
 
-    Closes the snapshot-coverage gap called out in PRD #397 capstone F10:
+    Closes the snapshot-coverage gap called out in PRD old#397 capstone F10:
     each way an existing sand credential is re-activated — a valid cached
     token, a successful refresh, a PKCE fallback — prints the canonical
     ``<alias> (<client-id> @ <base-url>)`` shape.

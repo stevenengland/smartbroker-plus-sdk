@@ -1,6 +1,6 @@
 """Legacy preference rows gain an alias the first time a command reads them.
 
-Covers acceptance criteria AC6, AC7, AC8 of slice #400, as an operator sees
+Covers acceptance criteria AC6, AC7, AC8 of slice old#400, as an operator sees
 them:
 
 - AC6: a single legacy row (``alias=None``) is given an alias derived from

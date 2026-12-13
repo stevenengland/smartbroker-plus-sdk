@@ -698,7 +698,7 @@ git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
 
 Both copies scan the working tree, never the pack. A credential that was
 committed and later deleted is invisible to them — which is exactly the
-shape of #632 — so the history is scanned separately, by hand, when it
+shape of old#632 — so the history is scanned separately, by hand, when it
 matters: before the repository goes public, and after any pack rewrite.
 
 Run the scan in a fresh clone or a mirror clone. Every object in such a

@@ -1,7 +1,7 @@
 """Shared request-descriptor type for sync-pure resource helpers.
 
 Internal module. See ``_portfolios_requests.py`` for the full
-pattern-setter conventions (issue #77 / PRD #65).
+pattern-setter conventions (issue old#77 / PRD old#65).
 """
 
 from collections.abc import Mapping

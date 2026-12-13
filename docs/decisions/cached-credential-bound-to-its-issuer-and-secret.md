@@ -1,6 +1,6 @@
 # A Cached Credential Is Bound to Its Issuer and Its Secret
 
-**PRD:** #890  
+**PRD:** old#890  
 **Status:** accepted
 
 ---
@@ -8,14 +8,14 @@
 ## Context
 
 A cached credential is a token pair, the client secret it was issued with and
-the authorization server that issued it. Until #898 that server was stored
+the authorization server that issued it. Until old#898 that server was stored
 only in the credential's preferences row; it is now stored in the token row
 beside the pair (see "The token row is the source of the issuer" below). Two failures
 reached that material from a command the operator did not mean it for. They
 are separate failures, each breaking a different operator expectation, so two
 rules guard against them.
 
-**#886: a selector the command ignored.** The selectors `--env`,
+**old#886: a selector the command ignored.** The selectors `--env`,
 `--auth-base-url`, `SMARTBROKER_ENV` and `SMARTBROKER_AUTH_BASE_URL` choose an
 authorization server for `auth login`. `auth logout`, `auth refresh` and
 `auth status` ignored them and acted on the active or named credential at its
@@ -24,11 +24,11 @@ own server. With a production credential active,
 production credential, and `auth refresh` and `auth status` reported on
 production while the operator believed they were looking at the sandbox.
 Nothing was sent to the wrong server: the cached-client builder already sends
-a credential's material only to its stored issuer (#833). The harm was acting
+a credential's material only to its stored issuer (old#833). The harm was acting
 against the operator's stated intent. The expectation broken: *a command runs
 where I told it to, or not at all*.
 
-**#880: a supplied secret applied to a credential it did not belong to.** A
+**old#880: a supplied secret applied to a credential it did not belong to.** A
 secret given with `--client-secret` or `SMARTBROKER_CLIENT_SECRET` was used by
 every data command for whichever credential it ran as, and saved over that
 credential's cached secret. After `sbplus auth use <alias>` with another
@@ -36,7 +36,7 @@ client's secret still exported, the next data command sent that secret to the
 new credential's server and stored it there. The expectation broken: *a
 credential keeps the secret it was given, and never receives another client's*.
 
-Both rules existed as shared helpers after #878, #880 and #886, but each
+Both rules existed as shared helpers after old#878, old#880 and old#886, but each
 caller had to call them in the right order and pass the right values on. The
 functions that send or save a credential's material took its target, token and
 secret as separate arguments, so a caller could hand them material from three
@@ -49,9 +49,9 @@ different credentials and still type-check.
 A command acting on a cached credential refuses a selector that resolves to
 another authorization server than the one stored for the credential: exit 2,
 before any request and before any store change. Ignoring it would act where
-the operator does not believe the command acts, which is #886. Following it
+the operator does not believe the command acts, which is old#886. Following it
 would send the credential's refresh token and secret to a server that did not
-issue them, which the #833 rule forbids. Refusing is the only answer that
+issue them, which the old#833 rule forbids. Refusing is the only answer that
 neither surprises the operator nor leaks material, and the message names the
 way out: unset the selector, or switch credentials with
 `sbplus auth use <alias>`.
@@ -66,7 +66,7 @@ choosing its server is what they are for.
 ### 2. Matching compares the resolved realm URL
 
 The selectors and the server stored for the credential (in its token row
-since #898) are each resolved to the authorization server's realm URL, and
+since old#898) are each resolved to the authorization server's realm URL, and
 those are compared. `--env sand` and
 `--auth-base-url` naming the sandbox realm are the same server and agree; a
 spelling difference in how the server was selected never decides. With both
@@ -109,7 +109,7 @@ the server its preferences name (found by `--env` or in the picker, whose
 note names that server before it asks for the secret), with a supplied or
 prompted secret, never the cached one.
 
-**What logout leaves open (#916).** Removing such a credential locally sends
+**What logout leaves open (old#916).** Removing such a credential locally sends
 no request, so its server session may still be open, and a login joins the
 open browser session rather than starting a new one. The logout note says
 that no request was sent and the session may still be open, and names the
@@ -126,7 +126,7 @@ message, unchanged; after `auth logout --all` removed the credential's
 preferences, that login asks for the client ID, and for a custom server the
 API URL, which the note shows in the credential's name.
 
-### The token row is the source of the issuer (#898)
+### The token row is the source of the issuer (old#898)
 
 A login writes the pair, its secret, the authorization server that issued
 it and the login's environment and alias in one replacement of the token
@@ -230,7 +230,7 @@ credential's material takes one of those values or builds one first.
   after its secret. `make_login_client` and login's code exchange take one.
 - `TokenCommit` (`_cli/_token_commit.py`) is how a command writes the token
   it obtained: create the row, replace whatever row is there but never a
-  removed one, or replace only the row it started from (#881). A refresh
+  removed one, or replace only the row it started from (old#881). A refresh
   renews its row, so even a rotation, which binds a secret, writes only
   while the row still binds the server, environment and alias it started
   from, judged under the cache lock with the write. It is derived
@@ -360,7 +360,7 @@ A read is seen in every form that names the attribute literally:
   refuses the command. The read changes nothing on disk, and the order of
   the reported errors is the one the refusal-precedence tests pin.
 - A command retried after an automatic re-login runs as its re-authenticated
-  `ClientSession` (#896): inside `resume_session`, `make_client` returns that
+  `ClientSession` (old#896): inside `resume_session`, `make_client` returns that
   session's client without resolving the active credential, opening the
   credential cache or reading the row again, so neither a switched active credential nor a pair a concurrent
   login wrote under the same key reaches the retry, and session persistence
@@ -389,7 +389,7 @@ A read is seen in every form that names the attribute literally:
   secret, exchanges on a fresh client built from it and leaves the write
   to session persistence. `tests/architecture/test_cli_browser_exchange_invariants.py`
   checks that no other CLI module takes one of the browser steps.
-- The token row is the source of the issuer (#898). Every CLI login cached
+- The token row is the source of the issuer (old#898). Every CLI login cached
   by an earlier release has no issuer in its row, so each one needs one
   fresh `auth login` after upgrading, even one whose token is still valid.
   Rows the CLI rewrites keep their binding without any writer naming it:

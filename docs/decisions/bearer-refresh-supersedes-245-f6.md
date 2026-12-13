@@ -1,11 +1,11 @@
-# Bearer Refresh Supersedes PRD #245 Finding F6
+# Bearer Refresh Supersedes PRD old#245 Finding F6
 
-**PRD:** #337  
+**PRD:** old#337  
 **Status:** superseded in 1.0 by
 [`absolute-session-lifetime-from-the-token-endpoint.md`](absolute-session-lifetime-from-the-token-endpoint.md)
 
 > **Superseded.** The resolver this record changes, `resolve_two_factor_source`,
-> was deleted with the rest of the 2FA surface in 1.0 (PRD #833). There is no
+> was deleted with the rest of the 2FA surface in 1.0 (PRD old#833). There is no
 > 2FA token left to pair with a bearer: the shared bearer transport refreshes
 > the access token inside its 60-second safety margin for every resource, and
 > a rejected refresh surfaces as `SessionInvalidError`, which the CLI maps to
@@ -15,7 +15,7 @@
 
 ## Context
 
-PRD #245 finding F6 (commit `848ff3c`) added a bearer-expiry pre-check to
+PRD old#245 finding F6 (commit `848ff3c`) added a bearer-expiry pre-check to
 `resolve_two_factor_source`. Before F6, an `APPROVED` 2FA token paired with an
 expired bearer slipped through the resolver and deferred the auth failure to the
 HTTP layer, surfacing an opaque `401` instead of the documented
@@ -23,7 +23,7 @@ HTTP layer, surfacing an opaque `401` instead of the documented
 first and raise `NotConfiguredError` immediately, so the operator saw a clear,
 actionable message rather than a deferred transport error.
 
-PRD #337 reverses that pre-check. A 2FA-gated CLI command run with an expired
+PRD old#337 reverses that pre-check. A 2FA-gated CLI command run with an expired
 bearer but a still-valid `APPROVED` 2FA token should not bail — it should
 transparently refresh the bearer in place and proceed. The shared
 bearer-refresh helper (`_cli/_refresh_bearer.py`) performs the OAuth
@@ -55,7 +55,7 @@ into the same pointer message.
 ## Rationale
 
 F6 was the right call when no refresh path existed: failing early with a clear
-message beat deferring to a `401`. PRD #337 introduces that refresh path, so the
+message beat deferring to a `401`. PRD old#337 introduces that refresh path, so the
 pre-check now blocks a recoverable case. Removing it restores the auto-refresh
 behavior every other call through `get_valid_access_token` already enjoys, while
 the typed `RefreshTokenExpiredError` keeps the unrecoverable case explicit — the

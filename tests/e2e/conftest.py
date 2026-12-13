@@ -177,7 +177,7 @@ def cli_runner(
         env["SMARTBROKER_CLIENT_SECRET"] = E2E_CLIENT_SECRET
         env["SMARTBROKER_CACHE_DIR"] = str(tmp_path)
         # SMARTBROKER_BASE_URL / SMARTBROKER_CLIENT_ID are the global
-        # selectors that PRD #397 (slice #405) hard-rejects on the
+        # selectors that PRD old#397 (slice old#405) hard-rejects on the
         # non-login auth subcommands. They are still required by data
         # commands and by ``auth login`` to scaffold WireMock; scope
         # them to those commands so ``auth status / refresh / logout``

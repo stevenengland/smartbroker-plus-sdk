@@ -1,6 +1,6 @@
 # MFA Migration Away from the Token Service
 
-**PRD:** #644, #833
+**PRD:** old#644, old#833
 **Status:** accepted — complete (phase 3 lands in 1.0.0)
 
 ---
@@ -128,27 +128,27 @@ contingency rather than a blocker.
   endpoints show no step-up challenge and no new error shape, the
   token-service is decommissioned about a week after the cutover and the
   transaction-service about two weeks after it.
-- **Durable reference.** The written statements are recorded in PRD #833
+- **Durable reference.** The written statements are recorded in PRD old#833
   (opened 2026-11-25), whose problem statement is the trigger record. The
-  mail is paraphrased in spike #825 and kept in the private vendor mirror;
+  mail is paraphrased in spike #14 and kept in the private vendor mirror;
   vendor material is not copied into this repository.
 - **Sandbox.** The sandbox was migrated first, so the flip was proved
-  against it before production: spike #825 ran the full mutating tier with
+  against it before production: spike #14 ran the full mutating tier with
   the switch off (`33 passed, 3 skipped, 2 xfailed`, place, modify and
   cancel across every order model) without the header, a step-up or a new
   error shape.
 
 #### Contingency register — observed state before the flip
 
-Sandbox observations from spike #825 (round three, 2026-11-25) and the
-vendor's written statements recorded in #833. Shapes only; no identifier
+Sandbox observations from spike #14 (round three, 2026-11-25) and the
+vendor's written statements recorded in old#833. Shapes only; no identifier
 or token was recorded.
 
 | # | Fired | Observed |
 |---|---|---|
 | 1 | No | A stray header is **ignored**, not rejected: a random UUID as `X-2FA-TOKEN` was accepted on place, modify and cancel on the sandbox; the vendor states the same for production. |
 | 2 | No | **Transparent.** No step-up challenge across the whole mutating tier with the header omitted. |
-| 3 | **Yes** | Access tokens live 180 s. The refresh token is **absolute**: it ends 30 days after the browser session's `auth_time`, refreshing does not move it, and a re-login inside the same browser session keeps the old end. The SDK does not record the end (`TokenResponse` drops `refresh_expires_in`). Fix lands in PRD #833 (session lifetime), not in this flip. |
+| 3 | **Yes** | Access tokens live 180 s. The refresh token is **absolute**: it ends 30 days after the browser session's `auth_time`, refreshing does not move it, and a re-login inside the same browser session keeps the old end. The SDK does not record the end (`TokenResponse` drops `refresh_expires_in`). Fix lands in PRD old#833 (session lifetime), not in this flip. |
 | 4 | No | No new authorize parameter; the unchanged authorize URL logs in. The login gains an app approval (after a one-off SMS binding). |
 | 5 | Observed | On the sandbox the token-service still mints (`PENDING`), sends no push, and the token flips to `INVALIDATED`; an earlier `500` was a vendor deployment. On production the vendor decommissions it about a week after the cutover. Consequence for un-upgraded installs: 0.16.x refuses or waits on guarded commands for an approval that never comes, so it cannot trade after the cutover although the server would accept the order. |
 | 6 | No | **Sandbox first** — the sandbox was already migrated before production. |
@@ -162,7 +162,7 @@ enforces the header before the window opens.
 
 #### Vendor statements, dated
 
-Written statements from Smartbroker+, as recorded in spike #825 and PRD #833.
+Written statements from Smartbroker+, as recorded in spike #14 and PRD old#833.
 Vendor material itself is not copied into this repository.
 
 - **Before 2026-11-23** (announcement mail, received date not recorded):
@@ -184,19 +184,19 @@ maximum on production.
 
 #### Phase 3 outcome (1.0)
 
-PRD #833 removed the subject of this record rather than adapting it:
+PRD old#833 removed the subject of this record rather than adapting it:
 
 - The release switch, every dormant branch, the 2FA clients, token sources,
   exceptions, guard transport, cache record, `sbplus auth 2fa` and the
   `--2fa-token` options are deleted. CLI exit code 6 is retired and never
   reassigned.
 - The transaction-service client and its CLI group are deleted too. The
-  #652 amendment that would have deprecated them first never landed, so
+  old#652 amendment that would have deprecated them first never landed, so
   their removal arrives unannounced; the
   [upgrade guide](../upgrading_to_1_0.md) says so.
-- No 0.17 is released on its own: the flip (#652) and the removal ship
+- No 0.17 is released on its own: the flip (old#652) and the removal ship
   together in 1.0.0, directly after 0.16.0.
-- This supersedes #644's decisions that the 2FA exception and exit code 6
+- This supersedes old#644's decisions that the 2FA exception and exit code 6
   survive through 1.0 (rows 2 and 7 never fired, so the server has no MFA
   rejection left to classify) and that the cache schema is bumped at 1.0
   (the cache stays on v3; an older reader can parse every 1.0 file).
@@ -213,8 +213,8 @@ cutover.
 ## Status
 
 Complete. Phase 1 shipped the migration default, the dormant branches and the
-redaction hardening under PRD #644. Phase 2 (#652) recorded the vendor trigger
-above and turned the shared default off. Phase 3, PRD #833, deleted the
+redaction hardening under PRD old#644. Phase 2 (old#652) recorded the vendor trigger
+above and turned the shared default off. Phase 3, PRD old#833, deleted the
 second-factor and transaction-service surface for 1.0.0, which is to be
 released ahead of the 2026-11-30 cutover.
 

@@ -2,7 +2,7 @@
 
 The modification-properties, calculate-modification, and modify endpoints
 address an order by its integer **id**; modification-history addresses it
-by the string **number** (issue #362).
+by the string **number** (issue old#362).
 """
 
 from collections.abc import Callable

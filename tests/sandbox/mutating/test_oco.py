@@ -186,10 +186,10 @@ def test_create(
     reason=(
         "OCO modify-stage capture vendor-blocked — calculate-modification "
         "returns HTTP 400 from the sandbox gateway; descriptor + tracer "
-        "ship per PRD #423 Conventions but corpus regeneration is parked "
+        "ship per PRD old#423 Conventions but corpus regeneration is parked "
         "on the vendor. Strict=False so a vendor unblock (the cycle "
         "starts succeeding and corpus files land) flips this green "
-        "without manual intervention. See #432."
+        "without manual intervention. See old#432."
     ),
     strict=False,
 )
@@ -210,7 +210,7 @@ def test_oco_sell_basic(
 
     Marked ``xfail(strict=False)`` while the sandbox vendor returns
     HTTP 400 on ``calculate-modification`` for OCO SELL — separates a
-    vendor regression from an SDK regression in CI. See #432.
+    vendor regression from an SDK regression in CI. See old#432.
     """
     spot_cache: dict[tuple[str, str], Decimal] = {}
 

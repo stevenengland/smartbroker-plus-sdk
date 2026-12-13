@@ -139,7 +139,7 @@ def test_the_cash_account_is_the_same_value_the_portfolio_reports(
 def test_total_rows_counts_the_whole_result_set_not_the_page(
     transactions_get: TransactionsGet,
 ) -> None:
-    """``totalRows`` must survive paging, or #630's exhaustion loop stops early."""
+    """``totalRows`` must survive paging, or old#630's exhaustion loop stops early."""
     body = transactions_get(pageOffset=1, pageSize=_PAGE_SIZE).json()
 
     assert len(body["accountTransactionList"]) <= _PAGE_SIZE
@@ -362,7 +362,7 @@ def test_omitting_paging_returns_the_whole_result_set(
     """There is no implicit page: an unpaged call returns every row.
 
     The unpaged response is therefore the reference the exhaustion loop
-    planned for #630 is measured against, and a caller that forgot paging
+    planned for old#630 is measured against, and a caller that forgot paging
     pays for the whole set rather than receiving a truncated first page.
     """
     unpaged = transactions_get().json()

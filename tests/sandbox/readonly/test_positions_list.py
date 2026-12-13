@@ -3,7 +3,7 @@
 The walk case is the positions counterpart of the order-list drain. The
 account transactions reconnaissance found `pageOffset` to be a row cursor
 rather than a page index, and the order list behaving the same way made the
-shipped `orders.iter_all` wrong (#664, fixed in #666). Positions drives the
+shipped `orders.iter_all` wrong (old#664, fixed in old#666). Positions drives the
 same helper against the same cursor convention and had no live drain of its
 own, so the measurement that convention rests on was never taken here.
 

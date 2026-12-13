@@ -727,7 +727,7 @@ class TestExhaustionExposesTheFinalAttempt:
         assert recorded_sleeps == _DEFAULT_BACKOFF
 
 
-# ── Retry logging — locked WARNING format (issue #302) ─────────────────
+# ── Retry logging — locked WARNING format (issue old#302) ─────────────────
 
 
 @pytest.mark.asyncio

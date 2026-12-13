@@ -1,7 +1,7 @@
 """Hard-break of global ``--base-url`` / ``--client-id`` on the auth
 ``refresh`` / ``logout`` / ``status`` subcommands.
 
-Post-PRD #397 the auth-layer selector globals are valid input only on
+Post-PRD old#397 the auth-layer selector globals are valid input only on
 ``auth login``. The other three subcommands resolve their target via the
 positional ``[<alias>]`` and reject the globals with a shared usage
 error (exit 2). Data commands keep accepting the globals because they

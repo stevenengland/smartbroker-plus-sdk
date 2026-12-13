@@ -1,11 +1,11 @@
 # 2FA CLI and Token Lifecycle
 
-**PRD:** #207  
+**PRD:** old#207  
 **Status:** superseded in 1.0 by
 [`mfa-migration-away-from-token-service.md`](mfa-migration-away-from-token-service.md)
 
 > **Superseded.** The vendor moved the second factor into the login flow and
-> retired the token-service. Release 1.0 (PRD #833) deleted the lifecycle
+> retired the token-service. Release 1.0 (PRD old#833) deleted the lifecycle
 > described here: the 2FA clients and token sources, the nested cache record,
 > the 401 cascade on guarded endpoints, `sbplus auth 2fa` and `--2fa-token`.
 > The login session now authorises orders on its own; its fixed end is

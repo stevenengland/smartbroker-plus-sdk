@@ -28,7 +28,7 @@ class TestCancelOrder:
         self, sbplus: Sbplus, serve: FakeBroker
     ) -> None:
         # "7881447" is the order *number*; the distinct integer id (7875347)
-        # is the value the vendor DELETE endpoint rejects (issue #362).
+        # is the value the vendor DELETE endpoint rejects (issue old#362).
         route = serve.on("DELETE", f"{ORDERS}/7881447", status=204)
 
         result = sbplus("orders", "cancel", "7881447", "--portfolio", "P1")

@@ -5,7 +5,7 @@ MARKET-BUY → resting-SELL → cancel → MARKET-SELL cycle, recording the
 resting SELL's three corpus responses and registering every placed
 order plus the BUY's open-position safety net with the cleanup
 registry. The tests cover the happy path and the four failure modes
-called out in #418 — BUY-failed, SELL-place-failed, cancel-failed,
+called out in old#418 — BUY-failed, SELL-place-failed, cancel-failed,
 closing-MARKET-SELL-failed — and assert the registry interactions
 that survive each cut-off so a partial run never leaks budget.
 """

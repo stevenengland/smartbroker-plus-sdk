@@ -1,6 +1,6 @@
 """The one rule for a store file that an older ``sbplus`` wrote under another name.
 
-Pre-PRD-#397 installs kept the active-credential pointer in
+Pre-PRD-old#397 installs kept the active-credential pointer in
 ``active_account.json`` and the credential preferences in
 ``account_prefs.json``. A store reads the legacy file while only the legacy
 file exists; once the current one exists it wins, and the legacy file is left

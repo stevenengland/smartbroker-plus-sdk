@@ -1,4 +1,4 @@
-"""Tests for CLI-wide TTY stdout autodetect (#311)."""
+"""Tests for CLI-wide TTY stdout autodetect (old#311)."""
 
 from __future__ import annotations
 

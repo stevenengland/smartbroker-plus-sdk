@@ -1,6 +1,6 @@
 """Behaviour tests for ``_descriptor_driver._drive_model`` + entry point.
 
-Covers PRD #320 / slice #323:
+Covers PRD old#320 / slice old#323:
 
 - ``__main__`` exit codes 0 / 1 / 2.
 - Bounded retry on ``StopLimitTooLowError`` / ``InvalidLimitStepError``.
@@ -588,7 +588,7 @@ class TestDriveModelIdentifierRouting:
 
         calculated = SimpleNamespace(order_data=mock())
         when(client.orders).calculate(...).thenReturn(calculated)
-        # id 7875347 ≠ number 7881447 — only the number cancels (issue #362).
+        # id 7875347 ≠ number 7881447 — only the number cancels (issue old#362).
         when(client.orders).place(...).thenReturn(
             SimpleNamespace(id="7875347", number="7881447")
         )

@@ -1,6 +1,6 @@
 # Unasync for Sync/Async Parity
 
-**PRD:** #442
+**PRD:** old#442
 **Status:** Implemented
 
 ---
@@ -14,7 +14,7 @@ implementation, test, and wiring work, and parity-drift bugs reach
 users because the existing architecture invariants check only
 method-name parity, not body drift.
 
-The precursor #443 already collapsed the *request-shaping*
+The precursor old#443 already collapsed the *request-shaping*
 duplication: each resource method now reduces to a single I/O line over
 a shared, pure `prepare_X()` helper returning
 `(ResourceRequest, model_class)`. That extraction makes per-resource
@@ -76,7 +76,7 @@ twin via `tools/unasync.py`.
   generator later gains an `Awaitable`-unwrapping capability, at which point
   these primitives could convert uniformly with the rest of the band.
 
-  For `_http_transport.py` specifically, the final-boss tranche (#529) ran
+  For `_http_transport.py` specifically, the final-boss tranche (old#529) ran
   the required behavioral spike before deciding: a controlled `MockTransport`
   fixture exercised both `httpx.Client` and `httpx.AsyncClient` across the
   knobs the divergence concern names — `close`/`aclose`, `httpx.Limits`, and
@@ -100,7 +100,7 @@ A full evaluation was performed against seven distinct approaches before unasync
 
 | Option | Kills the 2× endpoint-add tax? | New runtime dep | New build/CI tooling | Drift impossible? | Pyright stress | Industry adoption (HTTP SDK lane) | Reversible? |
 |---|---|---|---|---|---|---|---|
-| **1. Runner[M] + Step generators** (the #164 original proposal) | yes | none | none | yes (one body) | high (unbound-M overloads) | research-y; no mainstream HTTP SDK ships this as-is; effect-ADT idea borrowed from the sans-IO ecosystem (h11, wsproto-adjacent) | per-resource flip — yes |
+| **1. Runner[M] + Step generators** (the old#164 original proposal) | yes | none | none | yes (one body) | high (unbound-M overloads) | research-y; no mainstream HTTP SDK ships this as-is; effect-ADT idea borrowed from the sans-IO ecosystem (h11, wsproto-adjacent) | per-resource flip — yes |
 | **2. Unasync** (write async → generate sync) — **SELECTED** | yes | none | small (~150 LoC tool + CI gate) | yes (build re-emits sync) | none | **httpx** (this SDK's own dep!), **httpcore**, **anthropic-python pre-Stainless**, encode/ ecosystem | flip generator off — yes |
 | **3. Greenlet trampoline** (SQLAlchemy 2.0 model) | yes | `greenlet` (C-ext) | none | yes (one body) | none | **SQLAlchemy 2.0**, **psycopg3** — ORM/db world; no HTTP SDK uses it | very hard once embedded |
 | **4. Codegen** (Stainless / custom) | yes | none | large (spec lang, generator, CI gate, tests-for-the-tool) | yes | none | **openai-python**, **anthropic-python** (now), **stripe-go**, **plaid-python**, **groq**, **mistralai** | once spec-driven, hard to leave |
@@ -129,6 +129,6 @@ kept twin by the documented `Awaitable[T] → T`
 fallback. Status may later move to `Superseded by ADR-NNN` if a future
 re-architecture replaces unasync (e.g., adopting Stainless codegen).
 
-The precursor #443 (the `prepare_X` extraction that reduces each
+The precursor old#443 (the `prepare_X` extraction that reduces each
 resource body to a single I/O line) is a hard prerequisite and ships
 fully before conversion begins.

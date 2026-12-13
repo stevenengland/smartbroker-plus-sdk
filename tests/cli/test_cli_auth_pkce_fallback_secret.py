@@ -1,4 +1,4 @@
-"""Which client secret an existing credential's PKCE fallback sends (#826).
+"""Which client secret an existing credential's PKCE fallback sends (old#826).
 
 Each test re-logs an existing sand credential through ``sbplus auth login``
 and reads the secret off the form the fake authorization server received.
@@ -84,7 +84,7 @@ def _exchanged_secret(broker: FakeBroker) -> str:
 class TestPkceFallbackClientSecret:
     """Which client secret an existing credential's PKCE fallback sends.
 
-    Regression for #826: ``logout`` leaves the preferences row without a
+    Regression for old#826: ``logout`` leaves the preferences row without a
     token, and the fallback used to send an empty secret, which a
     confidential client's authorization server rejects.
     """

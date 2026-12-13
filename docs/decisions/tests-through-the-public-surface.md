@@ -1,6 +1,6 @@
 # Tests Reach the SDK Through Its Public Surface
 
-**Issue:** #702
+**Issue:** old#702
 **Status:** accepted
 
 ---
@@ -52,7 +52,7 @@ Locked choices:
    guarded sandbox launcher starts the CLI, that the sandbox token cache
    stores the issuer `.env.sandbox` describes, and the CLI's preferences file
    has no public reader. The allowance names that module only and fails once
-   it is no longer used. *Update (#898):* the issuer now lives in the public
+   it is no longer used. *Update (old#898):* the issuer now lives in the public
    token row, so the preflight reads it through `CachedToken` and the
    allowance is gone; the mechanism stays for a future operator tool. It replaces the allowance
    `tests/sandbox/bootstrap_token.py` held for `_cli._oauth_browser`: that
@@ -121,7 +121,7 @@ Locked choices:
   transport's caller `headers=` parameter, `ResourceRequest.headers` and
   `request_list`'s `query_params=`; and other renderer and confirmation branches no command reaches (detail
   rendering of non-model records, a missing portfolio in the confirm
-  summaries). The list is not exhaustive; the history of #702 is.
+  summaries). The list is not exhaustive; the history of old#702 is.
 - Production code does not reset state for the in-process harness. The
   logging handler is still attached once, and `auto_configure_from_env`
   serializes its first-time setup, so two clients built on two threads attach

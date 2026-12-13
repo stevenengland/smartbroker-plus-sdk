@@ -1,6 +1,6 @@
 # The Retry Loop Replays Only the Request, and a Token-Endpoint 5xx Is a ServerError
 
-**PRD:** #810  
+**PRD:** old#810  
 **Status:** accepted
 
 ---
@@ -12,7 +12,7 @@ into the authentication family. A `5xx` answer to the refresh grant therefore
 read as a rejected session, even though the authorization server had only
 failed to answer.
 
-Issue #809 reports a maintenance window in which keep-alive refreshes failed
+Issue old#809 reports a maintenance window in which keep-alive refreshes failed
 with a bare `AuthenticationError`, and the same refresh token worked again
 afterwards. The statuses of those answers were not recorded, so the mapping is
 the supported explanation for that incident rather than a proven one. The

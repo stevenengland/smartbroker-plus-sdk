@@ -8,7 +8,7 @@ A depot booking is a custody movement the vendor files into the order
 collection. Such a record never reached a venue, so it carries no
 ``exchange`` — the key is absent rather than null — and no ``limit`` or
 ``validityDateTime``. Swagger nonetheless declares ``exchange`` required;
-see #733.
+see #5.
 """
 
 from __future__ import annotations

@@ -17,7 +17,7 @@ class SessionInvalidCause(Enum):
     ``REFRESH_JWT_EXPIRED`` covers the ``invalid_grant`` /
     ``"Token is not active"`` surface, observed against a real server
     with an aged-out refresh token. What the phrasing means server-side
-    is not established; only the wire response is (see PRD #622).
+    is not established; only the wire response is (see PRD old#622).
 
     ``UNKNOWN`` is the explicit fallback for any other
     ``invalid_grant`` response shape.

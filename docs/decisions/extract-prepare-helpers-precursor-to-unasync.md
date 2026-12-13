@@ -1,10 +1,10 @@
 # Extract `prepare_X` Helpers — Precursor to the Unasync Migration
 
-**PRD:** #443
+**PRD:** old#443
 **Status:** Accepted
 
 > **Amended by** [Tests Reach the SDK Through Its Public Surface](tests-through-the-public-surface.md)
-> (2026-11-28, #702): the per-helper pure-function unit tests mandated below
+> (2026-11-28, old#702): the per-helper pure-function unit tests mandated below
 > are replaced by public resource tests that assert the request on the wire.
 
 ---
@@ -14,7 +14,7 @@
 The SDK ships hand-written sync/async resource pairs whose method bodies
 duplicate the same non-I/O work — a debug log plus a `build_*_request()`
 call — before the one line that differs (`self._http.request(...)` vs the
-`await` flavor). The main PRD #442 (Unasync) will generate the async
+`await` flavor). The main PRD old#442 (Unasync) will generate the async
 classes from the sync ones, and that generation is far safer when each
 method body is already reduced to a single I/O line over a shared,
 pure helper.
@@ -36,15 +36,15 @@ tests are left unchanged, proving behavior preservation.
 Accepted. Proven first on the three thinnest read-only resources
 (`health`, `profile`, `exchange_mapping`); the remaining resources and
 the auth orchestrators follow in later precursor slices before the main
-PRD #442 (Unasync) begins. The downstream Unasync migration that this
-pattern enables is documented in the main PRD #442 and its own ADR.
+PRD old#442 (Unasync) begins. The downstream Unasync migration that this
+pattern enables is documented in the main PRD old#442 and its own ADR.
 
 **Auth orchestrators.** The `OAuthClient` pair and the optional
 `TwoFactorTokenSource` were extracted first. The firmly-scoped
 `TwoFactorClient`/`AsyncTwoFactorClient` pair was extracted in the
-dedicated follow-up slice #509, with the pure-function tests that satisfy
+dedicated follow-up slice old#509, with the pure-function tests that satisfy
 its behavior AC, restoring the uniformly-thin-bodied baseline before
-PRD #442 touches 2FA. No 2FA surface remains deferred.
+PRD old#442 touches 2FA. No 2FA surface remains deferred.
 
 ## Notes
 

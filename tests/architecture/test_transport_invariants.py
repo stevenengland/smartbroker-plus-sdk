@@ -1,4 +1,4 @@
-"""Architecture invariants for the transport layer unification (issue #64)."""
+"""Architecture invariants for the transport layer unification (issue old#64)."""
 
 import ast
 import pathlib

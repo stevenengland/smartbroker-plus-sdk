@@ -1,6 +1,6 @@
 # Typed Exceptions for Turbo-Certificate and Min-Investment-Exceeds-BP Refusals
 
-**PRD:** #469  
+**PRD:** old#469  
 **Status:** accepted
 
 > **Superseded rationale.** The Rationale below asserts that every mapped
@@ -62,7 +62,7 @@ Three alternatives were weighed and rejected:
    Moreover, the authorization / eligibility view of turbo certificates already
    has a typed home on the tradeability surface — the `is_turbo_certificate_blocked`
    accessor and the `TURBOCERTIFICATE_NOT_ALLOWED` authorized-reason constant,
-   delivered by PRD #464 — so this exception does not need to carry that
+   delivered by PRD old#464 — so this exception does not need to carry that
    semantics; it is the order-error (validation) view only.
 
 2. **`MININVAMOUNT_EXCEEDS_BP` nested under `BuyingPowerExceededError`.** The key

@@ -1,6 +1,6 @@
 # detect-secrets for Credential Scanning
 
-**Issue:** #633
+**Issue:** old#633
 **Status:** Implemented
 
 ---
@@ -13,7 +13,7 @@ project conventions; `code_security.yml` covers vulnerable dependencies
 and malicious packages. The `.gitignore` rules for `.env*` and
 `data/secrets/*.json` protect files whose *name* gives them away, which is
 why a `CLIENT_SECRET="…"` assignment inside an ordinary shell script
-(#632) survived 212 commits: no filename rule was ever going to catch it.
+(old#632) survived 212 commits: no filename rule was ever going to catch it.
 
 The repository also carries strings that *look* like credentials and are
 not: the published RFC 7636 Appendix B PKCE verifier and challenge in
@@ -71,17 +71,17 @@ of "whatever the tool found on the day".
   produce a baseline diff; `detect-secrets scan --baseline
   .secrets.baseline` re-anchors it without re-auditing.
 - Both copies see only the working tree. A credential added in one commit
-  and removed in a later one — the shape of #632, and the shape of any
+  and removed in a later one — the shape of old#632, and the shape of any
   "oops, fixed it" force-push — passes both, because by the time either
   runs it is no longer in any file. Closing that would mean scanning the
   commit range on every pull request; instead the history is scanned by
   hand at the moments it matters, and the recipe is written down in
   [`docs/development.md`](../development.md#scanning-the-whole-history).
 - A full-history scan over every blob in the pack (2 831 blobs, 1 122
-  commits at adoption) found exactly one real credential — the one #632
+  commits at adoption) found exactly one real credential — the one old#632
   tracks — plus the RFC test vectors and the dummy fixtures. It confirms
   the earlier manual entropy sweep; it does not remove anything, and
-  purging the pack remains #632's job.
+  purging the pack remains old#632's job.
 - Neither copy is push protection. GitHub secret scanning with push
   protection is free for public repositories and should be enabled with
   the visibility flip; until then the workflow is the stand-in, with the

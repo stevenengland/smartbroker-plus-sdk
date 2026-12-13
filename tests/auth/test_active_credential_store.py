@@ -1,8 +1,8 @@
 """Tests for ActiveCredential model and ActiveCredentialStore.
 
-Renamed from ``test_active_account_store.py`` (PRD #397). The on-disk
+Renamed from ``test_active_account_store.py`` (PRD old#397). The on-disk
 filename was renamed from ``active_account.json`` to
-``active_credential.json`` as part of the PRD #397 cleanup; the store
+``active_credential.json`` as part of the PRD old#397 cleanup; the store
 performs a one-shot ``os.rename`` migration on first init when a legacy
 file is present.
 """
@@ -58,7 +58,7 @@ def test_creates_dir_if_missing(tmp_path: Path) -> None:
 
 
 class TestLegacyActiveAccountFileMigratesToNewName:
-    """Legacy ``active_account.json`` files written before the PRD #397
+    """Legacy ``active_account.json`` files written before the PRD old#397
     cleanup are renamed in place to ``active_credential.json`` on first
     store init, and continue to load under the new filename.
     """

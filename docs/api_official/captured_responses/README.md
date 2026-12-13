@@ -148,9 +148,9 @@ are load-bearing, both confirmed live: the account segment is the
 (`Portfolio.security_accounts[].account_number`), not the cash settlement
 account (the cash account yields a downstream 400); and the
 `orderDirection` query parameter is **required** (omitting it yields the
-same generic 400). The SDK guard is therefore a genuine gap. Per PRD #480
+same generic 400). The SDK guard is therefore a genuine gap. Per PRD old#480
 `## Out of Scope`, removing the guard and wiring the path is **not** done
-here — it is follow-up owned by #456, where this finding is recorded.
+here — it is follow-up owned by old#456, where this finding is recorded.
 
 ### Known absences
 
@@ -164,7 +164,7 @@ for TRAILING; OCO is rejected at the gateway), so the modify never runs
 and the subsequent `modification-history` GET is never reached.
 Descriptor + tracer code lands per
 `tests/sandbox/mutating/_descriptors.py`; corpus regeneration is parked
-on the vendor and tracked under #432 (OCO) and #446
+on the vendor and tracked under old#432 (OCO) and #1
 (TRAILING_STOP_LOSS).
 
 A **populated** `partialExecutionSummaries` map is intentionally absent
@@ -176,7 +176,7 @@ counterparty volume, which the sandbox matching engine does not produce
 on demand. The captured fixture therefore exercises the field's
 *presence* (the V2 structure decodes with the key), not a populated
 value. Provoking a real partial fill and capturing the populated map is
-parked on vendor support and tracked under #481.
+parked on vendor support and tracked under old#481.
 
 The `TURBOCERTIFICATE_NOT_ALLOWED` authorized-reason is intentionally
 absent from `tradeability/turbo/GET_tradeability_check.json`. The vendor
@@ -194,7 +194,7 @@ model's ability to surface that reason is guarded by the synthetic unit
 tests in `tests/models/test_tradeability.py`
 (`is_turbo_certificate_blocked`). Provoking the real reason needs an
 FTG-accepted, turbo-quiz-incomplete sandbox account and is parked on
-vendor support, tracked under the parent PRD #480 / #483.
+vendor support, tracked under the parent PRD old#480 / old#483.
 
 The `errors/MININVAMOUNT_EXCEEDS_BP.json` body is intentionally absent.
 The error fires only when an asset's **minimum investment amount exceeds
@@ -213,7 +213,7 @@ network-free unit tests in `tests/exceptions/` (the message-key map in
 `_exceptions.py` already routes `MININVAMOUNT_EXCEEDS_BP` to
 `MinimumInvestmentExceedsBuyingPowerError`). Capturing the real body
 needs a low-buying-power sandbox account or a high-minimum asset; it is
-parked on vendor support and tracked under #484 (parent PRD #480). When
+parked on vendor support and tracked under old#484 (parent PRD old#480). When
 such a run lands the body, the `errors/` writer captures it through the
 existing seam with no further code change.
 
@@ -276,10 +276,10 @@ sequence of API calls produces one. The shape is therefore carried by
 synthetic fixtures — `tests/models/test_orders.py`,
 `tests/resources/`, and the `_depot_booking_order()` body in
 `tests/e2e/_stubs.py` — built from the redacted production record on
-#732 rather than lifted from this corpus, which stays sandbox-only. The
+old#732 rather than lifted from this corpus, which stays sandbox-only. The
 specification-versus-production divergence is analysed in
 [`../documentation_issues.md`](../documentation_issues.md); the vendor
-question is tracked under #733.
+question is tracked under #5.
 
 The logout answer for a token past its absolute **Session expiry** is
 intentionally absent from [Observed logout answers](#observed-logout-answers).
@@ -510,7 +510,7 @@ could only be consistent with.
 `(n−1)·size+1` sequence `Paging.for_page` computes. An implementation
 reading the parameter as a page index would have emitted `2` in both
 cases, re-serving rows it had already seen. That is the defect class
-#664 found on the orders listing and #666 fixed; it is now observed
+old#664 found on the orders listing and old#666 fixed; it is now observed
 absent here rather than assumed absent.
 
 **The stop is driven by page shape, and the request count proves it.**
