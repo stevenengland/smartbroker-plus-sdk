@@ -38,8 +38,8 @@ running in two places:
 Being hard to avoid by accident is not the same as being mandatory, and
 the workflow is deliberately the weaker of the two claims: it is not a
 required status check (branch protection on `main` requires
-`check_and_coverage` alone), and it is skipped entirely for a pull
-request whose title contains `[skip ci]`. Promoting it to a required
+`check_and_coverage` alone). A `[skip ci]` in the pull request
+title does not skip it. Promoting it to a required
 check was considered and declined — the scan stays a reporting security
 job alongside `guarddog` and `pip-audit` rather than a merge gate.
 

@@ -653,8 +653,8 @@ pre-commit run --all-files
 `.secrets.baseline`. The hook is local and skippable with `--no-verify`;
 the workflow runs on every pull request to `main` regardless, which is
 what catches a commit that skipped the hook. It is not a required status
-check, so it reports rather than blocks, and a pull request whose title
-contains `[skip ci]` does not run it at all. Rationale and the gitleaks
+check, so it reports rather than blocks. A `[skip ci]` in the pull
+request title does not skip it. Rationale and the gitleaks
 comparison:
 [`docs/decisions/detect-secrets-for-credential-scanning.md`](decisions/detect-secrets-for-credential-scanning.md).
 
