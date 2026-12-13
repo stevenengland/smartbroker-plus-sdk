@@ -566,7 +566,7 @@ visible. The scope is recorded here so that a consumer reading the generic swagg
 have to establish it with a production probe, which is what it cost the first time. Test and
 docstring changes that pin the behaviour are tracked in issue #595. The scope and the error
 contract have both been reported to the vendor by a consumer
-(`downstream-app` issue #290); assume neither changes.
+(`downstream-app` issue 290); assume neither changes.
 
 ## No historical price data exists anywhere in the API
 
@@ -590,7 +590,7 @@ calculation requires an unreserved holding.
 
 **SDK stance.** Nothing to wrap — the SDK covers the documented endpoint set, and this gap is
 the vendor's rather than the SDK's, so no feature request against the SDK would help. Raised
-with the vendor as a feature request via `downstream-app` issue #290. Consumers
+with the vendor as a feature request via `downstream-app` issue 290. Consumers
 needing a series must accumulate it themselves from repeated readings.
 
 ## Bruno-vs-SDK request audit
