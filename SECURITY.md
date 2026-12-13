@@ -4,11 +4,11 @@
 
 **Do not open a public GitHub issue for security vulnerabilities.**
 
-This repository is currently private. Until it becomes public and GitHub's
+Report security vulnerabilities through GitHub's
 [Private Vulnerability Reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing/privately-reporting-a-security-vulnerability)
-(PVR) is enabled, report security vulnerabilities to the maintainer directly.
-Contact them through their GitHub profile:
-**[@stevenengland](https://github.com/stevenengland)**.
+(PVR). Open the **Security** tab of the repository, choose **Report a
+vulnerability**, and complete the advisory form. The report stays
+private to you and the maintainers until an advisory is published.
 
 Include as much detail as you can:
 
@@ -36,29 +36,6 @@ command with `-o json`. Pipe the output through
 [`skills/sbplus/redact.py`](skills/sbplus/redact.py), and read the result
 before you share it. A report without the sensitive parts is easier to act
 on.
-
-## Before this repository goes public
-
-The reporting instructions above are accurate while the repository is
-private. Publication makes them wrong, so it comes with this checklist:
-
-1. Enable **Private Vulnerability Reporting** under Settings → Advanced
-   Security. Then confirm that the **Security** tab of the repository offers
-   **Report a vulnerability**.
-2. Replace the paragraph under
-   [Reporting a vulnerability](#reporting-a-vulnerability) that begins "This
-   repository is currently private". Use this text, verbatim:
-
-   > Report security vulnerabilities through GitHub's
-   > [Private Vulnerability Reporting](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing/privately-reporting-a-security-vulnerability)
-   > (PVR). Open the **Security** tab of the repository, choose **Report a
-   > vulnerability**, and complete the advisory form. The report stays
-   > private to you and the maintainers until an advisory is published.
-
-3. Delete this section.
-
-Step 1 comes before step 2. The replacement text names a channel that does
-not exist until PVR is enabled.
 
 ## Response window
 
