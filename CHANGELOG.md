@@ -87,6 +87,33 @@
 
 **Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.14.0...0.15.0
 
+## 0.14.0 - 2026-10-13
+
+### 0.14.0
+
+#### Features
+
+- feat(errors): expose the wire status and the final attempt on the error surface @stevenengland (old#804)
+
+#### Bug Fixes
+
+- fix(deps): update dependency pydantic to >=2.13.5 @stevenengland (old#796)
+- fix(devcontainer): make the contributor bootstrap portable @stevenengland (old#794)
+
+#### Documentation
+
+- docs: make first-use guidance executable and true (#<!---->653) @stevenengland (old#789)
+
+#### Maintenance
+
+- test: name the encoding on every text call under tests/ and tools/ @stevenengland (old#793)
+
+#### Dependencies
+
+- fix(deps): update dependency pydantic to >=2.13.5 @stevenengland (old#796)
+
+**Full Changelog**: https://github.com/stevenengland/smartbroker-plus-sdk/compare/0.13.0...0.14.0
+
 ## 0.13.0 - 2026-09-02
 
 ### 0.13.0
