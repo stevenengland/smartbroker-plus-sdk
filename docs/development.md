@@ -701,24 +701,50 @@ committed and later deleted is invisible to them — which is exactly the
 shape of #632 — so the history is scanned separately, by hand, when it
 matters: before the repository goes public, and after any pack rewrite.
 
-Every blob in the pack is written out under its original file name and
-scanned as a directory:
+Run the scan in a fresh clone or a mirror clone. Every object in such a
+pack is reachable from a ref, and the completeness check below relies
+on that. A clone from a local path copies the object files as they are,
+unreachable objects included. Clone over the network, or pass
+`--no-local`.
+
+The recipe writes every blob in the pack out under its original file
+name. It checks that no blob is missing, then scans the result as a
+directory:
 
 ```bash
 dump=$(mktemp -d)
-git rev-list --all --objects | awk 'NF == 2 {print $1, $2}' \
-  | while read -r sha path; do
+git rev-list --all --objects \
+  | git cat-file --batch-check='%(objecttype) %(objectname) %(rest)' \
+  | while read -r type sha path; do
+      [ "$type" = blob ] || continue
       out="$dump/$sha-${path##*/}"
       [ -e "$out" ] || git cat-file blob "$sha" > "$out"
     done
+ls "$dump" | cut -d- -f1 | sort > scanned.txt
+git cat-file --batch-all-objects --batch-check='%(objecttype) %(objectname)' \
+  | awk '$1 == "blob" {print $2}' | sort > expected.txt
+cmp scanned.txt expected.txt
 (cd "$dump" && detect-secrets scan --all-files .) > history.json
 ```
 
-Two details are load-bearing, and both fail silently if ignored: the
-original file name must be kept, because the plugins are filetype-aware
-and an extensionless dump finds nothing; and the scan must be run from
-inside the dump directory against a relative path, because
-`detect-secrets scan` given an absolute path reports no results at all.
+Each of these details fails silently if it is ignored:
+
+- `git cat-file` reports the type of each object, and only blobs are
+  written out. `git rev-list` also lists trees with a path.
+  `git cat-file blob` fails on a tree and leaves an empty file.
+- The path is read as the rest of the line, so a path with spaces stays
+  whole. A filter that splits on spaces drops every file whose path
+  contains one.
+- `cmp` compares the dumped blobs with every blob in the pack. It prints
+  nothing when the two sets match. Any output means the scan does not
+  cover the whole history. In a clone that holds unreachable objects it
+  also reports those.
+- The original file name must be kept. The plugins are filetype-aware,
+  and an extensionless dump finds nothing.
+- The scan must run from inside the dump directory against a relative
+  path. `detect-secrets scan` given an absolute path reports no results
+  at all.
+
 A run that finds zero secrets across the whole pack is a signal to check
 the recipe, not a clean bill of health.
 
@@ -726,6 +752,19 @@ Triage what comes out by comparing each `hashed_secret` against
 `.secrets.baseline`. Anything already in the baseline is a fixture that
 has been audited; ignore the baseline's own blobs, whose stored hashes
 the scanner re-detects. What remains is the list to look at by hand.
+
+`detect-secrets` reads only blobs. A value that is known to have leaked
+can also sit in a commit message or an annotated tag message. Search for
+such values as literals, in every object in the pack, reachable or not:
+
+```bash
+git cat-file --batch-all-objects --unordered --batch \
+  | grep -a -c -F -f "$literals"   # must print 0
+```
+
+`$literals` names a file outside the repository with one known value per
+line. List every spelling of a value, for example an IBAN with and
+without the spaces between its groups.
 
 ## Cutting a Release
 
