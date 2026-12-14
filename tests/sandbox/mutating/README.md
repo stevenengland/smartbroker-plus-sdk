@@ -315,8 +315,8 @@ descriptor's spot-relative intent (pass a concrete value on the CLI):
 | LIMIT | `LIMIT` | BUY create (limit ≈20% below spot); SELL tracer (limit ≈20% above spot) | `--limit` | Sub-/above-spot so the order queues. |
 | STOP_LOSS | `STOP_MARKET` | SELL tracer (stop ≈20% below spot) | `--stop-limit` | SDK/API enum is `STOP_MARKET`; the domain calls it STOP_LOSS. No BUY `test_create`. |
 | STOP_LIMIT | `STOP_LIMIT` | BUY create (stop ≈30% / limit ≈35% below spot); SELL tracer (stop ≈20% / limit ≈25% below spot) | `--stop-limit --limit` | |
-| TRAILING_STOP_LOSS | `TRAILING_STOP_LOSS` | SELL tracer (trailing 10%, stop ≈20% below spot) | `--trailing-stop 10.0 --trailing-stop-type PERCENTAGE --stop-limit` | No BUY `test_create`. SELL tracer is `xfail(strict=False)` — vendor returns HTTP 400 on calculate-modification (`canChangeTrailingStop: false`); see #446. |
-| OCO | `ONE_CANCELS_THE_OTHER` | BUY create (limit ≈10% below / stop ≈80% above spot); SELL tracer (limit ≈20% above / stop ≈20% below spot) | `--limit --stop-limit` | SELL tracer is `xfail(strict=False)` — vendor returns HTTP 400 on calculate-modification at the gateway; see #432. |
+| TRAILING_STOP_LOSS | `TRAILING_STOP_LOSS` | SELL tracer (trailing 10%, stop ≈20% below spot) | `--trailing-stop 10.0 --trailing-stop-type PERCENTAGE --stop-limit` | No BUY `test_create`. SELL tracer is `xfail(strict=False)` — vendor returns HTTP 400 on calculate-modification (`canChangeTrailingStop: false`); see #1. |
+| OCO | `ONE_CANCELS_THE_OTHER` | BUY create (limit ≈10% below / stop ≈80% above spot); SELL tracer (limit ≈20% above / stop ≈20% below spot) | `--limit --stop-limit` | SELL tracer is `xfail(strict=False)` — vendor returns HTTP 400 on calculate-modification at the gateway; see old#432. |
 | QUOTE | `QUOTE` | BUY (realtime) | — | Uses the realtime endpoints — `sbplus orders realtime calculate …` then `sbplus orders realtime place … --yes`. Fills synchronously; flattened by a closing SELL. Exposes zero modifiable fields, so `test_modify` collects no cases. |
 
 ### Scenario parity

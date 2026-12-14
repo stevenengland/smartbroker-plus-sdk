@@ -14,7 +14,7 @@ from smartbroker_plus_sdk._auth._active_credential._active_credential_file impor
 class ActiveCredentialStore:
     """Persists the currently active credential pointer to disk.
 
-    Pre-PRD-#397 installs persisted the pointer at ``active_account.json``.
+    Pre-PRD-old#397 installs persisted the pointer at ``active_account.json``.
     Building a store renames that file to ``active_credential.json`` when only
     the legacy file exists; if both exist the new file wins and the legacy
     file is left in place for the operator to inspect.

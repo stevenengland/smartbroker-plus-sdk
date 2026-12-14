@@ -2,7 +2,7 @@
 
 The one resolver behind ``auth logout``, ``auth refresh``, ``auth status``
 and ``auth use``: a raw cache key (anything containing ``|``) is refused
-before any lookup (#401, #402), and an alias no credential carries exits 1
+before any lookup (old#401, old#402), and an alias no credential carries exits 1
 with the resolver's own message. Each resolved credential comes with the one
 read of its token row (see ``CacheView.read``).
 """

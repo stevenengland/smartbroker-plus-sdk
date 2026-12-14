@@ -2,7 +2,7 @@
 
 These tests drive real CLI commands through the genuine refresh path; only
 the network is fake. They prove an expired bearer is refreshed before an
-order request (PRD #337 User Story 1) and that ``auth refresh`` resolves each
+order request (PRD old#337 User Story 1) and that ``auth refresh`` resolves each
 credential's own authorization server.
 """
 

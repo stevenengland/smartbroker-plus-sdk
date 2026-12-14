@@ -297,7 +297,7 @@ class Order(BaseModel):
     on depot bookings — custody movements the vendor files into the order
     collection, which never reached a venue and so have no exchange to
     report. Requiring it cost the caller every order sharing the page. The
-    divergence is tracked with the vendor in #733 and recorded in
+    divergence is tracked with the vendor in #5 and recorded in
     ``docs/api_official/documentation_issues.md``; do not restore the
     requirement from the specification alone.
     """

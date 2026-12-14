@@ -24,7 +24,7 @@ in the [glossary](ubiquitous_language.md).
   (see the [changelog](../CHANGELOG.md)); its removal was promised for the
   next major release.
 - **The second-factor surface** was switched off and given deprecation
-  notices on the way to 1.0 (#652), but no release carried that state on its
+  notices on the way to 1.0 (old#652), but no release carried that state on its
   own: there was no 0.17. Coming from 0.16, the switch-off and the removal
   arrive together.
 - **The transaction-service surface** (`client.transactions`, its models and

@@ -1,4 +1,4 @@
-"""Architecture invariants for centralized error mapping (issue #68)."""
+"""Architecture invariants for centralized error mapping (issue old#68)."""
 
 import ast
 import pathlib

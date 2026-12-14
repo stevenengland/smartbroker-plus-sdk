@@ -76,7 +76,7 @@ repos:
         files: ^(src|tests|examples)/
         args:
           - "--allow=smartbroker_plus_sdk"
-          # Tests reach the SDK through its public surface only (#702; see
+          # Tests reach the SDK through its public surface only (old#702; see
           # docs/decisions/tests-through-the-public-surface.md). The one
           # structural exemption is tests/architecture/, whose invariants
           # assert on the module graph itself; it is listed per module here,

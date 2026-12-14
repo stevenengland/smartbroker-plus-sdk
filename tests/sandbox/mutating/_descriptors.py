@@ -46,7 +46,7 @@ MBG_GETTEX_EQUITY_TICK: Decimal = Decimal("0.01")
 Resting-SELL descriptors reference this constant when assembling
 single-tick modification mutations (e.g. ``limit_sell_basic`` raises
 ``limit`` by one tick). Inlined magic numbers in descriptor bodies
-re-litigate the bikeshed reviewed in PRD #423 — point here instead.
+re-litigate the bikeshed reviewed in PRD old#423 — point here instead.
 """
 
 MBG_GETTEX_TRAILING_STEP: Decimal = Decimal("1")

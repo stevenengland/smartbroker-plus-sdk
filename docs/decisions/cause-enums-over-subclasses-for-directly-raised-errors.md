@@ -1,6 +1,6 @@
 # Cause Enums over Subclasses for Directly Raised Errors
 
-**PRD:** #769  
+**PRD:** old#769  
 **Status:** accepted
 
 ---
@@ -13,7 +13,7 @@ rule.
 
 The **messageKey family**: vendor problem responses carry a `messageKey`, and
 `_MESSAGE_KEY_MAP` (`_error_mapping.py`) maps each known key to a typed
-exception, mostly flat subclasses of `ValidationError`. PRD #469
+exception, mostly flat subclasses of `ValidationError`. PRD old#469
 ([typed-exceptions-turbocert-mininv-bp.md](typed-exceptions-turbocert-mininv-bp.md))
 weighed whether to keep that one-class-per-key taxonomy at all, and decided to
 continue it.
@@ -23,7 +23,7 @@ across five modules, carrying five distinct messages that call for at least
 three different responses — a device merely awaiting approval, a token a human
 actively declined, and a protocol fault no retry will clear. Callers could tell
 them apart only by matching message text, which is not a supported contract.
-Issue #543 addressed exactly one branch by adding a subclass,
+Issue old#543 addressed exactly one branch by adding a subclass,
 `TwoFactorApprovalTimeoutError`. Repeating that per branch costs a public class,
 a release, and permanent surface area for every new distinction.
 
@@ -32,7 +32,7 @@ attribute typed as `SessionInvalidCause`, which absorbs new reasons as enum
 members instead of as classes.
 
 So two accepted patterns coexisted with no stated boundary between them. A
-contributor adding a new error case would find #469's "continue the per-key
+contributor adding a new error case would find old#469's "continue the per-key
 pattern" and reasonably apply it to a case where the cause-enum shape fits
 better — or the reverse.
 
@@ -46,7 +46,7 @@ better — or the reverse.
   maps return, passing only a message or a problem detail. A class reachable
   from those maps must therefore stay constructible with no additional required
   arguments, which rules out a required `cause`. The per-key subclass taxonomy
-  of #469 stands unchanged.
+  of old#469 stands unchanged.
 
 - **Raised directly at a code site → cause enum.** An exception raised by an
   explicit `raise` in SDK control flow can require a `cause`, because every
@@ -73,7 +73,7 @@ Two supporting rules make the boundary enforceable rather than advisory.
 
 Four alternatives were weighed and rejected:
 
-1. **Keep adding a subclass per 2FA branch**, continuing what #543 started.
+1. **Keep adding a subclass per 2FA branch**, continuing what old#543 started.
    Rejected: it grows the public exception surface permanently for what is one
    failure mode with several reasons, and costs a release per distinction.
 

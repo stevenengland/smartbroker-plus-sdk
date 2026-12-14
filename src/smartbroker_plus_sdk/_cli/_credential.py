@@ -84,7 +84,7 @@ _INVALID_URL = "an invalid URL"
 def key_for(credential: Credential) -> str:
     """Return the on-disk cache key for ``credential``.
 
-    Byte format ``{base_url}|{client_id}`` is locked by PRD #380's on-disk
+    Byte format ``{base_url}|{client_id}`` is locked by PRD old#380's on-disk
     shape; alias is intentionally absent from the key.
     """
     return f"{credential.base_url}|{credential.client_id}"

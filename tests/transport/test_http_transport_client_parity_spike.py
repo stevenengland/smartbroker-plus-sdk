@@ -1,7 +1,7 @@
 """Behavioral spike: ``httpx.Client`` vs ``httpx.AsyncClient`` parity.
 
 Required before deciding whether ``HttpTransport`` / ``AsyncHttpTransport``
-can converge under unasync (PRD #442, *final boss* tranche). The transport
+can converge under unasync (PRD old#442, *final boss* tranche). The transport
 itself only ever calls ``client.request(...)``; the client lifecycle and
 configuration knobs the API divergence concern names — ``close`` vs
 ``aclose``, ``httpx.Limits``, and the timeout types — live on the injected

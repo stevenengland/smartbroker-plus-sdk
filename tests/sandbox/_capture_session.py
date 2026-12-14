@@ -73,7 +73,7 @@ class CaptureSession:
     The ``spot_cache`` memoises realtime spot prices discovered via
     ``tests.sandbox._guards.resolve_spot``, keyed by
     ``(isin, exchange)``. Bounded by the run, dropped on teardown — no
-    TTL, no module-level global (PRD #320 D7).
+    TTL, no module-level global (PRD old#320 D7).
 
     ``failures`` collects per-descriptor failures so the entry point
     can return a non-zero exit code without aborting the run.

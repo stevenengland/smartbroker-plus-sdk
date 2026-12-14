@@ -6,7 +6,7 @@ Covers:
 - ``sbplus portfolios list`` with an expired refresh token rejected by the
   authorization server → non-zero exit and a recognizable error surface
   (the auto-relogin retry path's non-TTY branch, the most novel runtime
-  behaviour delivered by PRD #95)
+  behaviour delivered by PRD old#95)
 """
 
 from __future__ import annotations

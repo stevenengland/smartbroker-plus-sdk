@@ -1,4 +1,4 @@
-"""Architecture invariants for the unified Orders facade (issue #66)."""
+"""Architecture invariants for the unified Orders facade (issue old#66)."""
 
 import ast
 import pathlib

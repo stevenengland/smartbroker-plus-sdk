@@ -1,6 +1,6 @@
 # Keep a single OrderRequest over a discriminated union
 
-**Issue:** #460  
+**Issue:** old#460  
 **Status:** accepted
 
 ---
@@ -22,7 +22,7 @@ The wire JSON the SDK emits is byte-for-byte what the discriminated per-model
 schemas describe. The swagger change is a **documentation-shape change with no
 behavior gap** — no field renames, no new fields, no changed serialization.
 
-The question raised by #460: should the SDK mirror the discriminated union
+The question raised by old#460: should the SDK mirror the discriminated union
 (one Pydantic model per `model` value under `Field(discriminator="model")`)?
 
 ## Decision
@@ -58,7 +58,7 @@ benefit. They can be revisited if call-site footguns are observed in practice.
 
 ## Consequence — STOP_MARKET required-field gap (fixed)
 
-Auditing the required-field mapping while resolving #460 surfaced a real,
+Auditing the required-field mapping while resolving old#460 surfaced a real,
 union-independent correctness gap: `_ORDER_TYPE_REQUIRED_FIELDS` had **no entry
 for `STOP_MARKET`**, so the SDK accepted a STOP_MARKET order with no stop
 price and sent it to the wire.

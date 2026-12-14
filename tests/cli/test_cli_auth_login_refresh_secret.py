@@ -1,4 +1,4 @@
-"""Which client secret ``auth login`` refreshes an expired credential with (#881).
+"""Which client secret ``auth login`` refreshes an expired credential with (old#881).
 
 A supplied secret is bound only by a login that names the credential
 (``--env``); a credential chosen in the picker refreshes with its cached

@@ -3,7 +3,7 @@
 Drives the CLI end-to-end: the default farewell in the long label,
 positional alias logout, positional-vs-active pointer semantics, ``--all``
 full wipe (cache + prefs + active), the mutex against ``--all``, and the
-raw-key + unknown-alias error wording shared with ``auth use`` (#401). The
+raw-key + unknown-alias error wording shared with ``auth use`` (old#401). The
 fake authorization server answers the server-side revoke each logout sends;
 where it goes is pinned in ``test_cli_logout_revoke.py``.
 """

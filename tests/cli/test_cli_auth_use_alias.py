@@ -1,6 +1,6 @@
 """``sbplus auth use <alias>`` alias-based selector flow.
 
-Covers acceptance criteria AC1-AC5 of slice #401: the format check before
+Covers acceptance criteria AC1-AC5 of slice old#401: the format check before
 the lookup, the reserved and custom happy paths, and the typed error
 messages.
 """

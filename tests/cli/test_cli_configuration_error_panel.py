@@ -1,6 +1,6 @@
 """End-to-end tests for the configuration-vs-parse-error panel split.
 
-Covers the two behavior ACs of #437:
+Covers the two behavior ACs of old#437:
 
 * AC1: With an active credential that has no stored authorization
   server (no persisted preference), running a command renders the

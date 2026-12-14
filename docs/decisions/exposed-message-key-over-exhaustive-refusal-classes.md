@@ -1,6 +1,6 @@
 # Exposed Message Key over Exhaustive Refusal Classes
 
-**PRD:** #783  
+**PRD:** old#783  
 **Status:** locked
 
 ---
@@ -27,14 +27,14 @@ The underlying question is whether the class taxonomy should keep growing until
 it covers every key. It has been asked three times and answered twice with a
 deferral:
 
-- **The error-mapping centralisation (#68, April 2026)** observed that a new
+- **The error-mapping centralisation (old#68, April 2026)** observed that a new
   key defaults to `ValidationError`, so "callers cannot distinguish 'limit step
   invalid' from 'stop-limit too low' programmatically without string-matching
   `problem_detail.message_key`", and concluded: "That is an error-surface
   decision, but it is worth making explicitly." It then shipped the
   centralisation without making it.
 - **[`typed-exceptions-turbocert-mininv-bp.md`](typed-exceptions-turbocert-mininv-bp.md)
-  (PRD #469)** raised it again as rejected alternative 3 — "Pivot to a
+  (PRD old#469)** raised it again as rejected alternative 3 — "Pivot to a
   few-classes + exposed-`messageKey` taxonomy (Stripe-style)" — and deferred it
   on the grounds that it "warrants its own PRD".
 
@@ -104,7 +104,7 @@ reverse.
 
 ### 7. The superseded mapper is deleted, not repaired
 
-`map_message_key_to_exception` survived the #68 centralisation with a docstring
+`map_message_key_to_exception` survived the old#68 centralisation with a docstring
 promising a `ValidationError` fallback for unrecognised keys — behaviour that
 work had just replaced with the status-derived fallback. It had no callers
 outside tests and was never re-exported on any public surface. Repairing the

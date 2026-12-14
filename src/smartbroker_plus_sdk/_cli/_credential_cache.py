@@ -1,7 +1,7 @@
 """The CLI's one way to the cached credentials: read them, then migrate, then write.
 
 A cache directory an older ``sbplus`` wrote can hold the preference and
-active-pointer files under their pre-PRD-#397 names, and preference rows
+active-pointer files under their pre-PRD-old#397 names, and preference rows
 without an alias. Bringing such a cache up to date is CLI policy, and this
 module owns all of it: which alias a legacy row gets (derived from its base
 URL, suffixed ``-2``, ``-3``, … on collision), writing those aliases back,

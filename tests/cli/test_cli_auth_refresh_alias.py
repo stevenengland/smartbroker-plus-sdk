@@ -1,6 +1,6 @@
 """``sbplus auth refresh [<alias>]`` alias-based selector flow.
 
-Covers acceptance criteria AC1-AC5 of slice #402: alias resolution, the
+Covers acceptance criteria AC1-AC5 of slice old#402: alias resolution, the
 format check that runs before any lookup, the removed ``--account`` flag,
 and the canonical ``display_long`` success line.
 """

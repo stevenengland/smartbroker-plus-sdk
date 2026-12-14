@@ -1,10 +1,10 @@
 """``sbplus auth status [<alias>]`` selector + pinned output shape.
 
-Covers acceptance criteria of slice #403: the block view headed by the long
+Covers acceptance criteria of slice old#403: the block view headed by the long
 label, ``--all`` table cells holding the short label, a positional alias for
 read-only inspection of a non-active credential, the mutex against
 ``--all``, the raw-key and unknown-alias wording shared with ``auth use``
-(#401), and the unchanged empty-state path.
+(old#401), and the unchanged empty-state path.
 """
 
 from __future__ import annotations

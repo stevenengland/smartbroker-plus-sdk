@@ -69,7 +69,7 @@ class CredentialPreferencesStore:
     The store uses a single flat JSON file keyed by ``key_for(credential)``
     (``base_url|client_id``). Reading changes nothing: rows come back as
     stored, an aliasless legacy row included, and while only the
-    pre-PRD-#397 ``account_prefs.json`` exists the store reads that file.
+    pre-PRD-old#397 ``account_prefs.json`` exists the store reads that file.
     Renaming it and backfilling aliases are separate writes,
     :meth:`rename_legacy_file` and :meth:`write_aliases`, which the caller
     that owns the migration policy invokes.
@@ -153,7 +153,7 @@ class CredentialPreferencesStore:
         return self._path
 
     def rename_legacy_file(self) -> None:
-        """Move a pre-PRD-#397 ``account_prefs.json`` into place, best effort."""
+        """Move a pre-PRD-old#397 ``account_prefs.json`` into place, best effort."""
         _FILENAMES.rename(self._cache_dir)
 
     def write_aliases(self, aliases: Mapping[str, str]) -> dict[str, str]:

@@ -96,7 +96,7 @@ def write_redacted_corpus(
 
 
 # Surface-family top-level corpus directory for the V2 order-list captures
-# (PRD #480 D3 — non-order-model surfaces are laid out as their own family
+# (PRD old#480 D3 — non-order-model surfaces are laid out as their own family
 # directory, by analogy with the ``<model>/<direction>/`` order-flow rule).
 _ORDERS_V2_FAMILY = "orders_v2"
 
@@ -107,7 +107,7 @@ _ORDERS_V2_FAMILY = "orders_v2"
 _V2_LIST_PATH_MARKER = "b2b_api_v2_portfolios"
 
 # Surface-family top-level corpus directory for the turbo-certificate
-# tradeability capture (PRD #480 — non-order-model surfaces laid out as
+# tradeability capture (PRD old#480 — non-order-model surfaces laid out as
 # their own family directory). The turbo sub-segment plays the
 # ``<direction>`` role by analogy with the order-flow rule.
 _TRADEABILITY_FAMILY = "tradeability"
@@ -119,7 +119,7 @@ _TRADEABILITY_TURBO_SEGMENT = "turbo"
 _TRADEABILITY_PATH_MARKER = "tradeability"
 
 # Surface-family top-level corpus directory for captured RFC 9457 error
-# bodies (PRD #480 — error bodies get their own ``errors/`` family so they
+# bodies (PRD old#480 — error bodies get their own ``errors/`` family so they
 # never collide with a model's success ``POST_calculate.json``). The
 # ``<messageKey>`` plays the per-surface filename role.
 _ERRORS_FAMILY = "errors"

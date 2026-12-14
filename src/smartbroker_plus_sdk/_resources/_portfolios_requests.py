@@ -2,7 +2,7 @@
 
 All functions are pure over inputs apart from a debug log: no I/O, no httpx, no await.
 
-Conventions — pattern-setter (issue #77 / PRD #65). Every subsequent
+Conventions — pattern-setter (issue old#77 / PRD old#65). Every subsequent
 resource slice follows this shape:
 
 - Helper module ``_<resource>_requests.py`` owns path, body, and query

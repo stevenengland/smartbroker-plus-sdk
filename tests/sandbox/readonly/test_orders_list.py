@@ -4,7 +4,7 @@ The paging case is load-bearing beyond this endpoint. The account
 transactions reconnaissance found `pageOffset` to be a row cursor rather
 than a page index, and the order list behaving the same way is what makes
 that the vendor's convention rather than a quirk of one surface — and what
-made the shipped `iter_all` wrong (#664, fixed in #666).
+made the shipped `iter_all` wrong (old#664, fixed in old#666).
 
 That case compares three separate live requests positionally, so it rests
 on the server answering all three under one reproducible ordering. The
@@ -181,7 +181,7 @@ def test_order_list_page_offset_counts_rows_not_pages(
 
     An exhaustion loop that treats the offset as a page number re-reads
     rows it has already yielded and terminates having covered a prefix of
-    the result set — which is what ``orders.iter_all`` did until #666.
+    the result set — which is what ``orders.iter_all`` did until old#666.
     Asserts the cursor semantics rather than that defect: the defect's own
     regression is the drain probe below, and a test pinning the broken walk
     would have to fail to be honest.
@@ -232,7 +232,7 @@ def test_iter_all_yields_every_order_in_the_portfolio_exactly_once(
 ) -> None:
     """Drain the whole portfolio and check the walk against reachable pages.
 
-    This is the check that would have caught #664. The unit tier pins the
+    This is the check that would have caught old#664. The unit tier pins the
     offset sequence against a stub that was written from this endpoint's
     measured behaviour; only a live drain can say the measurement still
     holds.

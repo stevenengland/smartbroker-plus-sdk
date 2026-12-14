@@ -213,9 +213,9 @@ def _flatten_resting(
         "TRAILING_STOP_LOSS modify-stage capture vendor-blocked — the "
         "capabilities block reports canChangeTrailingStop: false and "
         "calculate-modification returns HTTP 400. Descriptor + tracer "
-        "ship per PRD #423 Conventions but corpus regeneration is "
+        "ship per PRD old#423 Conventions but corpus regeneration is "
         "parked on the vendor. Strict=False so a vendor unblock flips "
-        "this green without manual intervention. See #446."
+        "this green without manual intervention. See #1."
     ),
     strict=False,
 )
@@ -238,7 +238,7 @@ def test_trailing_stop_loss_sell_basic(
     HTTP 400 on ``calculate-modification`` for TRAILING_STOP_LOSS SELL
     (`canChangeTrailingStop: false` in the capabilities block) —
     separates a vendor regression from an SDK regression in CI. See
-    #446.
+    #1.
     """
     spot_cache: dict[tuple[str, str], Decimal] = {}
 

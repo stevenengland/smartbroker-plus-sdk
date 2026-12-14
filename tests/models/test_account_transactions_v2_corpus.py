@@ -75,7 +75,7 @@ class TestCapturedTransactionsAreRedacted:
 class TestCapturedTransactionsRecordTheirPagingContract:
     """``totalRows`` is the full result-set count, not the page's length.
 
-    The exhaustion loop that #630 builds terminates on this number, so a
+    The exhaustion loop that old#630 builds terminates on this number, so a
     page-scoped value would silently stop it after one page. The fixture
     was captured with an explicit five-row page against an account holding
     far more, which is what makes the distinction observable at all.

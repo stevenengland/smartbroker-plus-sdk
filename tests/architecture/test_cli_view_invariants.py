@@ -1,4 +1,4 @@
-"""Architecture invariants for the CLI ListView migration (issue #67)."""
+"""Architecture invariants for the CLI ListView migration (issue old#67)."""
 
 import ast
 import pathlib
@@ -26,7 +26,7 @@ _CMD_MODULES = [
 def test_detail_renderers_module_deleted() -> None:
     for filename in _DELETED_FILES:
         path = _CLI_PKG / filename
-        assert not path.exists(), f"{filename} must be deleted (issue #67)"
+        assert not path.exists(), f"{filename} must be deleted (issue old#67)"
 
 
 def _imported_names(tree: ast.Module) -> frozenset[str]:
@@ -47,7 +47,7 @@ def test_no_cmd_module_imports_register_detail_renderer() -> None:
         names = _imported_names(_source(filename))
         assert (
             "register_detail_renderer" not in names
-        ), f"{filename} must not import register_detail_renderer (issue #67)"
+        ), f"{filename} must not import register_detail_renderer (issue old#67)"
 
 
 def test_no_cmd_module_imports_get_detail_renderer() -> None:
@@ -55,7 +55,7 @@ def test_no_cmd_module_imports_get_detail_renderer() -> None:
         names = _imported_names(_source(filename))
         assert (
             "get_detail_renderer" not in names
-        ), f"{filename} must not import get_detail_renderer (issue #67)"
+        ), f"{filename} must not import get_detail_renderer (issue old#67)"
 
 
 def test_all_cmd_modules_import_listview() -> None:
@@ -63,7 +63,7 @@ def test_all_cmd_modules_import_listview() -> None:
         names = _imported_names(_source(filename))
         assert (
             "ListView" in names
-        ), f"{filename} must import ListView from _output (issue #67)"
+        ), f"{filename} must import ListView from _output (issue old#67)"
 
 
 def test_output_module_exports_listview_render_helpers() -> None:

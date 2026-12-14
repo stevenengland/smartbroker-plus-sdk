@@ -108,7 +108,7 @@ def drive_descriptors(
     """Iterate descriptors via :func:`_drive_model`.
 
     A failing descriptor records onto ``session.failures`` and never
-    aborts the loop — every entry is attempted (PRD #320 D5). A SIGTERM or
+    aborts the loop — every entry is attempted (PRD old#320 D5). A SIGTERM or
     SIGHUP stops the loop before the next descriptor, except before the
     SELL that closes a filling BUY.
 
@@ -217,7 +217,7 @@ def _drive_model(
     Stages: ``resolve`` (build payload, which may resolve realtime
     spot), ``calculate``, ``place``. Per-descriptor failures are
     appended to ``session.failures`` and logged at ``ERROR`` with the
-    vendor ``messageKey`` when present (PRD #320).
+    vendor ``messageKey`` when present (PRD old#320).
 
     Bounded retry: if ``calculate`` or ``place`` raises
     :class:`~smartbroker_plus_sdk.exceptions.StopLimitTooLowError` or
@@ -535,7 +535,7 @@ def _record_failure(
     The log line carries the resolved spot and the submitted price
     literal when either is available, so a resolve-to-place race is
     distinguishable from a framework defect from the log alone
-    (PRD #320 US5).
+    (PRD old#320 US5).
     """
     exc = attempt.exc
     stage = attempt.stage

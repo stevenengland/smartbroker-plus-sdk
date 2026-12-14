@@ -28,8 +28,8 @@ requests and confirmed live here:
 
 The probe therefore exercises the correct request shape and asserts the
 endpoint is reachable, making the ``list_orders_path`` guard a genuine
-SDK gap. Per PRD #480 ``## Out of Scope``, this slice records the finding
-only — removing the guard and wiring the path is follow-up owned by #456.
+SDK gap. Per PRD old#480 ``## Out of Scope``, this slice records the finding
+only — removing the guard and wiring the path is follow-up owned by old#456.
 """
 
 from __future__ import annotations
@@ -62,7 +62,7 @@ def test_v2_account_scoped_order_list_exists(
     assert response.status_code == 200, (
         f"V2 account-scoped order list did not return 200 ({describe(response)}). "
         "A non-200 would mean the endpoint regressed or never existed; the "
-        "documented finding (#456) is that it is reachable."
+        "documented finding (old#456) is that it is reachable."
     )
     body = response.json()
     assert "items" in body and "partialExecutionSummaries" in body, (

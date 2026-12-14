@@ -66,8 +66,8 @@ account transaction remains in the SDK.
 
 ## Pagination query parameters: `pageOffset` and `pageSize`
 
-Discovered while implementing the positions list endpoint (PR #200).
-Tracked upstream as #737.
+Discovered while implementing the positions list endpoint (PR old#200).
+Tracked upstream as #6.
 
 **Gap 1 — no `minimum` declared for `pageOffset`.** The Swagger schema
 does not declare a `minimum` constraint for `pageOffset`, but the API
@@ -107,15 +107,15 @@ This reading was load-bearing in shipped code: `orders.iter_all` and
 `positions.iter_all` were built on the page-index assumption and walked
 `pageOffset` one step at a time. Against a row cursor that re-read
 overlapping rows and terminated early — measured once, at 106 distinct
-orders out of 667. Both iterators now advance by the page size (#664,
-fixed in #666), and `Paging` documents the unit; this entry records only
+orders out of 667. Both iterators now advance by the page size (old#664,
+fixed in old#666), and `Paging` documents the unit; this entry records only
 the vendor behaviour behind the defect, which
 `tests/sandbox/readonly/test_orders_list.py` re-establishes.
 
 ## The order list's `total` counts the returned page, not the collection
 
 Measured against production and the sandbox on 2026-08-15, both behaving
-identically. Tracked upstream as #729.
+identically. Tracked upstream as #4.
 
 `GET /b2b/api/v2/portfolios/{id}/orders/{scope}` populates `total` with the
 number of items in the answer it just returned, making it a duplicate of
@@ -150,9 +150,9 @@ the first short or empty page, a rule defined once in the shared
 page-iteration module. `total` and `total_rows` stay on every page model,
 carrying whatever the server sent, as advisory metadata a caller may read and
 must not trust. The cost is one extra request when a collection is an exact
-multiple of the page size (#728).
+multiple of the page size (old#728).
 
-Until #725, the SDK terminated on this field, so against production a listing
+Until old#725, the SDK terminated on this field, so against production a listing
 returned its first page and reported success — 20 of 356 orders at the default
 page size. Neither the unit suite nor the sandbox probes caught it: the shape
 is not environment-specific, but no test walked a multi-page collection with a
@@ -161,7 +161,7 @@ page size smaller than the collection.
 ## `Order.exchange` is declared required but omitted on depot bookings
 
 Measured against production on 2026-08-16 with read-only `GET`s. Tracked
-upstream as #733; the SDK-side fix is #732, from the report in #726.
+upstream as #5; the SDK-side fix is old#732, from the report in old#726.
 
 Swagger lists `exchange` in the `Order` schema's `required` block, and that
 one schema backs every order-returning endpoint. Production nonetheless
@@ -216,13 +216,13 @@ The two rules do not compete.
 counterpart `TAKEOFFSECACCOUNT` are the directions this affects, and only
 one field has been proven absent so far because only one record has been
 observed. Other fields the `required` block promises may likewise not apply
-to non-venue bookings; #733 asks the vendor for the list. Until it answers,
+to non-venue bookings; #5 asks the vendor for the list. Until it answers,
 the SDK relaxes what has been witnessed rather than pre-emptively loosening
 the schema on speculation.
 
 ## `QUOTE` missing from the basic-flow swagger enum; `RealtimeOrderRequest.model` absent from schema
 
-Tracked upstream as #740.
+Tracked upstream as #9.
 
 **Divergence.** The b2b swagger defines the basic-flow `OrderModel` enum
 without a `QUOTE` value. The same swagger schema for `RealtimeOrderRequest` omits the `model`
@@ -245,7 +245,7 @@ constraint.
 
 ## `trailingStopType: "UNDEFINED"` sentinel for non-trailing orders
 
-Tracked upstream as #741.
+Tracked upstream as #10.
 
 Swagger's `CalculatedOrder.trailingStopType` is typed against the
 enum with two members, `PERCENTAGE` and `ABSOLUTE`. The sandbox,
@@ -272,7 +272,7 @@ deliberate; the rule that separates them is in the next section but one.
 ## `TRAILING_STOP_LOSS` orders are not modifiable, and the endpoint says so with a 400
 
 Measured against the sandbox with `DE0007100000` on `GETTEX`. Tracked
-upstream as #446, still open.
+upstream as #1, still open.
 
 `POST .../portfolios/{id}/orders/{orderId}/calculate-modification`
 answers **400 "Bad request from downstream service"** for every
@@ -283,7 +283,7 @@ so this is a per-model rejection rather than a broken endpoint.
 
 **Not the identifier trap.** Passing `Order.number` where the path wants
 `Order.id` returns `400 TRANSACTION_NOT_FOUND` for *every* order model.
-That was an SDK-side defect, diagnosed separately and fixed in #433; the
+That was an SDK-side defect, diagnosed separately and fixed in old#433; the
 400 recorded here is what remains once the correct identifier is sent.
 
 **The vendor's own payloads corroborate it, and contradict each other.**
@@ -301,11 +301,11 @@ flipped — the modification-properties response reports:
 So the order reports itself as unmodifiable while simultaneously
 advertising two modifiable fields, and swagger documents the modification
 endpoints with no per-model carve-out at all. Which of the two flags
-drives the 400 is the vendor's to answer; #446 asks.
+drives the 400 is the vendor's to answer; #1 asks.
 
 **OCO shows the identical signature.** `ONE_CANCELS_THE_OTHER` is
 rejected at the gateway the same way, with the same `isModifiable`
-inconsistency. It was tracked as #432, now closed without a vendor
+inconsistency. It was tracked as old#432, now closed without a vendor
 verdict; the behaviour is unchanged.
 
 **SDK stance.** Nothing is worked around and no modification path is
@@ -325,7 +325,7 @@ Measured against the sandbox with `DE0007100000` on `GETTEX`, and
 reproduced on production with two further ISINs, on 2026-08-24. Both
 findings were re-confirmed on 2026-08-25: the keyless refusal against
 the sandbox and against production, and the key's position in the body
-against both environments independently. Recorded from #754; not raised
+against both environments independently. Recorded from old#754; not raised
 with the vendor at the time of writing.
 
 `POST .../portfolios/{id}/orders/calculate/realtime` refuses a SELL the
@@ -387,7 +387,7 @@ on the sandbox goes one step further and omits `properties` altogether. Nothing 
 on the difference here, but a consumer that assumes the bag is always
 present would be wrong. Either way a keyless refusal is declared
 behaviour, not a malformed response — the sibling entry above,
-`TRAILING_STOP_LOSS` `calculate-modification` (#446), is the other
+`TRAILING_STOP_LOSS` `calculate-modification` (#1), is the other
 member of the same family on a different endpoint.
 
 **SDK stance.** No inference is drawn from the generic `title`/`detail`
@@ -413,7 +413,7 @@ for it. Recorded there as a Known Absence instead; see
 ## `REQUEST_ERROR` answers a closed venue and a broken quote alike
 
 Measured against the sandbox on 2026-08-30, a Sunday at ~19:00 UTC
-(21:00 CEST), with every German venue closed. Recorded from #774; not
+(21:00 CEST), with every German venue closed. Recorded from old#774; not
 re-run against production, deliberately, to avoid disturbing a live
 session for an observation the sandbox already answers.
 
@@ -519,7 +519,7 @@ give.
 
 ## `GET /v1/marketstate` serves the crypto feed only, and fails with an undocumented 500
 
-Tracked upstream as #738.
+Tracked upstream as #7.
 
 **Divergence 1 — the declared scope is generic; the real scope is crypto.** The b2b swagger
 declares the endpoint with a plain `isin: string` query parameter and the summary
@@ -564,13 +564,13 @@ can never succeed. The condition swagger models as `404` is the one actually bei
 restriction is the server's and a future widening should not need an SDK change to become
 visible. The scope is recorded here so that a consumer reading the generic swagger does not
 have to establish it with a production probe, which is what it cost the first time. Test and
-docstring changes that pin the behaviour are tracked in issue #595. The scope and the error
+docstring changes that pin the behaviour are tracked in issue old#595. The scope and the error
 contract have both been reported to the vendor by a consumer
 (`downstream-app` issue 290); assume neither changes.
 
 ## No historical price data exists anywhere in the API
 
-Tracked upstream as #739.
+Tracked upstream as #8.
 
 Recorded as an absence rather than an inconsistency, because the cost it imposes is the same:
 a consumer looking for price history will otherwise establish this by enumerating all 29
@@ -595,7 +595,7 @@ needing a series must accumulate it themselves from repeated readings.
 
 ## Bruno-vs-SDK request audit
 
-Systematic diff (issue #202) of every Bruno sample's request **body and
+Systematic diff (issue old#202) of every Bruno sample's request **body and
 query string** against the SDK request builder, with the Swagger schema as a
 third pillar to expose root cause. Method: read each `.bru` shape, the SDK
 builder's on-the-wire shape (Pydantic `serialization_alias` under
@@ -608,10 +608,10 @@ Swagger. Sources: the vendor's bruno collection and b2b swagger spec, plus
 
 The two source contradictions it surfaced — swagger's undocumented
 `entryFrom`/`entryTo` and Bruno's undocumented bare `/orders` path — are
-tracked upstream as #744.
+tracked upstream as #13.
 
 **Headline: no `sdk-wrong` divergence found.** Every request the SDK puts on
-the wire matches the authoritative Bruno sample. The #194 failure mode
+the wire matches the authoritative Bruno sample. The old#194 failure mode
 (SDK followed Swagger against Bruno) does not recur in request construction.
 One reachability gap and several Swagger-only gaps are recorded below.
 
@@ -637,8 +637,8 @@ as-is on the Swagger witness.
 
 ## V2 account transactions and order-by-internal-id: sandbox reconnaissance
 
-Tracked upstream as #742 (the V2 transactions divergences), #743
-(order-by-internal-id) and #744 (the V1 deprecation and the sort values
+Tracked upstream as #11 (the V2 transactions divergences), #12
+(order-by-internal-id) and #13 (the V1 deprecation and the sort values
 Bruno sends that the server ignores).
 
 Both endpoints were about to be wrapped on the Swagger shape alone. This
@@ -664,7 +664,7 @@ disagree with each other. Each row is expanded in the sections below.
 | Swagger | `maxItems: 3` on the V2 sort array | Not enforced — a fourth value returns 200 |
 | Swagger | V2 `pageOffset` / `pageSize` are optional and independent | All-or-nothing; either alone returns 400 |
 | Swagger | V2 paging bounds `pageSize` 1..999, `pageOffset` 1..9999 | Maxima enforced; **minima are not** — `pageSize=0`/`-1` and `pageOffset=0` return 200 |
-| Swagger + Gap 3 above | `pageOffset` is a 1-based page number | A 1-based **row** cursor — on V1 transactions, V2 transactions and the V1 order list alike (#664) |
+| Swagger + Gap 3 above | `pageOffset` is a 1-based page number | A 1-based **row** cursor — on V1 transactions, V2 transactions and the V1 order list alike (old#664) |
 | Swagger | `AccountTransactionsV2.totalRows` (semantics unstated) | The full *filtered* result-set size, stable across offsets |
 | Swagger | Order-by-internal-id answers 404 for an unknown id | Always 400 — the 404 is never sent |
 | Swagger | V1 `.../accounttransactions/{accountNumber}` is `deprecated: true` | Answers 200 today; Bruno still ships it and no sunset date exists |
@@ -693,7 +693,7 @@ that string cannot be checked without reintroducing the leak. And the
 `106 distinct orders out of 667` measurement of the then-shipped
 `orders.iter_all` is a **one-off observation**, not a probe: it recorded a
 defect, so a committed test pinning it would have had to fail to be
-honest. Its regression shipped with the fix (#664, fixed in #666) as the
+honest. Its regression shipped with the fix (old#664, fixed in old#666) as the
 readonly tier's drain probe, which walks the whole portfolio and compares
 against the endpoint's own count. What the readonly tier also
 re-establishes is the vendor behaviour underneath it — that the order
@@ -740,7 +740,7 @@ in the parent PRD's Out of Scope as well.
 
 Swagger names the V2 sort parameter `sortColumns`; the Bruno request
 "Get Accounttransactions V2" sends `sortFields`. **The sandbox honours
-`sortFields`.** This is the same failure mode as #194 — following
+`sortFields`.** This is the same failure mode as old#194 — following
 Swagger against Bruno — and the triage rule applies unchanged: Bruno
 wins. Its values are `TransactionSortField` members (`BOOKING_DATE`,
 `VALUE_DATE`, `TRANSACTION_TYPE`) spelled as the enum, not as camelCase
@@ -754,7 +754,7 @@ newest-first order. `sortColumns=BOOKING_DATE` sorts. So the two versions
 differ in the parameter **name** only (`sortColumns` on V1, `sortFields`
 on V2), never in the value vocabulary, and the SDK's existing V1
 `sort_columns` must be given enum members. This is a second, opposite
-instance of the #194 failure mode: here it is *Bruno* that misleads and
+instance of the old#194 failure mode: here it is *Bruno* that misleads and
 the enum spelling that works, so the "Bruno wins" rule is a heuristic for
 the parameter name, not a licence to copy its values.
 
@@ -844,7 +844,7 @@ same way, witnessed by its own probe in
 `tests/sandbox/readonly/test_account_transactions_list.py`, and so does
 the **V1 order list** — which is why `orders.iter_all` walked the cursor
 wrongly and returned a fraction of the result set until it was corrected
-to advance by the page size (#664, fixed in #666). The
+to advance by the page size (old#664, fixed in old#666). The
 positions endpoint could not be
 re-checked — the sandbox portfolio holds no positions — so that section
 stands unamended for positions, and the discrepancy is flagged here
@@ -871,7 +871,7 @@ counts honestly, but the order list fills the same kind of field with the
 returned page's length (see *The order list's `total` counts the returned
 page* above), and one rule that trusts no count is worth more than three
 loops each trusting a different field. `iter_pages_v2` therefore walks by
-page shape like the rest (#728), and `totalRows` is advisory metadata.
+page shape like the rest (old#728), and `totalRows` is advisory metadata.
 
 ### The path segment is the cash account
 
@@ -889,7 +889,7 @@ two surfaces.
 
 ### V1 deprecation: Swagger says deprecated, Bruno and the server disagree
 
-Tracked upstream as #744.
+Tracked upstream as #13.
 
 The current b2b Swagger marks
 `GET /api/v1/portfolios/{portfolioId}/accounttransactions/{accountNumber}`
@@ -901,12 +901,12 @@ that path returns **404**, probed rather than inferred from the swagger's
 silence. The `/account/{accountNumber}/transactions` shape exists only on
 V2, so the deprecation is a version-to-version migration, not a path
 divergence within V1. No sunset date is announced anywhere in the vendor
-material. This is the input #631 consumes for its runtime deprecation
+material. This is the input old#631 consumes for its runtime deprecation
 message.
 
 ### Order by internal id
 
-Tracked upstream as #743.
+Tracked upstream as #12.
 
 Swagger declares this endpoint; nothing else witnessed it — no Bruno
 request, and no captured response before this probe.
@@ -937,5 +937,5 @@ not-found error will therefore never see it.
   angle).
 - Vendor reference: the vendor's B2B API documentation and swagger specs
   (`_vendor/`, not distributed with this repository).
-- Original naming-triage report: GitHub issue #94 (closed,
+- Original naming-triage report: GitHub issue old#94 (closed,
   swagger-strict verdict applied).

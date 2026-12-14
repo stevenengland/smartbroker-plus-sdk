@@ -5,7 +5,7 @@ validation runs here so invalid input fails fast without touching the
 transport.
 
 See ``_portfolios_requests.py`` for the full pattern-setter conventions
-(issue #77 / PRD #65).
+(issue old#77 / PRD old#65).
 """
 
 import logging

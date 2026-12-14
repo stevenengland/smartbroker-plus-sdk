@@ -4,9 +4,9 @@ Both the sync (:func:`resolve_spot`) and async
 (:func:`resolve_spot_async`) variants drive ``calculate_realtime`` with
 ``OrderModel.QUOTE`` to read the live trade-currency price from the
 vendor. The primary path covers equity and is intended to cover crypto
-too (PRD #320 D2). For crypto ISINs where the vendor rejects QUOTE-calc
+too (PRD old#320 D2). For crypto ISINs where the vendor rejects QUOTE-calc
 at all, the function falls through to ``client.marketstate.get_crypto_prices``
-and pulls the bid/ask midpoint instead (PRD #320 D4).
+and pulls the bid/ask midpoint instead (PRD old#320 D4).
 
 That fallback is reached for crypto ISINs alone because the marketstate
 endpoint accepts nothing else — it serves the Baader crypto feed, and a

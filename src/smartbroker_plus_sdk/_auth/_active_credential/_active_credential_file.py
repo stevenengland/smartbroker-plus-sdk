@@ -76,7 +76,7 @@ class ActiveCredentialFile:
         (self._cache_dir / _FILENAMES.legacy).unlink(missing_ok=True)
 
     def rename_legacy_file(self) -> None:
-        """Move a pre-PRD-#397 ``active_account.json`` into place, best effort."""
+        """Move a pre-PRD-old#397 ``active_account.json`` into place, best effort."""
         _FILENAMES.rename(self._cache_dir)
 
     @property

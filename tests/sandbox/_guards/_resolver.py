@@ -5,7 +5,7 @@ size and returns a tick-rounded :class:`~decimal.Decimal` priced
 according to the intent leaf. Returns the rounded ``Decimal`` so the
 descriptor boundary can cast to ``float`` at the
 :class:`~smartbroker_plus_sdk.trading.OrderRequest` layer (Decimal-
-internal, float at the wire — see PRD #320 D5).
+internal, float at the wire — see PRD old#320 D5).
 """
 
 from __future__ import annotations

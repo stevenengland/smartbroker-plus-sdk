@@ -1,6 +1,6 @@
 # Absolute Session Lifetime from the Token Endpoint
 
-**PRD:** #833
+**PRD:** old#833
 **Status:** accepted
 
 ---
@@ -8,7 +8,7 @@
 ## Context
 
 With the second factor moved into the OAuth login, the session itself carries
-the approval, and it ends on a fixed date. Spike #825 observed on the sandbox,
+the approval, and it ends on a fixed date. Spike #14 observed on the sandbox,
 and the vendor confirmed for production, that access tokens live 180 seconds
 while the refresh token is **absolute**: it ends 30 days after the browser
 session's `auth_time`. Refreshing does not move it, and a second login inside
@@ -70,7 +70,7 @@ report it through the channel each audience already reads.**
     the limit exists.
   - Rejected: a callback hook, a second subscriber seam beside the
     credentials hook.
-  - Rejected: a limit per client, the scope 1.0 shipped (#915). An
+  - Rejected: a limit per client, the scope 1.0 shipped (old#915). An
     application that builds a client per call, a reasonable way to read the
     newest pair from a token cache other processes rotate, got a fresh limit
     with every client and logged the warning on every refresh: 700 to 1,400
@@ -110,7 +110,7 @@ report it through the channel each audience already reads.**
 
 ## Observations
 
-Recorded from the operator's sandbox run of spike #835 (833/1) on
+Recorded from the operator's sandbox run of spike old#835 (833/1) on
 2026-11-25. Shapes and arithmetic only; no token or identifier was recorded.
 
 **`refresh_expires_in` is present and points at the fixed end.** Every token
@@ -143,7 +143,7 @@ login, in the same browser profile as the earlier session, came back with:
 So log out, then log in starts a fresh 30-day session, and the recovery
 guidance stands. The counterfactual — a logout without the secret — was not
 repeated in this run; the evidence that the old logout left the session open
-comes from #825, where the session survived it and the refusal was
+comes from #14, where the session survived it and the refusal was
 swallowed.
 
 Not observed here: a run of the sandbox tiers without any second-factor
@@ -155,5 +155,5 @@ Accepted and implemented in 1.0.0. It supersedes
 [`bearer-refresh-supersedes-245-f6.md`](bearer-refresh-supersedes-245-f6.md),
 whose resolver no longer exists.
 
-Amended on 2026-12-06 (#921): the library signal's limit moved from each
+Amended on 2026-12-06 (old#921): the library signal's limit moved from each
 client to the process.
