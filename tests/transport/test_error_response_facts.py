@@ -473,7 +473,7 @@ class TestHostileBodies:
     """No error body makes the call raise anything outside the SDK's errors."""
 
     async def test_a_deeply_nested_body_counts_as_not_json(self, flavour: str) -> None:
-        depth = 200_000
+        depth = 500_000
         nested = f"{'[' * depth}{']' * depth}"
         content = f'{{"status": 400, "a": {nested}}}'.encode()
 

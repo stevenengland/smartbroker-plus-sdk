@@ -171,4 +171,4 @@ def exception_for_status(
         The appropriate SDK exception (not raised — caller must raise).
     """
     exc_class = exception_class_for_status(status_code)
-    return exc_class(message or f"HTTP {status_code}", status_code=status_code)
+    return exc_class(message or bare_message(status_code), status_code=status_code)
