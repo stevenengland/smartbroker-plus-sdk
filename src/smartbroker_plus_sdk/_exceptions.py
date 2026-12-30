@@ -52,6 +52,32 @@ def _extract_violations(problem_detail: ProblemDetail) -> list[tuple[str, str]]:
     return [pair for pair in pairs if pair is not None]
 
 
+def bare_message(code: int, content_type: Optional[str] = None) -> str:
+    """The message for a failure the vendor put no words to.
+
+    Args:
+        code: The HTTP status to name.
+        content_type: The media type of a response that was no problem
+            document, or ``None``.
+
+    Returns:
+        ``HTTP <code>``, followed by the content type when there is one.
+    """
+    if content_type is None:
+        return f"HTTP {code}"
+    return f"HTTP {code} ({content_type})"
+
+
+def _problem_message(problem_detail: ProblemDetail, content_type: Optional[str]) -> str:
+    wording = ": ".join(filter(None, (problem_detail.title, problem_detail.detail)))
+    violations = _extract_violations(problem_detail)
+    if not violations:
+        return wording or bare_message(problem_detail.status, content_type)
+    violation_str = ", ".join(f"{attr}={msg}" for attr, msg in violations)
+    prefix = wording or bare_message(problem_detail.status)
+    return f"{prefix}; violations: {violation_str}"
+
+
 class SmartbrokerApiError(Exception):
     """Base exception for all Smartbroker+ API errors.
 
@@ -82,20 +108,15 @@ class SmartbrokerApiError(Exception):
         problem_detail: Optional[ProblemDetail] = None,
         *,
         status_code: Optional[int] = None,
+        response_content_type: Optional[str] = None,
+        response_excerpt: Optional[str] = None,
     ) -> None:
         self.problem_detail = problem_detail
         self.status_code = status_code
+        self.response_content_type = response_content_type
+        self.response_excerpt = response_excerpt
         if not message and problem_detail:
-            parts = []
-            if problem_detail.title:
-                parts.append(problem_detail.title)
-            if problem_detail.detail:
-                parts.append(problem_detail.detail)
-            message = ": ".join(parts) if parts else f"HTTP {problem_detail.status}"
-            violations = _extract_violations(problem_detail)
-            if violations:
-                violation_str = ", ".join(f"{attr}={msg}" for attr, msg in violations)
-                message = f"{message}; violations: {violation_str}"
+            message = _problem_message(problem_detail, response_content_type)
         super().__init__(message)
 
     @property

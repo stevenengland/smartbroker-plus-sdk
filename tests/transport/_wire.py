@@ -50,6 +50,7 @@ from tests._public_client import (
     REFRESH_TOKEN,
     TOKEN_URL,
     async_wire_client,
+    signed_in,
     wire_client,
 )
 from tests._wire_shapes import (
@@ -209,6 +210,40 @@ def client_for(flavour: str, broker: FakeBroker) -> Any:
     if flavour == SYNC:
         return wire_client(broker)
     return async_wire_client(broker)
+
+
+def _raise_for_status(response: httpx.Response) -> None:
+    response.raise_for_status()
+
+
+async def _araise_for_status(response: httpx.Response) -> None:
+    response.raise_for_status()
+
+
+def raising_client(flavour: str, broker: FakeBroker) -> Any:
+    """Build a client over an ``httpx`` client that raises for every error status.
+
+    Args:
+        flavour: ``SYNC`` or ``ASYNC``.
+        broker: The fake network; it records what the client sends.
+
+    Returns:
+        The signed-in client.
+    """
+    transport = httpx.MockTransport(broker)
+    if flavour == SYNC:
+        raw = httpx.Client(
+            base_url=BASE_URL,
+            transport=transport,
+            event_hooks={"response": [_raise_for_status]},
+        )
+        return signed_in(SmartbrokerClient, raw)
+    async_raw = httpx.AsyncClient(
+        base_url=BASE_URL,
+        transport=transport,
+        event_hooks={"response": [_araise_for_status]},
+    )
+    return signed_in(AsyncSmartbrokerClient, async_raw)
 
 
 def owned_client(

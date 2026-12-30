@@ -30,11 +30,14 @@ from smartbroker_plus_sdk._exceptions import (
     StopLimitTooLowError,
     TurboCertificateNotAllowedError,
     ValidationError,
+    bare_message,
 )
 from smartbroker_plus_sdk._models._common import ProblemDetail
+from smartbroker_plus_sdk._response_excerpt import excerpt, json_object, media_type
 
 _SERVER_ERROR_MIN = 500
 _SERVER_ERROR_MAX = 600
+_PROBLEM_MEDIA_TYPE = "application/problem+json"
 
 _STATUS_CODE_EXCEPTION_MAP = MappingProxyType(
     {
@@ -98,16 +101,31 @@ def parse_problem_detail(response: httpx.Response) -> Optional[ProblemDetail]:
     Returns:
         The parsed ProblemDetail, or None if the body is not a valid problem.
     """
-    try:
-        body = response.json()
-    except (ValueError, httpx.StreamError):
-        return None
-    if not isinstance(body, dict) or "status" not in body:
+    body = json_object(response)
+    if body is None or "status" not in body:
         return None
     try:
         return ProblemDetail.model_validate(body)
     except PydanticValidationError:
         return None
+
+
+def _response_facts(
+    response: httpx.Response, problem: Optional[ProblemDetail]
+) -> tuple[Optional[str], Optional[str]]:
+    """Content type and excerpt, both ``None`` for a genuine problem document."""
+    content_type = media_type(response)
+    if problem and content_type == _PROBLEM_MEDIA_TYPE:
+        return None, None
+    return content_type, excerpt(response)
+
+
+def _exception_class_for(
+    status_code: int, problem: Optional[ProblemDetail]
+) -> type[SmartbrokerApiError]:
+    message_key = problem.message_key if problem else None
+    keyed_class = _MESSAGE_KEY_MAP.get(message_key) if message_key else None
+    return keyed_class or exception_class_for_status(status_code)
 
 
 def exception_for_response(response: httpx.Response) -> SmartbrokerApiError:
@@ -117,6 +135,8 @@ def exception_for_response(response: httpx.Response) -> SmartbrokerApiError:
     messageKeys the most specific subclass is returned; for unknown keys
     the status code drives class selection, ensuring e.g. a 404 with an
     unknown messageKey becomes NotFoundError rather than ValidationError.
+    A response that is no genuine problem document also leaves its content
+    type and excerpt on the exception.
 
     Args:
         response: The error HTTP response.
@@ -126,14 +146,15 @@ def exception_for_response(response: httpx.Response) -> SmartbrokerApiError:
     """
     status_code = response.status_code
     problem = parse_problem_detail(response)
-    if problem and problem.message_key:
-        exc_class = _MESSAGE_KEY_MAP.get(problem.message_key)
-        if exc_class is not None:
-            return exc_class(problem_detail=problem, status_code=status_code)
-    status_class = exception_class_for_status(status_code)
-    if problem:
-        return status_class(problem_detail=problem, status_code=status_code)
-    return status_class(f"HTTP {status_code}", status_code=status_code)
+    content_type, body_excerpt = _response_facts(response, problem)
+    exc_class = _exception_class_for(status_code, problem)
+    return exc_class(
+        "" if problem else bare_message(status_code, content_type),
+        problem_detail=problem,
+        status_code=status_code,
+        response_content_type=content_type,
+        response_excerpt=body_excerpt,
+    )
 
 
 def exception_for_status(
