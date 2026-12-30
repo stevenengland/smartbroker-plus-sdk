@@ -34,6 +34,28 @@ _PLAIN_JSON = "application/json"
 _HTML = "text/html"
 _HTML_PAGE = b"<html><body>502 Bad Gateway</body></html>"
 _TITLELESS_PROBLEM = {"status": 400}
+_TIMESTAMP = "2026-12-09T10:00:00.000+00:00"
+_HOLDER_NAME = "Erika Mustermann"
+_VENDOR_FIELDS = (
+    "message",
+    "detail",
+    "title",
+    "type",
+    "instance",
+    "code",
+    "errorCode",
+    "messageKey",
+    "properties",
+    "errors",
+    "error_description",
+    "reason",
+    "exception",
+    "trace",
+    "requestId",
+    "request_id",
+    "traceId",
+    "correlationId",
+)
 
 
 def _answering(
@@ -48,6 +70,13 @@ def _answering_json(
     status: int, body: object, content_type: str = _PLAIN_JSON
 ) -> dict[str, Any]:
     return _answering(status, json.dumps(body).encode(), content_type)
+
+
+async def _excerpt_of(flavour: str, body: object) -> str:
+    """The excerpt of a POST refused with ``body`` as ``application/json``."""
+    refusal = await _refusal(flavour, _answering_json(400, body))
+    assert refusal.response_excerpt is not None
+    return refusal.response_excerpt
 
 
 async def _refusal(flavour: str, response: dict[str, Any]) -> SmartbrokerApiError:
@@ -291,3 +320,148 @@ class TestWrappingExceptions:
 
         assert exc_info.value.response_content_type is None
         assert exc_info.value.response_excerpt is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestKnownSafeFields:
+    """A JSON object shows what is known to be safe, and masks the rest."""
+
+    async def test_a_framework_default_body_shows_its_four_fields(
+        self, flavour: str
+    ) -> None:
+        body = {
+            "timestamp": _TIMESTAMP,
+            "status": 400,
+            "error": "Bad Request",
+            "path": wire.CANCEL_PATH,
+        }
+        shown = dict(body, path="/b2b/api/v1/portfolios/{id}/orders/{id}")
+
+        refusal = await _refusal(flavour, _answering_json(400, body))
+
+        assert isinstance(refusal, ValidationError)
+        assert str(refusal) == "HTTP 400 (application/json)"
+        assert refusal.problem_detail is not None
+        assert refusal.problem_detail.status == 400
+        assert refusal.response_content_type == _PLAIN_JSON
+        assert refusal.response_excerpt == json.dumps(shown)
+
+    async def test_vendor_fields_show_by_name_only(self, flavour: str) -> None:
+        identifying = f"{_HOLDER_NAME}, portfolio {wire.PORTFOLIO_ID}"
+        body: dict[str, object] = dict.fromkeys(_VENDOR_FIELDS, identifying)
+        body["properties"] = {"account": {"number": wire.ACCOUNT_NUMBER}}
+        body["errors"] = [{"message": identifying}]
+
+        excerpt = await _excerpt_of(flavour, body)
+
+        assert excerpt == json.dumps({name: "***" for name in _VENDOR_FIELDS})
+
+    async def test_unknown_fields_are_only_counted(self, flavour: str) -> None:
+        body = {
+            wire.PORTFOLIO_ID: "a field named by an identifier",
+            "holder": _HOLDER_NAME,
+            "Status": 400,
+            "message": wire.ACCOUNT_NUMBER,
+        }
+
+        refusal = await _refusal(flavour, _answering_json(400, body))
+
+        assert refusal.response_excerpt == '{"message": "***", "other_fields": 3}'
+        for identifier in (wire.PORTFOLIO_ID, wire.ACCOUNT_NUMBER, _HOLDER_NAME):
+            assert identifier not in str(refusal)
+
+    async def test_an_empty_object_counts_nothing(self, flavour: str) -> None:
+        assert await _excerpt_of(flavour, {}) == "{}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestFieldChecks:
+    """A safe field is shown only when its value passes the field's check."""
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("timestamp", "2026-12-09T10:00:00"),
+            ("timestamp", "2026-12-09 10:00:00.123456789Z"),
+            ("timestamp", "2026-12-09T10:00:00+0100"),
+            ("timestamp", "2026-12-09T10:00:00-01:00"),
+            ("status", 100),
+            ("status", 599),
+            ("error", "Unprocessable Entity"),
+            ("error", "Unprocessable Content"),
+            ("error", "invalid_grant"),
+            ("error", "insufficient_scope"),
+            ("path", "/"),
+        ],
+    )
+    async def test_a_passing_value_is_shown(
+        self, flavour: str, name: str, value: object
+    ) -> None:
+        excerpt = await _excerpt_of(flavour, {name: value})
+
+        assert excerpt == json.dumps({name: value})
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("timestamp", 1700000000),
+            ("timestamp", "2026-12-09"),
+            ("timestamp", "2026-12-09T10:00:00.1234567890"),
+            ("timestamp", "2026-12-09T10:00:00 by Erika"),
+            ("timestamp", "2026-12-09T10:00:00\n"),
+            ("timestamp", "٢٠٢٦-12-09T10:00:00"),
+            ("status", 99),
+            ("status", 600),
+            ("status", 400.0),
+            ("status", True),
+            ("status", "400"),
+            ("error", "bad request"),
+            ("error", f"portfolio {wire.PORTFOLIO_ID} is locked"),
+            ("error", ["Bad Request"]),
+            ("error", None),
+            ("path", 5),
+            ("path", ""),
+            ("path", wire.PORTFOLIO_ID),
+            ("path", f"//{wire.PORTFOLIO_ID}/orders"),
+            ("path", "/a b"),
+            ("path", "/orders\n"),
+            ("path", "/ärger"),
+        ],
+    )
+    async def test_a_failing_value_is_masked(
+        self, flavour: str, name: str, value: object
+    ) -> None:
+        excerpt = await _excerpt_of(flavour, {name: value})
+
+        assert excerpt == json.dumps({name: "***"})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestExcerptSize:
+    """The excerpt is one bounded line of ASCII, masked before it is cut."""
+
+    async def test_is_one_line_of_ascii(self, flavour: str) -> None:
+        body = {"error": "Zurückgewiesen", "message": "Grüße", "status": 400}
+        content = json.dumps(body, indent=2, ensure_ascii=False).encode()
+
+        refusal = await _refusal(flavour, _answering(400, content, _PLAIN_JSON))
+
+        assert refusal.response_excerpt is not None
+        assert refusal.response_excerpt.isascii()
+        assert "\n" not in refusal.response_excerpt
+
+    @pytest.mark.parametrize("log_body_limit", ["10", "0"])
+    async def test_is_cut_at_2000_characters_after_masking(
+        self, flavour: str, log_body_limit: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("SMARTBROKER_LOG_BODY_LIMIT", log_body_limit)
+        content = json.dumps({"path": "/a" * 600}).encode()
+        masked = json.dumps({"path": "/{id}" * 600})
+
+        refusal = await _refusal(flavour, _answering(400, content, _PLAIN_JSON))
+
+        suffix = f"… (truncated, {len(content)} bytes total)"
+        assert refusal.response_excerpt == f"{masked[:2000]}{suffix}"

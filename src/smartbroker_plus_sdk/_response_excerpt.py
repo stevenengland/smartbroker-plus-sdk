@@ -8,13 +8,114 @@ safe.
 
 import json
 import re
+from collections.abc import Callable
+from types import MappingProxyType
 from typing import Optional
 
 import httpx
 
+from smartbroker_plus_sdk._path_redaction import redact_path
+
 _MEDIA_TYPE_MAX_LENGTH = 127
 _MEDIA_TYPE_NAME = "[a-z0-9][a-z0-9!#$&^_.+-]*"
 _MEDIA_TYPE = re.compile("{0}/{0}".format(_MEDIA_TYPE_NAME))
+
+_MASK = "***"
+_EXCERPT_LIMIT = 2000
+_TRUNCATION_SUFFIX = "… (truncated, {byte_count} bytes total)"
+
+_TIMESTAMP = re.compile(
+    "[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}"
+    "([.][0-9]{1,9})?(Z|[+-][0-9]{2}:?[0-9]{2})?"
+)
+_ABSOLUTE_PATH = re.compile("/(?!/)[!-~]*")
+_LOWEST_STATUS = 100
+_HIGHEST_STATUS = 599
+
+# A fixed list, so what is shown does not change with the Python version
+# the way ``http.HTTPStatus`` does; older and newer wordings both occur.
+_REASON_PHRASES = frozenset(
+    (
+        "Bad Request",
+        "Unauthorized",
+        "Payment Required",
+        "Forbidden",
+        "Not Found",
+        "Method Not Allowed",
+        "Not Acceptable",
+        "Proxy Authentication Required",
+        "Request Timeout",
+        "Conflict",
+        "Gone",
+        "Length Required",
+        "Precondition Failed",
+        "Request Entity Too Large",
+        "Payload Too Large",
+        "Content Too Large",
+        "Request-URI Too Long",
+        "URI Too Long",
+        "Unsupported Media Type",
+        "Requested Range Not Satisfiable",
+        "Range Not Satisfiable",
+        "Expectation Failed",
+        "Misdirected Request",
+        "Unprocessable Entity",
+        "Unprocessable Content",
+        "Locked",
+        "Failed Dependency",
+        "Too Early",
+        "Upgrade Required",
+        "Precondition Required",
+        "Too Many Requests",
+        "Request Header Fields Too Large",
+        "Unavailable For Legal Reasons",
+        "Internal Server Error",
+        "Not Implemented",
+        "Bad Gateway",
+        "Service Unavailable",
+        "Gateway Timeout",
+        "HTTP Version Not Supported",
+        "Variant Also Negotiates",
+        "Insufficient Storage",
+        "Loop Detected",
+        "Not Extended",
+        "Network Authentication Required",
+    )
+)
+_OAUTH_ERROR_CODES = frozenset(
+    (
+        "invalid_request",
+        "invalid_client",
+        "invalid_grant",
+        "unauthorized_client",
+        "unsupported_grant_type",
+        "invalid_scope",
+        "invalid_token",
+        "insufficient_scope",
+    )
+)
+# Fields vendors commonly send: the name says something, the value may
+# name a person or an account.
+_MASKED_FIELDS = (
+    "message",
+    "detail",
+    "title",
+    "type",
+    "instance",
+    "code",
+    "errorCode",
+    "messageKey",
+    "properties",
+    "errors",
+    "error_description",
+    "reason",
+    "exception",
+    "trace",
+    "requestId",
+    "request_id",
+    "traceId",
+    "correlationId",
+)
 
 
 def media_type(response: httpx.Response) -> Optional[str]:
@@ -32,6 +133,67 @@ def media_type(response: httpx.Response) -> Optional[str]:
     if len(candidate) > _MEDIA_TYPE_MAX_LENGTH:
         return None
     return candidate if _MEDIA_TYPE.fullmatch(candidate) else None
+
+
+def _masked(field_value: object) -> str:
+    return _MASK
+
+
+def _timestamp_or_mask(field_value: object) -> str:
+    if isinstance(field_value, str) and _TIMESTAMP.fullmatch(field_value):
+        return field_value
+    return _MASK
+
+
+def _status_or_mask(field_value: object) -> object:
+    if isinstance(field_value, bool) or not isinstance(field_value, int):
+        return _MASK
+    if _LOWEST_STATUS <= field_value <= _HIGHEST_STATUS:
+        return field_value
+    return _MASK
+
+
+def _error_or_mask(field_value: object) -> str:
+    if not isinstance(field_value, str):
+        return _MASK
+    known = field_value in _REASON_PHRASES or field_value in _OAUTH_ERROR_CODES
+    return field_value if known else _MASK
+
+
+def _path_or_mask(field_value: object) -> str:
+    if isinstance(field_value, str) and _ABSOLUTE_PATH.fullmatch(field_value):
+        return redact_path(field_value)
+    return _MASK
+
+
+_SHOWN_AS: MappingProxyType[str, Callable[[object], object]] = MappingProxyType(
+    {
+        "timestamp": _timestamp_or_mask,
+        "status": _status_or_mask,
+        "error": _error_or_mask,
+        "path": _path_or_mask,
+        **dict.fromkeys(_MASKED_FIELDS, _masked),
+    }
+)
+
+
+def _known_safe_json(body: dict[str, object]) -> str:
+    shown = {
+        name: _SHOWN_AS[name](field_value)
+        for name, field_value in body.items()
+        if name in _SHOWN_AS
+    }
+    other_fields = len(body) - len(shown)
+    if other_fields:
+        shown["other_fields"] = other_fields
+    return json.dumps(shown)
+
+
+def _cut(line: str, *, byte_count: int) -> str:
+    if len(line) <= _EXCERPT_LIMIT:
+        return line
+    suffix = _TRUNCATION_SUFFIX.format(byte_count=byte_count)
+    return f"{line[:_EXCERPT_LIMIT]}{suffix}"
 
 
 def _decoded_json(response: httpx.Response) -> object:
@@ -76,4 +238,4 @@ def excerpt(response: httpx.Response) -> Optional[str]:
         return f"<not JSON, {len(raw_body)} bytes>"
     if not isinstance(body, dict):
         return f"<JSON, not an object, {len(raw_body)} bytes>"
-    return json.dumps({"other_fields": len(body)} if body else {})
+    return _cut(_known_safe_json(body), byte_count=len(raw_body))
