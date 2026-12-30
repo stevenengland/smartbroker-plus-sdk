@@ -197,7 +197,10 @@ def _cut(line: str, *, byte_count: int) -> str:
 
 
 def _decoded_json(response: httpx.Response) -> object:
-    return response.json()
+    try:
+        return response.json()
+    except RecursionError as error:
+        raise ValueError("body is nested too deeply to decode") from error
 
 
 def json_object(response: httpx.Response) -> Optional[dict[str, object]]:

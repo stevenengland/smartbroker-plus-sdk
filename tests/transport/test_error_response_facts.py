@@ -465,3 +465,32 @@ class TestExcerptSize:
 
         suffix = f"… (truncated, {len(content)} bytes total)"
         assert refusal.response_excerpt == f"{masked[:2000]}{suffix}"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("flavour", wire.FLAVOURS)
+class TestHostileBodies:
+    """No error body makes the call raise anything outside the SDK's errors."""
+
+    async def test_a_deeply_nested_body_counts_as_not_json(self, flavour: str) -> None:
+        depth = 200_000
+        nested = f"{'[' * depth}{']' * depth}"
+        content = f'{{"status": 400, "a": {nested}}}'.encode()
+
+        refusal = await _refusal(flavour, _answering(400, content, _PLAIN_JSON))
+
+        assert isinstance(refusal, ValidationError)
+        assert str(refusal) == "HTTP 400 (application/json)"
+        assert refusal.response_excerpt == f"<not JSON, {len(content)} bytes>"
+
+    async def test_an_undecodable_body_counts_as_not_json(self, flavour: str) -> None:
+        response = _answering(400, b"\xff\xfe\xfa", _PLAIN_JSON)
+
+        refusal = await _refusal(flavour, response)
+
+        assert refusal.response_excerpt == "<not JSON, 3 bytes>"
+
+    async def test_a_lone_surrogate_in_the_path_is_masked(self, flavour: str) -> None:
+        excerpt = await _excerpt_of(flavour, {"path": "/\ud800"})
+
+        assert excerpt == '{"path": "***"}'
