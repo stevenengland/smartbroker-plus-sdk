@@ -146,6 +146,14 @@ from. Every member of the hierarchy exposes it as `status_code`, `None` when
 no response produced the exception. It is distinct from the `status` field a
 problem document carries — see *Flagged ambiguities*.
 
+An error response of the API is a **genuine problem document** when the SDK
+could parse it as one and it arrived as `application/problem+json`. Any other
+error response of the API leaves two facts on the exception. The **response
+content type**, `response_content_type`, is its media type without parameters.
+The **response excerpt**, `response_excerpt`, is one bounded line about the body
+that shows only values known to be safe. It is text for logs, not data. See
+[`fail-closed-error-excerpt-over-body-masking.md`](decisions/fail-closed-error-excerpt-over-body-masking.md).
+
 The **final attempt** is the last request the SDK sends for a retried call
 before it gives up. Its error is exposed as `last_error` on
 `RetryExhaustedError`, and it is the only attempt whose outcome is kept.
