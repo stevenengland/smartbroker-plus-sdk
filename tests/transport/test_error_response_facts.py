@@ -217,6 +217,13 @@ class TestContentType:
         assert refusal.response_content_type is None
         assert str(refusal) == "HTTP 400"
 
+    async def test_without_one_the_excerpt_is_still_filled(self, flavour: str) -> None:
+        response = _answering(400, _HTML_PAGE, None)
+
+        refusal = await _refusal(flavour, response)
+
+        assert refusal.response_excerpt == f"<not JSON, {len(_HTML_PAGE)} bytes>"
+
     async def test_vendor_wording_stays(self, flavour: str) -> None:
         body = {"status": 400, "title": "Refused", "detail": "not today"}
         response = _answering_json(400, body)

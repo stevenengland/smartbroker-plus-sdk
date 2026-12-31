@@ -106,11 +106,13 @@ class SmartbrokerApiError(Exception):
             document sent as ``application/problem+json``, and when no
             error response of the API produced the exception.
         response_excerpt: One bounded line about the body of such a
-            response, showing only values known to be safe. ``None`` in
-            the same cases, and for a body that is empty or was never
-            read. It is text for logs and is not meant to be parsed. A
-            vendor ``title`` or ``detail`` can still appear unmasked in
-            ``str(exc)``. See
+            response, showing only values known to be safe. ``None`` when
+            the response was a problem document sent as
+            ``application/problem+json``, when no error response of the API
+            produced the exception, and when the body is empty or was never
+            read. A missing content type does not make it ``None``. It is
+            text for logs and is not meant to be parsed. A vendor ``title``
+            or ``detail`` can still appear unmasked in ``str(exc)``. See
             ``docs/decisions/fail-closed-error-excerpt-over-body-masking.md``.
     """
 
