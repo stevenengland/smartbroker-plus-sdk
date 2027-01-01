@@ -36,9 +36,14 @@ from smartbroker_plus_sdk._exceptions import (
     ServerError,
     SessionInvalidCause,
     SessionInvalidError,
+    bare_message,
 )
 from smartbroker_plus_sdk._models._auth import TokenResponse
-from smartbroker_plus_sdk._response_excerpt import json_object
+from smartbroker_plus_sdk._response_excerpt import (
+    excerpt,
+    json_object,
+    media_type,
+)
 from smartbroker_plus_sdk._transport._response import deserialize
 from smartbroker_plus_sdk._transport._translation import translating
 
@@ -182,6 +187,17 @@ def _classify_refresh_rejection(description: str) -> SessionInvalidCause:
     return _REFRESH_REJECTION_CAUSES.get(description, SessionInvalidCause.UNKNOWN)
 
 
+def _oauth_error_class(
+    response: httpx.Response, error: str, grant: str
+) -> type[SmartbrokerApiError]:
+    """The member for every error response but a dead session."""
+    if error == _INVALID_GRANT and grant == _AUTHORIZATION_CODE_GRANT:
+        return AuthorizationCodeRejectedError
+    if response.is_server_error:
+        return ServerError
+    return AuthenticationError
+
+
 def _oauth_error_for(response: httpx.Response, grant: str = "") -> SmartbrokerApiError:
     """Return the hierarchy member an OAuth error response maps to.
 
@@ -204,6 +220,11 @@ def _oauth_error_for(response: httpx.Response, grant: str = "") -> SmartbrokerAp
     handling correct, but the CLI's session-expired recovery is keyed
     on :class:`SessionInvalidError` specifically and will not fire.
 
+    The mapping parses no problem document, so every error response
+    fills ``response_content_type`` and ``response_excerpt``. Under a
+    ``raise_for_status`` hook the content type is still set and the
+    excerpt is ``None``.
+
     Args:
         response: The error response from the token or logout endpoint.
         grant: The OAuth grant type that produced the response, or an
@@ -218,22 +239,27 @@ def _oauth_error_for(response: httpx.Response, grant: str = "") -> SmartbrokerAp
         :class:`AuthenticationError`.
     """
     error, description = _read_oauth_error_body(response)
-    parts = [part for part in (error, description) if part]
-    message = ": ".join(parts) if parts else f"HTTP {response.status_code}"
     status_code = response.status_code
-    if error == _INVALID_GRANT:
-        if grant == _AUTHORIZATION_CODE_GRANT:
-            return AuthorizationCodeRejectedError(message, status_code=status_code)
-        if grant == _REFRESH_TOKEN_GRANT:
-            return SessionInvalidError(
-                f"{message}; {SESSION_RECOVERY}",
-                cause=_classify_refresh_rejection(description),
-                status_code=status_code,
-                server_message=message,
-            )
-    if response.is_server_error:
-        return ServerError(message, status_code=status_code)
-    return AuthenticationError(message, status_code=status_code)
+    content_type = media_type(response)
+    body_excerpt = excerpt(response)
+    wording = ": ".join(filter(None, (error, description)))
+    message = wording or bare_message(status_code, content_type)
+    if error == _INVALID_GRANT and grant == _REFRESH_TOKEN_GRANT:
+        return SessionInvalidError(
+            f"{message}; {SESSION_RECOVERY}",
+            cause=_classify_refresh_rejection(description),
+            status_code=status_code,
+            response_content_type=content_type,
+            response_excerpt=body_excerpt,
+            server_message=message,
+        )
+    error_class = _oauth_error_class(response, error, grant)
+    return error_class(
+        message,
+        status_code=status_code,
+        response_content_type=content_type,
+        response_excerpt=body_excerpt,
+    )
 
 
 def _raise_for_oauth_error(response: httpx.Response, grant: str = "") -> None:

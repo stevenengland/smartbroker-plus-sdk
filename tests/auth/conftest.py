@@ -1,6 +1,7 @@
 """Shared test helpers for OAuth2 auth tests."""
 
-from typing import cast
+from collections.abc import Callable
+from typing import Any, cast
 
 import httpx
 from mockito import mock, when
@@ -11,6 +12,25 @@ TOKEN_URL = "https://auth.example.com/realms/test/protocol/openid-connect/token"
 LOGOUT_URL = "https://auth.example.com/realms/test/protocol/openid-connect/logout"
 CLIENT_ID = "test_client"
 CLIENT_SECRET = "test_secret"
+
+# A token or logout call, applied to either client flavour: the sync call
+# returns its result and the async one an awaitable, so one table drives both.
+EndpointCall = Callable[[Any], Any]
+
+
+def exchange(oauth: Any) -> Any:
+    """Exchange an authorization code for tokens."""
+    return oauth.exchange_authorization_code("code", "https://r.co", "v")
+
+
+def refresh(oauth: Any) -> Any:
+    """Refresh the access token."""
+    return oauth.refresh_access_token()
+
+
+def logout(oauth: Any) -> Any:
+    """End the server session."""
+    return oauth.logout()
 
 
 def token_json() -> dict[str, object]:

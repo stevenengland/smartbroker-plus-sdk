@@ -1,7 +1,7 @@
 """SDK exception hierarchy for Smartbroker+ API errors."""
 
 from enum import Enum
-from typing import Optional
+from typing import Optional, TypedDict, Unpack
 
 from smartbroker_plus_sdk._models._common import ProblemDetail
 
@@ -26,6 +26,15 @@ class SessionInvalidCause(Enum):
     REFRESH_JWT_EXPIRED = "refresh_jwt_expired"
     SERVER_SESSION_REVOKED = "server_session_revoked"
     UNKNOWN = "unknown"
+
+
+class _BaseArguments(TypedDict, total=False):
+    """The base keyword arguments a subclass with its own passes on."""
+
+    problem_detail: Optional[ProblemDetail]
+    status_code: Optional[int]
+    response_content_type: Optional[str]
+    response_excerpt: Optional[str]
 
 
 def _parse_violation_pair(entry: object) -> Optional[tuple[str, str]]:
@@ -238,13 +247,10 @@ class SessionInvalidError(AuthenticationError):
         message: str = "",
         *,
         cause: SessionInvalidCause,
-        problem_detail: Optional[ProblemDetail] = None,
-        status_code: Optional[int] = None,
         server_message: Optional[str] = None,
+        **base_arguments: Unpack[_BaseArguments],
     ) -> None:
-        super().__init__(
-            message, problem_detail=problem_detail, status_code=status_code
-        )
+        super().__init__(message, **base_arguments)
         self.cause = cause
         self.server_message = server_message
 
