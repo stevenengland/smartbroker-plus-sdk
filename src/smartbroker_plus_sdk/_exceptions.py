@@ -110,18 +110,23 @@ class SmartbrokerApiError(Exception):
             two can disagree behind an intermediary. See
             ``docs/decisions/exposed-wire-status-and-final-attempt-over-cause-chains.md``.
         response_content_type: The lower-case ``type/subtype`` of an error
-            response that was no genuine problem document. ``None`` when
-            the response named no well-formed type, when it was a problem
-            document sent as ``application/problem+json``, and when no
-            error response of the API produced the exception.
+            response. ``None`` when the response named no well-formed type,
+            when the API answered with a problem document sent as
+            ``application/problem+json``, and when no error response
+            produced the exception. An error response of the login server
+            fills it, ``application/problem+json`` included.
         response_excerpt: One bounded line about the body of such a
             response, showing only values known to be safe. ``None`` when
-            the response was a problem document sent as
-            ``application/problem+json``, when no error response of the API
-            produced the exception, and when the body is empty or was never
-            read. A missing content type does not make it ``None``. It is
-            text for logs and is not meant to be parsed. A vendor ``title``
-            or ``detail`` can still appear unmasked in ``str(exc)``. See
+            the API answered with a problem document sent as
+            ``application/problem+json``, when no error response produced
+            the exception, and when the body is empty or was never read.
+            A missing content type does not make it ``None``. An error
+            response of the login server fills it whenever the body was
+            read and is not empty. It is text for logs and is not meant to
+            be parsed. A vendor ``title`` or ``detail`` can still appear
+            unmasked in ``str(exc)``. The login server's ``error`` and
+            ``error_description`` can too, also in
+            ``SessionInvalidError.server_message``. See
             ``docs/decisions/fail-closed-error-excerpt-over-body-masking.md``.
     """
 

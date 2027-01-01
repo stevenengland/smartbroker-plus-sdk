@@ -148,7 +148,9 @@ problem document carries — see *Flagged ambiguities*.
 
 An error response of the API is a **genuine problem document** when the SDK
 could parse it as one and it arrived as `application/problem+json`. Any other
-error response of the API leaves two facts on the exception. The **response
+error response of the API leaves two facts on the exception. So does every
+error response of the login server, `application/problem+json` included, because
+the SDK reads no problem document from it. The **response
 content type**, `response_content_type`, is its media type without parameters.
 The **response excerpt**, `response_excerpt`, is one bounded line about the body
 that shows only values known to be safe. It is text for logs, not data. See
