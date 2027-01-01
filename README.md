@@ -446,8 +446,13 @@ sbplus orders list --portfolio <portfolioId> --account <accountId> --with-partia
 ```
 
 Increase log verbosity with `-v` (info), `-vv` (debug, a full dump of the
-HTTP wire) or `-vvv` (trace). Setting `SBP_LOG=info|debug|trace` has the same
-effect without flags. See [docs/logging.md](https://github.com/stevenengland/smartbroker-plus-sdk/blob/main/docs/logging.md).
+HTTP wire) or `-vvv` (trace). Setting `SBP_LOG=info|debug|trace` turns on the
+same logs without flags. See [docs/logging.md](https://github.com/stevenengland/smartbroker-plus-sdk/blob/main/docs/logging.md).
+
+With any of these flags, a failed command also shows what came back. It prints
+the HTTP status, the content type and the excerpt, each only when it is known.
+`SBP_LOG` alone does not add these lines. See
+[Reading how a failed call ended](https://github.com/stevenengland/smartbroker-plus-sdk/blob/main/README.md#reading-how-a-failed-call-ended).
 
 ### Placing an order
 

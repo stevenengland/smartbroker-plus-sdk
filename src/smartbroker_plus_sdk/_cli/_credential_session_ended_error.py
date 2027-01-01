@@ -21,6 +21,8 @@ class CredentialSessionEndedError(SessionInvalidError):
             cause=source.cause,
             problem_detail=source.problem_detail,
             status_code=source.status_code,
+            response_content_type=source.response_content_type,
+            response_excerpt=source.response_excerpt,
             server_message=source.server_message,
         )
         self.recovery = recovery

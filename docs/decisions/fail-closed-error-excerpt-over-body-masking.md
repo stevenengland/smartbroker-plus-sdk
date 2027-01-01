@@ -40,6 +40,10 @@ body keeps its nearly empty problem document and gets the excerpt as well.
 > for every error response, `application/problem+json` included. The server's
 > `error` and `error_description` still appear unmasked in `str(exc)`.
 
+> **Amended** (2027-01-01, #30): `sbplus` prints both attributes beneath the
+> HTTP status, only with a `-v` flag, as it does the status. Normal output
+> stays short. For an exhausted retry they are those of `last_error`.
+
 ### 2. The excerpt fails closed
 
 Only the top level of a JSON object is described. `timestamp`, `status`,

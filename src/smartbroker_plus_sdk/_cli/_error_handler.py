@@ -3,7 +3,7 @@
 import contextlib
 import functools
 import logging
-from typing import Any, Callable, Optional, TypeVar
+from typing import Any, Callable, TypeVar
 
 import typer
 from rich.console import Console
@@ -153,21 +153,26 @@ def _label_for(exc: BaseException) -> str:
     return _presentation_for(_LABELS, exc, "Error")
 
 
-def _status_for(exc: SmartbrokerApiError) -> Optional[int]:
-    """Return the HTTP status worth showing for *exc*, if it has one.
+def _render_response_facts(exc: SmartbrokerApiError) -> None:
+    """Print what came back on the wire for *exc*, as far as it is known.
 
-    An exhausted retry has no status of its own, so its final attempt's
+    An exhausted retry has no response of its own, so its final attempt's
     is used. Only the wire status is shown: a problem document's own
     ``status`` never stands in for it.
 
     Args:
         exc: The SDK exception being rendered.
-
-    Returns:
-        The status to display, or ``None`` when no response arrived.
     """
     source = exc.last_error if isinstance(exc, RetryExhaustedError) else exc
-    return source.status_code
+    if source.status_code is not None:
+        _err.print(f"  [dim]status:[/dim] {source.status_code}")
+    if source.response_content_type is not None:
+        content_type = escape(source.response_content_type)
+        _err.print(f"  [dim]content type:[/dim] {content_type}")
+    if source.response_excerpt is not None:
+        excerpt = escape(source.response_excerpt)
+        line = f"  [dim]response:[/dim] {excerpt}"
+        _err.print(line, soft_wrap=True, emoji=False)
 
 
 def _render_last_error(final: SmartbrokerApiError) -> None:
@@ -203,9 +208,7 @@ def _render_error(exc: BaseException, verbose: int = 0) -> None:
                 _err.print(f"    {escape(attr)}: {escape(msg)}")
     if verbose < 1:
         return
-    status = _status_for(exc)
-    if status is not None:
-        _err.print(f"  [dim]status:[/dim] {status}")
+    _render_response_facts(exc)
     if pd and pd.detail:
         _err.print(f"  [dim]detail:[/dim] {escape(pd.detail)}")
 
