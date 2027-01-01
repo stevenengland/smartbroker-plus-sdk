@@ -234,6 +234,43 @@ arrived, even when the body was a gateway page and no problem document.
 `problem_detail.status` is what the body *claims*. Behind an intermediary the
 two can differ. Both stay readable.
 
+An error response of the API is not always a problem document. A layer in front
+of the API may answer with its own body or with a gateway page. The exception
+then keeps two more facts:
+
+- `response_content_type` is the media type that came back, such as
+  `application/json` or `text/html`. It is `None` when the response names no
+  well-formed type.
+- `response_excerpt` is one line about the body. It is `None` when the body is
+  empty or was never read.
+
+Both are `None` for a problem document that arrives as
+`application/problem+json`. They are also `None` on an exception that no error
+response of the API produced.
+
+Some messages would be the bare `HTTP <code>`. When the facts are filled and
+the content type is known, such a message reads `HTTP <code> (<content type>)`.
+So code that compares a message with exactly `HTTP 400` no longer matches it.
+
+The excerpt shows only what is known to be safe. For a framework's default
+error body it looks like this:
+
+```text
+{"timestamp": "2026-12-09T08:15:04.123+00:00", "status": 400, "error": "Bad Request", "path": "/b2b/api/v1/portfolios/{id}/orders/{id}"}
+```
+
+- `timestamp`, `status`, `error` and `path` show their value when it passes a
+  check. The `path` keeps only the shape of the endpoint.
+- Common vendor fields such as `message` or `detail` show their name, with
+  `***` as the value.
+- Other fields are only counted, as `"other_fields": N`.
+- A body that is not a JSON object shows its kind and size, such as
+  `<not JSON, 137 bytes>`.
+
+A long excerpt is cut after 2000 characters. The excerpt is text for your logs.
+Do not parse it. A `title` or `detail` from the vendor can still appear
+unmasked in `str(exc)`.
+
 `GET` requests are retried on a `ServerError` or a retryable `NetworkError`.
 When the retries run out, the SDK raises `RetryExhaustedError`. Its
 `last_error` is the exception that the final attempt raised. It is always
@@ -257,8 +294,8 @@ except RetryExhaustedError as exhausted:
 ```
 
 `RetryExhaustedError` delegates nothing. Its own `status_code` is `None`, and
-its `message_key` and `problem_detail` are empty. Read all three from
-`last_error`. Only the final attempt is kept. Requests with any other method
+its `message_key`, `problem_detail`, `response_content_type` and
+`response_excerpt` are empty. Read all of them from `last_error`. Only the final attempt is kept. Requests with any other method
 are not retried. Such a request raises its `ServerError` or `NetworkError`
 directly, and you read `status_code` from it the same way.
 

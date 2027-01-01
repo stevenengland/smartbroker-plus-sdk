@@ -15,8 +15,8 @@ from smartbroker_plus_sdk._exceptions import (
     SmartbrokerApiError,
 )
 from smartbroker_plus_sdk._error_mapping import exception_for_response
+from smartbroker_plus_sdk._path_redaction import redact_path
 from smartbroker_plus_sdk._transport._auth_policy import AsyncAuthPolicy, AuthPolicy
-from smartbroker_plus_sdk._transport._path_redaction import redact_path
 from smartbroker_plus_sdk._transport._response import (
     ModelT,
     QueryParams,

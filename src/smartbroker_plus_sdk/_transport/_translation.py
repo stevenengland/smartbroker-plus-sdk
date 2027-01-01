@@ -18,7 +18,7 @@ import httpx
 
 from smartbroker_plus_sdk._error_mapping import exception_for_response
 from smartbroker_plus_sdk._exceptions import NetworkError, SmartbrokerApiError
-from smartbroker_plus_sdk._transport._path_redaction import redact_path
+from smartbroker_plus_sdk._path_redaction import redact_path
 
 # What the boundary translates. `httpx.HTTPError` reads like "every
 # error httpx raises" and is not: `InvalidURL`, `CookieConflict` and the

@@ -56,6 +56,8 @@ without notice. Never import it from tests, examples or docs.
 | `_resources/_page_iteration.py` | Shared page-iteration helpers that the orders, positions and account-transactions iterators all drive. |
 | `_transport/` | The `httpx` transport: auth policy, retries, TLS, response handling and URL builders. |
 | `_error_mapping.py` | Maps vendor HTTP errors to `SmartbrokerApiError` subclasses. |
+| `_response_excerpt.py` | Reads the content type and body of an error response. It builds the excerpt, which shows only values known to be safe. |
+| `_path_redaction.py` | `redact_path` reduces a request path to the shape of its endpoint. Log lines, network error messages and the error excerpt use it. |
 | `_exceptions.py` | The `SmartbrokerApiError` error hierarchy. |
 | `_cli/` | The Typer and Rich CLI: entry points, subcommands, output helpers and the error handler. |
 | `_cli/_options.py` | Shared `typer.Option` factories. Each flag and its `SMARTBROKER_*` environment variable behave the same in every command that uses them. |

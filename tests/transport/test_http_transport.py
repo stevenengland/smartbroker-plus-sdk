@@ -19,14 +19,12 @@ import pytest
 
 import tests.transport._wire as wire
 from smartbroker_plus_sdk import (
-    AsyncSmartbrokerClient,
     CalculationResponse,
     CustomerProfileAccountNumbers,
     Portfolio,
     ResponseParseError,
     RetryExhaustedError,
     SmartbrokerApiError,
-    SmartbrokerClient,
 )
 from smartbroker_plus_sdk.exceptions import (
     AuthenticationError,
@@ -40,9 +38,7 @@ from tests._fake_broker import (
     FakeBroker,
 )
 from tests._public_client import (
-    BASE_URL,
     TOKEN_URL,
-    signed_in,
 )
 from tests._recorded_requests import (
     json_of,
@@ -348,34 +344,6 @@ class TestTransportFailureTranslation:
 # ── Client errors that carry a response ────────────────────────────────
 
 
-def _raise_for_status(response: httpx.Response) -> None:
-    response.raise_for_status()
-
-
-async def _araise_for_status(response: httpx.Response) -> None:
-    response.raise_for_status()
-
-
-def _hooked_client(
-    flavour: str, broker: FakeBroker
-) -> SmartbrokerClient | AsyncSmartbrokerClient:
-    """A client over an ``httpx`` client that raises for every error status."""
-    transport = httpx.MockTransport(broker)
-    if flavour == wire.SYNC:
-        raw = httpx.Client(
-            base_url=BASE_URL,
-            transport=transport,
-            event_hooks={"response": [_raise_for_status]},
-        )
-        return signed_in(SmartbrokerClient, raw)
-    async_raw = httpx.AsyncClient(
-        base_url=BASE_URL,
-        transport=transport,
-        event_hooks={"response": [_araise_for_status]},
-    )
-    return signed_in(AsyncSmartbrokerClient, async_raw)
-
-
 def _unread(status: int) -> dict[str, Any]:
     """Route keywords answering with a streamed body, unread when the hook raises.
 
@@ -406,7 +374,7 @@ class TestResponseBearingClientError:
     async def test_maps_by_status(
         self, flavour: str, status: int, expected: type[Exception]
     ) -> None:
-        client = _hooked_client(flavour, _broker(wire.post, **_problem(status)))
+        client = wire.raising_client(flavour, _broker(wire.post, **_problem(status)))
 
         with pytest.raises(expected):
             await wire.settle(wire.post(client))
@@ -415,7 +383,7 @@ class TestResponseBearingClientError:
     async def test_maps_an_unread_response_by_status(
         self, flavour: str, status: int, expected: type[Exception]
     ) -> None:
-        client = _hooked_client(flavour, _broker(wire.post, **_unread(status)))
+        client = wire.raising_client(flavour, _broker(wire.post, **_unread(status)))
 
         with pytest.raises(expected):
             await wire.settle(wire.post(client))
@@ -423,7 +391,7 @@ class TestResponseBearingClientError:
     async def test_an_unread_response_carries_no_problem_detail(
         self, flavour: str
     ) -> None:
-        client = _hooked_client(flavour, _broker(wire.get_one, **_unread(404)))
+        client = wire.raising_client(flavour, _broker(wire.get_one, **_unread(404)))
 
         with pytest.raises(NotFoundError) as exc_info:
             await wire.settle(wire.get_one(client))
@@ -436,7 +404,7 @@ class TestResponseBearingClientError:
         broker = _broker(wire.get_one, **_problem(404))
 
         with pytest.raises(NotFoundError):
-            await wire.settle(wire.get_one(_hooked_client(flavour, broker)))
+            await wire.settle(wire.get_one(wire.raising_client(flavour, broker)))
 
         assert len(broker.requests) == 1
         assert recorded_sleeps == []
@@ -451,7 +419,7 @@ class TestResponseBearingClientError:
 
         with caplog.at_level(logging.WARNING):
             with pytest.raises(RetryExhaustedError) as exc_info:
-                await wire.settle(wire.get_one(_hooked_client(flavour, broker)))
+                await wire.settle(wire.get_one(wire.raising_client(flavour, broker)))
 
         assert isinstance(exc_info.value.__cause__, ServerError)
         assert len(broker.requests) == _DEFAULT_ATTEMPTS

@@ -325,6 +325,26 @@ class TestBaseExceptionExposesTheWireStatus:
             _construct_from_message_alone(ResponseParseError)
 
 
+class TestBaseExceptionCarriesResponseFacts:
+    """The two response facts are keyword arguments, ``None`` when not named."""
+
+    def test_both_default_to_none(self) -> None:
+        error = SmartbrokerApiError("no response")
+
+        assert error.response_content_type is None
+        assert error.response_excerpt is None
+
+    def test_both_are_carried_when_named(self) -> None:
+        error = ServerError(
+            "HTTP 502 (text/html)",
+            response_content_type="text/html",
+            response_excerpt="<not JSON, 3 bytes>",
+        )
+
+        assert error.response_content_type == "text/html"
+        assert error.response_excerpt == "<not JSON, 3 bytes>"
+
+
 class TestRetryExhaustedErrorCarriesTheFinalAttempt:
     """last_error is the final attempt's error; nothing is delegated."""
 

@@ -52,6 +52,32 @@ def _extract_violations(problem_detail: ProblemDetail) -> list[tuple[str, str]]:
     return [pair for pair in pairs if pair is not None]
 
 
+def bare_message(code: int, content_type: Optional[str] = None) -> str:
+    """The message for a failure the vendor put no words to.
+
+    Args:
+        code: The HTTP status to name.
+        content_type: The media type of a response that was no problem
+            document, or ``None``.
+
+    Returns:
+        ``HTTP <code>``, followed by the content type when there is one.
+    """
+    if content_type is None:
+        return f"HTTP {code}"
+    return f"HTTP {code} ({content_type})"
+
+
+def _problem_message(problem_detail: ProblemDetail, content_type: Optional[str]) -> str:
+    wording = ": ".join(filter(None, (problem_detail.title, problem_detail.detail)))
+    violations = _extract_violations(problem_detail)
+    if not violations:
+        return wording or bare_message(problem_detail.status, content_type)
+    violation_str = ", ".join(f"{attr}={msg}" for attr, msg in violations)
+    prefix = wording or bare_message(problem_detail.status)
+    return f"{prefix}; violations: {violation_str}"
+
+
 class SmartbrokerApiError(Exception):
     """Base exception for all Smartbroker+ API errors.
 
@@ -74,6 +100,20 @@ class SmartbrokerApiError(Exception):
             body claims: ``problem_detail.status`` keeps that, and the
             two can disagree behind an intermediary. See
             ``docs/decisions/exposed-wire-status-and-final-attempt-over-cause-chains.md``.
+        response_content_type: The lower-case ``type/subtype`` of an error
+            response that was no genuine problem document. ``None`` when
+            the response named no well-formed type, when it was a problem
+            document sent as ``application/problem+json``, and when no
+            error response of the API produced the exception.
+        response_excerpt: One bounded line about the body of such a
+            response, showing only values known to be safe. ``None`` when
+            the response was a problem document sent as
+            ``application/problem+json``, when no error response of the API
+            produced the exception, and when the body is empty or was never
+            read. A missing content type does not make it ``None``. It is
+            text for logs and is not meant to be parsed. A vendor ``title``
+            or ``detail`` can still appear unmasked in ``str(exc)``. See
+            ``docs/decisions/fail-closed-error-excerpt-over-body-masking.md``.
     """
 
     def __init__(
@@ -82,20 +122,15 @@ class SmartbrokerApiError(Exception):
         problem_detail: Optional[ProblemDetail] = None,
         *,
         status_code: Optional[int] = None,
+        response_content_type: Optional[str] = None,
+        response_excerpt: Optional[str] = None,
     ) -> None:
         self.problem_detail = problem_detail
         self.status_code = status_code
+        self.response_content_type = response_content_type
+        self.response_excerpt = response_excerpt
         if not message and problem_detail:
-            parts = []
-            if problem_detail.title:
-                parts.append(problem_detail.title)
-            if problem_detail.detail:
-                parts.append(problem_detail.detail)
-            message = ": ".join(parts) if parts else f"HTTP {problem_detail.status}"
-            violations = _extract_violations(problem_detail)
-            if violations:
-                violation_str = ", ".join(f"{attr}={msg}" for attr, msg in violations)
-                message = f"{message}; violations: {violation_str}"
+            message = _problem_message(problem_detail, response_content_type)
         super().__init__(message)
 
     @property
@@ -230,8 +265,9 @@ class RetryExhaustedError(SmartbrokerApiError):
     """Raised when all retry attempts have been exhausted.
 
     Carries nothing of its own beyond the message: ``status_code``,
-    ``message_key`` and ``problem_detail`` stay empty, and every fact
-    about how the request ended is read from ``last_error``.
+    ``message_key``, ``problem_detail``, ``response_content_type`` and
+    ``response_excerpt`` stay empty, and every fact about how the request
+    ended is read from ``last_error``.
 
     Attributes:
         last_error: The SDK exception the final attempt raised. Never
