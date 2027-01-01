@@ -633,6 +633,46 @@ class TestVerboseResponseFacts:
             f"  response: {_HTML_EXCERPT}",
         ]
 
+    @pytest.mark.parametrize(
+        ("argv", "path"),
+        [
+            pytest.param(
+                ("orders", "get", "ord-1"),
+                f"{B2B}/portfolios/P1/orders/ord-1",
+                id="get",
+            ),
+            pytest.param(
+                ("orders", "get-by-id", "7"),
+                f"{B2B}/portfolios/P1/orders/byid/7",
+                id="get-by-id",
+            ),
+        ],
+    )
+    def test_a_reworded_order_not_found_keeps_the_facts(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        argv: tuple[str, ...],
+        path: str,
+    ) -> None:
+        seed.credential()
+        broker.on(
+            "GET",
+            path,
+            status=404,
+            content=_HTML_PAGE,
+            headers={"content-type": "text/html"},
+        )
+
+        result = sbplus("-v", *argv, "--portfolio", "P1")
+
+        assert _response_block(result.stderr) == [
+            "  status: 404",
+            "  content type: text/html",
+            f"  response: {_HTML_EXCERPT}",
+        ]
+
     def test_neither_line_appears_without_verbose(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:

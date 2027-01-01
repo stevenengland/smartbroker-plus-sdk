@@ -233,6 +233,16 @@ def list_orders(  # noqa: WPS211
     render_list(cli_ctx, orders.items, total=orders.total, view=ORDER_VIEW)
 
 
+def _reworded_not_found(source: NotFoundError, message: str) -> NotFoundError:
+    """Say which order was not found, keeping what came back for ``-v``."""
+    return NotFoundError(
+        message,
+        status_code=source.status_code,
+        response_content_type=source.response_content_type,
+        response_excerpt=source.response_excerpt,
+    )
+
+
 @orders_app.command(name="get")
 @cli_error_handler
 def show_order(
@@ -245,8 +255,8 @@ def show_order(
     client = make_client(cli_ctx)
     try:
         retrieved = client.orders.get(portfolio, order_number)
-    except NotFoundError:
-        raise NotFoundError(f"No order with number {order_number} found.")
+    except NotFoundError as exc:
+        raise _reworded_not_found(exc, f"No order with number {order_number} found.")
     if not retrieved.items:
         raise NotFoundError(f"No order with number {order_number} found.")
     render_detail(cli_ctx, retrieved.items[0], view=ORDER_VIEW)
@@ -266,8 +276,10 @@ def show_order_by_internal_id(
     client = make_client(cli_ctx)
     try:
         retrieved = client.orders.get_by_internal_id(portfolio, internal_id)
-    except NotFoundError:
-        raise NotFoundError(f"No order with internal id {internal_id} found.")
+    except NotFoundError as exc:
+        raise _reworded_not_found(
+            exc, f"No order with internal id {internal_id} found."
+        )
     render_detail(cli_ctx, retrieved, view=ORDER_VIEW)
 
 
