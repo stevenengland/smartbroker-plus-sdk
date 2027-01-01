@@ -16,6 +16,7 @@ from typing import Any
 import httpx
 import pytest
 
+from smartbroker_plus_sdk.exceptions import ValidationError
 from tests._fake_broker import (
     B2B,
     FakeBroker,
@@ -47,6 +48,14 @@ _ROTATED_SECRET = "rotated-secret"  # pragma: allowlist secret
 _SESSION_ENDED = (
     "Your session has ended. Run 'sbplus auth logout', then 'sbplus auth login'"
     " to start a new one."
+)
+_HTML_PAGE = b"<html><body>Bad Gateway</body></html>"
+_HTML_EXCERPT = f"<not JSON, {len(_HTML_PAGE)} bytes>"
+_RESPONSE_BLOCK_LABELS = (
+    "  status:",
+    "  content type:",
+    "  response:",
+    "  detail:",
 )
 
 
@@ -80,6 +89,11 @@ def _documented_exit_codes() -> dict[int, str]:
 def _headline(stderr: str) -> str:
     """The first line the error block printed."""
     return next(line for line in _lines(stderr) if line)
+
+
+def _response_block(stderr: str) -> list[str]:
+    """What ``-v`` says about the response, in print order."""
+    return [line for line in _lines(stderr) if line.startswith(_RESPONSE_BLOCK_LABELS)]
 
 
 @dataclass(frozen=True)
@@ -536,6 +550,137 @@ class TestVerboseStatusLine:
 
         assert result.exit_code in {7, 8}
         assert "status:" not in result.stderr
+
+
+class TestVerboseResponseFacts:
+    """``-v`` shows the content type and the excerpt beneath the status."""
+
+    def test_both_facts_follow_the_status(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        body = {"status": 400, "error": "Bad Request", "detail": "not today"}
+        _refuse_cancel(seed, broker, 400, body)
+
+        result = sbplus("-v", *_CANCEL)
+
+        assert _response_block(result.stderr) == [
+            "  status: 400",
+            "  content type: application/json",
+            '  response: {"status": 400, "error": "Bad Request", "detail": "***"}',
+            "  detail: not today",
+        ]
+
+    @pytest.mark.parametrize(
+        ("answer", "expected"),
+        [
+            pytest.param(
+                {"headers": {"content-type": "text/html"}},
+                ["  status: 502", "  content type: text/html"],
+                id="empty-body",
+            ),
+            pytest.param(
+                {"content": _HTML_PAGE},
+                ["  status: 502", f"  response: {_HTML_EXCERPT}"],
+                id="no-content-type",
+            ),
+            pytest.param(
+                {
+                    "json": _problem(502),
+                    "headers": {"content-type": "application/problem+json"},
+                },
+                ["  status: 502"],
+                id="problem-document",
+            ),
+        ],
+    )
+    def test_a_line_without_a_fact_is_left_out(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        answer: dict[str, Any],
+        expected: list[str],
+    ) -> None:
+        seed.credential()
+        broker.on("DELETE", _CANCEL_PATH, status=502, **answer)
+
+        result = sbplus("-v", *_CANCEL)
+
+        assert _response_block(result.stderr) == expected
+
+    def test_an_exhausted_retry_shows_its_final_attempts_facts(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        seed.credential()
+        broker.on(
+            "GET",
+            _PORTFOLIOS_PATH,
+            status=503,
+            content=_HTML_PAGE,
+            headers={"content-type": "text/html; charset=utf-8"},
+        )
+
+        with caplog.at_level(logging.WARNING, logger=_TRANSPORT_LOGGER):
+            result = sbplus("-v", *_LIST)
+
+        assert _response_block(result.stderr) == [
+            "  status: 503",
+            "  content type: text/html",
+            f"  response: {_HTML_EXCERPT}",
+        ]
+
+    def test_neither_line_appears_without_verbose(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        seed.credential()
+        broker.on(
+            "DELETE",
+            _CANCEL_PATH,
+            status=502,
+            content=_HTML_PAGE,
+            headers={"content-type": "text/html"},
+        )
+
+        result = sbplus(*_CANCEL)
+
+        assert "content type:" not in result.stderr
+        assert "response:" not in result.stderr
+
+    def test_markup_in_either_fact_is_shown_as_written(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        seed.credential()
+        refusal = ValidationError(
+            "refused",
+            response_content_type="[bold]text/html[/bold]",
+            response_excerpt="[red]excerpt[/red]",
+        )
+        broker.on("DELETE", _CANCEL_PATH, raises=refusal)
+
+        result = sbplus("-v", *_CANCEL)
+
+        assert _response_block(result.stderr) == [
+            "  content type: [bold]text/html[/bold]",
+            "  response: [red]excerpt[/red]",
+        ]
+
+    def test_a_long_excerpt_stays_on_one_line(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        body = {"status": 400, "error": "Bad Request", "path": _CANCEL_PATH}
+        _refuse_cancel(seed, broker, 400, body)
+
+        result = sbplus("-v", *_CANCEL, env={"COLUMNS": "40"})
+
+        excerpts = [
+            line for line in _lines(result.stderr) if line.startswith("  response:")
+        ]
+        assert len(excerpts) == 1
+        assert excerpts[0].endswith('"}')
 
 
 class TestSessionEndedRendering:
