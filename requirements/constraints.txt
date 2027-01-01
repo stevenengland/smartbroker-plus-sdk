@@ -45,7 +45,7 @@ distlib==0.4.3
     # via virtualenv
 docker==7.2.0
     # via testcontainers
-docutils==0.23
+docutils==0.23.2
     # via readme-renderer
 faker==40.28.1
     # via -r requirements/dev-compile.in
