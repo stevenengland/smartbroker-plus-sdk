@@ -171,7 +171,8 @@ def _render_response_facts(exc: SmartbrokerApiError) -> None:
         _err.print(f"  [dim]content type:[/dim] {content_type}")
     if source.response_excerpt is not None:
         excerpt = escape(source.response_excerpt)
-        _err.print(f"  [dim]response:[/dim] {excerpt}", soft_wrap=True)
+        line = f"  [dim]response:[/dim] {excerpt}"
+        _err.print(line, soft_wrap=True, emoji=False)
 
 
 def _render_last_error(final: SmartbrokerApiError) -> None:

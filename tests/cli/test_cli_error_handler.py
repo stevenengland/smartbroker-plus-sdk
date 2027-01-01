@@ -657,7 +657,7 @@ class TestVerboseResponseFacts:
         refusal = ValidationError(
             "refused",
             response_content_type="[bold]text/html[/bold]",
-            response_excerpt="[red]excerpt[/red]",
+            response_excerpt="[red]excerpt[/red] /a/:x:/b",
         )
         broker.on("DELETE", _CANCEL_PATH, raises=refusal)
 
@@ -665,7 +665,7 @@ class TestVerboseResponseFacts:
 
         assert _response_block(result.stderr) == [
             "  content type: [bold]text/html[/bold]",
-            "  response: [red]excerpt[/red]",
+            "  response: [red]excerpt[/red] /a/:x:/b",
         ]
 
     def test_a_long_excerpt_stays_on_one_line(
