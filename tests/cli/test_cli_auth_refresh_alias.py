@@ -191,6 +191,22 @@ class TestEndedSessionNamesTheRefreshedCredential:
         assert "'sbplus auth login --env prod'" in stderr
         assert "'sbplus auth logout'," not in stderr
 
+    def test_verbose_keeps_the_facts_of_the_refusal(
+        self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
+    ) -> None:
+        _sand(seed)
+        _prod(seed, active=False)
+        broker.oauth.reject_refresh("Session not active")
+
+        result = sbplus("-v", "auth", "refresh", "prod")
+
+        assert result.exit_code == 11
+        assert (
+            "  status: 400\n"
+            "  content type: application/json\n"
+            '  response: {"error": "invalid_grant", "error_description": "***"}\n'
+        ) in result.stderr
+
     def test_names_a_custom_authorization_server(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker
     ) -> None:
