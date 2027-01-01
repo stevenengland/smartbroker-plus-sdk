@@ -38,6 +38,7 @@ from smartbroker_plus_sdk._exceptions import (
     SessionInvalidError,
 )
 from smartbroker_plus_sdk._models._auth import TokenResponse
+from smartbroker_plus_sdk._response_excerpt import json_object
 from smartbroker_plus_sdk._transport._response import deserialize
 from smartbroker_plus_sdk._transport._translation import translating
 
@@ -156,20 +157,24 @@ def build_authorize_url(
     return f"{endpoints.auth_url}/protocol/openid-connect/auth?{query}"
 
 
+def _string_field(error_body: dict[str, object], name: str) -> str:
+    field_value = error_body.get(name)
+    return field_value if isinstance(field_value, str) else ""
+
+
 def _read_oauth_error_body(response: httpx.Response) -> tuple[str, str]:
     """Return the server's ``(error, error_description)`` pair, verbatim.
 
-    A body that was never read counts as absent, not as an error: when a
-    response hook raises, the client closes the response on its way out,
-    and the body is unrecoverable by the time the failure is translated.
+    A field that is no string counts as absent, and so does a body that
+    cannot be decoded or was never read: when a response hook raises, the
+    client closes the response on its way out, and the body is
+    unrecoverable by the time the failure is translated.
     """
-    try:
-        error_body = response.json()
-    except (ValueError, httpx.StreamError):
-        return "", ""
-    if not isinstance(error_body, dict):
-        return "", ""
-    return error_body.get("error", ""), error_body.get("error_description", "")
+    error_body = json_object(response) or {}
+    return (
+        _string_field(error_body, "error"),
+        _string_field(error_body, "error_description"),
+    )
 
 
 def _classify_refresh_rejection(description: str) -> SessionInvalidCause:

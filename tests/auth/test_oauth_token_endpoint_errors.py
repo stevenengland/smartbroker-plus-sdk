@@ -112,6 +112,27 @@ _ENDPOINT_ERROR_CASES = [
         AuthorizationCodeRejectedError,
         id="refused-code-under-5xx",
     ),
+    pytest.param(
+        _exchange,
+        400,
+        {"error": "invalid_grant", "error_description": ["Code not valid"]},
+        AuthorizationCodeRejectedError,
+        id="refused-code-with-a-list-description",
+    ),
+    pytest.param(
+        _refresh,
+        400,
+        {"error": ["invalid_grant"], "error_description": "Session not active"},
+        AuthenticationError,
+        id="list-error-falls-back-to-the-status",
+    ),
+    pytest.param(
+        _logout,
+        502,
+        {"error": {"code": "bad_gateway"}},
+        ServerError,
+        id="object-error-falls-back-to-the-status",
+    ),
 ]
 
 
@@ -130,7 +151,7 @@ class TestTokenEndpointErrorCarriesTheStatus:
         self,
         call: _EndpointCall,
         status: int,
-        body: dict[str, str],
+        body: dict[str, object],
         expected: type[SmartbrokerApiError],
     ) -> None:
         raw = cast(httpx.Client, mock(httpx.Client))
@@ -151,7 +172,7 @@ class TestTokenEndpointErrorCarriesTheStatus:
         self,
         call: _EndpointCall,
         status: int,
-        body: dict[str, str],
+        body: dict[str, object],
         expected: type[SmartbrokerApiError],
     ) -> None:
         raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
@@ -286,3 +307,110 @@ class TestSessionInvalidCarriesTheServerWords:
         error = SessionInvalidError("gone", cause=SessionInvalidCause.UNKNOWN)
 
         assert error.server_message is None
+
+
+_UNUSABLE_DESCRIPTIONS = [
+    pytest.param(["Session not active"], id="list"),
+    pytest.param([], id="empty-list"),
+]
+
+
+class TestTokenEndpointFieldThatIsNoString:
+    """An ``error`` or ``error_description`` that is no string counts as absent."""
+
+    @pytest.mark.parametrize("description", _UNUSABLE_DESCRIPTIONS)
+    def test_a_dead_session_keeps_its_class_without_a_description(
+        self, description: list[str]
+    ) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw)
+        body = {"error": "invalid_grant", "error_description": description}
+        when(raw).post(...).thenReturn(httpx.Response(400, json=body))
+
+        with pytest.raises(SessionInvalidError) as caught:
+            oauth.refresh_access_token()
+
+        assert caught.value.cause is SessionInvalidCause.UNKNOWN
+        assert caught.value.server_message == "invalid_grant"
+
+    @pytest.mark.asyncio()
+    @pytest.mark.parametrize("description", _UNUSABLE_DESCRIPTIONS)
+    async def test_async_dead_session_keeps_its_class_without_a_description(
+        self, description: list[str]
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw)
+        body = {"error": "invalid_grant", "error_description": description}
+        when(raw).post(...).thenReturn(httpx.Response(400, json=body))
+
+        with pytest.raises(SessionInvalidError) as caught:
+            await oauth.refresh_access_token()
+
+        assert caught.value.cause is SessionInvalidCause.UNKNOWN
+        assert caught.value.server_message == "invalid_grant"
+
+    def test_the_description_stays_without_a_usable_error(self) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw)
+        body = {"error": 7, "error_description": "Session not active"}
+        when(raw).post(...).thenReturn(httpx.Response(400, json=body))
+
+        with pytest.raises(AuthenticationError) as caught:
+            oauth.refresh_access_token()
+
+        assert str(caught.value) == "Session not active"
+
+    @pytest.mark.asyncio()
+    async def test_async_description_stays_without_a_usable_error(self) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw)
+        body = {"error": 7, "error_description": "Session not active"}
+        when(raw).post(...).thenReturn(httpx.Response(400, json=body))
+
+        with pytest.raises(AuthenticationError) as caught:
+            await oauth.refresh_access_token()
+
+        assert str(caught.value) == "Session not active"
+
+
+_DEPTH = 500_000
+_DEEPLY_NESTED = (
+    f'{{"error": "invalid_grant", "a": {"[" * _DEPTH}{"]" * _DEPTH}}}'.encode()
+)
+_DEEPLY_NESTED_CASES = [
+    pytest.param(400, AuthenticationError, id="4xx"),
+    pytest.param(503, ServerError, id="5xx"),
+]
+
+
+class TestTokenEndpointDeeplyNestedBody:
+    """A body nested too deeply to decode leaves only the status to go by."""
+
+    @pytest.mark.parametrize(("status", "expected"), _DEEPLY_NESTED_CASES)
+    def test_the_status_decides_the_class(
+        self, status: int, expected: type[SmartbrokerApiError]
+    ) -> None:
+        raw = cast(httpx.Client, mock(httpx.Client))
+        oauth = authenticated_sync_client(raw)
+        when(raw).post(...).thenReturn(httpx.Response(status, content=_DEEPLY_NESTED))
+
+        with pytest.raises(SmartbrokerApiError) as caught:
+            oauth.refresh_access_token()
+
+        assert caught.value.__class__ is expected
+        assert caught.value.status_code == status
+
+    @pytest.mark.asyncio()
+    @pytest.mark.parametrize(("status", "expected"), _DEEPLY_NESTED_CASES)
+    async def test_async_status_decides_the_class(
+        self, status: int, expected: type[SmartbrokerApiError]
+    ) -> None:
+        raw = cast(httpx.AsyncClient, mock(httpx.AsyncClient))
+        oauth = await authenticated_async_client(raw)
+        when(raw).post(...).thenReturn(httpx.Response(status, content=_DEEPLY_NESTED))
+
+        with pytest.raises(SmartbrokerApiError) as caught:
+            await oauth.refresh_access_token()
+
+        assert caught.value.__class__ is expected
+        assert caught.value.status_code == status
