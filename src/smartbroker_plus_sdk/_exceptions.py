@@ -66,8 +66,9 @@ def bare_message(code: int, content_type: Optional[str] = None) -> str:
 
     Args:
         code: The HTTP status to name.
-        content_type: The media type of a response that was no problem
-            document, or ``None``.
+        content_type: The media type to name, or ``None``. The API mapping
+            passes none for a problem document; the login-server mapping
+            passes the type of every error response.
 
     Returns:
         ``HTTP <code>``, followed by the content type when there is one.
