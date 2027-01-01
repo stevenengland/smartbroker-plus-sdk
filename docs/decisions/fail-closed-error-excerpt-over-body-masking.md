@@ -35,6 +35,11 @@ exception. Class selection and `problem_detail` are unchanged, so a framework
 body keeps its nearly empty problem document and gets the excerpt as well.
 `RetryExhaustedError` delegates neither: both are read from `last_error`.
 
+> **Amended** (2027-01-01, #29): the login server's token and logout mapping
+> fills both attributes too. It reads no problem document, so it fills them
+> for every error response, `application/problem+json` included. The server's
+> `error` and `error_description` still appear unmasked in `str(exc)`.
+
 ### 2. The excerpt fails closed
 
 Only the top level of a JSON object is described. `timestamp`, `status`,

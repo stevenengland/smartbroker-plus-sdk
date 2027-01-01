@@ -1,7 +1,7 @@
 """SDK exception hierarchy for Smartbroker+ API errors."""
 
 from enum import Enum
-from typing import Optional
+from typing import Optional, TypedDict, Unpack
 
 from smartbroker_plus_sdk._models._common import ProblemDetail
 
@@ -26,6 +26,15 @@ class SessionInvalidCause(Enum):
     REFRESH_JWT_EXPIRED = "refresh_jwt_expired"
     SERVER_SESSION_REVOKED = "server_session_revoked"
     UNKNOWN = "unknown"
+
+
+class _BaseArguments(TypedDict, total=False):
+    """The base keyword arguments a subclass with its own passes on."""
+
+    problem_detail: Optional[ProblemDetail]
+    status_code: Optional[int]
+    response_content_type: Optional[str]
+    response_excerpt: Optional[str]
 
 
 def _parse_violation_pair(entry: object) -> Optional[tuple[str, str]]:
@@ -57,8 +66,9 @@ def bare_message(code: int, content_type: Optional[str] = None) -> str:
 
     Args:
         code: The HTTP status to name.
-        content_type: The media type of a response that was no problem
-            document, or ``None``.
+        content_type: The media type to name, or ``None``. The API mapping
+            passes none for a problem document; the login-server mapping
+            passes the type of every error response.
 
     Returns:
         ``HTTP <code>``, followed by the content type when there is one.
@@ -101,18 +111,23 @@ class SmartbrokerApiError(Exception):
             two can disagree behind an intermediary. See
             ``docs/decisions/exposed-wire-status-and-final-attempt-over-cause-chains.md``.
         response_content_type: The lower-case ``type/subtype`` of an error
-            response that was no genuine problem document. ``None`` when
-            the response named no well-formed type, when it was a problem
-            document sent as ``application/problem+json``, and when no
-            error response of the API produced the exception.
+            response. ``None`` when the response named no well-formed type,
+            when the API answered with a problem document sent as
+            ``application/problem+json``, and when no error response
+            produced the exception. An error response of the login server
+            fills it, ``application/problem+json`` included.
         response_excerpt: One bounded line about the body of such a
             response, showing only values known to be safe. ``None`` when
-            the response was a problem document sent as
-            ``application/problem+json``, when no error response of the API
-            produced the exception, and when the body is empty or was never
-            read. A missing content type does not make it ``None``. It is
-            text for logs and is not meant to be parsed. A vendor ``title``
-            or ``detail`` can still appear unmasked in ``str(exc)``. See
+            the API answered with a problem document sent as
+            ``application/problem+json``, when no error response produced
+            the exception, and when the body is empty or was never read.
+            A missing content type does not make it ``None``. An error
+            response of the login server fills it whenever the body was
+            read and is not empty. It is text for logs and is not meant to
+            be parsed. A vendor ``title`` or ``detail`` can still appear
+            unmasked in ``str(exc)``. The login server's ``error`` and
+            ``error_description`` can too, also in
+            ``SessionInvalidError.server_message``. See
             ``docs/decisions/fail-closed-error-excerpt-over-body-masking.md``.
     """
 
@@ -238,13 +253,10 @@ class SessionInvalidError(AuthenticationError):
         message: str = "",
         *,
         cause: SessionInvalidCause,
-        problem_detail: Optional[ProblemDetail] = None,
-        status_code: Optional[int] = None,
         server_message: Optional[str] = None,
+        **base_arguments: Unpack[_BaseArguments],
     ) -> None:
-        super().__init__(
-            message, problem_detail=problem_detail, status_code=status_code
-        )
+        super().__init__(message, **base_arguments)
         self.cause = cause
         self.server_message = server_message
 

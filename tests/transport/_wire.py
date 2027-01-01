@@ -220,6 +220,32 @@ async def _araise_for_status(response: httpx.Response) -> None:
     response.raise_for_status()
 
 
+def raising_http_client(
+    flavour: str, handler: Callable[[httpx.Request], httpx.Response]
+) -> Any:
+    """Build an ``httpx`` client that raises for every error status.
+
+    Args:
+        flavour: ``SYNC`` or ``ASYNC``.
+        handler: Answers every request the client sends.
+
+    Returns:
+        The ``httpx`` client of the flavour.
+    """
+    transport = httpx.MockTransport(handler)
+    if flavour == SYNC:
+        return httpx.Client(
+            base_url=BASE_URL,
+            transport=transport,
+            event_hooks={"response": [_raise_for_status]},
+        )
+    return httpx.AsyncClient(
+        base_url=BASE_URL,
+        transport=transport,
+        event_hooks={"response": [_araise_for_status]},
+    )
+
+
 def raising_client(flavour: str, broker: FakeBroker) -> Any:
     """Build a client over an ``httpx`` client that raises for every error status.
 
@@ -230,20 +256,8 @@ def raising_client(flavour: str, broker: FakeBroker) -> Any:
     Returns:
         The signed-in client.
     """
-    transport = httpx.MockTransport(broker)
-    if flavour == SYNC:
-        raw = httpx.Client(
-            base_url=BASE_URL,
-            transport=transport,
-            event_hooks={"response": [_raise_for_status]},
-        )
-        return signed_in(SmartbrokerClient, raw)
-    async_raw = httpx.AsyncClient(
-        base_url=BASE_URL,
-        transport=transport,
-        event_hooks={"response": [_araise_for_status]},
-    )
-    return signed_in(AsyncSmartbrokerClient, async_raw)
+    client_cls = SmartbrokerClient if flavour == SYNC else AsyncSmartbrokerClient
+    return signed_in(client_cls, raising_http_client(flavour, broker))
 
 
 def owned_client(

@@ -246,7 +246,12 @@ then keeps two more facts:
 
 Both are `None` for a problem document that arrives as
 `application/problem+json`. They are also `None` on an exception that no error
-response of the API produced.
+response produced.
+
+The login server is the authorization server that issues your tokens. The SDK
+reads no problem document from it. So an exception from a refused login, token
+refresh or logout fills both facts for every error response,
+`application/problem+json` included.
 
 Some messages would be the bare `HTTP <code>`. When the facts are filled and
 the content type is known, such a message reads `HTTP <code> (<content type>)`.
@@ -269,7 +274,8 @@ error body it looks like this:
 
 A long excerpt is cut after 2000 characters. The excerpt is text for your logs.
 Do not parse it. A `title` or `detail` from the vendor can still appear
-unmasked in `str(exc)`.
+unmasked in `str(exc)`. So can the `error` and `error_description` of the login
+server.
 
 `GET` requests are retried on a `ServerError` or a retryable `NetworkError`.
 When the retries run out, the SDK raises `RetryExhaustedError`. Its
