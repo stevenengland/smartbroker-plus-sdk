@@ -33,7 +33,7 @@ from smartbroker_plus_sdk._cli._output import (
     render_list,
 )
 from smartbroker_plus_sdk._cli._payload_loader import extract_order_data, load_payload
-from smartbroker_plus_sdk._exceptions import NotFoundError
+from smartbroker_plus_sdk._exceptions import NotFoundError, base_arguments_of
 from smartbroker_plus_sdk.trading import (  # noqa: WPS235
     CalculatedOrder,
     CalculationResponse,
@@ -234,13 +234,15 @@ def list_orders(  # noqa: WPS211
 
 
 def _reworded_not_found(source: NotFoundError, message: str) -> NotFoundError:
-    """Say which order was not found, keeping what came back for ``-v``."""
-    return NotFoundError(
-        message,
-        status_code=source.status_code,
-        response_content_type=source.response_content_type,
-        response_excerpt=source.response_excerpt,
-    )
+    """Say which order was not found, keeping the response facts for ``-v``.
+
+    ``problem_detail`` is the one base argument left behind, on purpose: the
+    error handler would print its message key and violations even without
+    ``-v``. Its ``detail`` goes with it, so ``-v`` does not show that either.
+    """
+    base_arguments = base_arguments_of(source)
+    base_arguments["problem_detail"] = None
+    return NotFoundError(message, **base_arguments)
 
 
 @orders_app.command(name="get")

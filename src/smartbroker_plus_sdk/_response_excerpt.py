@@ -14,6 +14,7 @@ from typing import Optional
 
 import httpx
 
+from smartbroker_plus_sdk._exceptions import BaseArguments
 from smartbroker_plus_sdk._path_redaction import redact_path
 from smartbroker_plus_sdk._truncation import truncate_body
 
@@ -238,4 +239,20 @@ def excerpt(response: httpx.Response) -> Optional[str]:
         _known_safe_json(body),
         limit=_EXCERPT_LIMIT,
         original_byte_count=len(raw_body),
+    )
+
+
+def error_response_arguments(response: httpx.Response) -> BaseArguments:
+    """The base arguments for a refusal that is read as no problem document.
+
+    Args:
+        response: The error HTTP response.
+
+    Returns:
+        The wire status, the media type and the excerpt.
+    """
+    return BaseArguments(
+        status_code=response.status_code,
+        response_content_type=media_type(response),
+        response_excerpt=excerpt(response),
     )

@@ -28,7 +28,7 @@ class SessionInvalidCause(Enum):
     UNKNOWN = "unknown"
 
 
-class _BaseArguments(TypedDict, total=False):
+class BaseArguments(TypedDict, total=False):
     """The base keyword arguments a subclass with its own passes on."""
 
     problem_detail: Optional[ProblemDetail]
@@ -156,6 +156,16 @@ class SmartbrokerApiError(Exception):
         return self.problem_detail.message_key
 
 
+def base_arguments_of(error: SmartbrokerApiError) -> BaseArguments:
+    """The base keyword arguments that carry ``error``'s facts onto a copy."""
+    return BaseArguments(
+        problem_detail=error.problem_detail,
+        status_code=error.status_code,
+        response_content_type=error.response_content_type,
+        response_excerpt=error.response_excerpt,
+    )
+
+
 class AuthenticationError(SmartbrokerApiError):
     """Raised on HTTP 401 — invalid or expired credentials."""
 
@@ -254,7 +264,7 @@ class SessionInvalidError(AuthenticationError):
         *,
         cause: SessionInvalidCause,
         server_message: Optional[str] = None,
-        **base_arguments: Unpack[_BaseArguments],
+        **base_arguments: Unpack[BaseArguments],
     ) -> None:
         super().__init__(message, **base_arguments)
         self.cause = cause
