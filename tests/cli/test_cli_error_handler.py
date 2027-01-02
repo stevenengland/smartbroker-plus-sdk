@@ -51,6 +51,23 @@ _SESSION_ENDED = (
 )
 _HTML_PAGE = b"<html><body>Bad Gateway</body></html>"
 _HTML_EXCERPT = f"<not JSON, {len(_HTML_PAGE)} bytes>"
+# The order lookups that reword a 404 to name the order they looked for.
+_REWORDED_LOOKUPS = [
+    pytest.param(
+        ("orders", "get", "ord-1"),
+        f"{B2B}/portfolios/P1/orders/ord-1",
+        id="get",
+    ),
+    pytest.param(
+        ("orders", "get-by-id", "7"),
+        f"{B2B}/portfolios/P1/orders/byid/7",
+        id="get-by-id",
+    ),
+]
+_REWORDED_HEADLINES = {
+    "get": "Not Found: No order with number ord-1 found.",
+    "get-by-id": "Not Found: No order with internal id 7 found.",
+}
 _RESPONSE_BLOCK_LABELS = (
     "  status:",
     "  content type:",
@@ -633,21 +650,7 @@ class TestVerboseResponseFacts:
             f"  response: {_HTML_EXCERPT}",
         ]
 
-    @pytest.mark.parametrize(
-        ("argv", "path"),
-        [
-            pytest.param(
-                ("orders", "get", "ord-1"),
-                f"{B2B}/portfolios/P1/orders/ord-1",
-                id="get",
-            ),
-            pytest.param(
-                ("orders", "get-by-id", "7"),
-                f"{B2B}/portfolios/P1/orders/byid/7",
-                id="get-by-id",
-            ),
-        ],
-    )
+    @pytest.mark.parametrize(("argv", "path"), _REWORDED_LOOKUPS)
     def test_a_reworded_order_not_found_keeps_the_facts(
         self,
         sbplus: Sbplus,
@@ -672,6 +675,42 @@ class TestVerboseResponseFacts:
             "  content type: text/html",
             f"  response: {_HTML_EXCERPT}",
         ]
+
+    @pytest.mark.parametrize(("argv", "path"), _REWORDED_LOOKUPS)
+    @pytest.mark.parametrize(
+        ("flags", "shown"),
+        [
+            pytest.param((), [], id="plain"),
+            pytest.param(("-v",), ["  status: 404"], id="verbose"),
+        ],
+    )
+    def test_a_reworded_order_not_found_leaves_the_problem_document_out(
+        self,
+        sbplus: Sbplus,
+        seed: Seeder,
+        broker: FakeBroker,
+        argv: tuple[str, ...],
+        path: str,
+        flags: tuple[str, ...],
+        shown: list[str],
+    ) -> None:
+        violations = [{"attribute": "isin", "message": "must not be blank"}]
+        problem = _problem(404, messageKey="ORDER_UNKNOWN", violations=violations)
+        seed.credential()
+        broker.on(
+            "GET",
+            path,
+            status=404,
+            json={**problem, "detail": "vendor detail"},
+            headers={"content-type": "application/problem+json"},
+        )
+
+        result = sbplus(*flags, *argv, "--portfolio", "P1")
+
+        assert result.exit_code == 3
+        assert _REWORDED_HEADLINES[argv[1]] in _lines(result.stderr)
+        details = [line for line in _lines(result.stderr) if line.startswith("  ")]
+        assert details == shown
 
     def test_neither_line_appears_without_verbose(
         self, sbplus: Sbplus, seed: Seeder, broker: FakeBroker

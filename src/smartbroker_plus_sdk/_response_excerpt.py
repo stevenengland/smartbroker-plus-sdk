@@ -14,7 +14,9 @@ from typing import Optional
 
 import httpx
 
+from smartbroker_plus_sdk._exceptions import BaseArguments
 from smartbroker_plus_sdk._path_redaction import redact_path
+from smartbroker_plus_sdk._truncation import truncate_body
 
 _MEDIA_TYPE_MAX_LENGTH = 127
 _MEDIA_TYPE_NAME = "[a-z0-9][a-z0-9!#$&^_.+-]*"
@@ -22,7 +24,6 @@ _MEDIA_TYPE = re.compile("{0}/{0}".format(_MEDIA_TYPE_NAME))
 
 _MASK = "***"
 _EXCERPT_LIMIT = 2000
-_TRUNCATION_SUFFIX = "… (truncated, {byte_count} bytes total)"
 
 _TIMESTAMP = re.compile(
     "[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}"
@@ -189,13 +190,6 @@ def _known_safe_json(body: dict[str, object]) -> str:
     return json.dumps(shown)
 
 
-def _cut(line: str, *, byte_count: int) -> str:
-    if len(line) <= _EXCERPT_LIMIT:
-        return line
-    suffix = _TRUNCATION_SUFFIX.format(byte_count=byte_count)
-    return f"{line[:_EXCERPT_LIMIT]}{suffix}"
-
-
 def _decoded_json(response: httpx.Response) -> object:
     try:
         return response.json()
@@ -241,4 +235,24 @@ def excerpt(response: httpx.Response) -> Optional[str]:
         return f"<not JSON, {len(raw_body)} bytes>"
     if not isinstance(body, dict):
         return f"<JSON, not an object, {len(raw_body)} bytes>"
-    return _cut(_known_safe_json(body), byte_count=len(raw_body))
+    return truncate_body(
+        _known_safe_json(body),
+        limit=_EXCERPT_LIMIT,
+        original_byte_count=len(raw_body),
+    )
+
+
+def error_response_arguments(response: httpx.Response) -> BaseArguments:
+    """The base arguments for a refusal that is read as no problem document.
+
+    Args:
+        response: The error HTTP response.
+
+    Returns:
+        The wire status, the media type and the excerpt.
+    """
+    return BaseArguments(
+        status_code=response.status_code,
+        response_content_type=media_type(response),
+        response_excerpt=excerpt(response),
+    )

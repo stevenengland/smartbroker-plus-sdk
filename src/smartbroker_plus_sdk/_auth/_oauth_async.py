@@ -40,9 +40,8 @@ from smartbroker_plus_sdk._exceptions import (
 )
 from smartbroker_plus_sdk._models._auth import TokenResponse
 from smartbroker_plus_sdk._response_excerpt import (
-    excerpt,
+    error_response_arguments,
     json_object,
-    media_type,
 )
 from smartbroker_plus_sdk._transport._response import deserialize
 from smartbroker_plus_sdk._transport._translation import translating
@@ -239,27 +238,20 @@ def _oauth_error_for(response: httpx.Response, grant: str = "") -> SmartbrokerAp
         :class:`AuthenticationError`.
     """
     error, description = _read_oauth_error_body(response)
-    status_code = response.status_code
-    content_type = media_type(response)
-    body_excerpt = excerpt(response)
+    base_arguments = error_response_arguments(response)
     wording = ": ".join(filter(None, (error, description)))
-    message = wording or bare_message(status_code, content_type)
+    message = wording or bare_message(
+        response.status_code, base_arguments.get("response_content_type")
+    )
     if error == _INVALID_GRANT and grant == _REFRESH_TOKEN_GRANT:
         return SessionInvalidError(
             f"{message}; {SESSION_RECOVERY}",
             cause=_classify_refresh_rejection(description),
-            status_code=status_code,
-            response_content_type=content_type,
-            response_excerpt=body_excerpt,
             server_message=message,
+            **base_arguments,
         )
     error_class = _oauth_error_class(response, error, grant)
-    return error_class(
-        message,
-        status_code=status_code,
-        response_content_type=content_type,
-        response_excerpt=body_excerpt,
-    )
+    return error_class(message, **base_arguments)
 
 
 def _raise_for_oauth_error(response: httpx.Response, grant: str = "") -> None:

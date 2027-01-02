@@ -28,7 +28,7 @@ class SessionInvalidCause(Enum):
     UNKNOWN = "unknown"
 
 
-class _BaseArguments(TypedDict, total=False):
+class BaseArguments(TypedDict, total=False):
     """The base keyword arguments a subclass with its own passes on."""
 
     problem_detail: Optional[ProblemDetail]
@@ -67,8 +67,8 @@ def bare_message(code: int, content_type: Optional[str] = None) -> str:
     Args:
         code: The HTTP status to name.
         content_type: The media type to name, or ``None``. The API mapping
-            passes none for a problem document; the login-server mapping
-            passes the type of every error response.
+            passes none for a genuine problem document; the login-server
+            mapping passes the type of every error response.
 
     Returns:
         ``HTTP <code>``, followed by the content type when there is one.
@@ -154,6 +154,16 @@ class SmartbrokerApiError(Exception):
         if self.problem_detail is None:
             return None
         return self.problem_detail.message_key
+
+
+def base_arguments_of(error: SmartbrokerApiError) -> BaseArguments:
+    """The base keyword arguments that carry ``error``'s facts onto a copy."""
+    return BaseArguments(
+        problem_detail=error.problem_detail,
+        status_code=error.status_code,
+        response_content_type=error.response_content_type,
+        response_excerpt=error.response_excerpt,
+    )
 
 
 class AuthenticationError(SmartbrokerApiError):
@@ -254,7 +264,7 @@ class SessionInvalidError(AuthenticationError):
         *,
         cause: SessionInvalidCause,
         server_message: Optional[str] = None,
-        **base_arguments: Unpack[_BaseArguments],
+        **base_arguments: Unpack[BaseArguments],
     ) -> None:
         super().__init__(message, **base_arguments)
         self.cause = cause

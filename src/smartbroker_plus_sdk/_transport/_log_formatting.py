@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from typing import Iterable, Optional, Sequence
 from urllib.parse import parse_qsl, urlencode
 
+from smartbroker_plus_sdk._truncation import truncate_body
+
 logger = logging.getLogger(__name__)
 
 # ── constants ─────────────────────────────────────────────────────────────────
@@ -49,8 +51,6 @@ SENSITIVE_BODY_KEYS = frozenset(
 INTRINSIC_DEFAULT_BODY_LIMIT = 2000
 
 BODY_LIMIT_ENV_VAR = "SMARTBROKER_LOG_BODY_LIMIT"
-
-TRUNCATION_SUFFIX_TEMPLATE = "… (truncated, {byte_count} bytes total)"
 
 _FORM_URLENCODED_CONTENT_TYPE = "application/x-www-form-urlencoded"
 _JSON_CONTENT_TYPE_TOKEN = "json"
@@ -236,24 +236,6 @@ def _decode_text_or_none(body: bytes) -> Optional[str]:
 
 def _decode_text_or_empty(body: bytes) -> str:
     return _decode_text_or_none(body) or ""
-
-
-# ── truncation ────────────────────────────────────────────────────────────────
-
-
-def truncate_body(text: str, *, limit: Optional[int], original_byte_count: int) -> str:
-    """Truncate ``text`` to ``limit`` characters, appending the suffix.
-
-    ``limit=None`` disables truncation. The suffix records the original
-    byte count of the full body, not the character count of the truncated
-    text.
-    """
-    if limit is None:
-        return text
-    if len(text) <= limit:
-        return text
-    suffix = TRUNCATION_SUFFIX_TEMPLATE.format(byte_count=original_byte_count)
-    return text[:limit] + suffix
 
 
 # ── visual formatting ─────────────────────────────────────────────────────────
