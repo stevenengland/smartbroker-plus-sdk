@@ -64,6 +64,10 @@ _REWORDED_LOOKUPS = [
         id="get-by-id",
     ),
 ]
+_REWORDED_HEADLINES = {
+    "get": "Not Found: No order with number ord-1 found.",
+    "get-by-id": "Not Found: No order with internal id 7 found.",
+}
 _RESPONSE_BLOCK_LABELS = (
     "  status:",
     "  content type:",
@@ -703,6 +707,8 @@ class TestVerboseResponseFacts:
 
         result = sbplus(*flags, *argv, "--portfolio", "P1")
 
+        assert result.exit_code == 3
+        assert _REWORDED_HEADLINES[argv[1]] in _lines(result.stderr)
         details = [line for line in _lines(result.stderr) if line.startswith("  ")]
         assert details == shown
 
